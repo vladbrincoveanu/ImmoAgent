@@ -1,19 +1,9 @@
-'use client';
+import type { ListingBase } from '@/lib/types';
 
-import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
-
-interface Insights {
-  total: number;
-  visible: number;
-  unfinanceable_count: number;
-  avg_price: number | null;
-  avg_price_per_m2: number | null;
-  avg_score: number | null;
-  district_count: number;
-  below_avg_count: number;
-  good_transit_count: number;
-  best_deal_pct: number;
+function average(values: Array<number | null>, decimals = 0) {
+  const valid = values.filter((value): value is number => value != null && Number.isFinite(value));
+  if (!valid.length) return null;
+  return Number((valid.reduce((sum, n) => sum + n, 0) / valid.length).toFixed(decimals));
 }
 
 function formatK(value: number | null): string {
@@ -22,36 +12,27 @@ function formatK(value: number | null): string {
   return `€${value}`;
 }
 
-export function SmartInsightsPanel() {
-  const searchParams = useSearchParams();
-  const [data, setData] = useState<Insights | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    fetch(`/api/insights?${searchParams.toString()}`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((d) => { if (!cancelled) setData(d); })
-      .catch(() => { if (!cancelled) setData(null); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [searchParams]);
-
-  if (!data || data.visible == null) return null;
-
+// Calculate from the same rows as the grid, including local filters and failed photos.
+export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
+  if (!listings.length) return null;
+  const price = average(listings.map(l => l.price_total));
+  const perMeter = average(listings.map(l => l.price_total && l.area_m2 ? l.price_total / l.area_m2 : null));
+  const score = average(listings.map(l => l.score), 1);
+  const districts = new Set(listings.map(l => l.bezirk).filter(Boolean));
+  const belowAverage = listings.filter(l => (l.price_vs_avg_pct ?? 0) < 0).length;
+  const nearTransit = listings.filter(l => l.ubahn_walk_minutes != null && l.ubahn_walk_minutes <= 5).length;
   const cards: Array<{ label: string; value: string; sub?: string }> = [
-    { label: 'Listings', value: `${data.visible}`, sub: data.unfinanceable_count > 0 ? `${data.unfinanceable_count} unfinanceable` : undefined },
-    { label: 'Avg Price', value: formatK(data.avg_price) },
-    { label: 'Avg €/m²', value: data.avg_price_per_m2 ? `€${data.avg_price_per_m2}` : '—' },
-    { label: 'Avg Score', value: data.avg_score != null ? `${data.avg_score}` : '—' },
-    { label: 'Districts', value: `${data.district_count}` },
-    { label: 'Below zone avg', value: `${data.below_avg_count}`, sub: `${data.best_deal_pct}% of total` },
-    { label: 'U-Bahn ≤5 min', value: `${data.good_transit_count}` },
+    { label: 'Listings', value: String(listings.length) },
+    { label: 'Avg Price', value: formatK(price) },
+    { label: 'Avg €/m²', value: perMeter ? `€${perMeter}` : '—' },
+    { label: 'Avg Score', value: String(score ?? '—') },
+    { label: 'Districts', value: String(districts.size) },
+    { label: 'Below zone avg', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
+    { label: 'U-Bahn ≤5 min', value: String(nearTransit) },
   ];
 
   return (
-    <div className="insights" data-testid="smart-insights" aria-busy={loading}>
+    <div className="insights" data-testid="smart-insights">
       {cards.map(({ label, value, sub }) => (
         <div key={label}>
           <p>{label}</p>

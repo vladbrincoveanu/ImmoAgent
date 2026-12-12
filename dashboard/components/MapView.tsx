@@ -8,10 +8,6 @@ import { MapListing } from '@/lib/types';
 import { priceToColor } from '@/lib/heatmap-color';
 import { useEffect, useRef, useState, memo, useCallback } from 'react';
 
-const PIN_COLOR_DEFAULT = '#16243a';
-const PIN_COLOR_SELECTED = '#2456e6';
-const PIN_COLOR_COOP = '#7c3aed';
-const PIN_COLOR_COOP_SELECTED = '#a855f7';
 const STATION_COLOR = '#1d4ed8';
 const SCHOOL_COLOR = '#16a34a';
 
@@ -31,20 +27,13 @@ function formatPrice(price: number): string {
 function createPriceIcon(price: number, selected: boolean, isCoop: boolean): L.DivIcon {
   // A co-op pin's price is a MONTHLY RENT, not a purchase price — "/mo" keeps
   // €700 from reading as a €700 apartment next to a €450k one.
-  const label = isCoop ? `🏘️ €${formatPrice(price)}/mo` : `€${formatPrice(price)}`;
-  const color = isCoop
-    ? (selected ? PIN_COLOR_COOP_SELECTED : PIN_COLOR_COOP)
-    : (selected ? PIN_COLOR_SELECTED : PIN_COLOR_DEFAULT);
-  const fontSize = selected ? '10px' : '9px';
-  const padding = selected ? '2px 5px' : '1px 4px';
-  const border = selected ? '1.5px solid white' : '1px solid white';
-  const shadow = selected ? '0 2px 6px rgba(0,0,0,0.35)' : '0 1px 3px rgba(0,0,0,0.3)';
-  const h = selected ? 20 : 16;
+  const label = isCoop ? `€${price.toLocaleString('en-GB')}/mo` : `€${formatPrice(price)}`;
+  const width = Math.max(50, label.length * 7 + 16);
   return L.divIcon({
-    html: `<div style="background:${color};color:white;font-size:${fontSize};font-weight:700;padding:${padding};border-radius:999px;white-space:nowrap;box-shadow:${shadow};border:${border};font-family:system-ui,-apple-system,sans-serif;">${label}</div>`,
-    iconSize: [Math.max(40, label.length * 7 + 8), h],
-    iconAnchor: [Math.max(40, label.length * 7 + 8) / 2, h / 2],
-    className: '',
+    html: `<div class="map-pin${selected ? ' is-selected' : ''}">${label}</div>`,
+    iconSize: [width, 26],
+    iconAnchor: [width / 2, 13],
+    className: 'price-marker',
   });
 }
 
@@ -136,6 +125,10 @@ function SelectionAnimator({
     if (!target || !target.coordinates) return;
     const size = map.getSize();
     if (size.x === 0 || size.y === 0) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      map.setView([target.coordinates.lat, target.coordinates.lon], 16, { animate: false });
+      return;
+    }
     map.flyTo([target.coordinates.lat, target.coordinates.lon], 16, {
       duration: 1.2,
       easeLinearity: 0.25,
@@ -209,6 +202,7 @@ function MarkerLayer({
         layer.addLayer(marker);
         markerInstances.current.set(listing._id, marker);
       }
+      marker.setZIndexOffset(selected ? 1000 : 0);
     });
   }, [map, listings, selectedListingId, onPinClick, onHover, onHoverEnd, showPins]);
 

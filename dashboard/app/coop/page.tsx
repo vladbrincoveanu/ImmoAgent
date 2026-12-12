@@ -2,37 +2,20 @@ import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { RENT_BUCKETS } from '@/lib/coop-rent';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { CoopThumb } from '@/components/CoopThumb';
-import { CoopTabs } from '@/components/CoopTabs';
+import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
+import { CoopSearch } from '@/components/CoopSearch';
+import { CoopResults, type CoopRow } from '@/components/CoopResults';
+import { CoopFilters } from '@/components/CoopFilters';
+import './coop.css';
 
-// Always render fresh — new co-op units land every few minutes via the poller.
 export const dynamic = 'force-dynamic';
-
-export const metadata = {
-  title: 'Co-op flats — live',
-};
-
-type CoopRow = {
-  url: string;
-  title: string | null;
-  address: string | null;
-  bezirk: string | null;
-  rooms: number | null;
-  area_m2: number | null;
-  price_total: number | null;
-  own_funds: number | null;
-  bautraeger: string | null;
-  builder_url: string | null;
-  image_url: string | null;
-  special_features: string[];
-  processed_at: number | null;
-};
+export const metadata = { title: 'Co-op flats — live' };
 
 const ROW_LIMIT = 200;
 
 // Shared with /api/listings/map so this page and the map agree on what a
 // listable co-op unit is — see lib/coop-query.ts for the full rationale.
-const BASE_QUERY: Document = coopBaseQuery();
+const BASE_QUERY: Document = { $and: [coopBaseQuery(), PHOTO_QUERY] };
 
 type Filters = {
   q: string;
@@ -159,25 +142,15 @@ async function getCoopListings(
         own_funds: typeof d.own_funds === 'number' ? d.own_funds : null,
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: (d.builder_url as string) ?? null,
-        image_url: (d.image_url as string) ?? null,
+        image_url: listingPhoto(d),
         special_features: Array.isArray(d.special_features) ? (d.special_features as string[]) : [],
-        processed_at: typeof d.processed_at === 'number' ? d.processed_at : null,
+        posted: ago(typeof d.processed_at === 'number' ? d.processed_at : null),
       };
     });
     return { rows, districts, builders, total, dbUp: true };
   } catch {
     return { rows: [], districts: [], builders: [], total: 0, dbUp: false };
   }
-}
-
-// en-GB, not de-AT: the UI is English, so thousands group with commas and the
-// decimal is a dot. Currency stays € — that's the market, not the language.
-function fmtInt(n: number | null): string {
-  return n == null ? '—' : new Intl.NumberFormat('en-GB').format(Math.round(n));
-}
-
-function fmtArea(n: number | null): string {
-  return n == null ? '—' : `${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 }).format(n)} m²`;
 }
 
 function ago(ts: number | null): string | null {
@@ -287,8 +260,7 @@ export default async function CoopPage({
 }) {
   const sp = await searchParams;
 
-  // Filter controls are pure GET params (SSR, no client JS); they're applied in
-  // the DB query, so they search the whole inventory, not just the first page.
+  // Apply GET parameters in MongoDB so the search covers the whole inventory.
   const q = (typeof sp.q === 'string' ? sp.q : '').trim().slice(0, Q_MAX_LEN);
   const bezirk = typeof sp.bezirk === 'string' ? sp.bezirk : '';
   const bautraeger = typeof sp.bautraeger === 'string' ? sp.bautraeger : '';
@@ -317,243 +289,47 @@ export default async function CoopPage({
     feature,
   });
 
-  const inputCls =
-    'rounded-lg border border-[#E8E4E0] bg-white px-3 py-1.5 text-sm text-[#2D2D2D]';
-  const chipCls =
-    'cursor-pointer select-none rounded-lg border border-[#E8E4E0] bg-white px-3 py-2 text-sm has-[:focus-visible]:outline font-medium text-[#2D2D2D] transition-colors has-[:checked]:border-[#3D405B] has-[:checked]:bg-[#171716] has-[:checked]:text-white';
-  const groupLabelCls = 'mb-1.5 block text-sm font-medium text-[#6B6B6B]';
+  const active = [roomsMin, roomsMax, areaMin, areaMax].filter(n => n != null).length
+    + rent.length + capital.length + feature.length;
 
-  const chipGroup = (name: string, options: Bucket[], selected: string[], testidPrefix: string) => (
-    <div className="flex flex-wrap gap-1.5 items-center">
-      {options.map((opt) => (
-        <label key={opt.value} className={chipCls} data-testid={`${testidPrefix}-${opt.value}`}>
-          <input
-            type="checkbox"
-            name={name}
-            value={opt.value}
-            defaultChecked={selected.includes(opt.value)}
-            className="sr-only"
-          />
+  const chipGroup = (name: string, options: readonly Bucket[], selected: string[]) => (
+    <div className="coop-choices">
+      {options.map(opt => (
+        <label key={opt.value} data-testid={`filter-${name}-${opt.value}`}>
+          <input type="checkbox" name={name} value={opt.value}
+            defaultChecked={selected.includes(opt.value)} className="sr-only" />
           {opt.label}
         </label>
       ))}
     </div>
   );
 
-  const rangeInputs = (
-    name: string,
-    minVal: number | null,
-    maxVal: number | null,
-    unit: string,
-    step: string,
-  ) => (
-    <div className="flex items-center gap-2">
-      {(['min', 'max'] as const).map((bound) => (
-        <div key={bound} className="flex items-center gap-2">
-          {bound === 'max' && <span className="text-sm text-[#6B6B6B]">–</span>}
-          <input
-            type="number"
-            name={`${name}_${bound}`}
-            defaultValue={(bound === 'min' ? minVal : maxVal) ?? ''}
-            placeholder={bound === 'min' ? 'from' : 'to'}
-            aria-label={`${unit} ${bound === 'min' ? 'from' : 'to'}`}
-            min="0"
-            step={step}
-            data-testid={`filter-${name}-${bound}`}
-            className={`${inputCls} w-20`}
-          />
-        </div>
+  const rangeInputs = (name: string, min: number | null, max: number | null, unit: string) => (
+    <div className="coop-range">
+      {(['min', 'max'] as const).map(bound => (
+        <input key={bound} type="number" name={`${name}_${bound}`} min="0" step="1"
+          defaultValue={(bound === 'min' ? min : max) ?? ''}
+          placeholder={bound === 'min' ? 'From' : 'To'}
+          aria-label={`${unit} ${bound === 'min' ? 'from' : 'to'}`}
+          data-testid={`filter-${name}-${bound}`} />
       ))}
-      <span className="text-xs text-[#6B6B6B]">{unit}</span>
     </div>
   );
 
   return (
-    <main id="top" tabIndex={-1} className="mx-auto max-w-4xl px-4 py-8" data-testid="coop-page">
-      <div className="mb-6">
-        <CoopTabs active="offers" />
-        <h1 className="text-3xl font-medium tracking-tight">Co-op flats</h1>
-        <p className="mt-1 text-sm text-[#6B6B6B]">
-          Vienna rentals from{' '}
-          <a className="underline" href="https://mygewo.at/genossenschaftswohnungen/suche"
-            target="_blank" rel="noopener noreferrer">MyGEWO</a>{' '}
-          with no purchase option. For tenant handovers, see{' '}
-          <a href="/coop/private" data-testid="coop-private-link" className="underline">private transfers</a>.
-        </p>
-
-        <form
-          method="get"
-          data-testid="coop-filters"
-          className="mt-6 grid gap-4 sm:grid-cols-2 rounded-xl border border-[#E8E4E0] bg-white p-5"
-        >
-          <div className="sm:col-span-2 flex flex-wrap gap-2">
-            <select aria-label="District" name="bezirk" defaultValue={bezirk} data-testid="filter-bezirk" className={inputCls}>
-              <option value="">All districts</option>
-              {bezirk && !districts.includes(bezirk) && <option value={bezirk}>{bezirk}</option>}
-              {districts.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-            {/* Free text instead of the old "Alle Bauträger" <select>: that
-                dropdown grew one <option> per builder in the inventory and was
-                unusable to scan. The datalist keeps every builder name
-                discoverable as you type without rendering a wall of options. */}
-            <input
-              type="search"
-              name="q"
-              defaultValue={q}
-              maxLength={Q_MAX_LEN}
-              list="coop-builder-names"
-              placeholder="Developer or address…"
-              aria-label="Search developer or address"
-              data-testid="filter-q"
-              className={`${inputCls} min-w-[13rem] flex-1`}
-            />
-            <datalist id="coop-builder-names">
-              {builders.map((b) => (
-                <option key={b} value={b} />
-              ))}
-            </datalist>
+    <main id="top" tabIndex={-1} className="wrap coop" data-testid="coop-page">
+      <CoopSearch q={q} bezirk={bezirk} districts={districts} maxLength={Q_MAX_LEN} builders={builders}>
+        <CoopFilters active={active}>
+          <div className="coop-dimensions">
+            <fieldset><legend>Rooms</legend>{rangeInputs('rooms', roomsMin, roomsMax, 'rooms')}</fieldset>
+            <fieldset><legend>Size (m²)</legend>{rangeInputs('area', areaMin, areaMax, 'm²')}</fieldset>
           </div>
-
-          <div>
-            <span className={groupLabelCls}>Rooms</span>
-            {rangeInputs('rooms', roomsMin, roomsMax, 'rooms', '1')}
-          </div>
-
-          <div>
-            <span className={groupLabelCls}>Size</span>
-            {rangeInputs('area', areaMin, areaMax, 'm²', '1')}
-          </div>
-
-          <div>
-            <span className={groupLabelCls}>Rent</span>
-            {chipGroup('rent', RENT_BUCKETS, rent, 'filter-rent')}
-          </div>
-
-          <div>
-            <span className={groupLabelCls}>Equity</span>
-            {chipGroup('capital', CAPITAL_BUCKETS, capital, 'filter-capital')}
-          </div>
-
-          <div>
-            <span className={groupLabelCls}>Outdoor space</span>
-            <div className="flex flex-wrap gap-1.5 items-center">
-              {FEATURE_OPTIONS.map((f) => (
-                <label key={f.value} className={chipCls} data-testid={`filter-feature-${f.value}`}>
-                  <input
-                    type="checkbox"
-                    name="feature"
-                    value={f.value}
-                    defaultChecked={feature.includes(f.value)}
-                    className="sr-only"
-                  />
-                  {f.label}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 sm:justify-end">
-            <button
-              type="submit"
-              data-testid="filter-apply"
-              className="rounded-lg bg-[#171716] px-6 py-2.5 text-base font-medium text-white hover:opacity-90"
-            >
-              Filter
-            </button>
-            <a href="/coop" data-testid="filter-reset" className="px-2 py-1.5 text-sm text-[#6B6B6B] underline">
-              Reset
-            </a>
-          </div>
-        </form>
-
-        <p className="mt-3 text-sm font-medium text-[#171716]" data-testid="coop-count">
-          {total} {total === 1 ? 'match' : 'matches'}
-          {total > filtered.length && ` · showing the ${filtered.length} newest`}
-        </p>
-      </div>
-
-      {!dbUp && (
-        <div
-          data-testid="coop-db-error"
-          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-        >
-          Database unreachable — please try again later.
-        </div>
-      )}
-
-      {dbUp && filtered.length === 0 && (
-        <div
-          data-testid="coop-empty"
-          className="rounded-lg border border-[#E8E4E0] bg-white px-4 py-8 text-center text-sm text-[#6B6B6B]"
-        >
-          No matching co-op flats right now. As soon as a new offer appears it
-          shows up here (and in the Telegram channel).
-        </div>
-      )}
-
-      <ul className="space-y-3" data-testid="coop-list">
-        {filtered.map((r) => {
-          const posted = ago(r.processed_at);
-          return (
-            <li key={r.url} data-testid="coop-item">
-              <a
-                href={r.builder_url || r.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block rounded-lg border border-[#E8E4E0] bg-white px-4 py-3 transition-colors hover:bg-[#FBFAF8]"
-              >
-                <div className="flex items-start gap-3">
-                  <CoopThumb src={r.image_url} bezirk={r.bezirk} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold text-[#171716]" data-testid="coop-address">
-                      {r.address || r.title || 'Co-op flat'}
-                    </div>
-                    <div className="mt-1 text-sm text-[#2D2D2D]" data-testid="coop-specs">
-                      <span data-testid="coop-rooms">{r.rooms != null ? `${Math.round(r.rooms)} rooms` : '—'}</span>
-                      {' · '}
-                      <span data-testid="coop-area">{fmtArea(r.area_m2)}</span>
-                      {' · '}
-                      <span className="font-medium" data-testid="coop-rent">
-                        {r.price_total != null ? `€${fmtInt(r.price_total)} rent` : 'rent —'}
-                      </span>
-                      {r.own_funds != null && (
-                        <>
-                          {' · '}
-                          <span data-testid="coop-capital">Equity €{fmtInt(r.own_funds)}</span>
-                        </>
-                      )}
-                    </div>
-                    {r.special_features.length > 0 && (
-                      <div className="mt-1 text-xs text-[#6B6B6B]" data-testid="coop-features">
-                        {r.special_features.join(' · ')}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    {r.bezirk && (
-                      <span
-                        data-testid="coop-district"
-                        className="rounded bg-[#171716] px-2 py-0.5 text-xs font-medium text-white"
-                      >
-                        {r.bezirk}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-xs text-[#6B6B6B]">
-                  {r.bautraeger && <span data-testid="coop-dev">{r.bautraeger}</span>}
-                  {posted && <span>· {posted}</span>}
-                  <span className="ml-auto text-[#171716]">View offer →</span>
-                </div>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+          <fieldset><legend>Monthly rent</legend>{chipGroup('rent', RENT_BUCKETS, rent)}</fieldset>
+          <fieldset><legend>Equity</legend>{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
+          <fieldset><legend>Outdoor space</legend>{chipGroup('feature', FEATURE_OPTIONS, feature)}</fieldset>
+        </CoopFilters>
+      </CoopSearch>
+      <CoopResults rows={filtered} total={total} dbUp={dbUp} />
     </main>
   );
 }

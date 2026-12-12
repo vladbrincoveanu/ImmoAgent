@@ -1,17 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 
-/** Co-op photos on /coop and co-op pins on the map.
- *
- * The local DB holds only a handful of co-op rows and none with coordinates or
- * a photo, so these tests seed their own — otherwise they would pass on an
- * empty result set and prove nothing. Fixtures are keyed by a URL prefix that
- * cannot collide with scraped data and are removed again in afterAll. */
+// Keep these isolated from scraped listings and clean up after the suite.
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
 const FIXTURE_PREFIX = 'https://fixture.invalid/coop-photos-map/';
-// Same-origin and genuinely loadable: pointing the "good" fixture at an
-// unresolvable host would race its own onError handler and swap in the
-// placeholder mid-assertion.
 const IMAGE_URL = '/icon.svg';
 const BROKEN_IMAGE_URL = 'https://unresolvable.invalid/gone.jpg';
 
@@ -55,7 +47,7 @@ test.beforeAll(async () => {
     coopDoc('with-photo', { image_url: IMAGE_URL }),
     coopDoc('no-photo', { image_url: null }),
     coopDoc('broken-photo', { image_url: BROKEN_IMAGE_URL }),
-    coopDoc('high-price', { price_total: 350000 }),
+    coopDoc('high-price', { image_url: IMAGE_URL, price_total: 350000 }),
   ]);
 });
 
@@ -79,26 +71,21 @@ test('/coop renders a photo for a unit that has one', async ({ page }) => {
   expect(box!.height).toBeGreaterThan(50);
 });
 
-test('/coop falls back to a placeholder when the photo fails to load', async ({ page }) => {
-  // Builder images are hotlinked, so 403s and dead URLs are routine — the row
-  // must degrade to the placeholder instead of showing a broken-image glyph.
-  await page.goto('/coop?bezirk=1220');
-  const row = page.locator('[data-testid="coop-item"]', {
-    hasText: 'Fixturegasse broken-photo',
-  });
-  await expect(row).toBeVisible();
-  await expect(row.locator('[data-testid="coop-thumb-fallback"]')).toBeVisible();
-  await expect(row.locator('[data-testid="coop-thumb"]')).toHaveCount(0);
+test('/coop removes missing and broken images and updates the count', async ({ page }) => {
+  await page.route(BROKEN_IMAGE_URL, route => route.fulfill({ status: 404, body: '' }));
+  await page.goto('/coop?q=FixtureBau');
+  await expect(page.getByTestId('coop-item')).toHaveCount(2);
+  await expect(page.getByTestId('coop-count')).toHaveText('2 matches');
+  await expect(page.getByTestId('coop-list')).not.toContainText('broken-photo');
+  await expect(page.getByTestId('coop-list')).not.toContainText('no-photo');
+  await expect(page.getByTestId('coop-thumb')).toHaveCount(2);
 });
 
-test('/coop falls back to a placeholder when a unit has no photo', async ({ page }) => {
-  await page.goto('/coop?bezirk=1220');
-  const row = page.locator('[data-testid="coop-item"]', {
-    hasText: 'Fixturegasse no-photo',
-  });
-  await expect(row).toBeVisible();
-  await expect(row.locator('[data-testid="coop-thumb-fallback"]')).toBeVisible();
-  await expect(row.locator('[data-testid="coop-thumb"]')).toHaveCount(0);
+test('the last failing photo leaves a useful empty state', async ({ page }) => {
+  await page.route(BROKEN_IMAGE_URL, route => route.fulfill({ status: 404, body: '' }));
+  await page.goto('/coop?q=broken-photo');
+  await expect(page.getByTestId('coop-empty')).toBeVisible();
+  await expect(page.getByTestId('coop-count')).toHaveText('0 matches');
 });
 
 test('map returns co-op rentals that the purchase €/m² band used to reject', async ({ request }) => {
@@ -108,7 +95,7 @@ test('map returns co-op rentals that the purchase €/m² band used to reject', 
   const urls = (body.listings as Array<{ url: string; coordinates: unknown }>)
     .map((l) => l.url);
   expect(urls).toContain(FIXTURE_PREFIX + 'with-photo');
-  expect(urls).toContain(FIXTURE_PREFIX + 'no-photo');
+  expect(urls).not.toContain(FIXTURE_PREFIX + 'no-photo');
 });
 
 test('purchase map excludes co-op rentals', async ({ request }) => {

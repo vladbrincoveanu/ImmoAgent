@@ -1,3 +1,4 @@
+import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { Document, WithId } from 'mongodb';
@@ -85,7 +86,7 @@ export async function GET(request: NextRequest) {
       andConditions.push({ bezirk: { $exists: true, $ne: null } });
     }
 
-    const filter: Record<string, unknown> = { $and: andConditions };
+    const filter: Record<string, unknown> = { $and: [...andConditions, PHOTO_QUERY] };
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
@@ -151,7 +152,7 @@ export async function GET(request: NextRequest) {
         scores: scores ?? null,
         profile,
         processed_at: l.processed_at,
-        image_url: l.image_url || l.minio_image_path || null,
+        image_url: listingPhoto(l),
         url_is_valid: l.url_is_valid !== false,
         price_is_estimated,
         estimated_down_pct: l.estimated_down_pct ?? undefined,

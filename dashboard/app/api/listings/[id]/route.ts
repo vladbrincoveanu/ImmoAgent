@@ -1,3 +1,4 @@
+import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { validateObjectId } from '@/lib/validators';
@@ -45,6 +46,7 @@ export async function GET(
       }
     }
     // Override the score field to reflect the active profile
+    result['image_url'] = listingPhoto(listing);
     result['score'] = profileScore;
     result['profile'] = profile;
     // Add resolved coordinates (stored or district centroid fallback)

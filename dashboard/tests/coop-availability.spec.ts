@@ -24,7 +24,7 @@ function doc(suffix: string, extra: Record<string, unknown> = {}) {
     own_funds: 10000,
     bautraeger: 'FixtureBau',
     builder_url: FIXTURE_PREFIX + 'builder/' + suffix,
-    image_url: null,
+    image_url: '/vienna-small.webp',
     special_features: [],
     is_genossenschaft: true,
     buyable: false,

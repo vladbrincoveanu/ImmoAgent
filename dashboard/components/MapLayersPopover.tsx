@@ -15,7 +15,7 @@ interface MapLayersPopoverProps {
 }
 
 const ROWS: Array<{ key: 'listings' | 'stations' | 'schools' | 'heatmap'; name: string; color: string; dotColor: string }> = [
-  { key: 'listings', name: 'Listings', color: '#16243a', dotColor: 'bg-ink' },
+  { key: 'listings', name: 'Listings', color: '#16243a', dotColor: 'bg-[#171716]' },
   { key: 'stations', name: 'U-Bahn stations', color: '#3b6fd4', dotColor: 'bg-[#3b6fd4]' },
   { key: 'schools', name: 'Schools', color: '#2ba56b', dotColor: 'bg-[#2ba56b]' },
   { key: 'heatmap', name: 'District prices', color: '#d73027', dotColor: 'bg-[#d73027]' },
@@ -26,7 +26,7 @@ export function MapLayersPopover({ open, layers, onToggle, counts }: MapLayersPo
   return (
     <div
       data-testid="layers-popover"
-      className="absolute top-[52px] right-5 w-[224px] bg-card border border-line rounded-xl shadow-[0_12px_32px_rgba(22,36,58,0.14)] p-2 z-[1100]"
+      className="absolute top-[calc(100%-5px)] right-5 w-[224px] bg-card border border-neutral-300 rounded-xl shadow-[0_12px_32px_rgba(22,36,58,0.14)] p-2 z-[1100]"
       onClick={(e) => e.stopPropagation()}
     >
       {ROWS.map((row) => {
@@ -38,17 +38,17 @@ export function MapLayersPopover({ open, layers, onToggle, counts }: MapLayersPo
             key={row.key}
             data-testid={`layer-row-${row.key}`}
             onClick={() => onToggle(row.key)}
-            className={`flex items-center text-left w-full gap-2.5 px-2.5 py-3 rounded-lg cursor-pointer text-[13px] hover:bg-bg ${
-              on ? 'bg-bg' : ''
+            className={`flex items-center text-left w-full gap-2.5 px-2.5 py-3 rounded-lg cursor-pointer text-sm hover:bg-neutral-100 ${
+              on ? 'bg-neutral-100' : ''
             }`}
           >
             <span className={`w-2 h-2 rounded-full flex-shrink-0 ${row.dotColor}`} />
             <span className="flex-1">{row.name}</span>
-            <span className="text-[11.5px] text-ink-3">{counts[row.key]}</span>
+            <span className="text-sm text-neutral-600">{counts[row.key]}</span>
             <span
               data-testid={`layer-toggle-${row.key}`}
               className={`w-8 h-[18px] rounded-full relative transition-colors ${
-                on ? 'bg-accent' : 'bg-[#d6dde6]'
+                on ? 'bg-[#171716]' : 'bg-neutral-300'
               }`}
             >
               <span

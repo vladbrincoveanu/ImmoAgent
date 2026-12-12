@@ -1,65 +1,52 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { MapListing } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
-
-const HOUSE_SVG = (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-    <path d="M3 11l9-7 9 7" />
-    <path d="M5 10v10h14V10" />
-  </svg>
-);
+import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 
 interface SlimListingCardProps {
-  listing: MapListing;
+  listing: MapListing & { image_url: string };
   selected: boolean;
   onClick: () => void;
+  onPhotoError: PhotoErrorHandler;
 }
 
-export function SlimListingCard({ listing, selected, onClick }: SlimListingCardProps) {
-  const isLowScore = (listing.score ?? 0) < 28;
-  const pricePerM2 =
-    listing.area_m2 && listing.area_m2 > 0 && listing.price_total != null
-      ? Math.round(listing.price_total / listing.area_m2)
-      : null;
+export function SlimListingCard({ listing, selected, onClick, onPhotoError }: SlimListingCardProps) {
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (selected) button.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
+
+  const { price_total, area_m2, rooms, bezirk, score, is_genossenschaft } = listing;
+  const facts = [
+    area_m2 != null && `${area_m2.toLocaleString('en-GB', { maximumFractionDigits: 1 })} m²`,
+    rooms != null && `${rooms} ${rooms === 1 ? 'room' : 'rooms'}`,
+    !is_genossenschaft && price_total && area_m2 && `€${Math.round(price_total / area_m2).toLocaleString('en-GB')}/m²`,
+  ].filter(Boolean);
+
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      data-testid="slim-listing-card"
-      data-id={listing._id}
-      onClick={onClick}
-      className={`w-full text-left flex gap-3 px-2.5 py-3 rounded-[10px] cursor-pointer border ${
-        selected ? 'bg-accent-soft border-[#c9d7fb]' : 'border-transparent hover:bg-bg'
-      }`}
-    >
-      <span className="w-14 h-14 rounded-lg flex-shrink-0 bg-neutral-100 flex items-center justify-center text-ink-3 overflow-hidden">
-        {listing.image_url ? (
-          <img src={listing.image_url} alt="" className="w-full h-full object-cover" />
-        ) : (
-          HOUSE_SVG
-        )}
+    <button ref={button} type="button" aria-pressed={selected} data-testid="slim-listing-card"
+      data-id={listing._id} onClick={onClick} className="map-result">
+      <span className="map-thumb">
+        <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError} />
       </span>
-      <span className="min-w-0 flex-1">
-        <span data-testid="price" className="block text-[14px] font-bold tracking-tight">
-          {formatPrice(listing.price_total)}{listing.is_genossenschaft && ' / month'}
+      <span className="map-info">
+        <span className="map-line">
+          <strong data-testid="price">
+            {formatPrice(price_total, listing.price_is_estimated)}
+            {is_genossenschaft && <small> / month</small>}
+          </strong>
+          {score != null && <span data-testid="score">Score {score.toFixed(1)}</span>}
         </span>
-        <span data-testid="title" className="block text-[13px] text-ink-2 truncate my-0.5">
-          {listing.title}
-        </span>
-        <span data-testid="sub" className="text-xs text-ink-2">
-          {listing.area_m2 != null && `${listing.area_m2.toFixed(1)} m²`}
-          {!listing.is_genossenschaft && pricePerM2 != null && ` · €${pricePerM2}/m²`}
+        <span data-testid="title" className="map-title">{listing.title}</span>
+        <span data-testid="sub" className="map-specs">{facts.join(' · ')}</span>
+        <span className="map-line map-location">
+          {bezirk && <span>{bezirk} Wien</span>}
+          {selected && <span className="map-mobile-action">View details →</span>}
         </span>
       </span>
-      {listing.score != null && <span
-        data-testid="score"
-        className={`self-start text-[11.5px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
-          isLowScore ? 'bg-mid-soft text-mid-ink' : 'bg-good-soft text-good'
-        }`}
-      >
-        {listing.score?.toFixed(1)}
-      </span>}
     </button>
   );
 }

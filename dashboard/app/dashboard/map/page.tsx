@@ -1,5 +1,7 @@
 'use client';
 
+import { usePhotographedListings } from '@/components/ListingPhoto';
+
 import React, { useState, useCallback, useEffect, useMemo, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
@@ -17,6 +19,7 @@ import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { useFilters } from '@/lib/useFilters';
+import './map.css';
 
 const MapViewDynamic = dynamic(
   () => import('@/components/MapView').then((m) => m.MapView),
@@ -40,7 +43,8 @@ function MapPage() {
     update,
   } = useFilters();
 
-  const [listings, setListings] = useState<MapListing[]>([]);
+  const [rows, setListings] = useState<MapListing[]>([]);
+  const { listings, onPhotoError } = usePhotographedListings(rows);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
@@ -247,63 +251,59 @@ function MapPage() {
   }, []);
 
   return (
-    <main id="top" tabIndex={-1} className="flex flex-col h-[calc(100dvh-var(--nav))] bg-bg">
-      {mobile ? (
-        <header className="h-14 border-b bg-white flex items-center justify-between px-4 shrink-0">
-          <h1 className="sr-only">Property Map</h1>
-          <a href={`/dashboard${searchParams.size ? '?' + searchParams.toString() : ''}`}
-            className="flex items-center text-sm font-medium">← List</a>
-          <button type="button" aria-label="Open filters" onClick={() => setFilterDrawerOpen(true)}
-            className="rounded-full px-4 bg-neutral-900 text-white text-sm font-medium">
-            Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
-          </button>
-        </header>
-      ) : (
-        <MapTopBar
-          activeFilterCount={activeFilterCount}
-          filtersOpen={filtersOpen}
-          onFiltersClick={() => {
-            setFiltersOpen((o) => !o);
-            setLayersOpen(false);
-          }}
-          layersOpen={layersOpen}
-          onLayersClick={() => {
-            setLayersOpen((o) => !o);
-            setFiltersOpen(false);
-          }}
-          genossenschaftOnly={genossenschaft}
-          onGenossenschaftClick={() => update({ genossenschaft: !genossenschaft })}
-          profileSlot={
-            <ProfileSelector
-              value={profile}
-              onChange={(v) => {
-                if (isValidProfile(v)) update({ profile: v });
-              }}
-            />
-          }
-          layersPopover={
-            <MapLayersPopover
-              open={layersOpen}
-              layers={layers}
-              onToggle={(k) => setLayers((s) => ({ ...s, [k]: !s[k] }))}
-              counts={layerCounts}
-            />
-          }
-          filterPopover={
-            <MapFilterPopover
-              open={filtersOpen}
-              onClose={() => setFiltersOpen(false)}
-              initial={mapFilterState}
-              onApply={applyMapFilters}
-            />
-          }
-        />
-      )}
+    <main id="top" tabIndex={-1} className="map-page">
+      <MapTopBar
+        listHref={mobile ? `/dashboard${searchParams.size ? '?' + searchParams.toString() : ''}` : undefined}
+        activeFilterCount={activeFilterCount}
+        filtersOpen={filtersOpen}
+        onFiltersClick={() => {
+          if (mobile) setFilterDrawerOpen(true);
+          else setFiltersOpen((o) => !o);
+          setLayersOpen(false);
+        }}
+        layersOpen={layersOpen}
+        onLayersClick={() => {
+          setLayersOpen((o) => !o);
+          setFiltersOpen(false);
+        }}
+        genossenschaftOnly={genossenschaft}
+        onGenossenschaftClick={() => {
+          handleCloseDetail();
+          setLayersOpen(false);
+          setFiltersOpen(false);
+          update({ genossenschaft: !genossenschaft });
+        }}
+        profileSlot={
+          <ProfileSelector
+            value={profile}
+            onChange={(v) => {
+              if (isValidProfile(v)) update({ profile: v });
+            }}
+          />
+        }
+        layersPopover={
+          <MapLayersPopover
+            open={layersOpen}
+            layers={layers}
+            onToggle={(k) => setLayers((s) => ({ ...s, [k]: !s[k] }))}
+            counts={layerCounts}
+          />
+        }
+        filterPopover={
+          <MapFilterPopover
+            open={filtersOpen}
+            onClose={() => setFiltersOpen(false)}
+            initial={mapFilterState}
+            onApply={applyMapFilters}
+          />
+        }
+      />
 
       <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
         {!mobile && (
           <ListingRail
             listings={viewportListings}
+            onPhotoError={onPhotoError}
             selectedId={selectedListingId}
             onSelect={setSelectedListingId}
             sortMode={sortBy}
@@ -333,18 +333,16 @@ function MapPage() {
             />
           )}
           {selectedListing && !loading && !mobile && (
-            <SelectedCard listing={selectedListing} onClose={handleCloseDetail} onViewDetails={handleViewDetails} />
+            <SelectedCard onPhotoError={onPhotoError} listing={selectedListing} onClose={handleCloseDetail} onViewDetails={handleViewDetails} />
           )}
         </div>
 
-        {mobile && !failed && (!loading || listings.length > 0) && (
-          <div data-testid="mobile-map-fallback" className="h-[40dvh] border-t bg-white overflow-y-auto shrink-0">
+        {mobile && !failed && filteredListings.length > 0 && (
+          <div data-testid="mobile-map-fallback" className="shrink-0 min-h-0">
             <CompactListingStrip
               listings={filteredListings}
-              hoveredId={null}
+              onPhotoError={onPhotoError}
               highlightedId={selectedListingId}
-              onHover={() => {}}
-              onHoverEnd={() => {}}
               onClick={(l) => l._id === selectedListingId ? handleViewDetails(l._id) : setSelectedListingId(l._id)}
             />
           </div>

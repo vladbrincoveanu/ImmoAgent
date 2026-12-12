@@ -1,3 +1,4 @@
+import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { MapListing } from '@/lib/types';
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
     const filter: Record<string, unknown> = genossenschaft
       ? {
           $and: [
+            PHOTO_QUERY,
             coopBaseQuery(),
             { listing_status: { $ne: 'taken' } },
             { price_total: { $gt: 0 } },
@@ -65,6 +67,7 @@ export async function GET(request: NextRequest) {
         }
       : {
           $and: [
+            PHOTO_QUERY,
             { url_is_valid: { $ne: false } },
             { listing_status: { $ne: "taken" } },
             { is_genossenschaft: { $ne: true } },
@@ -164,7 +167,7 @@ export async function GET(request: NextRequest) {
         score: (scores?.[profile] ?? l.score ?? null) as number | null,
         scores: scores ?? null,
         profile,
-        image_url: l.image_url || null,
+        image_url: listingPhoto(l),
         coordinates: coordinates ?? null,
         coordinate_source,
         landmark_hint: l.landmark_hint || null,

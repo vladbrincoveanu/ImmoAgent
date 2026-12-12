@@ -13,6 +13,7 @@ const FIXTURE_PREFIX = 'https://fixture.invalid/coop-private/';
 function doc(suffix: string, extra: Record<string, unknown>) {
   return {
     url: FIXTURE_PREFIX + suffix,
+    image_url: '/vienna-small.webp',
     title: `Fixture Weitergabe ${suffix}`,
     address: `Weitergabegasse ${suffix}, 1100 Wien`,
     bezirk: '1100',
@@ -41,6 +42,7 @@ test.beforeAll(async () => {
       description: 'Genossenschaftswohnung, Nachmieter gesucht, Ablöse VB.',
       first_seen_at: '2026-07-30T09:00:00Z',
     }),
+    doc('missing-image', { coop_kind: 'private_transfer', image_url: '  ' }),
     doc('transfer-b', {
       coop_kind: 'private_transfer',
       is_genossenschaft: true,
@@ -78,6 +80,7 @@ test('/coop/private lists only private transfers', async ({ page }) => {
   expect(joined).toContain('transfer-b');
   // The two that must never appear.
   expect(joined).not.toContain('builder-direct');
+  expect(joined).not.toContain('missing-image');
   expect(joined).not.toContain('kitchen-abloese');
 });
 

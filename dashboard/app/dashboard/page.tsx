@@ -1,5 +1,7 @@
 'use client';
 
+import { usePhotographedListings } from '@/components/ListingPhoto';
+
 import React, { useState, useCallback, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ListingCard } from '@/components/ListingCard';
@@ -31,7 +33,8 @@ function DashboardContent() {
     update,
   } = useFilters();
 
-  const [listings, setListings] = useState<ListingBase[]>([]);
+  const [rows, setListings] = useState<ListingBase[]>([]);
+  const { listings, onPhotoError } = usePhotographedListings(rows);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -198,7 +201,7 @@ function DashboardContent() {
           />
         </div>
 
-        <SmartInsightsPanel />
+        <SmartInsightsPanel listings={filteredListings} />
 
         {loading ? (
           <p className="text-gray-500">Loading...</p>
@@ -218,7 +221,7 @@ function DashboardContent() {
           listings.length === 0 ? (
             <div className="rounded-lg border border-border bg-white p-6" data-testid="dashboard-empty">
               <h2 className="text-base font-semibold text-heading">No active purchase listings</h2>
-              <p className="mt-1 text-sm text-muted">No active purchase listings match these filters right now.</p>
+              <p className="mt-1 text-sm text-muted">No properties with photos match these filters right now.</p>
               <a
                 href="/coop"
                 className="mt-4 inline-flex rounded-md border border-border px-3 py-1.5 text-sm font-medium text-heading hover:bg-gray-50"
@@ -232,7 +235,7 @@ function DashboardContent() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredListings.map((l) => (
-              <ListingCard key={l._id} listing={l} onClick={setSelectedId} destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined} destName={destName || undefined} />
+              <ListingCard onPhotoError={onPhotoError} key={l._id} listing={l} onClick={setSelectedId} destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined} destName={destName || undefined} />
             ))}
           </div>
         )}

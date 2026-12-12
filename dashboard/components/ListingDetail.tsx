@@ -1,5 +1,7 @@
 'use client';
 
+import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
+
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ListingDetail as ListingDetailType } from '@/lib/types';
@@ -47,7 +49,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
   const [urlValid, setUrlValid] = useState<boolean | null>(null);
   const [imageError, setImageError] = useState(false);
   const [zoneStats, setZoneStats] = useState<ZoneStats | null>(null);
-  const [comparables, setComparables] = useState<Array<{
+  const [similar, setComparables] = useState<Array<{
     _id: string;
     title: string | null;
     url: string;
@@ -60,7 +62,8 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
     source_enum: string | null;
     price_per_m2: number;
     better_deal: boolean;
-  }> | null>(null);
+  }>>([]);
+  const { listings: comparables, onPhotoError } = usePhotographedListings(similar);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -74,7 +77,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
     setImageError(false);
     setUrlValid(null);
     setZoneStats(null);
-    setComparables(null);
+    setComparables([]);
     fetch(`/api/listings/${id}`)
       .then((r) => r.json())
       .then((data) => {
@@ -129,18 +132,14 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
             </div>
 
             <div className="p-6 space-y-4">
-              {listing.image_url && !imageError ? (
+              {listing.image_url && !imageError && (
                 <div className="relative w-full h-48 rounded-lg overflow-hidden bg-gray-100">
                   <img
-                    src={listing.image_url}
+                    src={listing.image_url} referrerPolicy="no-referrer"
                     alt={listing.title || 'Property image'}
                     className="w-full h-full object-cover"
                     onError={() => setImageError(true)}
                   />
-                </div>
-              ) : (
-                <div className="w-full h-48 rounded-lg bg-gray-100 flex items-center justify-center">
-                  <span className="text-gray-400 text-sm">No image available</span>
                 </div>
               )}
 
@@ -361,13 +360,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
                         className="flex gap-2 p-2 bg-gray-50 hover:bg-gray-100 rounded-lg border border-gray-200 transition-colors"
                       >
                         <div className="w-14 h-14 rounded overflow-hidden bg-gray-200 shrink-0 flex items-center justify-center">
-                          {c.image_url ? (
-                            <img src={c.image_url} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0h4" />
-                            </svg>
-                          )}
+                          <ListingPhoto src={c.image_url} onPhotoError={onPhotoError} className="w-full h-full object-cover" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-baseline justify-between gap-1">

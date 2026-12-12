@@ -14,6 +14,7 @@ const FIXTURE_PREFIX = `https://fixture.invalid/landing-active/${FIXTURE_ID}/`;
 function coopRow(suffix: string) {
   return {
     url: FIXTURE_PREFIX + suffix,
+    image_url: '/vienna-small.webp',
     title: `Landing fixture ${suffix}`,
     is_genossenschaft: true,
     buyable: false,
@@ -27,6 +28,7 @@ function coopRow(suffix: string) {
 function purchaseRow(suffix: string) {
   return {
     url: FIXTURE_PREFIX + suffix,
+    image_url: '/vienna-small.webp',
     title: `Landing fixture ${suffix}`,
     source_enum: 'LANDING_FIXTURE',
     bezirk: '1220',
@@ -56,6 +58,7 @@ test.beforeAll(async () => {
     await listings.insertMany([
       coopRow('coop'),
       purchaseRow('purchase'),
+      { ...purchaseRow('no-photo'), price_total: 299000, image_url: '  ' },
       { ...purchaseRow('over-budget'), price_total: 450000 },
       coopRow('coop-taken'),
       takenRow('taken-explicit'),
@@ -94,12 +97,14 @@ test('landing page shows non-zero active listings for producer-shaped rows', asy
   expect(expectedActive).toBeGreaterThan(0);
 });
 
-test('purchase budget applies before the list and map result limits', async ({ request }) => {
+test('photo and budget filters apply before the list and map result limits', async ({ request }) => {
   for (const endpoint of ['top', 'map']) {
     const response = await request.get(`/api/listings/${endpoint}?district=1220&max_price=300000&sort=price_desc&limit=1`);
     expect(response.ok()).toBe(true);
     const { listings } = await response.json();
     expect(listings).toHaveLength(1);
     expect(listings[0].price_total).toBe(300000);
+    const cheaper = await request.get(`/api/listings/${endpoint}?district=1220&max_price=300000&sort=price_asc&limit=1`);
+    expect((await cheaper.json()).listings[0].url).toBe(FIXTURE_PREFIX + 'purchase');
   }
 });

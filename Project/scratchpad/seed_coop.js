@@ -86,6 +86,6 @@ db.listings.insertMany([
     is_genossenschaft: true, buyable: false, source_enum: 'willhaben', coop_source: 'willhaben',
     url_is_valid: true, processed_at: now,
   },
-]);
+].map(row => ({ ...row, image_url: '/vienna-small.webp' })));
 print('coop listings: ' + db.listings.countDocuments({ is_genossenschaft: true }));
 print('total listings: ' + db.listings.countDocuments({}));

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 import { ListingBase } from '@/lib/types';
 import { SOURCE_LABELS, formatPrice } from '@/lib/utils';
 import { EquityBadge } from './EquityBadge';
@@ -12,7 +12,8 @@ import { TimeOnMarketBadge, PriceDropBadge } from './MarketBadges';
 import { AddressBlock } from './AddressBlock';
 
 interface ListingCardProps {
-  listing: ListingBase;
+  listing: ListingBase & { image_url: string };
+  onPhotoError: PhotoErrorHandler;
   onClick: (id: string) => void;
   destLat?: number;
   destLon?: number;
@@ -27,11 +28,7 @@ function formatEur(value: number | null | undefined, suffix = ''): string {
   return `EUR ${value}${suffix}`;
 }
 
-export function ListingCard({ listing, onClick, destLat, destLon, destName }: ListingCardProps) {
-  const [imageError, setImageError] = useState(false);
-
-  const hasImage = listing.image_url && !imageError;
-
+export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, destName }: ListingCardProps) {
   return (
     <div
       role="button"
@@ -46,15 +43,10 @@ export function ListingCard({ listing, onClick, destLat, destLon, destName }: Li
       onClick={() => onClick(listing._id)}
       className="group listing-card bg-white rounded-xl border border-[#dededb] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200"
     >
-      {hasImage && (
-        <div className="aspect-[16/10] overflow-hidden">
-          <img
-            src={listing.image_url!} alt="" loading="lazy"
-            className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]"
-            onError={() => setImageError(true)}
-          />
-        </div>
-      )}
+      <div className="aspect-[16/10] overflow-hidden bg-neutral-100">
+        <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError}
+          className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
+      </div>
       <div className="p-5">
         <div className="flex items-center justify-between gap-2 text-sm text-neutral-600">
           <span>{SOURCE_LABELS[listing.source_enum] ?? listing.source_enum}</span>

@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 
-test('ListingRail renders at 340px width with count + sort header', async ({ page }) => {
+test('ListingRail sizes to the viewport with count + sort header', async ({ page }) => {
   await page.goto('/dashboard/map');
   const rail = page.locator('[data-testid="listing-rail"]');
   await expect(rail).toBeVisible();
   const box = await rail.boundingBox();
   expect(box).not.toBeNull();
-  expect(box?.width).toBe(340);
+  expect(box!.width).toBeCloseTo(page.viewportSize()!.width * 0.32, 0);
   await expect(rail.locator('[data-testid="rail-count"]')).toContainText(/\d+ in view/);
   await expect(rail.locator('[data-testid="rail-sort"]')).toBeVisible();
 });
@@ -16,7 +16,7 @@ test('Shared header shows ImmoScouter once above map controls', async ({ page })
   const top = page.locator('[data-testid="map-top-bar"]');
   await expect(top).toBeVisible();
   const box = await top.boundingBox();
-  expect(box?.height).toBe(56);
+  expect(box?.height).toBe(69);
   await expect(page.getByRole('link', { name: 'ImmoScouter' })).toBeVisible();
   await expect(top.getByRole('heading', { name: 'Property Map' })).toBeVisible();
   await expect(top.locator('[data-testid="filters-btn"]')).toBeVisible();
@@ -50,7 +50,7 @@ test('MapLayersPopover toggles U-Bahn + Schools; default state has only Listings
   await expect(pop).toBeHidden();
 });
 
-test('T7: price pins use single navy color by default, blue when selected, no tier-style variations', async ({ page }) => {
+test('T7: price pins use charcoal by default, red when selected, no tier-style variations', async ({ page }) => {
   await page.goto('/dashboard/map');
   await page.waitForSelector('.leaflet-marker-icon', { timeout: 10000 });
   await page.waitForTimeout(500);
@@ -61,13 +61,12 @@ test('T7: price pins use single navy color by default, blue when selected, no ti
     return icons.map((el) => window.getComputedStyle(el).backgroundColor);
   });
 
-  // Every pin should be navy (#16243a → rgb(22, 36, 58)) by default
-  const NAVY = 'rgb(22, 36, 58)';
+  const CHARCOAL = 'rgb(23, 23, 22)';
   for (const c of defaultColors) {
-    expect(c, `default pin color mismatch: ${c}`).toBe(NAVY);
+    expect(c, `default pin color mismatch: ${c}`).toBe(CHARCOAL);
   }
 
-  // Click first marker → that pin should turn blue
+  // Click first marker → that pin should turn red
   const first = page.locator('.leaflet-marker-icon').first();
   await first.click();
   await page.waitForTimeout(400);
@@ -75,7 +74,7 @@ test('T7: price pins use single navy color by default, blue when selected, no ti
   const selectedColor = await first.locator('div').first().evaluate(
     (el) => window.getComputedStyle(el as HTMLElement).backgroundColor
   );
-  const SELECTED = 'rgb(36, 86, 230)';
+  const SELECTED = 'rgb(217, 43, 33)';
   expect(selectedColor, `selected pin color mismatch: ${selectedColor}`).toBe(SELECTED);
 });
 
@@ -91,7 +90,8 @@ test('T8: SelectedCard opens at bottom-left 320px wide with fact chips and View 
   const map = await page.locator('#map').boundingBox();
   expect(box!.x - map!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x - map!.x).toBeLessThan(50);
-  expect(box?.y).toBeGreaterThan(400);
+  expect(box!.y + box!.height).toBeCloseTo(map!.y + map!.height - 20, 0);
+  await expect(card.locator('img')).toBeVisible();
   await expect(card.locator('[data-testid="fact-m2"]')).toBeVisible();
   await expect(card.locator('[data-testid="fact-eur-m2"]')).toBeVisible();
   await expect(card.locator('[data-testid="fact-score"]')).toBeVisible();

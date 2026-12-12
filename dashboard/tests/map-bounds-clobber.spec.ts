@@ -36,7 +36,7 @@ const FIXTURE_LISTINGS = [
   area_m2: 70 + i,
   rooms: 3,
   score: 35 - i,
-  image_url: null,
+  image_url: '/vienna-small.webp',
   coordinates: { lat: c.lat, lon: c.lon },
   coordinate_source: 'district',
   landmark_hint: null,

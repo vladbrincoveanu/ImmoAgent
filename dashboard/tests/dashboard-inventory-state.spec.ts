@@ -1,25 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
-
-async function mockInsights(page: Page) {
-  await page.route('**/api/insights**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        total: 0,
-        visible: 0,
-        unfinanceable_count: 0,
-        avg_price: null,
-        avg_price_per_m2: null,
-        avg_score: null,
-        district_count: 0,
-        below_avg_count: 0,
-        good_transit_count: 0,
-        best_deal_pct: 0,
-      }),
-    });
-  });
-}
+import { test, expect } from '@playwright/test';
 
 test('empty purchase inventory explains the state and links to co-op inventory', async ({ page }) => {
   await page.route('**/api/listings/top**', async (route) => {
@@ -29,7 +8,6 @@ test('empty purchase inventory explains the state and links to co-op inventory',
       body: JSON.stringify({ listings: [], total: 0 }),
     });
   });
-  await mockInsights(page);
 
   await page.goto('/dashboard');
 
@@ -47,7 +25,6 @@ test('listing API failure shows retry state instead of empty inventory state', a
       body: JSON.stringify({ error: 'Database unavailable' }),
     });
   });
-  await mockInsights(page);
 
   await page.goto('/dashboard');
 

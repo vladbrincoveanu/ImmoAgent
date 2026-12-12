@@ -6,15 +6,19 @@ import { Suspense, useRef, useState } from 'react';
 import { filtersFromParams, paramsFromFilters } from '@/lib/filters';
 
 const pages = [
-  { href: '/dashboard', label: 'Listings' },
-  { href: '/dashboard/map', label: 'Map' },
-  { href: '/coop', label: 'Co-op' },
+  { href: '/dashboard', label: 'Listings', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
+  { href: '/dashboard/map', label: 'Map', icon: 'M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15' },
+  { href: '/coop', label: 'Co-op', icon: 'M3 21V5l10-2v18M13 9l8 2v10M2 21h20M7 8h2M7 12h2M7 16h2M17 14h1M17 17h1' },
 ];
 
 function PageLinks({ pathname, close, query = '' }: { pathname: string; close: () => void; query?: string }) {
-  return pages.map(({ href, label }) => (
+  return pages.map(({ href, label, icon }) => (
     <Link key={href} href={query && href.startsWith('/dashboard') ? `${href}?${query}` : href} onClick={close}
       aria-current={pathname === href || (href === '/coop' && pathname.startsWith('/coop/')) ? 'page' : undefined}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+        <path d={icon} />
+      </svg>
       {label}
     </Link>
   ));

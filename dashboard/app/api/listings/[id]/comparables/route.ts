@@ -1,3 +1,4 @@
+import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -32,6 +33,7 @@ export async function GET(
   const priceHigh = price_total * 1.4;
 
   const candidates = await db.collection('listings').find({
+    ...PHOTO_QUERY,
     _id: { $ne: oid },
     url_is_valid: { $ne: false },
     listing_status: { $ne: 'taken' },
@@ -41,7 +43,7 @@ export async function GET(
   }, {
     projection: {
       _id: 1, title: 1, url: 1, price_total: 1, area_m2: 1, rooms: 1,
-      bezirk: 1, score: 1, image_url: 1, source_enum: 1,
+      bezirk: 1, score: 1, image_url: 1, minio_image_path: 1, source_enum: 1,
     },
   }).limit(40).toArray();
 
@@ -65,7 +67,7 @@ export async function GET(
     rooms: c.rooms,
     bezirk: c.bezirk,
     score: c.score,
-    image_url: c.image_url,
+    image_url: listingPhoto(c),
     source_enum: c.source_enum,
     price_per_m2: Math.round(cPpm2),
     better_deal: cPpm2 < thisPpm2 && ((c.score as number | null) ?? 0) >= (score ?? 0),

@@ -288,7 +288,7 @@ test('the alerts page logs no console errors', async ({ page }) => {
 
 test('the private rubric is reachable from /coop', async ({ page }) => {
   await page.goto('/coop');
-  const link = page.getByTestId('coop-private-link');
+  const link = page.getByTestId('coop-tab-private');
   await expect(link).toBeVisible();
   await link.click();
   await expect(page.getByTestId('coop-private-page')).toBeVisible();

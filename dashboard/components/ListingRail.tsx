@@ -1,11 +1,13 @@
 'use client';
 
+import type { PhotoErrorHandler } from './ListingPhoto';
 import { MapListing } from '@/lib/types';
 import { SlimListingCard } from './SlimListingCard';
 import { SortOption } from '@/lib/filters';
 
 interface ListingRailProps {
-  listings: MapListing[];
+  listings: (MapListing & { image_url: string })[];
+  onPhotoError: PhotoErrorHandler;
   selectedId: string | null;
   onSelect: (id: string) => void;
   sortMode: SortOption;
@@ -21,19 +23,19 @@ const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
   { value: 'area_desc', label: 'Area · largest first' },
 ];
 
-export function ListingRail({ listings, selectedId, onSelect, sortMode, onSortChange, noCoordCount = 0 }: ListingRailProps) {
+export function ListingRail({ listings, onPhotoError, selectedId, onSelect, sortMode, onSortChange, noCoordCount = 0 }: ListingRailProps) {
   return (
     <aside
       data-testid="listing-rail"
-      className="w-[340px] flex-shrink-0 bg-card border-r border-line flex flex-col"
+      className="map-rail"
     >
-      <div className="px-[18px] py-3.5 flex items-baseline justify-between gap-2">
-        <span className="flex items-baseline gap-2">
-          <span data-testid="rail-count" className="text-[13px] font-semibold">
+      <div className="map-rail-header">
+        <span className="flex flex-col">
+          <span data-testid="rail-count" className="text-lg font-medium">
             {listings.length} in view
           </span>
           {noCoordCount > 0 && (
-            <span data-testid="rail-no-coord" className="text-[11px] text-ink-3">
+            <span data-testid="rail-no-coord" className="text-sm text-neutral-600">
               {noCoordCount} without map location
             </span>
           )}
@@ -43,7 +45,7 @@ export function ListingRail({ listings, selectedId, onSelect, sortMode, onSortCh
           data-testid="rail-sort"
           value={sortMode}
           onChange={(e) => onSortChange(e.target.value as SortOption)}
-          className="text-[12px] text-ink-2 bg-transparent border-0 cursor-pointer"
+          className="text-sm text-neutral-700 bg-transparent border-0 cursor-pointer"
         >
           {SORT_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
@@ -52,11 +54,12 @@ export function ListingRail({ listings, selectedId, onSelect, sortMode, onSortCh
           ))}
         </select>
       </div>
-      <div className="flex-1 overflow-y-auto px-2.5 pb-4">
+      <div className="map-scroll">
         {listings.map((l) => (
           <SlimListingCard
             key={l._id}
             listing={l}
+            onPhotoError={onPhotoError}
             selected={l._id === selectedId}
             onClick={() => onSelect(l._id)}
           />

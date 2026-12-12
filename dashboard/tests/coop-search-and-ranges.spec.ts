@@ -163,6 +163,7 @@ test.describe('/coop rooms range matches the displayed rounded value', () => {
     await client.connect();
     await client.db().collection('listings').insertOne({
       url: URL_MARKER,
+      image_url: '/vienna-small.webp',
       title: 'Rundungsgasse 1, 1100 Wien – 2,5 Zimmer',
       address: 'Rundungsgasse 1, 1100 Wien',
       bezirk: '1100',
