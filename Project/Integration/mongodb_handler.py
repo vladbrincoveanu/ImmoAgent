@@ -1,26 +1,44 @@
-import pymongo
-from pymongo import MongoClient
-from pymongo.errors import ConnectionFailure, OperationFailure
-from typing import Dict, Any, Optional, List, Tuple
-from datetime import datetime, timedelta, timezone
-import os
 import json
+import logging
+import math
+import os
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from typing import Dict, Any, Iterator, Optional, List, Tuple
+
+import pymongo
+from bson.errors import BSONError
+from pymongo import MongoClient
+from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
+
 from Application.helpers.utils import load_config
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
+from Application.scraping.purchase_quality import (
+    AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, auction_ad, observation_seconds, timestamp_seconds,
+)
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Domain.constants import RENTAL_KEYWORDS, PRICE_ON_REQUEST_KEYWORDS
-import logging
+
 logger = logging.getLogger(__name__)
 
 # Per-profile precalculation support
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
 LISTING_DELIVERY_CHANNELS = {"vienna", "coop", "private_coop"}
 NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
+
+
+def partial_retry_limit() -> int:
+    """Keep the per-source budget small even when draining a backlog."""
+    try:
+        limit = int(os.getenv('PARTIAL_RETRIES_PER_SOURCE') or '3')
+    except ValueError:
+        logger.warning("Invalid PARTIAL_RETRIES_PER_SOURCE, using 3")
+        return 3
+    return max(1, min(20, limit))
 
 
 def _validate_listing_delivery_channel(channel: str) -> str:
@@ -80,14 +98,24 @@ def _claimed_listing_delivery_query(
     return {"$and": conditions}
 
 
-def is_valid_listing_data(listing: Dict) -> Tuple[bool, str]:
+def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = False) -> Tuple[bool, str]:
     """
     Validate listing data against GLOBAL_VALIDATION thresholds.
-    Returns (is_valid, reason). Lenient: missing price/area passes.
+    Current purchase observations require a usable price and floor area.
+    Other callers may validate partial records or rentals.
     """
     config = GLOBAL_VALIDATION  # noqa: F811 - imported from buyer_profiles at module level
     price = listing.get('price_total')
     area = listing.get('area_m2')
+    if require_purchase_fields:
+        if listing.get('processed_at') is not None and observation_seconds(listing['processed_at']) is None:
+            return False, "invalid processed_at"
+        if price is None or area is None:
+            return False, "missing price or area"
+        for value in (price, area):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value <= 0):
+                return False, "invalid price or area"
 
     # Co-op RENTALS carry a MONTHLY RENT in price_total, not a purchase price, so the
     # GLOBAL_VALIDATION €/m² band (1000–20000, tuned for buying) must not apply — a
@@ -125,25 +153,25 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
     matched doc was 'taken'. Returns a dict of fields to $set — does not
     write to Mongo itself (caller does the update_one).
     """
-    from datetime import datetime
-    now = datetime.utcnow()
+    recorded_at = datetime.now(timezone.utc)
     update: Dict[str, Any] = {}
 
     old_price = existing.get('price_total')
     new_price = incoming.get('price_total')
     if new_price is not None and old_price is not None and new_price != old_price:
         price_history = list(existing.get('price_history', []))
-        price_history.append({'price_total': old_price, 'recorded_at': now})
+        price_history.append({'price_total': old_price, 'recorded_at': recorded_at})
         update['price_history'] = price_history
         update['price_total'] = new_price
 
     if existing.get('listing_status') == 'taken':
         taken_at = existing.get('taken_at')
-        days_off_market = (now - taken_at).days if taken_at else 0
+        withdrawn = timestamp_seconds(taken_at)
+        days_off_market = max(0, int((recorded_at.timestamp() - withdrawn) // 86400)) if withdrawn else 0
         relist_events = list(existing.get('relist_events', []))
         relist_events.append({
             'delisted_at': taken_at,
-            'republished_at': now,
+            'republished_at': recorded_at,
             'days_off_market': days_off_market,
             'price_at_relist': new_price if new_price is not None else old_price,
         })
@@ -273,18 +301,25 @@ class MongoDBHandler:
 
     def insert_listing(self, listing: Dict) -> bool:
         listing_data = dict(listing)
+        listing_data.pop('validated_url', None)
+        if not listing_data.get('is_genossenschaft') and auction_ad(listing_data.get('url'), listing_data.get('title')):
+            return False
         price_val = listing_data.get('price_total')
         if not isinstance(price_val, (int, float)) or price_val <= 0:
             logging.info(f"🚫 Skipping save: invalid or missing price_total ({price_val}) for URL {listing_data.get('url')}")
             return False
 
-        valid, reason = is_valid_listing_data(listing_data)
+        # Scrapers may try an early insert before the integrated save records failures.
+        valid, reason = is_valid_listing_data(
+            listing_data, require_purchase_fields=not listing_data.get('is_genossenschaft'))
         if not valid:
             logging.info(f"🚫 Skipping save: validation failed — {reason}")
             source = listing_data.get('source_enum', listing_data.get('source', 'unknown'))
             self.increment_validation_failure(source)
             return False
 
+        if not listing_data.get('is_genossenschaft') and listing_data.get('processed_at') is not None:
+            listing_data['processed_at'] = timestamp_seconds(listing_data['processed_at'])
         fingerprint = compute_content_fingerprint(listing_data)
         listing_data['content_fingerprint'] = fingerprint
 
@@ -357,6 +392,7 @@ class MongoDBHandler:
         sent_to_telegram and re-spams. Returns one of:
         "inserted" | "updated" | "duplicate" | "invalid" | "error"."""
         listing_data = dict(listing)
+        listing_data.pop('validated_url', None)
         if self.collection is None:
             return "error"
         valid, reason = is_valid_listing_data(listing_data)
@@ -583,6 +619,88 @@ class MongoDBHandler:
         except Exception as e:
             logging.error(f"Error updating coordinates: {e}")
             return False
+
+    def save_partial_purchase(self, listing: Dict, reason: str) -> None:
+        """Stage a partial record by URL for a detail retry outside the searchable inventory."""
+        url = listing.get('url')
+        if not isinstance(url, str) or not url or self.db is None:
+            return
+        source = listing.get('source_enum') or listing.get('source')
+        try:
+            partials = self.db['partial_purchases']
+            if not getattr(self, '_partial_indexes_ready', False):
+                # Only a confirmed, persisted observation can start record expiry.
+                partials.create_index('resolved_at', expireAfterSeconds=7 * 86400)
+                partials.create_index([('source_enum', 1), ('next_retry_at', 1)])
+                self._partial_indexes_ready = True
+            fields = ('url', 'title', 'bezirk', 'rooms', 'price_total', 'area_m2')
+            partial = {key: listing.get(key) for key in fields}
+            now = datetime.now(timezone.utc)
+            partial.update(source_enum=getattr(source, 'value', source), reason=reason,
+                           observed_at=now, next_retry_at=now + timedelta(days=1))
+            partials.replace_one({'_id': url_hash(url)}, partial, upsert=True)
+        except (PyMongoError, BSONError, OverflowError) as exc:
+            logger.warning("Could not stage partial purchase for %s (%s)", source, type(exc).__name__)
+
+    def claim_partial_purchases(self, source: str, seen_urls: List[str]) -> Iterator[str]:
+        """Reserve due URLs for one day. Timeouts and crashes leave each URL eligible again."""
+        now = datetime.now(timezone.utc)
+        next_retry = now + timedelta(days=1)
+        partials = self.db['partial_purchases']
+        seen = set(seen_urls)
+        for _ in range(partial_retry_limit()):
+            row = partials.find_one_and_update(
+                {'source_enum': source, 'next_retry_at': {'$lte': now}},
+                {'$set': {'next_retry_at': next_retry}}, sort=[('next_retry_at', 1)],
+                projection={'url': 1, 'observed_at': 1})
+            if not row:
+                return
+            # A subsequent run confirms persistence after either a normal scrape or a retry.
+            # Do not resolve a newer partial that replaced this one during the check.
+            if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
+                partials.update_one(
+                    {'_id': row['_id'], 'observed_at': row['observed_at'], 'next_retry_at': next_retry},
+                    {'$set': {'resolved_at': now}, '$unset': {'next_retry_at': ''}})
+            elif row['url'] not in seen:
+                yield row['url']
+
+    def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
+        """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""
+        until = time.time() + CLOCK_SKEW_SECONDS
+        # Keep processed_at indexable. MongoDB compares BSON dates separately
+        # from numeric epochs, which may have different units in older documents.
+        windows = [{'processed_at': {'$gte': since * scale, '$lte': until * scale}}
+                   for scale in EPOCH_SCALES]
+        windows.append({'processed_at': {'$gte': datetime.fromtimestamp(since, timezone.utc),
+                                         '$lte': datetime.fromtimestamp(until, timezone.utc)}})
+        query = {
+            "$or": windows,
+            "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
+            "is_genossenschaft": {"$ne": True}, "coop_kind": {"$ne": "private_transfer"},
+            "price_total": {"$type": "number"}, "area_m2": {"$type": "number"},
+            "$nor": [{"url": AUCTION_URL}, {"title": AUCTION_TITLE}],
+        }
+        if urls is not None:
+            query["url"] = {"$in": urls}
+        # Stop on the first valid price without duplicating GLOBAL_VALIDATION in MongoDB.
+        fields = {"_id": 0, "url": 1, "price_total": 1, "area_m2": 1}
+        with self.collection.find(query, fields).batch_size(10) as rows:
+            return any(row.get('url') and is_valid_listing_data(row, require_purchase_fields=True)[0]
+                       for row in rows)
+
+    def recently_scraped(self, url: str) -> bool:
+        """Only complete purchases start the daily cooldown. Older rows may use ms or UTC dates."""
+        row = self.collection.find_one({
+            "url": url,
+            "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
+        }, {"_id": 0, "processed_at": 1, "price_total": 1, "area_m2": 1, "is_genossenschaft": 1})
+        if not row:
+            return False
+        observed = timestamp_seconds(row.get("processed_at"))
+        now = time.time()
+        if observed is None or not now - 86400 <= observed <= now + CLOCK_SKEW_SECONDS:
+            return False
+        return bool(row.get("is_genossenschaft")) or is_valid_listing_data(row, require_purchase_fields=True)[0]
 
     def listing_exists(self, url: str) -> bool:
         try:
@@ -1394,6 +1512,7 @@ class MongoDBHandler:
 
         base_query = {
             "processed_at": {"$gte": cutoff_timestamp},
+            "listing_status": {"$ne": "taken"},
             "url_is_valid": {"$ne": False},
         }
 

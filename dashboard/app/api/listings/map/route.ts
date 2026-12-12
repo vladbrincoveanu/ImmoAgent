@@ -1,3 +1,4 @@
+import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -92,29 +93,18 @@ export async function GET(request: NextRequest) {
       filter.price_total = { $lte: maxPrice };
     }
 
-    const listings = await db
-      .collection<Document>('listings')
-      .find(filter)
-      .sort(sortBy)
-      .limit(limit)
-      .toArray();
+    const listings = await db.collection('listings').aggregate<WithId<Document>>([
+      ...(genossenschaft ? [{ $match: filter }] : purchaseStages(filter)),
+      { $sort: sortBy }, { $limit: limit },
+    ]).toArray();
 
     // Compute district avg price for zone-vs-avg calculation (single aggregation)
     const districts = Array.from(new Set(listings.map((l) => l.bezirk).filter((d): d is string => typeof d === 'string' && d.length > 0)));
     const zoneAvgMap: Record<string, number> = {};
     if (districts.length > 0) {
-      const zoneStats = await db.collection('listings').aggregate<{ _id: string; avg_price: number; avg_price_per_m2: number }>([
-        {
-          $match: {
-            bezirk: { $in: districts },
-            url_is_valid: { $ne: false },
-            listing_status: { $ne: 'taken' },
-            price_total: { $gt: 0 },
-            area_m2: { $gt: 0 },
-          },
-        },
-        { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' }, avg_price_per_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } } } },
-      ]).toArray();
+      const zoneStats = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
+        districtPriceStages(districts)
+      ).toArray();
       for (const z of zoneStats) zoneAvgMap[z._id] = z.avg_price;
     }
 
@@ -177,7 +167,7 @@ export async function GET(request: NextRequest) {
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
         price_vs_avg_pct: priceVsAvgPct,
-        ubahn_walk_minutes: typeof l.ubahn_walk_minutes === 'number' ? l.ubahn_walk_minutes : null,
+        ubahn_walk_minutes: walkMinutes(l),
         is_genossenschaft: isCoop,
       };
     });

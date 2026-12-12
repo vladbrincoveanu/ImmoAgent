@@ -59,6 +59,11 @@ jobs:
             Project/Tests/test_config_discovery.py \
             Project/Tests/test_cleanup_schedule.py \
             Project/Tests/test_derstandard_search_loading.py \
+            Project/Tests/test_save_listings_dedup.py \
+            Project/Tests/test_save_listings_mongodb_target.py \
+            Project/Tests/test_save_listings_url_replace.py \
+            Project/Tests/test_purchase_quality.py \
+            tests/test_taken_listings.py \
             Project/Tests/test_immo_kurier_scraper.py \
             Project/Tests/test_waitlist_mail.py \
             Project/Tests/test_alert_dispatcher.py \
@@ -200,7 +205,7 @@ jobs:
           python -m pip install -r Project/requirements.txt pytest pytest-asyncio
 
       - name: Run MongoDB integration smoke test
-        run: python -m pytest -q tests/test_mongodb_delivery_integration.py
+        run: python -m pytest -q tests/test_mongodb_delivery_integration.py Project/Tests/test_purchase_quality.py
 
   summary:
     name: Required CI summary

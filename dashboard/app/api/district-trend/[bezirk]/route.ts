@@ -1,3 +1,5 @@
+import { purchaseStages } from '@/lib/purchase-quality';
+import { coerceDateExpr } from '@/lib/mongo-date';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 
@@ -13,8 +15,7 @@ export async function GET(
   const { bezirk } = await params;
 
   // Aggregate listings by month over the last 12 months.
-  // Uses processed_at (Unix seconds) to bucket.
-  const since = Math.floor(Date.now() / 1000) - 365 * 24 * 60 * 60;
+  const since = new Date(Date.now() - 365 * 86400000);
 
   const trend = await db.collection('listings').aggregate<{
     _id: { y: number; m: number };
@@ -22,22 +23,17 @@ export async function GET(
     avg_price_per_m2: number;
     count: number;
   }>([
-    {
-      $match: {
-        bezirk,
-        url_is_valid: { $ne: false },
-        listing_status: { $ne: 'taken' },
-        price_total: { $gt: 0 },
-        area_m2: { $gt: 0 },
-        processed_at: { $gte: since },
-      },
-    },
+    ...purchaseStages({
+      bezirk, url_is_valid: { $ne: false }, listing_status: { $ne: 'taken' },
+      price_total: { $gt: 0 }, area_m2: { $gt: 0 },
+    }, true),
     {
       $addFields: {
-        dt: { $toDate: { $multiply: ['$processed_at', 1000] } },
+        dt: coerceDateExpr({ $ifNull: ['$first_scraped_at', '$processed_at'] }),
         price_per_m2: { $divide: ['$price_total', '$area_m2'] },
       },
     },
+    { $match: { dt: { $gte: since } } },
     {
       $group: {
         _id: { y: { $year: '$dt' }, m: { $month: '$dt' } },

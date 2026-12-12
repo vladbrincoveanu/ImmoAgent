@@ -137,7 +137,7 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
           )}
           <DealScoreBadge listing={listing as unknown as import('@/lib/types').MapListing} />
           <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />
-          <TimeOnMarketBadge processedAt={listing.processed_at} />
+          <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />
           {destLat && destLon && destName && (
             <CommuteBadge lat={listing.coordinates?.lat} lon={listing.coordinates?.lon} destLat={destLat} destLon={destLon} destName={destName} />

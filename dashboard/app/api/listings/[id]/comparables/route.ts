@@ -1,3 +1,4 @@
+import { currentListing, purchaseStages } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
@@ -16,7 +17,7 @@ export async function GET(
   try { oid = new ObjectId(id); }
   catch { return NextResponse.json({ error: 'Invalid listing ID' }, { status: 400 }); }
 
-  const listing = await db.collection('listings').findOne({ _id: oid });
+  const listing = await db.collection('listings').findOne({ _id: oid, ...currentListing() });
   if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const { price_total, area_m2, bezirk, rooms, score } = listing as {
@@ -32,20 +33,17 @@ export async function GET(
   const priceLow = price_total * 0.7;
   const priceHigh = price_total * 1.4;
 
-  const candidates = await db.collection('listings').find({
-    ...PHOTO_QUERY,
-    _id: { $ne: oid },
-    url_is_valid: { $ne: false },
-    listing_status: { $ne: 'taken' },
-    bezirk,
-    area_m2: { $gte: areaLow, $lte: areaHigh },
-    price_total: { $gte: priceLow, $lte: priceHigh },
-  }, {
-    projection: {
+  const candidates = await db.collection('listings').aggregate([
+    ...purchaseStages({
+      ...PHOTO_QUERY, bezirk,
+      area_m2: { $gte: areaLow, $lte: areaHigh },
+      price_total: { $gte: priceLow, $lte: priceHigh },
+    }, false, oid),
+    { $project: {
       _id: 1, title: 1, url: 1, price_total: 1, area_m2: 1, rooms: 1,
       bezirk: 1, score: 1, image_url: 1, minio_image_path: 1, source_enum: 1,
-    },
-  }).limit(40).toArray();
+    } },
+  ]).limit(40).toArray();
 
   // Score the candidates: prefer same rooms, better score, lower price per m2
   const thisPpm2 = price_total / area_m2;

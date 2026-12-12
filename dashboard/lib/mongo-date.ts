@@ -16,7 +16,7 @@ export const coerceDateExpr = (fieldRef: Record<string, unknown>): Record<string
     $switch: {
       branches: [
         { case: isDate, then: fieldRef },
-        { case: isString, then: { $toDate: fieldRef } },
+        { case: isString, then: { $convert: { input: fieldRef, to: 'date', onError: null } } },
         {
           case: {
             $and: [

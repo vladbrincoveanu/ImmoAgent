@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from Domain.listing import Listing
+from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.purchase_quality import ad_text, set_advertised_walk, auction_ad, removed_redirect
 from Domain.sources import Source
 from Application.analyzer import StructuredAnalyzer
 from Application.bank_scoring import compute_bank_score
@@ -256,8 +258,12 @@ class ImmoKurierScraper:
     def scrape_single_listing(self, url: str) -> Optional[Listing]:
         """Scrape a single listing and return a Listing object"""
         try:
-            response = self.session.get(url, headers=self.headers)
+            if auction_ad(url, None):
+                return None
+            response = self.session.get(url, headers=self.headers, timeout=20)
             response.raise_for_status()
+            if removed_redirect(response.url):
+                return None
             soup = BeautifulSoup(response.content, 'html.parser')
 
             # Extract data from any JSON structures first
@@ -290,15 +296,18 @@ class ImmoKurierScraper:
                 source_enum=Source.IMMO_KURIER
             )
 
+            if auction_ad(url, listing.title):
+                return None
+            listing.validated_url = validated_detail_url(
+                url, soup, final_url=response.url, status_code=response.status_code)
+
             # Calculate price per m2
             if listing.price_total and listing.area_m2:
                 listing.price_per_m2 = listing.price_total / listing.area_m2
 
-            # Get walking times
+            set_advertised_walk(listing, ad_text(soup, listing.title))
             if listing.bezirk:
-                ubahn_minutes, school_minutes = get_walking_times(listing.bezirk)
-                listing.ubahn_walk_minutes = ubahn_minutes
-                listing.school_walk_minutes = school_minutes
+                _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
 
             # New fields for prime_new_build profile
             listing.street_view = self.extract_street_view(soup)
@@ -1286,7 +1295,7 @@ class ImmoKurierScraper:
             url = f"{search_url}&page={page}"
             try:
                 logging.info(f"🔍 Extracting URLs from page {page}: {url}")
-                response = self.session.get(url, headers=self.headers)
+                response = self.session.get(url, headers=self.headers, timeout=20)
                 response.raise_for_status()
                 soup = BeautifulSoup(response.content, 'html.parser')
                 

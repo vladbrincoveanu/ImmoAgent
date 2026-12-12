@@ -1,3 +1,4 @@
+import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { validateDistrict, validateMinScore } from '@/lib/validators';
@@ -41,11 +42,10 @@ export async function GET(request: NextRequest) {
       avg_price_per_m2: number;
       avg_score: number;
       below_avg_count: number;
-      good_transit_count: number;
       unfinanceable_count: number;
       district_count: number;
     }>([
-      { $match: match },
+      ...purchaseStages(match),
       {
         $addFields: {
           effective_score: { $ifNull: [`$scores.${profile}`, '$score'] },
@@ -90,29 +90,26 @@ export async function GET(request: NextRequest) {
 
     let belowAvgCount = 0;
     let goodTransitCount = 0;
+    let reportedWalkCount = 0;
     if (districts.length > 0) {
-      const zoneAvgs = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>([
-        {
-          $match: {
-            $and: [
-              { bezirk: { $in: districts } },
-              { price_total: { $gt: 0 } },
-              { area_m2: { $gt: 0 } },
-              { listing_status: { $ne: 'taken' } },
-              ...purchasePricePerSqmConditions(),
-            ],
-          },
-        },
-        { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
-      ]).toArray();
+      const zoneAvgs = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
+        districtPriceStages(districts)
+      ).toArray();
       const zoneAvgMap: Record<string, number> = {};
       for (const z of zoneAvgs) zoneAvgMap[z._id] = z.avg_price;
 
-      const allListings = await db.collection('listings').find(match, { projection: { price_total: 1, bezirk: 1, ubahn_walk_minutes: 1 } }).toArray();
+      const allListings = await db.collection('listings').aggregate([
+        ...purchaseStages(match),
+        { $project: { price_total: 1, bezirk: 1, ubahn_walk_minutes: 1, ubahn_walk_source: 1 } },
+      ]).toArray();
       for (const l of allListings) {
         const za = zoneAvgMap[l.bezirk as string];
         if (za && l.price_total != null && l.price_total <= za * 0.9) belowAvgCount += 1;
-        if (typeof l.ubahn_walk_minutes === 'number' && l.ubahn_walk_minutes <= 5) goodTransitCount += 1;
+        const minutes = walkMinutes(l);
+        if (minutes !== null) {
+          reportedWalkCount += 1;
+          if (minutes <= 5) goodTransitCount += 1;
+        }
       }
     }
 
@@ -128,7 +125,8 @@ export async function GET(request: NextRequest) {
       avg_score: agg?.avg_score ? Math.round(agg.avg_score * 10) / 10 : null,
       district_count: agg?.district_count ?? 0,
       below_avg_count: belowAvgCount,
-      good_transit_count: goodTransitCount,
+      good_transit_count: reportedWalkCount ? goodTransitCount : null,
+      reported_walk_count: reportedWalkCount,
       best_deal_pct: total > 0 ? Math.round((belowAvgCount / total) * 100) : 0,
     });
   } catch (err) {

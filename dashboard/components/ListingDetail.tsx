@@ -146,7 +146,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
               <h2 className="text-xl font-bold text-gray-900">{listing.title || listing.address || 'Untitled Property'}</h2>
 
               <div className="flex flex-wrap gap-2">
-                <TimeOnMarketBadge processedAt={listing.processed_at} />
+                <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
                 <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />
               </div>
 

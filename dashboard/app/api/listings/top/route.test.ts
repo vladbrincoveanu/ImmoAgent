@@ -2,10 +2,8 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
 
-const mockFind = jest.fn();
 const mockAggregate = jest.fn();
 const mockCollection = {
-  find: mockFind,
   aggregate: mockAggregate,
 };
 const mockDb = {
@@ -23,8 +21,11 @@ function request(url: string): NextRequest {
   return new Request(url) as unknown as NextRequest;
 }
 
-function queryFromFind(): Record<string, unknown> {
-  return mockFind.mock.calls[0][0] as Record<string, unknown>;
+function listingFilter(): Record<string, unknown> {
+  const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $match?: Record<string, unknown> }>;
+  const filter = pipeline.find(stage => stage.$match?.$and)?.$match;
+  if (!filter) throw new Error('Missing listing conditions');
+  return filter;
 }
 
 jest.mock('@/lib/validators', () => ({
@@ -64,21 +65,13 @@ function conditionsFor(url: string, handler: (request: NextRequest) => Promise<R
   return handler(request(url)).then(async (response) => {
     expect(response.status).toBe(200);
     await response.json();
-    const query = mockFind.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
-    return query?.$and as Array<Record<string, unknown>>;
+    return listingFilter().$and as Array<Record<string, unknown>>;
   });
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetDb.mockReturnValue(mockDb);
-  mockFind.mockReturnValue({
-    sort: () => ({
-      limit: () => ({
-        toArray: async () => [],
-      }),
-    }),
-  });
   mockAggregate.mockReturnValue({ toArray: async () => [] });
 });
 
@@ -87,13 +80,13 @@ describe('GET /api/listings/top', () => {
     const response = await getTop(request('http://localhost/api/listings/top'));
 
     expect(response.status).toBe(200);
-    expect(queryFromFind().$and).toContainEqual({ is_genossenschaft: { $ne: true } });
+    expect(listingFilter().$and).toContainEqual({ is_genossenschaft: { $ne: true } });
   });
 
   it('uses the co-op query instead of purchase price-per-area gates', async () => {
     const response = await getTop(request('http://localhost/api/listings/top?genossenschaft=true'));
 
-    const conditions = queryFromFind().$and as Array<Record<string, unknown>>;
+    const conditions = listingFilter().$and as Array<Record<string, unknown>>;
     expect(response.status).toBe(200);
     expect(conditions).toContainEqual(coopBaseQuery());
     expect(conditions.some((condition) => '$expr' in condition)).toBe(false);

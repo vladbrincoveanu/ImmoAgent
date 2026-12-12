@@ -31,5 +31,5 @@ def test_save_listings_uses_configured_mongodb_uri_by_default():
             patch.object(main_module, "geocode_listing", return_value={"coordinate_source": "none"}):
         assert main_module.save_listings_to_mongodb([listing]) == 1
 
-    handler_cls.assert_called_once_with(uri=target_uri)
+    handler_cls.assert_called_once_with(uri=target_uri, db_name="immo", collection_name="listings")
     mongo_client.assert_called_once_with(target_uri)

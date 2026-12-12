@@ -1,3 +1,4 @@
+import { purchaseStages } from '@/lib/purchase-quality';
 import { Suspense } from 'react';
 import { MarketExample } from '@/components/MarketExample';
 import { capacity, contact, monthlyEuro, pageInfo, site } from '@/lib/site';
@@ -15,8 +16,13 @@ async function activeListingCount() {
   try {
     const db = getDb();
     if (!db) return null;
-    return await db.collection(COLLECTIONS.LISTINGS)
-      .countDocuments(ACTIVE_LISTING_QUERY, { timeoutMS: 2000 });
+    const listings = db.collection(COLLECTIONS.LISTINGS);
+    const [purchases, coops] = await Promise.all([
+      listings.aggregate([...purchaseStages({}), { $count: 'total' }], { timeoutMS: 2000 }).next(),
+      listings.countDocuments({ ...ACTIVE_LISTING_QUERY,
+        $or: [{ is_genossenschaft: true }, { coop_kind: 'private_transfer' }] }, { timeoutMS: 2000 }),
+    ]);
+    return (purchases?.total ?? 0) + coops;
   } catch {
     // Search remains usable even if the optional count times out.
     return null;

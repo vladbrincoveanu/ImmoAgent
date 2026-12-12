@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { currentListing, sourceAvailable } from '@/lib/purchase-quality';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
-async function checkUrl(url: string): Promise<boolean> {
+async function checkUrl(url: string): Promise<boolean | null> {
   try {
-    const res = await fetch(url, { method: 'HEAD', redirect: 'follow' });
-    return res.ok;
+    const res = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(8000) });
+    return sourceAvailable(res);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -21,7 +22,7 @@ export async function POST(
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
     }
     const listing = await db.collection('listings').findOne({
-      _id: new ObjectId(id),
+      _id: new ObjectId(id), ...currentListing(),
     });
 
     if (!listing) {
@@ -30,10 +31,12 @@ export async function POST(
 
     const isValid = await checkUrl(listing.url);
 
-    await db.collection('listings').updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { url_is_valid: isValid } }
-    );
+    if (isValid === false) {
+      await db.collection('listings').updateOne(
+        { _id: listing._id, url: listing.url, processed_at: listing.processed_at, listing_status: { $ne: 'taken' } },
+        { $set: { url_is_valid: false, listing_status: 'taken', taken_at: new Date() } }
+      );
+    }
 
     return NextResponse.json({ url_is_valid: isValid });
   } catch (err) {

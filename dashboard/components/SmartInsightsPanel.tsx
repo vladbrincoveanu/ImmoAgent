@@ -20,6 +20,7 @@ export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
   const score = average(listings.map(l => l.score), 1);
   const districts = new Set(listings.map(l => l.bezirk).filter(Boolean));
   const belowAverage = listings.filter(l => (l.price_vs_avg_pct ?? 0) < 0).length;
+  const reported = listings.filter(l => l.ubahn_walk_minutes != null).length;
   const nearTransit = listings.filter(l => l.ubahn_walk_minutes != null && l.ubahn_walk_minutes <= 5).length;
   const cards: Array<{ label: string; value: string; sub?: string }> = [
     { label: 'Listings', value: String(listings.length) },
@@ -28,7 +29,7 @@ export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
     { label: 'Avg Score', value: String(score ?? '—') },
     { label: 'Districts', value: String(districts.size) },
     { label: 'Below zone avg', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
-    { label: 'U-Bahn ≤5 min', value: String(nearTransit) },
+    { label: 'U-Bahn ≤5 min', value: reported ? String(nearTransit) : '—', sub: reported ? 'Of ' + reported + ' reported' : 'No walks reported' },
   ];
 
   return (

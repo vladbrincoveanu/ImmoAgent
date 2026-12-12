@@ -1,3 +1,4 @@
+import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -94,30 +95,18 @@ export async function GET(request: NextRequest) {
       filter.price_total = { $lte: maxPrice };
     }
 
-    const listings = await db
-      .collection<ListingDocument>('listings')
-      .find(filter)
-      .sort(sortBy)
-      .limit(limit)
-      .toArray();
+    const listings = await db.collection('listings').aggregate<WithId<Document>>([
+      ...(genossenschaft ? [{ $match: filter }] : purchaseStages(filter)),
+      { $sort: sortBy }, { $limit: limit },
+    ]).toArray();
 
     // Compute district avg prices for zone-vs-avg calculation
     const districts = Array.from(new Set(listings.map((l) => l.bezirk).filter((d): d is string => typeof d === 'string' && d.length > 0)));
     const zoneAvgMap: Record<string, number> = {};
     if (districts.length > 0) {
-      const zoneStats = await db.collection('listings').aggregate<{ _id: string; avg_price: number; avg_price_per_m2: number }>([
-        {
-          $match: {
-            bezirk: { $in: districts },
-            url_is_valid: { $ne: false },
-            listing_status: { $ne: 'taken' },
-            is_genossenschaft: { $ne: true },
-            price_total: { $gt: 0 },
-            area_m2: { $gt: 0 },
-          },
-        },
-        { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' }, avg_price_per_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } } } },
-      ]).toArray();
+      const zoneStats = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
+        districtPriceStages(districts)
+      ).toArray();
       for (const z of zoneStats) zoneAvgMap[z._id] = z.avg_price;
     }
 
@@ -152,6 +141,7 @@ export async function GET(request: NextRequest) {
         scores: scores ?? null,
         profile,
         processed_at: l.processed_at,
+        first_scraped_at: l.first_scraped_at,
         image_url: listingPhoto(l),
         url_is_valid: l.url_is_valid !== false,
         price_is_estimated,
@@ -161,7 +151,7 @@ export async function GET(request: NextRequest) {
         bank_score_confidence: l.bank_score_confidence ?? undefined,
         coordinate_source: l.coordinate_source ?? undefined,
         price_vs_avg_pct: priceVsAvgPct,
-        ubahn_walk_minutes: typeof l.ubahn_walk_minutes === 'number' ? l.ubahn_walk_minutes : null,
+        ubahn_walk_minutes: walkMinutes(l),
         coordinates: resolveCoordinates(l.coordinates as { lat: number; lon: number } | null | undefined, l.bezirk as string | null | undefined),
         price_history: (l as { price_history?: Array<{ price_total: number; date: number }> }).price_history ?? null,
         address: (l as { address?: string | null }).address ?? null,

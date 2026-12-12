@@ -1,0 +1,546 @@
+import os
+import runpy
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+from bs4 import BeautifulSoup
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'Project'))
+
+from Application import main
+from Application.cleanup import mark_taken_listings
+from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.purchase_quality import (
+    ad_text, auction_ad, distinct_purchases, removed_redirect, set_advertised_walk, timestamp_seconds,
+)
+from Domain.listing import Listing
+from Domain.sources import Source
+from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match, is_valid_listing_data, partial_retry_limit
+
+
+@pytest.mark.parametrize('value,expected', [('', 3), ('bad', 3), ('-1', 1), ('8', 8), ('100', 20)])
+def test_retry_limit_is_configurable_and_bounded(monkeypatch, value, expected):
+    monkeypatch.setenv('PARTIAL_RETRIES_PER_SOURCE', value)
+    assert partial_retry_limit() == expected
+
+
+@pytest.mark.parametrize("price,area", [(300000, None), (None, 70), (300000, -70),
+                                       (float("nan"), 70), (300000, float("inf"))])
+def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
+    row = {"price_total": price, "area_m2": area}
+    assert not is_valid_listing_data(row, require_purchase_fields=True)[0]
+    if price is None or area is None:
+        assert is_valid_listing_data(row)[0]  # Legacy partial records remain readable.
+
+
+def test_partial_write_failure_does_not_publish_bad_data_or_block_the_batch(caplog):
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.db = MagicMock()
+    handler.collection = handler.db.listings
+    handler.metrics_collection = handler.db.validation_metrics
+    partials = handler.db['partial_purchases']
+    partials.replace_one.side_effect = OperationFailure('read-only')
+    partial = Listing('https://fixture.invalid/partial', Source.WILLHABEN, price_total=240000)
+    other = Listing('https://fixture.invalid/complete', Source.WILLHABEN, price_total=245000, area_m2=70)
+    assert not handler.insert_listing(vars(partial))
+    handler.collection.insert_one.assert_not_called()
+    assert [ad for ad in (partial, other) if main.ready_for_inventory(ad, handler)] == [other]
+    partials.replace_one.assert_called_once()
+    assert 'Could not stage partial purchase' in caplog.text
+
+
+@pytest.mark.parametrize('case', ['unrelated', 'auction', 'withdrawn', 'partial', 'outside criteria', 'timeout'])
+def test_retry_keeps_existing_results_and_excludes_unverified_ads(case):
+    scraper = MagicMock()
+    existing = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER)
+    results = [existing]
+    url = {'unrelated': 'https://other.invalid/expose/1',
+           'auction': 'https://www.dibeo.at/expose/asyndrom/2'}.get(case, 'https://www.dibeo.at/expose/2')
+    scraper.mongo.claim_partial_purchases.return_value = [url]
+    ad = Listing(url, Source.IMMO_KURIER, price_total=235000, area_m2=70, processed_at=time.time())
+    if case != 'withdrawn':
+        ad.validated_url = url
+    if case == 'partial':
+        ad.price_total = None
+    if case == 'timeout':
+        scraper.scrape_single_listing.side_effect = requests.Timeout()
+    scraper.scrape_single_listing.return_value = ad
+    scraper.meets_criteria.return_value = case != 'outside criteria'
+    with patch.object(main, 'smart_sleep'):
+        main.retry_partial_purchases(scraper, 'immo_kurier', results)
+    assert results == [existing]
+    scraper.mongo.claim_partial_purchases.assert_called_once_with('immo_kurier', [existing.url])
+    assert scraper.scrape_single_listing.call_count == int(case not in ('unrelated', 'auction'))
+
+
+@pytest.mark.parametrize("taken,observed,expected", [
+    (datetime(2026, 1, 1), 1767225599000, False),
+    (1767225600000, 1767225601, True),
+    (1767225600, datetime(2026, 1, 1, 0, 0, 1), True),
+    ("2026-01-01T01:00:00+01:00", 1767225600, False),
+    (datetime(2026, 1, 1, tzinfo=timezone.utc), 1767225600000, False),
+    (1767225600, float('nan'), False),
+    ("unknown", 1767225601, False),
+    (None, None, False),
+])
+def test_reactivation_requires_a_later_observation(taken, observed, expected):
+    ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=observed)
+    ad.validated_url = ad.url
+    with patch.object(main, 'validate_url') as validate:
+        assert main.can_reactivate({'taken_at': taken}, ad) is expected
+        validate.assert_not_called()
+
+
+def test_reactivation_is_bound_to_the_checked_detail_url():
+    ad = Listing('https://fixture.invalid/one', Source.IMMO_KURIER, processed_at=time.time())
+    with patch.object(main, 'validate_url') as validate:
+        assert not main.can_reactivate({}, ad)
+        ad.validated_url = ad.url
+        ad.url = 'https://fixture.invalid/two'
+        assert not main.can_reactivate({}, ad)
+        validate.assert_not_called()
+
+
+def test_validate_scraped_detail_without_refetching():
+    url = 'https://www.dibeo.at/expose/123'
+    page = BeautifulSoup('<title>3-Zimmer-Wohnung in Wien</title><script>id=404</script>', 'html.parser')
+    with patch('requests.sessions.Session.request') as fetch:
+        assert validated_detail_url(url, page) == url
+        assert validated_detail_url(url, page, status_code=202) is None
+        assert validated_detail_url(url, page, final_url='https://www.dibeo.at/a/seller?entityRemoved=1') is None
+        notice = BeautifulSoup('<title>3-Zimmer-Wohnung</title><p>Diese Anzeige wurde entfernt</p>', 'html.parser')
+        assert validated_detail_url(url, notice) is None
+        for heading in ['404', 'Anzeige wurde entfernt', 'Objekt nicht mehr verfügbar']:
+            removed = BeautifulSoup(f'<h1>{heading}</h1>', 'html.parser')
+            assert validated_detail_url(url, removed) is None
+        fetch.assert_not_called()
+
+
+def test_daily_cooldown_excludes_incomplete_expired_and_future_purchases():
+    handler = object.__new__(MongoDBHandler)
+    handler.collection = MagicMock()
+    url = 'https://fixture.invalid/ad'
+    now = time.time()
+    row = {'price_total': 259000, 'processed_at': now}
+    handler.collection.find_one.return_value = row
+    assert not handler.recently_scraped(url)
+    row['area_m2'] = 85
+    for stamp in (now, now * 1000, datetime.fromtimestamp(now, timezone.utc)):
+        row['processed_at'] = stamp
+        assert handler.recently_scraped(url)
+    for stamp in ((now - 7 * 86400) * 1000, now + 86400, None):
+        row['processed_at'] = stamp
+        assert not handler.recently_scraped(url)
+
+
+@pytest.mark.parametrize('stamp', [1767225600, 1767225600000, 1767225600000000, 1767225600000000000])
+def test_epoch_precision_preserves_the_order_of_withdrawals_and_observations(stamp):
+    assert timestamp_seconds(stamp) == 1767225600
+    ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=stamp)
+    ad.validated_url = ad.url
+    assert not main.can_reactivate({'taken_at': 1767225601}, ad)
+    assert main.can_reactivate({'taken_at': 1767225599}, ad)
+
+
+@pytest.mark.parametrize('stamp', ['malformed', time.time() + 86400, float('inf'), 10**1000],
+                         ids=['malformed', 'future', 'infinite', 'oversized'])
+def test_bad_dates_are_staged_for_retry_without_making_an_ad_fresh(stamp):
+    handler = MagicMock()
+    ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=stamp,
+                 price_total=240000, area_m2=70)
+    ad.validated_url = ad.url
+    assert not main.ready_for_inventory(ad, handler)
+    handler.save_partial_purchase.assert_called_once_with(vars(ad), 'invalid processed_at')
+    assert not main.can_reactivate({'taken_at': 1767225600}, ad)
+
+
+@pytest.mark.parametrize('scale', [1_000_000, 1_000_000_000])
+def test_both_purchase_write_paths_store_high_precision_as_seconds(scale):
+    handler = object.__new__(MongoDBHandler)
+    handler.collection = MagicMock()
+    handler.collection.find_one.return_value = None
+    processed = 1767225600 * scale + scale // 2
+    ad = Listing('https://fixture.invalid/high-precision', Source.IMMO_KURIER, processed_at=processed,
+                 price_total=240000, area_m2=70)
+    assert handler.insert_listing(vars(ad))
+    assert handler.collection.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
+    with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main.pymongo, 'MongoClient') as client, \
+            patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
+        target = client.return_value.__getitem__.return_value.__getitem__.return_value
+        target.find_one.return_value = None
+        assert main.save_listings_to_mongodb([ad], 'mongodb://fake/') == 1
+        assert target.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
+    assert ad.processed_at == processed
+
+
+def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
+    taken = int((time.time() - 3 * 86400 - 60) * 1000)
+    update = handle_fingerprint_match({'taken_at': taken, 'listing_status': 'taken', 'price_total': 250000},
+                                      {'price_total': 240000})
+    assert update['relist_events'][0]['days_off_market'] == 3
+    assert update['relist_events'][0]['delisted_at'] == taken
+    recorded_at = update['price_history'][0]['recorded_at']
+    assert recorded_at.tzinfo is timezone.utc
+    assert update['relist_events'][0]['republished_at'] == recorded_at
+
+
+def test_repost_order_uses_time_instead_of_storage_format():
+    rows = [
+        {'url': 'https://fixture.invalid/repost', 'processed_at': 1767225600000},
+        {'url': 'https://fixture.invalid/repost', 'processed_at': datetime(2026, 1, 1, 0, 0, 1)},
+        {'url': 'https://fixture.invalid/unknown'},
+        {'url': 'https://fixture.invalid/invalid', 'processed_at': 'invalid'},
+        {'url': 'https://fixture.invalid/repost', 'processed_at': time.time() + 86400},
+    ]
+    assert [row['processed_at'] for row in distinct_purchases(rows)] == [rows[1]['processed_at']]
+
+
+@pytest.mark.parametrize('title,minutes', [
+    ('U-Bahn in 3 Gehminuten, Lift', 3),
+    ('U1 in ca. 5 Minuten zu Fuß', 5),
+    ('7 Gehminuten zur U-Bahn', 7),
+    ('3 Gehminuten zum Bus, U4 in 4 Fahrminuten', None),
+    ('U2 in der Nähe', None),
+    ('Schule in 5 Gehminuten', None),
+])
+def test_walk_requires_advertised_pedestrian_evidence(title, minutes):
+    ad = Listing('https://example.org/a', Source.IMMO_KURIER, bezirk='1020', ubahn_walk_minutes=5)
+    assert main.normalize_listing_schema(ad).ubahn_walk_minutes is None
+    set_advertised_walk(ad, title)
+    assert main.normalize_listing_schema(ad).ubahn_walk_minutes == minutes
+    assert ad.ubahn_walk_source == ('listing' if minutes else None)
+
+
+def test_walk_ignores_related_ads():
+    soup = BeautifulSoup('<div itemprop="description">U2 in 8 Gehminuten</div>'
+                         '<aside>U1 in 2 Gehminuten</aside>', 'html.parser')
+    ad = Listing('https://example.org/a', Source.IMMO_KURIER)
+    set_advertised_walk(ad, ad_text(soup, ad.title))
+    assert ad.ubahn_walk_minutes == 8
+
+
+def test_top_picks_filter_auctions_and_keep_separate_units():
+    flat = dict(title="Apartment", area_m2=75, rooms=3, bezirk="1100", address="Weg 1",
+                unit_number="7", price_total=250000, ubahn_walk_minutes=4)
+    rows = [dict(flat, processed_at=1), dict(flat, processed_at=2, price_total=245000),
+            dict(flat, processed_at=1, unit_number="8"), dict(flat, processed_at=1, title="Versteigerung"),
+            dict(flat, processed_at=1, is_genossenschaft=True)]
+    picks = list(distinct_purchases(rows))
+    assert [row["price_total"] for row in picks] == [245000, 250000]
+    assert all(row["ubahn_walk_minutes"] is None for row in picks)
+    assert all(row["ubahn_walk_minutes"] == 4 for row in rows)
+
+
+def test_ordinary_auction_title_and_removed_dibeo_redirect():
+    assert auction_ad('https://www.dibeo.at/expose/123zwangsversteigerung/123', 'Altbau')
+    assert auction_ad('https://www.dibeo.at/expose/asyndrom/123', 'Altbau')
+    assert auction_ad('https://example.org', 'BIETERVERFAHREN! Altbau')
+    assert not auction_ad('https://www.dibeo.at/expose/123', 'Altbau')
+    assert not removed_redirect('https://example.org/?entityRemoved=1')
+    mongo = MagicMock()
+    mongo.collection.find.return_value = [{'url': 'https://www.dibeo.at/expose/123'}]
+    with patch('Application.cleanup.requests.head', side_effect=[
+        requests.Timeout(), MagicMock(status_code=503),
+        MagicMock(status_code=200, url='https://www.dibeo.at/a/seller/a?entityRemoved=1'),
+    ]):
+        for expected in [0, 0, 1]:
+            assert mark_taken_listings(mongo)['newly_taken'] == expected
+    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123')
+
+
+def test_missed_schedule_guard():
+    guard = runpy.run_path(str(ROOT / '.github/scripts/refresh-guard.py'))
+    now = datetime.now(timezone.utc)
+    def run(hours, status='completed', conclusion='success'):
+        return {'conclusion': conclusion, 'status': status, 'createdAt': (now - timedelta(hours=hours)).isoformat()}
+
+    assert guard['overdue']([], 12, now)
+    assert guard['overdue']([run(13)], 12, now)
+    assert not guard['overdue']([run(11)], 12, now)
+    assert not guard['overdue']([run(1, 'in_progress')], 26, now)
+    assert guard['overdue']([run(27, 'in_progress')], 26, now)
+    assert guard['overdue']([run(1, 'queued'), run(27, 'in_progress')], 26, now)
+    assert not guard['overdue']([run(1, 'queued'), run(10)], 26, now)
+    assert guard['overdue']([run(3, conclusion='failure'), run(13)], 12, now)
+    assert not guard['overdue']([run(3, conclusion='failure'), run(6)], 12, now)
+    assert not guard['overdue']([run(1, conclusion='failure')], 12, now)
+    with patch('subprocess.check_output', return_value=b'[]'), patch('subprocess.run') as dispatch:
+        guard['check']('example/repo', 'main', dry_run=True)
+        dispatch.assert_not_called()
+        guard['check']('example/repo', 'main')
+        assert dispatch.call_count == 2
+        assert 'recovery=true' in dispatch.call_args_list[0].args[0]
+        assert 'daily-revalidation.yml' in dispatch.call_args_list[1].args[0]
+
+
+def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
+    import json
+    guard = runpy.run_path(str(ROOT / '.github/scripts/refresh-guard.py'))
+    now = datetime.now(timezone.utc)
+    def run(hours, status):
+        return {'status': status, 'conclusion': None, 'createdAt': (now - timedelta(hours=hours)).isoformat()}
+
+    def runs(age):
+        return json.dumps([run(age, 'queued'), run(27, 'in_progress')]).encode()
+
+    with patch('subprocess.check_output', side_effect=[runs(1), runs(1), runs(3), runs(3)]), \
+         patch('subprocess.run') as dispatch:
+        guard['check']('example/repo', 'main')
+        assert capsys.readouterr().out.count('::warning::') == 2
+        dispatch.assert_not_called()
+        guard['check']('example/repo', 'main')
+        assert dispatch.call_count == 2
+
+
+def test_scheduled_refresh_does_not_report_success_when_offline(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--require-fresh-purchases'])
+    with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
+         patch.object(main, 'test_system_components', return_value={'mongodb': False}):
+        with pytest.raises(RuntimeError, match='MongoDB'):
+            main.main()
+
+
+def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images'])
+    fake = MagicMock()
+    fake.has_purchase_observation.return_value = False
+    with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
+         patch.object(main, 'MongoDBHandler', return_value=fake), \
+         patch.object(main, 'test_system_components') as probe, \
+         patch.object(main, 'deep_cleanup_database') as cleanup, \
+         patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben')), \
+         patch.object(main, 'scrape_immo_kurier', return_value=([], 'immo_kurier')), \
+         patch.object(main, 'scrape_derstandard', return_value=([], 'derstandard')), \
+         patch.object(main, 'scrape_genossenschaft') as coops, \
+         patch.object(main, 'revalidate_scraped_source') as sweep:
+        with pytest.raises(RuntimeError, match='No current purchase'):
+            main.main()
+        for unused in [probe, cleanup, coops, sweep]:
+            unused.assert_not_called()
+
+
+@pytest.mark.integration
+def test_scheduled_and_recovery_probes_agree_across_stored_times():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    url = 'https://fixture.invalid/' + uuid4().hex
+    now = int(time.time()) - 60
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.collection = client['immo_ci']['formats_' + uuid4().hex]
+        try:
+            for stamp in (now, now * 1000, now * 10**6, now * 10**9, datetime.fromtimestamp(now, timezone.utc)):
+                handler.collection.replace_one({'url': url}, dict(url=url, processed_at=stamp,
+                                               price_total=240000, area_m2=80), upsert=True)
+                assert handler.recently_scraped(url)
+                assert handler.has_purchase_observation(now - 1)
+                assert handler.has_purchase_observation(now, [url])
+                assert not handler.has_purchase_observation(now + 1, [url])
+                assert not handler.has_purchase_observation(now, [url + '/other'])
+        finally:
+            handler.collection.drop()
+
+
+@pytest.mark.integration
+def test_freshness_probe_rejects_auctions_and_incomplete_rows():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.collection = client['immo_ci']['quality']
+        now = time.time()
+        run = uuid4().hex
+        row = dict(test_run=run, processed_at=now, price_total=300000, area_m2=70)
+        ads = [
+            dict(row, url=run + '/expose/asyndrom/123'),
+            dict(row, url=run + '/title', title='Versteigerung'),
+            dict(row, url=run + '/partial', area_m2=None),
+            dict(row, url=run + '/invalid', price_total=10),
+        ]
+        try:
+            handler.collection.insert_many(ads)
+            assert not handler.has_purchase_observation(now, [ad['url'] for ad in ads])
+        finally:
+            handler.collection.delete_many({'test_run': run})
+
+
+@pytest.mark.integration
+def test_unclaimed_partial_purchases_survive_an_outage_and_retry_in_order(monkeypatch):
+    monkeypatch.delenv('PARTIAL_RETRIES_PER_SOURCE', raising=False)
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    urls = ['https://www.dibeo.at/expose/' + uuid4().hex for _ in range(5)]
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.db = client['immo_ci']
+        handler.collection = handler.db.quality
+        partials = handler.db.partial_purchases
+        try:
+            now = datetime.now(timezone.utc)
+            for i, url in enumerate(urls):
+                ad = Listing(url, Source.IMMO_KURIER, price_total=240000)
+                assert not main.ready_for_inventory(ad, handler)
+                observed = now - timedelta(days=14-i)
+                partials.update_one({'url': url}, {'$set': {'observed_at': observed,
+                                                           'next_retry_at': observed + timedelta(days=1)}})
+            ttl = [index['key'] for index in partials.index_information().values() if 'expireAfterSeconds' in index]
+            assert ttl == [[('resolved_at', 1)]]
+            assert not list(handler.claim_partial_purchases('willhaben', []))
+            batch = handler.claim_partial_purchases('immo_kurier', [])
+            assert next(batch) == urls[0]
+            assert partials.count_documents({'url': {'$in': urls}, 'next_retry_at': {'$lte': now}}) == 4
+            assert list(batch) == urls[1:3]
+            assert list(handler.claim_partial_purchases('immo_kurier', [])) == urls[3:]
+            assert not list(handler.claim_partial_purchases('immo_kurier', []))
+        finally:
+            partials.delete_many({'url': {'$in': urls}})
+
+
+@pytest.mark.integration
+def test_partial_purchase_can_recover_after_leaving_search_results():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    url = 'https://www.willhaben.at/iad/immobilien/d/' + uuid4().hex
+    ad = Listing(url, Source.WILLHABEN, title='New ad', price_total=240000, processed_at=time.time())
+    with MongoClient(uri) as client:
+        db = client['immo_ci']
+        handler = object.__new__(MongoDBHandler)
+        handler.db = db
+        handler.collection = db.quality
+        partials = db.partial_purchases
+        try:
+            assert main.save_listings_to_mongodb([ad, ad], uri, 'immo_ci', 'quality') == 0
+            assert partials.count_documents({'url': url}) == 1
+            failed = partials.find_one({'url': url})
+            assert failed['price_total'] == 240000 and failed['area_m2'] is None
+            assert failed['source_enum'] == 'willhaben' and failed['reason'] == 'missing price or area'
+            assert 'processed_at' not in failed and 'sent_to_telegram' not in failed
+            assert 'resolved_at' not in failed
+            assert partials.index_information()['resolved_at_1']['expireAfterSeconds'] == 7 * 86400
+            assert db.quality.find_one({'url': url}) is None
+            assert not handler.recently_scraped(url)
+            assert not handler.has_purchase_observation(ad.processed_at, [url])
+            scraper = MagicMock(mongo=handler)
+            scraper.scrape_search_agent_page.side_effect = lambda *args, **kwargs: []
+            updated = Listing(url, Source.WILLHABEN, title='New ad', price_total=235000,
+                              area_m2=80, processed_at=time.time())
+            updated.validated_url = url
+            scraper.scrape_single_listing.side_effect = [requests.Timeout(), updated]
+            config = {'willhaben': {'search_url_extra': []}}
+            with patch.object(main, 'WillhabenScraper', return_value=scraper), patch.object(main, 'smart_sleep'):
+                assert main.scrape_willhaben(config, 1)[0] == []
+                scraper.scrape_single_listing.assert_not_called()
+                yesterday = datetime.now(timezone.utc) - timedelta(hours=25)
+                partials.update_one({'url': url}, {'$set': {'observed_at': yesterday, 'next_retry_at': yesterday}})
+                assert not list(handler.claim_partial_purchases('willhaben', [url]))
+                partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
+                assert main.scrape_willhaben(config, 1)[0] == []  # Timeout.
+                pending = partials.find_one({'url': url})
+                assert 'resolved_at' not in pending
+                assert pending['next_retry_at'].replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
+                assert main.scrape_willhaben(config, 1)[0] == []  # Still reserved.
+                scraper.scrape_single_listing.assert_called_once_with(url)
+                partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
+                recovered, _ = main.scrape_willhaben(config, 1)
+                assert recovered == [updated]
+                assert main.scrape_willhaben(config, 1)[0] == []
+                assert scraper.scrape_single_listing.call_count == 2
+                assert 'resolved_at' not in partials.find_one({'url': url})
+            with patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
+                assert main.save_listings_to_mongodb(recovered, uri, 'immo_ci', 'quality') == 1
+            assert db.quality.find_one({'url': url})['price_total'] == 235000
+            assert handler.recently_scraped(url)
+            assert handler.has_purchase_observation(ad.processed_at, [url])
+            assert db.quality.count_documents({'url': url}) == 1
+            partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
+            assert not list(handler.claim_partial_purchases('willhaben', []))
+            resolved = partials.find_one({'url': url})
+            assert resolved['resolved_at'] and 'next_retry_at' not in resolved
+        finally:
+            db.quality.delete_one({'url': url})
+            partials.delete_one({'url': url})
+
+
+@pytest.mark.integration
+def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+    url = 'https://fixture.invalid/' + uuid4().hex
+    ad = Listing(url, Source.IMMO_KURIER, title='U-Bahn in 3 Gehminuten', bezirk='1100',
+                 price_total=259000, area_m2=85, rooms=3, processed_at=time.time())
+    ad.validated_url = validated_detail_url(url, BeautifulSoup(f'<h1>{ad.title}</h1>', 'html.parser'))
+    set_advertised_walk(ad, ad.title)
+    with MongoClient(uri) as client:
+        listings = client['immo_ci']['quality']
+        handler = object.__new__(MongoDBHandler)
+        handler.collection = listings
+        try:
+            listings.insert_one({'url': url, 'price_total': 220000, 'processed_at': time.time() - 25*86400,
+                                 'listing_status': 'taken', 'url_is_valid': False})
+            assert not handler.recently_scraped(url)
+            assert not handler.has_purchase_observation(ad.processed_at, [url])
+            partial = Listing(url, Source.IMMO_KURIER, title=ad.title, area_m2=85, processed_at=time.time())
+            with patch('Integration.mongodb_handler.MongoDBHandler'):
+                main.save_listings_to_mongodb([partial], uri, 'immo_ci', 'quality')
+            assert 'missing price or area' in caplog.text
+            assert listings.find_one({'url': url})['price_total'] == 220000
+            assert not handler.has_purchase_observation(ad.processed_at, [url])
+            with patch('Integration.mongodb_handler.MongoDBHandler'), patch('requests.sessions.Session.request') as fetch:
+                main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
+                fetch.assert_not_called()
+            stored = listings.find_one({'url': url})
+            assert 'validated_url' not in stored
+            assert stored['price_total'] == 259000
+            assert stored['price_history'][0]['price_total'] == 220000
+            assert stored['ubahn_walk_minutes'] == 3 and stored['ubahn_walk_source'] == 'listing'
+            assert stored['listing_status'] == 'active' and stored['url_is_valid']
+            assert handler.recently_scraped(url)
+            assert handler.has_purchase_observation(ad.processed_at, [url])
+            assert handler.has_purchase_observation(ad.processed_at - 86400)
+            assert not handler.has_purchase_observation(ad.processed_at, [])
+            assert not handler.has_purchase_observation(ad.processed_at + 1, [url])
+            assert not handler.has_purchase_observation(ad.processed_at, ['unrelated'])
+            handler.mark_listing_taken(url)
+            ad.processed_at = int(ad.processed_at * 1000)
+            with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main, 'validate_url') as validate:
+                main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
+                validate.assert_not_called()
+            assert not handler.recently_scraped(url)
+            withdrawn = listings.find_one({'url': url})
+            assert withdrawn['listing_status'] == 'taken'
+            assert withdrawn['processed_at'] == ad.processed_at / 1000
+            ad.processed_at = withdrawn['taken_at'] + timedelta(seconds=1)
+            with patch('Integration.mongodb_handler.MongoDBHandler'), patch('requests.sessions.Session.request') as fetch:
+                main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
+                fetch.assert_not_called()
+            refreshed = listings.find_one({'url': url})
+            assert refreshed['listing_status'] == 'active' and refreshed['url_is_valid']
+            assert refreshed['processed_at'] == ad.processed_at.replace(tzinfo=timezone.utc).timestamp()
+        finally:
+            listings.delete_one({'url': url})

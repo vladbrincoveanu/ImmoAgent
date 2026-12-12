@@ -18,7 +18,7 @@ from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.genossenschaft_scraper import scrape_all as scrape_all_genossenschaft
 from Application.analyzer import StructuredAnalyzer
-from Integration.mongodb_handler import MongoDBHandler
+from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Integration.telegram_bot import TelegramBot
 from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
@@ -27,7 +27,9 @@ from Application.helpers.utils import (
     ViennaDistrictHelper,
     load_config,
     get_walking_times,
+    smart_sleep,
 )
+from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import geocode_listing, ViennaGeocoder
 from Domain.location import Coordinates
@@ -447,6 +449,38 @@ def cleanup_url_verification_enabled(cleanup_config: Dict, explicitly_requested:
     return bool(explicitly_requested or cleanup_config.get('verify_urls', False))
 
 
+_DETAIL_PREFIXES = {
+    'willhaben': ('https://www.willhaben.at/iad/immobilien/d/',),
+    'immo_kurier': ('https://www.dibeo.at/expose/',),
+    'derstandard': ('https://immobilien.derstandard.at/detail/',
+                    'https://immobilien.derstandard.at/immobiliendetail/',
+                    'https://immobilien.derstandard.at/immobiliensuche/neubau/detail/'),
+}
+
+
+def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> None:
+    """Revisit saved detail URLs even if they have left the source's search results."""
+    try:
+        seen = [ad.url for ad in listings]
+        for url in scraper.mongo.claim_partial_purchases(source, seen):
+            if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
+                continue
+            smart_sleep(1)
+            try:
+                ad = scraper.scrape_single_listing(url)
+            except requests.RequestException as exc:
+                logging.warning("Detail request failed for %s (%s), queued for retry", source, type(exc).__name__)
+                continue
+            # Use a single checked detail page for both fields. Never splice in a stale price.
+            if not ad or ad.url != url or ad.validated_url != url or ad.is_genossenschaft or auction_ad(url, ad.title):
+                continue
+            if is_valid_listing_data(vars(ad), require_purchase_fields=True)[0] and scraper.meets_criteria(ad):
+                listings.append(ad)
+    except Exception as exc:
+        # An optional retry must not lose the results of a successful search.
+        logging.warning("Partial purchase retry failed for %s (%s)", source, type(exc).__name__)
+
+
 def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
     """Scrape Willhaben listings"""
     try:
@@ -466,6 +500,7 @@ def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
             extra_listings = scraper.scrape_search_agent_page(extra_url, max_pages=max_pages)
             all_listings.extend(extra_listings)
 
+        retry_partial_purchases(scraper, "willhaben", all_listings)
         logging.info(f"✅ Willhaben scraping complete: {len(all_listings)} matching listings found")
         return all_listings, "willhaben"
     except Exception as e:
@@ -484,6 +519,7 @@ def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         search_url = immo_kurier_config.get('search_url', DEFAULT_IMMO_KURIER_SEARCH_URL)
         
         listings = scraper.scrape_search_results(search_url, max_pages=max_pages)
+        retry_partial_purchases(scraper, "immo_kurier", listings)
         logging.info(f"✅ Immo Kurier scraping complete: {len(listings)} matching listings found")
         return listings, "immo_kurier"
     except Exception as e:
@@ -506,6 +542,8 @@ def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         if not source_available:
             reason = getattr(scraper, 'source_unavailable_reason', 'unknown error')
             logging.warning(f"⚠️ derStandard source unavailable ({reason})")
+        else:
+            retry_partial_purchases(scraper, "derstandard", listings)
 
         if source_available or listings:
             logging.info(f"✅ derStandard: {len(listings)} listings found")
@@ -554,14 +592,11 @@ def normalize_listing_schema(listing: Listing) -> Listing:
     if listing.price_total and listing.area_m2 and not listing.price_per_m2:
         listing.price_per_m2 = listing.price_total / listing.area_m2
     
-    # Set walking times if bezirk is present and not already set
-    if listing.bezirk and (not listing.ubahn_walk_minutes or not listing.school_walk_minutes):
-        ubahn, school = get_walking_times(listing.bezirk)
-        if not listing.ubahn_walk_minutes:
-            listing.ubahn_walk_minutes = ubahn
-        if not listing.school_walk_minutes:
-            listing.school_walk_minutes = school
-    
+    if not listing.is_genossenschaft and listing.ubahn_walk_source != 'listing':
+        listing.ubahn_walk_minutes = None
+    if listing.bezirk and not listing.school_walk_minutes:
+        _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
+
     return listing
 
 def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
@@ -578,6 +613,36 @@ def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
         logging.warning(f"_persist_profile_scores failed for {listing_dict.get('url', '<no-url>')}: {e}")
 
 
+def can_reactivate(existing: Dict, listing: Listing) -> bool:
+    """Only reuse the scraper's validation of this exact URL and a newer observation."""
+    if not listing.url or listing.validated_url != listing.url:
+        return False
+    observed = observation_seconds(listing.processed_at)
+    if observed is None:
+        return False
+    if existing.get('taken_at') is not None:
+        taken = timestamp_seconds(existing['taken_at'])
+        if taken is None or taken >= observed:
+            return False
+    return True
+
+
+def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
+    """Keep incomplete purchases out of scoring, alerts and the last good observation."""
+    if listing.is_genossenschaft:
+        return True
+    if auction_ad(listing.url, listing.title):
+        return False
+    valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)
+    if not valid:
+        # Save partials durably outside the public feed. Pending records have no expiry.
+        # Each source retries the saved URLs independently of search discovery.
+        if listing.price_total is None or listing.area_m2 is None or reason == 'invalid processed_at':
+            mongo.save_partial_purchase(vars(listing), reason)
+        logging.warning("Skipped invalid %s purchase (%s)", listing.source, reason)
+    return valid
+
+
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings") -> int:
     """Save listings to MongoDB with deduplication"""
@@ -587,9 +652,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
-        from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data, handle_fingerprint_match
+        from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match
         from types import SimpleNamespace
-        mongodb_handler = MongoDBHandler(uri=mongo_uri)
+        mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
 
         client = pymongo.MongoClient(mongo_uri)
         db = client[db_name]
@@ -601,8 +666,12 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         duplicate_count = 0
 
         for listing in listings:
+            # Direct save callers can bypass the pre-scoring check in main().
+            if not ready_for_inventory(listing, mongodb_handler):
+                continue
             listing = normalize_listing_schema(listing)
             listing_dict = asdict(listing)
+            listing_dict.pop('validated_url', None)
             # `asdict` keeps Enum instances intact. MongoDB cannot encode the
             # source Enum, and a missing source_enum makes downstream dedup and
             # dashboard filters disagree about the document's source.
@@ -612,6 +681,11 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     listing_dict[field] = value.value
             if not listing_dict.get('source_enum'):
                 listing_dict['source_enum'] = listing_dict.get('source')
+            if not listing_dict.get('is_genossenschaft'):
+                # Invalid supplied times have already been staged for a retry.
+                supplied = listing_dict.get('processed_at')
+                listing_dict['processed_at'] = time.time() if supplied is None else timestamp_seconds(supplied)
+                listing_dict['first_scraped_at'] = listing_dict['processed_at']
             listing_dict = derive_profile_fields(listing_dict)
 
             # Co-op listings get their own validation gate + cross-source dedup
@@ -655,9 +729,25 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     from datetime import datetime
                     price_history.append({'price_total': old_price, 'recorded_at': datetime.utcnow()})
                 listing_dict['price_history'] = price_history
+                if not listing_dict.get('is_genossenschaft'):
+                    listing_dict['first_scraped_at'] = (existing_by_url.get('first_scraped_at')
+                                                        or existing_by_url.get('processed_at')
+                                                        or listing_dict['processed_at'])
+                    if not listing_dict.get('coordinates') and existing_by_url.get('coordinates'):
+                        for field in ('coordinates', 'coordinate_source', 'coordinate_precision_m', 'landmark_hint'):
+                            listing_dict[field] = existing_by_url.get(field)
 
                 listing_dict = preserve_delivery_state(existing_by_url, listing_dict)
-                collection.replace_one({"_id": existing_by_url['_id']}, listing_dict)
+                selector = {"_id": existing_by_url['_id']}
+                if not listing_dict.get('is_genossenschaft'):
+                    # Do not overwrite a withdrawal racing the read/replace pair.
+                    for field in ('listing_status', 'url_is_valid', 'taken_at', 'processed_at'):
+                        selector[field] = existing_by_url.get(field)
+                    if listing_dict['listing_status'] == 'taken' or listing_dict.get('url_is_valid') is False:
+                        if can_reactivate(existing_by_url, listing):
+                            listing_dict.update(listing_status='active', taken_at=None, url_is_valid=True)
+                if not collection.replace_one(selector, listing_dict).matched_count:
+                    continue
                 duplicate_count += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
@@ -665,6 +755,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 existing_by_fingerprint = collection.find_one(
                     {"content_fingerprint": fingerprint, "source_enum": source_enum}
                 )
+                # A rounded-area fingerprint can match a different flat in the same building.
+                if (existing_by_fingerprint and not listing_dict.get('is_genossenschaft')
+                        and purchase_key(existing_by_fingerprint) != purchase_key(listing_dict)):
+                    existing_by_fingerprint = None
                 if existing_by_fingerprint:
                     logging.info(f"🚫 Skipping duplicate by content fingerprint: {listing.title} (URL: {listing.url})")
                     duplicate_count += 1
@@ -682,12 +776,23 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 coords = Coordinates(coords_dict['lat'], coords_dict['lon'])
                                 geocoding_handler = ViennaGeocoder()
                                 listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
-                                listing_dict['ubahn_walk_minutes'] = geocoding_handler.get_walking_distance_to_nearest_ubahn(coords)
 
-
+                    purchase = not listing_dict.get('is_genossenschaft')
+                    if purchase and not can_reactivate(existing_by_fingerprint, listing):
+                        continue
                     update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict)
+                    if purchase:
+                        update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
+                                                              or existing_by_fingerprint.get('processed_at')
+                                                              or listing_dict['processed_at'])
+                        for field in ('processed_at', 'ubahn_walk_minutes', 'ubahn_walk_source'):
+                            update_payload[field] = listing_dict.get(field)
+                        # A repost may be the only working link to the same property.
+                        update_payload.update(url=listing.url, url_is_valid=True)
                     if update_payload:
-                        collection.update_one({"_id": existing_by_fingerprint["_id"]}, {"$set": update_payload})
+                        collection.update_one({"_id": existing_by_fingerprint["_id"],
+                                               "taken_at": existing_by_fingerprint.get('taken_at')},
+                                              {"$set": update_payload})
                     continue
                 result = collection.insert_one(listing_dict)
                 listing_dict['_id'] = result.inserted_id
@@ -709,7 +814,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             coords = Coordinates(coords_dict['lat'], coords_dict['lon'])
                             geocoding_handler = ViennaGeocoder()
                             listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
-                            listing_dict['ubahn_walk_minutes'] = geocoding_handler.get_walking_distance_to_nearest_ubahn(coords)
 
         mongodb_handler.close()
         client.close()
@@ -729,8 +833,14 @@ def main():
     logging.info("🚀 Starting Integrated Immo-Scouter Main Job")
     logging.info("=" * 60)
     
+    import sys
+    recovery = "--purchase-refresh" in sys.argv
+    require_inventory = "--require-fresh-purchases" in sys.argv
+    refresh_started = time.time()
     config = load_config()
     if not config:
+        if recovery or require_inventory:
+            raise RuntimeError("Missing refresh configuration")
         logging.error("❌ Cannot proceed without configuration")
         return
     
@@ -741,7 +851,9 @@ def main():
     bot_chat_id = os.getenv('TELEGRAM_DEV_CHAT_ID') or dev_config.get('chat_id')
 
     # Test system components
-    component_status = test_system_components(config)
+    # Recovery runs use the real database operation below as their health check.
+    # Avoid the normal integration self-test that writes a sentinel and sends chat pings.
+    component_status = None if recovery else test_system_components(config)
     
     # Setup Telegram error logging if configured
     if bot_token and bot_chat_id:
@@ -757,14 +869,15 @@ def main():
         logging.info("ℹ️ Telegram not configured, skipping error logging setup")
     
     # Check MongoDB status
-    if not component_status['mongodb']:
+    if component_status is not None and not component_status['mongodb']:
+        if require_inventory:
+            raise RuntimeError("Purchase scrape could not connect to MongoDB")
         logging.error("❌ MongoDB is required but not working. Please fix the connection.")
         return
     
     # Initialize MongoDB handler
     mongo = MongoDBHandler(uri=config.get('mongodb_uri'))
     
-    import sys
     skip_images = "--skip-images" in sys.argv
     willhaben_only = "--willhaben-only" in sys.argv
     immo_kurier_only = "--immo-kurier-only" in sys.argv
@@ -792,7 +905,7 @@ def main():
     # an explicit --cleanup) so it cannot rate-limit a source before scraping.
     cleanup_config = config.get('cleanup', {})
     cleanup_enabled = cleanup_config.get('enabled', True)
-    should_cleanup = should_run_cleanup(cleanup_enabled, run_cleanup)
+    should_cleanup = not recovery and should_run_cleanup(cleanup_enabled, run_cleanup)
     max_age_days = cleanup_config.get('max_age_days', 180)
     if should_cleanup:
         # Run comprehensive cleanup first (checks ALL listings for broken URLs)
@@ -868,8 +981,9 @@ def main():
             ('willhaben', scrape_willhaben),
             ('immo_kurier', scrape_immo_kurier),
             ('derstandard', scrape_derstandard),
-            ('genossenschaft', scrape_genossenschaft)
         ])
+        if not recovery:
+            scrapers_to_run.append(('genossenschaft', scrape_genossenschaft))
     
     all_listings: List[Listing] = []
     scraping_results = {}
@@ -900,7 +1014,8 @@ def main():
                     )
                 # Lightweight revalidation of source's active listings
                 try:
-                    revalidate_scraped_source(mongo, source, source_available)
+                    if not recovery:
+                        revalidate_scraped_source(mongo, source, source_available)
                 except Exception as rev_e:
                     logging.warning(f"   ⚠️ Revalidation failed for {source}: {rev_e}")
             except Exception as e:
@@ -937,6 +1052,7 @@ def main():
     else:
         logging.info("📱 Telegram notifications disabled (use --send-to-telegram to enable)")
 
+    all_listings = [ad for ad in all_listings if ready_for_inventory(ad, mongo)]
     if all_listings:
         # Calculate scores for all listings and save to MongoDB
         logging.info(f"💾 Saving {len(all_listings)} listings to MongoDB...")
@@ -1046,6 +1162,11 @@ def main():
         logging.info("❌ No listings found matching your criteria.")
         logging.info("💡 Consider adjusting your criteria in config.json")
     
+    if require_inventory and not mongo.has_purchase_observation(refresh_started - 86400):
+        raise RuntimeError("No current purchase observations in the last day")
+    if recovery and not mongo.has_purchase_observation(refresh_started, [ad.url for ad in all_listings]):
+        raise RuntimeError("No current purchase observations after refresh")
+
     logging.info("\n✅ Integrated Immo-Scouter Main Job Completed")
     logging.info("=" * 60)
 
@@ -1062,6 +1183,8 @@ if __name__ == "__main__":
     import argparse
     
     parser = argparse.ArgumentParser(description="Integrated Immo-Scouter: Vienna Real Estate Scraper with Parallel Processing")
+    parser.add_argument("--require-fresh-purchases", action="store_true", help="Fail a scheduled run if no purchases were observed in the last day")
+    parser.add_argument("--purchase-refresh", action="store_true", help="Recover a missed purchase scrape without cleanup or reports")
     parser.add_argument("--skip-images", action="store_true", help="Skip image downloading and optimization")
     parser.add_argument("--download-only", action="store_true", help="Only download images (skip scraping)")
     parser.add_argument("--optimize-only", action="store_true", help="Only optimize existing images (skip scraping)")

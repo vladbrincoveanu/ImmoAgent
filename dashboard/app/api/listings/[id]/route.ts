@@ -1,3 +1,4 @@
+import { currentListing, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
@@ -21,7 +22,7 @@ export async function GET(
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
     }
     const listing = await db.collection('listings').findOne({
-      _id: new ObjectId(validId),
+      _id: new ObjectId(validId), ...currentListing(),
     });
 
     if (!listing) {
@@ -47,6 +48,7 @@ export async function GET(
     }
     // Override the score field to reflect the active profile
     result['image_url'] = listingPhoto(listing);
+    result['ubahn_walk_minutes'] = walkMinutes(listing);
     result['score'] = profileScore;
     result['profile'] = profile;
     // Add resolved coordinates (stored or district centroid fallback)

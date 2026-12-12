@@ -28,6 +28,8 @@ from Application.scraping.field_extractors import (
 )
 
 from Domain.listing import Listing
+from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.purchase_quality import ad_text, set_advertised_walk
 from Domain.sources import Source
 from Integration.telegram_bot import TelegramBot
 from Integration.mongodb_handler import MongoDBHandler
@@ -773,6 +775,7 @@ class DerStandardScraper:
                 score=0  # Will be calculated
             )
 
+            listing.validated_url = validated_detail_url(actual_url, soup)
             # NEW APPROACH: Extract data from embedded JSON in script tags
             property_data = self.extract_property_data_from_json(soup)
             if property_data:
@@ -805,11 +808,9 @@ class DerStandardScraper:
                 if listing.price_total is not None and listing.area_m2 is not None:
                     listing.price_per_m2 = listing.price_total / listing.area_m2
                 
-                # Add walking times based on district
+                set_advertised_walk(listing, ad_text(soup, listing.title))
                 if listing.bezirk:
-                    ubahn_minutes, school_minutes = self.get_walking_times(listing.bezirk)
-                    listing.ubahn_walk_minutes = ubahn_minutes
-                    listing.school_walk_minutes = school_minutes
+                    _, listing.school_walk_minutes = self.get_walking_times(listing.bezirk)
                 
                 # Handle Betriebskosten - extract from page if available
                 extracted_bk = self.extract_betriebskosten(soup)
@@ -1268,11 +1269,9 @@ class DerStandardScraper:
             # Extract additional metadata details
             self.extract_metadata_details(soup, listing)
             
-            # Add walking times based on district
+            set_advertised_walk(listing, ad_text(soup, listing.title))
             if listing.bezirk:
-                ubahn_minutes, school_minutes = self.get_walking_times(listing.bezirk)
-                listing.ubahn_walk_minutes = ubahn_minutes
-                listing.school_walk_minutes = school_minutes
+                _, listing.school_walk_minutes = self.get_walking_times(listing.bezirk)
             
             # Handle Betriebskosten - extract from page if available
             extracted_bk = self.extract_betriebskosten(soup)
@@ -1916,16 +1915,16 @@ class DerStandardScraper:
             logging.info(f"🔍 Scraping listing {i}/{len(listing_urls)}: {url}")
             
             # Check if already exists in MongoDB (check the input URL first)
-            if self.mongo.listing_exists(url):
-                logging.info(f"⏭️  Skipping already processed: {url}")
+            if self.mongo.recently_scraped(url):
+                logging.info(f"⏭️  Skipping recently processed: {url}")
                 continue
             
             listing = self.scrape_single_listing(url)
             
             if listing:
                 # Check if the listing's actual URL (which may differ from input URL for collections) already exists
-                if listing.url != url and self.mongo.listing_exists(listing.url):
-                    logging.info(f"⏭️  Skipping already processed (individual property): {listing.url}")
+                if listing.url != url and self.mongo.recently_scraped(listing.url):
+                    logging.info(f"⏭️  Skipping recently processed (individual property): {listing.url}")
                     continue
                 if self.meets_criteria(listing):
                     # Calculate score for logging

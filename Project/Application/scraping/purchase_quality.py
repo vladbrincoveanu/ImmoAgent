@@ -1,0 +1,106 @@
+"""Evidence from an individual property ad, never a district-wide default."""
+import math
+import re
+import time
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
+
+AUCTION_URL = re.compile(r'/expose/(?:123zwangsversteigerung|asyndrom)/', re.I)
+AUCTION_TITLE = re.compile(r'\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b', re.I)
+EPOCH_SCALES = (1, 1_000, 1_000_000, 1_000_000_000)  # seconds through nanoseconds
+CLOCK_SKEW_SECONDS = 300
+_STATION = r'\b(?:U[- ]?Bahn(?:[- ]?Station)?|U[12346])\b'
+_WALK = r'(?<![\d.,–-])(\d{1,2})\s*(?:Geh[- ]?min(?:uten?)?\.?|Min(?:uten?)?\.?\s+zu\s+Fu(?:ß|ss))\b'
+_WALKS = [
+    re.compile(_STATION + r'\s*(?:in|:|ist in|ca\.?)?\s*(?:ca\.?\s*)?' + _WALK, re.I),
+    re.compile(_WALK + r'\s+(?:(?:bis\s+)?zu[rm]?|bis)\s+(?:der\s+)?' + _STATION, re.I),
+]
+
+
+def timestamp_seconds(value):
+    """Read UTC dates, ISO strings and modern Unix epochs at s, ms, µs or ns precision."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if isinstance(value, datetime):
+        # PyMongo returns naive UTC by default, regardless of the host timezone.
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        value = value.timestamp()
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not 0 < value < 253_402_300_800 * EPOCH_SCALES[-1] or not math.isfinite(value):
+        return None
+    # Listing observations postdate September 2001 (1 billion Unix seconds).
+    # Pick the unit before converting to avoid rounding an integer epoch twice.
+    for scale in reversed(EPOCH_SCALES):
+        if value >= 1_000_000_000 * scale:
+            return value / scale
+    return value
+
+
+def observation_seconds(value):
+    """A bad source clock cannot make a stale listing current."""
+    stamp = timestamp_seconds(value)
+    if stamp is None or stamp > time.time() + CLOCK_SKEW_SECONDS:
+        return None
+    return stamp
+
+
+def auction_ad(url, title):
+    return bool(AUCTION_URL.search(url or '') or AUCTION_TITLE.search(title or ''))
+
+
+def removed_redirect(url):
+    """Dibeo redirects withdrawn ads to an HTTP 200 advertiser directory."""
+    if not isinstance(url, str):
+        return False
+    parsed = urlsplit(url)
+    return (parsed.hostname in ('www.dibeo.at', 'dibeo.at')
+            and '1' in parse_qs(parsed.query).get('entityRemoved', []))
+
+
+def set_advertised_walk(listing, text):
+    # Require explicit walking units and a direct connection to a U-Bahn.
+    # A train ride, a bus stop or proximity to a district centroid is insufficient.
+    matches = [int(m[1]) for pattern in _WALKS for m in pattern.finditer(text or '') if int(m[1]) > 0]
+    listing.ubahn_walk_minutes = min(matches, default=None)
+    listing.ubahn_walk_source = 'listing' if matches else None
+
+
+def ad_text(soup, title):
+    """Use only the ad's headline and description, excluding recommendations."""
+    description = soup.select_one('[itemprop="description"], .detail-description, .objektbeschreibung')
+    if not description:
+        description = soup.select_one('meta[name="description"]')
+    return ' '.join((title or '', (description.get('content') or description.get_text(' ', strip=True))
+                     if description else ''))
+
+
+def purchase_key(row):
+    """Group exact reposts without conflating numbered units in a development."""
+    def text(key):
+        return str(row.get(key) or '').strip().lower()
+    if not (text('title') and row.get('area_m2') and row.get('bezirk') and row.get('rooms')):
+        return row.get('url') or row.get('_id')
+    unit = text('unit_number')
+    return (text('title'), text('address'), row['bezirk'], row['rooms'], row.get('floor'),
+            row['area_m2'], unit, None if unit and text('address') else row.get('price_total'))
+
+
+def distinct_purchases(rows):
+    seen = set()
+    observations = ((observation_seconds(row.get('processed_at')), row) for row in rows)
+    dated = (pair for pair in observations if pair[0] is not None)
+    for _, row in sorted(dated, key=lambda pair: pair[0], reverse=True):
+        if (row.get('is_genossenschaft') or row.get('coop_kind') == 'private_transfer'
+                or auction_ad(row.get('url'), row.get('title'))):
+            continue
+        key = purchase_key(row)
+        if key in seen:
+            continue
+        seen.add(key)
+        yield dict(row, ubahn_walk_minutes=row.get('ubahn_walk_minutes')
+                   if row.get('ubahn_walk_source') == 'listing' else None)
