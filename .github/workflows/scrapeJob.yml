@@ -1,5 +1,8 @@
 name: Run ImmoAgent
 
+permissions:
+  contents: read
+
 on:
   schedule:
     - cron: '17 6,11,15,18 * * 1-5'  # UTC, away from the top of the hour
@@ -22,6 +25,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Update CA certificates
         run: sudo apt-get update && sudo apt-get install -y ca-certificates
@@ -60,6 +65,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -90,6 +97,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5

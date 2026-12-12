@@ -1,4 +1,8 @@
 name: coop-fast-poll
+
+permissions:
+  contents: read
+
 on:
   schedule:
     # Historical note: this USED to be "*/5", but GitHub never actually delivered
@@ -90,6 +94,8 @@ jobs:
             echo "::warning::COOP_CHANNEL_ALERT_OWNERS repo secret is missing — co-op channels stay silent this run. Scraping, upserts and user-created alerts are unaffected. Set it to the email(s) and/or Telegram chat id(s) whose alerts should define the broadcast feed, comma-separated."
           fi
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -148,6 +154,7 @@ jobs:
     if: always() && needs.poll.outputs.check_schedules == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    # Only this main-branch job can dispatch overdue workflows.
     permissions:
       contents: read
       actions: write
