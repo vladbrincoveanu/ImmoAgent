@@ -1,11 +1,14 @@
 """Evidence from an individual property ad, never a district-wide default."""
 import math
 import re
+import time
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
 AUCTION_URL = re.compile(r'/expose/(?:123zwangsversteigerung|asyndrom)/', re.I)
 AUCTION_TITLE = re.compile(r'\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b', re.I)
+EPOCH_SCALES = (1, 1_000, 1_000_000, 1_000_000_000)  # seconds through nanoseconds
+CLOCK_SKEW_SECONDS = 300
 _STATION = r'\b(?:U[- ]?Bahn(?:[- ]?Station)?|U[12346])\b'
 _WALK = r'(?<![\d.,–-])(\d{1,2})\s*(?:Geh[- ]?min(?:uten?)?\.?|Min(?:uten?)?\.?\s+zu\s+Fu(?:ß|ss))\b'
 _WALKS = [
@@ -15,7 +18,7 @@ _WALKS = [
 
 
 def timestamp_seconds(value):
-    """Read MongoDB UTC dates, ISO strings and Unix seconds or milliseconds."""
+    """Read UTC dates, ISO strings and modern Unix epochs at s, ms, µs or ns precision."""
     if isinstance(value, str):
         try:
             value = datetime.fromisoformat(value)
@@ -28,12 +31,22 @@ def timestamp_seconds(value):
         value = value.timestamp()
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    # Reject unsupported micro/nanosecond epochs instead of treating them as
-    # millisecond dates beyond the maximum representable year (9999).
-    if not 0 < value < 253_402_300_800_000 or not math.isfinite(value):
+    if not 0 < value < 253_402_300_800 * EPOCH_SCALES[-1] or not math.isfinite(value):
         return None
-    # Match the cutover used by the dashboard's coerceDateExpr.
-    return value / 1000 if value >= 1_000_000_000_000 else value
+    # Listing observations postdate September 2001 (1 billion Unix seconds).
+    # Pick the unit before converting to avoid rounding an integer epoch twice.
+    for scale in reversed(EPOCH_SCALES):
+        if value >= 1_000_000_000 * scale:
+            return value / scale
+    return value
+
+
+def observation_seconds(value):
+    """A bad source clock cannot make a stale listing current."""
+    stamp = timestamp_seconds(value)
+    if stamp is None or stamp > time.time() + CLOCK_SKEW_SECONDS:
+        return None
+    return stamp
 
 
 def auction_ad(url, title):

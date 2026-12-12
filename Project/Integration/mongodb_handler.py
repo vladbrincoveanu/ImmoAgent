@@ -15,7 +15,9 @@ from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
 from Application.helpers.utils import load_config
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
-from Application.scraping.purchase_quality import AUCTION_TITLE, AUCTION_URL, auction_ad, timestamp_seconds
+from Application.scraping.purchase_quality import (
+    AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, auction_ad, observation_seconds, timestamp_seconds,
+)
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
@@ -96,6 +98,8 @@ def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = Fals
     price = listing.get('price_total')
     area = listing.get('area_m2')
     if require_purchase_fields:
+        if listing.get('processed_at') is not None and observation_seconds(listing['processed_at']) is None:
+            return False, "invalid processed_at"
         if price is None or area is None:
             return False, "missing price or area"
         for value in (price, area):
@@ -304,6 +308,8 @@ class MongoDBHandler:
             self.increment_validation_failure(source)
             return False
 
+        if not listing_data.get('is_genossenschaft') and listing_data.get('processed_at') is not None:
+            listing_data['processed_at'] = timestamp_seconds(listing_data['processed_at'])
         fingerprint = compute_content_fingerprint(listing_data)
         listing_data['content_fingerprint'] = fingerprint
 
@@ -641,8 +647,15 @@ class MongoDBHandler:
 
     def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
         """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""
+        until = time.time() + CLOCK_SKEW_SECONDS
+        # Keep processed_at indexable. MongoDB compares BSON dates separately
+        # from numeric epochs, which may have different units in older documents.
+        windows = [{'processed_at': {'$gte': since * scale, '$lte': until * scale}}
+                   for scale in EPOCH_SCALES]
+        windows.append({'processed_at': {'$gte': datetime.fromtimestamp(since, timezone.utc),
+                                         '$lte': datetime.fromtimestamp(until, timezone.utc)}})
         query = {
-            "processed_at": {"$gte": since, "$lte": time.time() + 300},
+            "$or": windows,
             "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
             "is_genossenschaft": {"$ne": True}, "coop_kind": {"$ne": "private_transfer"},
             "price_total": {"$type": "number"}, "area_m2": {"$type": "number"},
@@ -666,7 +679,7 @@ class MongoDBHandler:
             return False
         observed = timestamp_seconds(row.get("processed_at"))
         now = time.time()
-        if observed is None or not now - 86400 <= observed <= now + 300:
+        if observed is None or not now - 86400 <= observed <= now + CLOCK_SKEW_SECONDS:
             return False
         return bool(row.get("is_genossenschaft")) or is_valid_listing_data(row, require_purchase_fields=True)[0]
 

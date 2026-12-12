@@ -16,7 +16,9 @@ sys.path.insert(0, str(ROOT / 'Project'))
 from Application import main
 from Application.cleanup import mark_taken_listings
 from Application.helpers.listing_validator import validated_detail_url
-from Application.scraping.purchase_quality import ad_text, auction_ad, distinct_purchases, removed_redirect, set_advertised_walk
+from Application.scraping.purchase_quality import (
+    ad_text, auction_ad, distinct_purchases, removed_redirect, set_advertised_walk, timestamp_seconds,
+)
 from Domain.listing import Listing
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match, is_valid_listing_data
@@ -133,11 +135,44 @@ def test_daily_cooldown_excludes_incomplete_expired_and_future_purchases():
         assert not handler.recently_scraped(url)
 
 
-@pytest.mark.parametrize('stamp', [1767225600000000, 1767225600000000000])
-def test_unsupported_precision_cannot_reopen_an_ad(stamp):
+@pytest.mark.parametrize('stamp', [1767225600, 1767225600000, 1767225600000000, 1767225600000000000])
+def test_epoch_precision_preserves_the_order_of_withdrawals_and_observations(stamp):
+    assert timestamp_seconds(stamp) == 1767225600
     ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=stamp)
     ad.validated_url = ad.url
     assert not main.can_reactivate({'taken_at': 1767225601}, ad)
+    assert main.can_reactivate({'taken_at': 1767225599}, ad)
+
+
+@pytest.mark.parametrize('stamp', ['malformed', time.time() + 86400, float('inf'), 10**1000],
+                         ids=['malformed', 'future', 'infinite', 'oversized'])
+def test_bad_dates_are_staged_for_retry_without_making_an_ad_fresh(stamp):
+    handler = MagicMock()
+    ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=stamp,
+                 price_total=240000, area_m2=70)
+    ad.validated_url = ad.url
+    assert not main.ready_for_inventory(ad, handler)
+    handler.save_partial_purchase.assert_called_once_with(vars(ad), 'invalid processed_at')
+    assert not main.can_reactivate({'taken_at': 1767225600}, ad)
+
+
+@pytest.mark.parametrize('scale', [1_000_000, 1_000_000_000])
+def test_both_purchase_write_paths_store_high_precision_as_seconds(scale):
+    handler = object.__new__(MongoDBHandler)
+    handler.collection = MagicMock()
+    handler.collection.find_one.return_value = None
+    processed = 1767225600 * scale + scale // 2
+    ad = Listing('https://fixture.invalid/high-precision', Source.IMMO_KURIER, processed_at=processed,
+                 price_total=240000, area_m2=70)
+    assert handler.insert_listing(vars(ad))
+    assert handler.collection.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
+    with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main.pymongo, 'MongoClient') as client, \
+            patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
+        target = client.return_value.__getitem__.return_value.__getitem__.return_value
+        target.find_one.return_value = None
+        assert main.save_listings_to_mongodb([ad], 'mongodb://fake/') == 1
+        assert target.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
+    assert ad.processed_at == processed
 
 
 def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
@@ -280,6 +315,32 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
             main.main()
         for unused in [probe, cleanup, coops, sweep]:
             unused.assert_not_called()
+
+
+@pytest.mark.integration
+def test_scheduled_and_recovery_probes_agree_across_stored_times():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    url = 'https://fixture.invalid/' + uuid4().hex
+    now = int(time.time()) - 60
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.collection = client['immo_ci']['formats_' + uuid4().hex]
+        try:
+            for stamp in (now, now * 1000, now * 10**6, now * 10**9, datetime.fromtimestamp(now, timezone.utc)):
+                handler.collection.replace_one({'url': url}, dict(url=url, processed_at=stamp,
+                                               price_total=240000, area_m2=80), upsert=True)
+                assert handler.recently_scraped(url)
+                assert handler.has_purchase_observation(now - 1)
+                assert handler.has_purchase_observation(now, [url])
+                assert not handler.has_purchase_observation(now + 1, [url])
+                assert not handler.has_purchase_observation(now, [url + '/other'])
+        finally:
+            handler.collection.drop()
 
 
 @pytest.mark.integration

@@ -29,7 +29,7 @@ from Application.helpers.utils import (
     get_walking_times,
     smart_sleep,
 )
-from Application.scraping.purchase_quality import auction_ad, purchase_key, timestamp_seconds
+from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import geocode_listing, ViennaGeocoder
 from Domain.location import Coordinates
@@ -612,7 +612,7 @@ def can_reactivate(existing: Dict, listing: Listing) -> bool:
     """Only reuse the scraper's validation of this exact URL and a newer observation."""
     if not listing.url or listing.validated_url != listing.url:
         return False
-    observed = timestamp_seconds(listing.processed_at)
+    observed = observation_seconds(listing.processed_at)
     if observed is None:
         return False
     if existing.get('taken_at') is not None:
@@ -630,7 +630,9 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
         return False
     valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)
     if not valid:
-        if listing.price_total is None or listing.area_m2 is None:
+        # A partial lives in its own collection. The source claims the saved detail
+        # URL for retry even when it no longer appears on any search page.
+        if listing.price_total is None or listing.area_m2 is None or reason == 'invalid processed_at':
             mongo.save_partial_purchase(vars(listing), reason)
         logging.warning("Skipped invalid %s purchase (%s)", listing.source, reason)
     return valid
@@ -675,10 +677,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             if not listing_dict.get('source_enum'):
                 listing_dict['source_enum'] = listing_dict.get('source')
             if not listing_dict.get('is_genossenschaft'):
-                observed_at = timestamp_seconds(listing_dict.get('processed_at'))
-                if observed_at is None and listing_dict.get('processed_at') is not None:
-                    continue
-                listing_dict['processed_at'] = observed_at or time.time()
+                # Invalid supplied times have already been staged for a retry.
+                supplied = listing_dict.get('processed_at')
+                listing_dict['processed_at'] = time.time() if supplied is None else timestamp_seconds(supplied)
                 listing_dict['first_scraped_at'] = listing_dict['processed_at']
             listing_dict = derive_profile_fields(listing_dict)
 
