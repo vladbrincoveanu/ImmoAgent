@@ -58,7 +58,7 @@ def test_retry_keeps_existing_results_and_excludes_unverified_ads(case):
     results = [existing]
     url = {'unrelated': 'https://other.invalid/expose/1',
            'auction': 'https://www.dibeo.at/expose/asyndrom/2'}.get(case, 'https://www.dibeo.at/expose/2')
-    scraper.mongo.claim_partial_purchase.return_value = url
+    scraper.mongo.claim_partial_purchases.return_value = [url]
     ad = Listing(url, Source.IMMO_KURIER, price_total=235000, area_m2=70, processed_at=time.time())
     if case != 'withdrawn':
         ad.validated_url = url
@@ -69,9 +69,9 @@ def test_retry_keeps_existing_results_and_excludes_unverified_ads(case):
     scraper.scrape_single_listing.return_value = ad
     scraper.meets_criteria.return_value = case != 'outside criteria'
     with patch.object(main, 'smart_sleep'):
-        main.retry_partial_purchase(scraper, 'immo_kurier', results)
+        main.retry_partial_purchases(scraper, 'immo_kurier', results)
     assert results == [existing]
-    scraper.mongo.claim_partial_purchase.assert_called_once_with('immo_kurier', [existing.url])
+    scraper.mongo.claim_partial_purchases.assert_called_once_with('immo_kurier', [existing.url])
     assert scraper.scrape_single_listing.call_count == int(case not in ('unrelated', 'auction'))
 
 
@@ -370,6 +370,39 @@ def test_freshness_probe_rejects_auctions_and_incomplete_rows():
 
 
 @pytest.mark.integration
+def test_unclaimed_partial_purchases_survive_an_outage_and_retry_in_order():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    urls = ['https://www.dibeo.at/expose/' + uuid4().hex for _ in range(5)]
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.db = client['immo_ci']
+        handler.collection = handler.db.quality
+        partials = handler.db.partial_purchases
+        try:
+            now = datetime.now(timezone.utc)
+            for i, url in enumerate(urls):
+                ad = Listing(url, Source.IMMO_KURIER, price_total=240000)
+                assert not main.ready_for_inventory(ad, handler)
+                partials.update_one({'url': url}, {'$set': {'observed_at': now - timedelta(days=14-i)}})
+            assert not any('observed_at' in index['key'][0] and 'expireAfterSeconds' in index
+                           for index in partials.index_information().values())
+            assert not list(handler.claim_partial_purchases('willhaben', []))
+            batch = handler.claim_partial_purchases('immo_kurier', [])
+            assert next(batch) == urls[0]
+            assert partials.count_documents({'url': {'$in': urls}, 'retried_at': None}) == 4
+            assert list(batch) == urls[1:3]
+            assert list(handler.claim_partial_purchases('immo_kurier', [])) == urls[3:]
+            assert not list(handler.claim_partial_purchases('immo_kurier', []))
+        finally:
+            partials.delete_many({'url': {'$in': urls}})
+
+
+@pytest.mark.integration
 def test_partial_purchase_can_recover_after_leaving_search_results():
     uri = os.getenv('MONGODB_URI', '')
     if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
@@ -392,7 +425,8 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
             assert failed['price_total'] == 240000 and failed['area_m2'] is None
             assert failed['source_enum'] == 'willhaben' and failed['reason'] == 'missing price or area'
             assert 'processed_at' not in failed and 'sent_to_telegram' not in failed
-            assert partials.index_information()['observed_at_1']['expireAfterSeconds'] == 7 * 86400
+            assert failed['retried_at'] is None
+            assert partials.index_information()['retried_at_1']['expireAfterSeconds'] == 7 * 86400
             assert db.quality.find_one({'url': url}) is None
             assert not handler.recently_scraped(url)
             assert not handler.has_purchase_observation(ad.processed_at, [url])
@@ -408,7 +442,7 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
                 scraper.scrape_single_listing.assert_not_called()
                 yesterday = datetime.now(timezone.utc) - timedelta(hours=25)
                 partials.update_one({'url': url}, {'$set': {'observed_at': yesterday}})
-                assert handler.claim_partial_purchase('willhaben', [url]) is None
+                assert not list(handler.claim_partial_purchases('willhaben', [url]))
                 recovered, _ = main.scrape_willhaben(config, 1)
                 assert recovered == [updated]
                 assert main.scrape_willhaben(config, 1)[0] == []
@@ -420,7 +454,7 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
             assert handler.has_purchase_observation(ad.processed_at, [url])
             assert db.quality.count_documents({'url': url}) == 1
             partials.update_one({'url': url}, {'$set': {'retried_at': None}})
-            assert handler.claim_partial_purchase('willhaben', []) is None
+            assert not list(handler.claim_partial_purchases('willhaben', []))
         finally:
             db.quality.delete_one({'url': url})
             partials.delete_one({'url': url})

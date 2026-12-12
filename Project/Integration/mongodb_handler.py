@@ -5,7 +5,7 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Iterator, Optional, List, Tuple
 
 import pymongo
 from bson.errors import BSONError
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
 LISTING_DELIVERY_CHANNELS = {"vienna", "coop", "private_coop"}
 NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
+PARTIAL_RETRIES_PER_SOURCE = 3
 
 
 def _validate_listing_delivery_channel(channel: str) -> str:
@@ -619,7 +620,9 @@ class MongoDBHandler:
         try:
             partials = self.db['partial_purchases']
             if not getattr(self, '_partial_indexes_ready', False):
-                partials.create_index('observed_at', expireAfterSeconds=7 * 86400)
+                # Pending records have a null retried_at and survive missed runs.
+                # Only a claimed record starts the seven-day retention period.
+                partials.create_index('retried_at', expireAfterSeconds=7 * 86400)
                 partials.create_index([('source_enum', 1), ('retried_at', 1), ('observed_at', 1)])
                 self._partial_indexes_ready = True
             fields = ('url', 'title', 'bezirk', 'rooms', 'price_total', 'area_m2')
@@ -630,20 +633,20 @@ class MongoDBHandler:
         except (PyMongoError, BSONError, OverflowError) as exc:
             logger.warning("Could not stage partial purchase for %s (%s)", source, type(exc).__name__)
 
-    def claim_partial_purchase(self, source: str, seen_urls: List[str]) -> Optional[str]:
-        """Claim at most one extra detail lookup per source run, once per partial observation."""
+    def claim_partial_purchases(self, source: str, seen_urls: List[str]) -> Iterator[str]:
+        """Claim the oldest pending URLs individually, even after a prolonged outage."""
         now = datetime.now(timezone.utc)
-        row = self.db['partial_purchases'].find_one_and_update(
-            {'source_enum': source, 'retried_at': None, 'url': {'$nin': seen_urls},
-             'observed_at': {'$gt': now - timedelta(days=7), '$lte': now - timedelta(days=1)}},
-            {'$set': {'retried_at': now}}, sort=[('observed_at', 1)],
-            projection={'_id': 0, 'url': 1, 'observed_at': 1})
-        if not row:
-            return None
-        # A normal search may already have recovered it while this record awaited retry.
-        if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
-            return None
-        return row['url']
+        pending = {'source_enum': source, 'retried_at': None, 'url': {'$nin': seen_urls},
+                   'observed_at': {'$lte': now - timedelta(days=1)}}
+        for _ in range(PARTIAL_RETRIES_PER_SOURCE):
+            row = self.db['partial_purchases'].find_one_and_update(
+                pending, {'$set': {'retried_at': now}}, sort=[('observed_at', 1)],
+                projection={'_id': 0, 'url': 1, 'observed_at': 1})
+            if not row:
+                return
+            # A normal search may already have recovered it while this record awaited retry.
+            if not self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
+                yield row['url']
 
     def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
         """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""

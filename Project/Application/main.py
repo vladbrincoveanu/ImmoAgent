@@ -458,19 +458,20 @@ _DETAIL_PREFIXES = {
 }
 
 
-def retry_partial_purchase(scraper, source: str, listings: List[Listing]) -> None:
-    """Recover a missing detail even when the ad has fallen off the search pages."""
+def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> None:
+    """Revisit saved detail URLs even if they have left the source's search results."""
     try:
-        url = scraper.mongo.claim_partial_purchase(source, [ad.url for ad in listings])
-        if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
-            return
-        smart_sleep(1)
-        ad = scraper.scrape_single_listing(url)
-        # Use a single checked detail page for both fields. Never splice in a stale price.
-        if (ad and ad.url == url and ad.validated_url == url and not ad.is_genossenschaft
-                and not auction_ad(url, ad.title) and is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]
-                and scraper.meets_criteria(ad)):
-            listings.append(ad)
+        seen = [ad.url for ad in listings]
+        for url in scraper.mongo.claim_partial_purchases(source, seen):
+            if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
+                continue
+            smart_sleep(1)
+            ad = scraper.scrape_single_listing(url)
+            # Use a single checked detail page for both fields. Never splice in a stale price.
+            if not ad or ad.url != url or ad.validated_url != url or ad.is_genossenschaft or auction_ad(url, ad.title):
+                continue
+            if is_valid_listing_data(vars(ad), require_purchase_fields=True)[0] and scraper.meets_criteria(ad):
+                listings.append(ad)
     except Exception as exc:
         # An optional retry must not lose the results of a successful search.
         logging.warning("Partial purchase retry failed for %s (%s)", source, type(exc).__name__)
@@ -495,7 +496,7 @@ def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
             extra_listings = scraper.scrape_search_agent_page(extra_url, max_pages=max_pages)
             all_listings.extend(extra_listings)
 
-        retry_partial_purchase(scraper, "willhaben", all_listings)
+        retry_partial_purchases(scraper, "willhaben", all_listings)
         logging.info(f"✅ Willhaben scraping complete: {len(all_listings)} matching listings found")
         return all_listings, "willhaben"
     except Exception as e:
@@ -514,7 +515,7 @@ def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         search_url = immo_kurier_config.get('search_url', DEFAULT_IMMO_KURIER_SEARCH_URL)
         
         listings = scraper.scrape_search_results(search_url, max_pages=max_pages)
-        retry_partial_purchase(scraper, "immo_kurier", listings)
+        retry_partial_purchases(scraper, "immo_kurier", listings)
         logging.info(f"✅ Immo Kurier scraping complete: {len(listings)} matching listings found")
         return listings, "immo_kurier"
     except Exception as e:
@@ -538,7 +539,7 @@ def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str
             reason = getattr(scraper, 'source_unavailable_reason', 'unknown error')
             logging.warning(f"⚠️ derStandard source unavailable ({reason})")
         else:
-            retry_partial_purchase(scraper, "derstandard", listings)
+            retry_partial_purchases(scraper, "derstandard", listings)
 
         if source_available or listings:
             logging.info(f"✅ derStandard: {len(listings)} listings found")
@@ -630,8 +631,8 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
         return False
     valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)
     if not valid:
-        # A partial lives in its own collection. The source claims the saved detail
-        # URL for retry even when it no longer appears on any search page.
+        # Save partials durably outside the public feed. Pending records have no expiry.
+        # Each source retries the saved URLs independently of search discovery.
         if listing.price_total is None or listing.area_m2 is None or reason == 'invalid processed_at':
             mongo.save_partial_purchase(vars(listing), reason)
         logging.warning("Skipped invalid %s purchase (%s)", listing.source, reason)
