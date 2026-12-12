@@ -624,13 +624,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             if not listing_dict.get('is_genossenschaft'):
                 if auction_ad(listing.url, listing.title):
                     continue
-                # Do not let a partial scrape overwrite or renew the previous price.
-                if not listing_dict.get('price_total') or not listing_dict.get('area_m2'):
-                    logging.warning("Incomplete %s purchase, missing price or area", listing_dict['source_enum'])
-                    continue
-                valid, reason = is_valid_listing_data(listing_dict)
+                # Partial ads remain eligible to retry without renewing the last valid price.
+                valid, reason = is_valid_listing_data(listing_dict, require_purchase_fields=True)
                 if not valid:
-                    logging.info("Skipped invalid %s purchase (%s)", listing_dict['source_enum'], reason)
+                    logging.warning("Skipped invalid %s purchase (%s)", listing_dict['source_enum'], reason)
                     continue
                 observed_at = timestamp_seconds(listing_dict.get('processed_at'))
                 if observed_at is None and listing_dict.get('processed_at') is not None:

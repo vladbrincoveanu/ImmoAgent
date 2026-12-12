@@ -18,7 +18,16 @@ from Application.cleanup import mark_taken_listings
 from Application.scraping.purchase_quality import ad_text, auction_ad, distinct_purchases, removed_redirect, set_advertised_walk
 from Domain.listing import Listing
 from Domain.sources import Source
-from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match
+from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match, is_valid_listing_data
+
+
+@pytest.mark.parametrize("price,area", [(300000, None), (None, 70), (300000, -70),
+                                       (float("nan"), 70), (300000, float("inf"))])
+def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
+    row = {"price_total": price, "area_m2": area}
+    assert not is_valid_listing_data(row, require_purchase_fields=True)[0]
+    if price is None or area is None:
+        assert is_valid_listing_data(row)[0]  # Legacy partial records remain readable.
 
 
 @pytest.mark.parametrize("taken,observed,expected", [
@@ -115,7 +124,8 @@ def test_missed_schedule_guard():
     assert not guard['overdue']([run(11)], 12, now)
     assert not guard['overdue']([run(1, 'in_progress')], 26, now)
     assert guard['overdue']([run(27, 'in_progress')], 26, now)
-    assert not guard['overdue']([run(1, 'queued'), run(27, 'in_progress')], 26, now)
+    assert guard['overdue']([run(1, 'queued'), run(27, 'in_progress')], 26, now)
+    assert not guard['overdue']([run(1, 'queued'), run(10)], 26, now)
     assert guard['overdue']([run(3, conclusion='failure'), run(13)], 12, now)
     assert not guard['overdue']([run(3, conclusion='failure'), run(6)], 12, now)
     assert not guard['overdue']([run(1, conclusion='failure')], 12, now)
@@ -126,6 +136,25 @@ def test_missed_schedule_guard():
         assert dispatch.call_count == 2
         assert 'recovery=true' in dispatch.call_args_list[0].args[0]
         assert 'daily-revalidation.yml' in dispatch.call_args_list[1].args[0]
+
+
+def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
+    import json
+    guard = runpy.run_path(str(ROOT / '.github/scripts/refresh-guard.py'))
+    now = datetime.now(timezone.utc)
+    def run(hours, status):
+        return {'status': status, 'conclusion': None, 'createdAt': (now - timedelta(hours=hours)).isoformat()}
+
+    def runs(age):
+        return json.dumps([run(age, 'queued'), run(27, 'in_progress')]).encode()
+
+    with patch('subprocess.check_output', side_effect=[runs(1), runs(1), runs(3), runs(3)]), \
+         patch('subprocess.run') as dispatch:
+        guard['check']('example/repo', 'main')
+        assert capsys.readouterr().out.count('::warning::') == 2
+        dispatch.assert_not_called()
+        guard['check']('example/repo', 'main')
+        assert dispatch.call_count == 2
 
 
 def test_scheduled_refresh_does_not_report_success_when_offline(monkeypatch):

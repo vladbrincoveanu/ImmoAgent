@@ -1,3 +1,4 @@
+import math
 import pymongo
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure
@@ -81,14 +82,22 @@ def _claimed_listing_delivery_query(
     return {"$and": conditions}
 
 
-def is_valid_listing_data(listing: Dict) -> Tuple[bool, str]:
+def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = False) -> Tuple[bool, str]:
     """
     Validate listing data against GLOBAL_VALIDATION thresholds.
-    Returns (is_valid, reason). Lenient: missing price/area passes.
+    Current purchase observations require a usable price and floor area.
+    Other callers may validate partial records or rentals.
     """
     config = GLOBAL_VALIDATION  # noqa: F811 - imported from buyer_profiles at module level
     price = listing.get('price_total')
     area = listing.get('area_m2')
+    if require_purchase_fields:
+        if price is None or area is None:
+            return False, "missing price or area"
+        for value in (price, area):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value <= 0):
+                return False, "invalid price or area"
 
     # Co-op RENTALS carry a MONTHLY RENT in price_total, not a purchase price, so the
     # GLOBAL_VALIDATION €/m² band (1000–20000, tuned for buying) must not apply — a
@@ -126,26 +135,25 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
     matched doc was 'taken'. Returns a dict of fields to $set — does not
     write to Mongo itself (caller does the update_one).
     """
-    from datetime import datetime
-    now = datetime.utcnow()
+    recorded_at = datetime.now(timezone.utc)
     update: Dict[str, Any] = {}
 
     old_price = existing.get('price_total')
     new_price = incoming.get('price_total')
     if new_price is not None and old_price is not None and new_price != old_price:
         price_history = list(existing.get('price_history', []))
-        price_history.append({'price_total': old_price, 'recorded_at': now})
+        price_history.append({'price_total': old_price, 'recorded_at': recorded_at})
         update['price_history'] = price_history
         update['price_total'] = new_price
 
     if existing.get('listing_status') == 'taken':
         taken_at = existing.get('taken_at')
         withdrawn = timestamp_seconds(taken_at)
-        days_off_market = max(0, int((timestamp_seconds(now) - withdrawn) // 86400)) if withdrawn else 0
+        days_off_market = max(0, int((recorded_at.timestamp() - withdrawn) // 86400)) if withdrawn else 0
         relist_events = list(existing.get('relist_events', []))
         relist_events.append({
             'delisted_at': taken_at,
-            'republished_at': now,
+            'republished_at': recorded_at,
             'days_off_market': days_off_market,
             'price_at_relist': new_price if new_price is not None else old_price,
         })
@@ -602,8 +610,8 @@ class MongoDBHandler:
         # Stop on the first valid price without duplicating GLOBAL_VALIDATION in MongoDB.
         fields = {"_id": 0, "url": 1, "price_total": 1, "area_m2": 1}
         with self.collection.find(query, fields).batch_size(10) as rows:
-            return any(row.get('url') and row.get('price_total') and row.get('area_m2')
-                       and is_valid_listing_data(row)[0] for row in rows)
+            return any(row.get('url') and is_valid_listing_data(row, require_purchase_fields=True)[0]
+                       for row in rows)
 
     def recently_scraped(self, url: str) -> bool:
         """Revisit known purchase URLs after a day to collect changed prices."""

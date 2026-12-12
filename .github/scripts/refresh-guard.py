@@ -5,18 +5,21 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 
 WORKFLOWS = {'scrapeJob.yml': 12, 'daily-revalidation.yml': 26}
+QUEUE_STATES = {'queued', 'pending', 'requested', 'waiting'}
+RETRY_DELAY = timedelta(hours=2)
+
+
+def age(run, now):
+    return now - datetime.fromisoformat(run['createdAt'].replace('Z', '+00:00'))
 
 
 def overdue(runs, hours, now):
-    # gh returns newest first. Failed attempts get a cooldown, but only
-    # successful runs restart the normal freshness interval.
+    # A queue entry is not a successful refresh or evidence of a working runner.
     for run in runs:
-        started = datetime.fromisoformat(run['createdAt'].replace('Z', '+00:00'))
-        # A stale runner must not block recovery indefinitely. The workflow
-        # concurrency group serializes a replacement with any remaining work.
+        if run['status'] in QUEUE_STATES:
+            continue
         failed = run['status'] == 'completed' and run['conclusion'] != 'success'
-        interval = 2 if failed else hours
-        if now - started < timedelta(hours=interval):
+        if age(run, now) < (RETRY_DELAY if failed else timedelta(hours=hours)):
             return False
     return True
 
@@ -26,7 +29,13 @@ def check(repository, branch, *, dry_run=False):
         listing = ['gh', 'run', 'list', '--repo', repository, '--branch', branch,
                    '--workflow', workflow, '--limit', '30', '--json', 'status,conclusion,createdAt']
         runs = json.loads(subprocess.check_output(listing, timeout=30))
-        if not overdue(runs, hours, datetime.now(timezone.utc)):
+        now = datetime.now(timezone.utc)
+        if not overdue(runs, hours, now):
+            continue
+        # Report overdue work immediately. Allow an already queued run a
+        # short grace period before requesting another serialized dispatch.
+        if any(run['status'] in QUEUE_STATES and age(run, now) < RETRY_DELAY for run in runs):
+            print(f'::warning::{workflow} overdue after {hours}h, waiting up to 2h for the queued run to start')
             continue
         print(f'{workflow} missed its schedule for {hours}h, recovery due')
         if dry_run:

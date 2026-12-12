@@ -76,7 +76,9 @@ Current purchase results require a price and area observed within the past seven
 
 Reposts count once when the title, address, district, area, rooms, floor, unit and price match. A known unit number and address allow a price change. Rows missing key details fall back to URL identity. These rules can miss reposts with edited titles. Walking times come from explicit pedestrian distances in the advertised text. Unknown times do not enter transit filters or distributions. Check the sample size `n` before comparing districts.
 
-The scheduled scraper checks that at least one valid purchase was seen in the last day. Every fifteenth co-op poll and every fallback cron tick check the last successful purchase and revalidation runs. After 12 hours without a successful purchase run or 26 hours without revalidation, the guard dispatches the overdue workflow on main. Failed attempts have a two-hour cooldown. Recovery skips cleanup and reports, and requires a newly persisted observation from the current run. Inventory may be sparse while a missed scrape recovers.
+The scheduled scraper checks that at least one valid purchase was seen in the last day. Every fifteenth co-op poll and every fallback cron tick check the purchase and revalidation schedules. The guard checks for overdue purchases after 12 hours and overdue revalidation after 26 hours. It leaves recent running jobs alone. Failed attempts have a two-hour cooldown.
+
+A queued job cannot establish freshness. If an overdue workflow already has a queued run, the guard warns immediately and gives that run two hours from its creation to start. After that it can request a replacement on main. Each workflow runs one job group at a time. Recovery skips cleanup and reports, and requires a newly persisted observation from the current run. Inventory may be sparse while a missed scrape recovers.
 
 To inspect the decision without dispatching jobs, use an authenticated GitHub CLI from the repository root.
 
