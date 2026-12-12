@@ -174,3 +174,5 @@
 }
 @keyframes arrive { from { opacity: .7; transform: translateY(8px); } }
 @keyframes settle { from { transform: scale(1.025); } }
+.home .beta-pitch { padding-block: clamp(48px, 7vw, 104px); }
+.home-footer .wrap { flex-wrap: wrap; }

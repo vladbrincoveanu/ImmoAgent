@@ -1,8 +1,15 @@
+import { Suspense } from 'react';
+import { MarketExample } from '@/components/MarketExample';
+import { capacity, contact, monthlyEuro, pageInfo, site } from '@/lib/site';
+import './mcp/mcp.css';
 import { getDb } from '@/lib/mongodb';
 import { COLLECTIONS, ACTIVE_LISTING_QUERY } from '@/lib/listing-queries';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
 import './home.css';
+
+export const metadata = pageInfo('/', 'Apartments for sale and co-op flats in Vienna',
+  'Search Vienna apartments across all 23 districts for free. Compare asking prices and co-op rents, save searches, and explore property data with MCP.');
 
 async function activeListingCount() {
   try {
@@ -19,12 +26,20 @@ async function activeListingCount() {
 export default async function LandingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ confirmed?: string }>;
+  searchParams: Promise<{ confirmed?: string; utm_source?: string }>;
 }) {
-  const [{ confirmed }, total] = await Promise.all([searchParams, activeListingCount()]);
+  const [{ confirmed, utm_source }, total] = await Promise.all([searchParams, activeListingCount()]);
+
+  const mcpLink = typeof utm_source === 'string' && /^[a-z0-9_-]{1,48}$/i.test(utm_source)
+    ? '/mcp?utm_source=' + utm_source : '/mcp';
 
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        '@context': 'https://schema.org', '@type': 'WebApplication', name: 'ImmoScouter',
+        url: site, applicationCategory: 'LifestyleApplication', operatingSystem: 'Any',
+        description: metadata.description, offers: { '@type': 'Offer', price: 0, priceCurrency: 'EUR' },
+      }) }} />
       <ConfirmBanner status={confirmed} />
       <main id="top" tabIndex={-1} className="home">
         <section className="hero hero--product" data-enter="">
@@ -48,6 +63,15 @@ export default async function LandingPage({
               data-source="stand-in" data-subject="Vienna apartment buildings" />
           </picture>
         </section>
+        <section className="wrap beta beta-pitch" id="mcp">
+          <div>
+            <h2>Ask your AI about Vienna property<span>.</span></h2>
+            <p className="beta-copy">Compare districts, check asking prices against similar homes and find price cuts in your own AI assistant. The web app stays free.</p>
+            <p className="beta-rate"><strong>€{monthlyEuro}</strong> / month <span>·</span> {capacity} paid beta spots</p>
+            <a className="beta-button" href={mcpLink}>Explore the MCP beta</a>
+          </div>
+          <Suspense fallback={<div className="market-sample">Comparing districts…</div>}><MarketExample /></Suspense>
+        </section>
       </main>
       <footer className="home-footer">
         <div className="wrap">
@@ -57,8 +81,9 @@ export default async function LandingPage({
           </details>
           <details>
             <summary>Plans and pricing</summary>
-            <p>Browsing, maps and alerts are free. Save up to three searches for free or get unlimited saved searches with Pro for €19 per month.</p>
+            <p>All web features, alerts and unlimited saved searches are free. Only the optional MCP connection costs €{monthlyEuro} per month.</p>
           </details>
+          <a href={`mailto:${contact}?subject=ImmoScouter`}>{contact}</a>
           <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">Photo by Hervé Papaux on Unsplash</a>
         </div>
       </footer>

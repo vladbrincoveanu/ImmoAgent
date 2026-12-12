@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { getOrCreateUserId, setUserCookie, isPro, FREE_SAVED_SEARCH_LIMIT } from '@/lib/user';
+import { getOrCreateUserId, setUserCookie, isPro } from '@/lib/user';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     const res = NextResponse.json({
       is_pro: pro,
       saved_search_count: count,
-      saved_search_limit: pro ? null : FREE_SAVED_SEARCH_LIMIT,
+      saved_search_limit: null,
     });
     setUserCookie(res, userId);
     return res;

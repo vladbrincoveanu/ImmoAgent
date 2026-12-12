@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
-import { getOrCreateUserId, setUserCookie, isPro, FREE_SAVED_SEARCH_LIMIT } from '@/lib/user';
+import { getOrCreateUserId, setUserCookie } from '@/lib/user';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,6 @@ export async function GET(req: NextRequest) {
     const items = await db.collection('saved_searches')
       .find({ user_id: userId })
       .sort({ created_at: -1 })
-      .limit(50)
       .toArray();
     const res = NextResponse.json({ items: items.map((s) => ({
       _id: s._id.toString(),
@@ -38,18 +37,6 @@ export async function POST(req: NextRequest) {
   const name = (body.name ?? 'Untitled search').toString().slice(0, 80);
   const params = body.params ?? {};
   try {
-    if (!(await isPro(db, userId))) {
-      const count = await db.collection('saved_searches').countDocuments({ user_id: userId });
-      if (count >= FREE_SAVED_SEARCH_LIMIT) {
-        const res = NextResponse.json({
-          error: 'upgrade_required',
-          reason: 'saved_search_limit',
-          limit: FREE_SAVED_SEARCH_LIMIT,
-        }, { status: 402 });
-        setUserCookie(res, userId);
-        return res;
-      }
-    }
     const doc = {
       _id: new ObjectId(),
       user_id: userId,

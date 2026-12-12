@@ -5,13 +5,8 @@ import { getOrCreateUserId, setUserCookie } from '@/lib/user';
 
 export const dynamic = 'force-dynamic';
 
-/** Shared-secret unlock for Pro features, so the owner (and anyone they hand the
- * password to) can use alerts before payments exist. The alternative was
- * flipping `is_pro` by hand in Mongo for every browser profile.
- *
- * The check is server-side on purpose: the client never learns the password and
- * cannot mark itself Pro, because the only thing that grants entitlement is the
- * `users` doc this route writes. */
+// Compatibility for older clients only. The web app is free and the
+// legacy Pro flag does not authorize requests to the MCP endpoint.
 
 const ATTEMPT_LIMIT = 5;
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;

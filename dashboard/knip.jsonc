@@ -1,9 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
 
-  // A symbol exported *and* consumed inside its own module is not dead code —
-  // e.g. PaywallModal's `PaywallReason`, which types its own `reason` prop and
-  // is exported so callers can construct that prop.
+  // A symbol exported *and* consumed inside its own module is not dead code.
   "ignoreExportsUsedInFile": true,
 
   // Hand-invoked maintenance/data-gen tools. Never imported, so knip would

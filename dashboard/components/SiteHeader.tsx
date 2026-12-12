@@ -9,6 +9,7 @@ const pages = [
   { href: '/dashboard', label: 'Listings', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
   { href: '/dashboard/map', label: 'Map', icon: 'M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15' },
   { href: '/coop', label: 'Co-op', icon: 'M3 21V5l10-2v18M13 9l8 2v10M2 21h20M7 8h2M7 12h2M7 16h2M17 14h1M17 17h1' },
+  { href: '/mcp', label: 'MCP & pricing', icon: 'M3 19V9m6 10V4m6 15v-7m6 7V7' },
 ];
 
 function PageLinks({ pathname, close, query = '' }: { pathname: string; close: () => void; query?: string }) {

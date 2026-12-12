@@ -3,12 +3,8 @@
 import { useState } from 'react';
 import { RENT_BUCKETS } from '@/lib/coop-rent';
 
-const districts = [
-  'Innere Stadt', 'Leopoldstadt', 'Landstraße', 'Wieden', 'Margareten', 'Mariahilf',
-  'Neubau', 'Josefstadt', 'Alsergrund', 'Favoriten', 'Simmering', 'Meidling',
-  'Hietzing', 'Penzing', 'Rudolfsheim-Fünfhaus', 'Ottakring', 'Hernals', 'Währing',
-  'Döbling', 'Brigittenau', 'Floridsdorf', 'Donaustadt', 'Liesing',
-];
+import { districts } from '@/lib/district-names';
+
 const prices = [150000, 200000, 250000, 300000, 350000, 400000, 450000, 500000, 600000, 750000, 1000000, 1500000];
 
 export function ApartmentSearch() {

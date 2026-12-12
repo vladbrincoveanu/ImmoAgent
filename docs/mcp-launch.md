@@ -1,0 +1,51 @@
+# ImmoScouter MCP beta
+
+The web app is free, including saved searches, maps and alerts. The €19 monthly subscription covers five read-only MCP tools. At most 50 members can hold spots at once. The limit includes pending checkouts.
+
+## Start with the waitlist
+
+Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [MCP and pricing](https://immo-agent-vienna.vercel.app/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
+
+Suggested launch post
+
+> What can €400,000 buy in Vienna? Try the district comparison on ImmoScouter to see the median floor area of homes within budget. The website is free. We’re opening 50 spots for a €19/month beta that brings district comparisons, asking-price history and co-op costs into your AI assistant through MCP. [Join the waitlist](https://immo-agent-vienna.vercel.app/mcp?utm_source=launch). No payment today.
+
+Use distinct links for each audience. For instance, share `/mcp?utm_source=buyers` with buyers and `/mcp?utm_source=developers` with developers. Use letters, digits, underscores or hyphens. Keep names and emails out of campaign URLs.
+
+Open the [private demand report](https://immo-agent-vienna.vercel.app/admin/demand) using the admin password. Counts are cumulative. Compare weekly changes by source.
+
+- Offer views count page loads where the price was visible, including repeat visits.
+- Waitlist signups count distinct normalized emails. The first source and optional use case are retained. The report shows the latest 100 requests. The waitlist sends no automatic emails.
+- Checkout starts count new Stripe sessions. Some visitors will abandon payment.
+- Paid spots count active subscriptions within their paid period. Connected members have made at least one authenticated MCP request. Use Stripe for receipts, refunds and revenue.
+- To gauge intent, compare requests per 100 views across campaigns with similar traffic. Follow up with people who requested beta updates when checkout opens. Then check which campaigns produce paying members who connect and renew.
+
+## Open Stripe Checkout
+
+1. Use a separate database for test deployments. In Stripe test mode, create a fixed monthly recurring EUR price of €19 for one member. Use a licensed price with quantity one. Enable cards and the Stripe customer portal with subscription cancellation. Disable plan switching and quantity changes for this beta.
+2. In [Stripe Webhooks](https://docs.stripe.com/billing/subscriptions/webhooks), register `https://YOUR-DEPLOYMENT/api/beta/webhook` using the Stripe SDK’s API version. Select `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`. The destination must be reachable by Stripe.
+3. Set server-only `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` and `STRIPE_WEBHOOK_SECRET` together. Use Stripe test credentials outside production. Production requires a live secret key. Keep all secrets out of client code, logs, URLs and version control.
+4. Test payment, cancellation, a failed renewal, and key replacement in a Stripe sandbox. Verify the dashboard shows a paid member only after Stripe confirms payment. Repeat the product, portal and webhook setup in live mode when ready. Set the production values and redeploy. The live webhook path is `https://immo-agent-vienna.vercel.app/api/beta/webhook`.
+5. Check failed webhook deliveries in Stripe and resend after resolving errors. An expired session releases its pending spot through the webhook. A canceled subscription releases its spot. Past-due access is suspended. If issuing a refund that should end access, also cancel the subscription in Stripe.
+
+The 35-minute checkout hold is tied to a random reservation and a browser-only cookie. After payment, visit `/mcp/account` in the checkout browser within 24 hours. Claim both keys once. Only hashes are stored. The management key opens the Stripe portal and replaces the MCP key. Never give the management key to an AI client. Lost credentials require manual support and billing ownership verification.
+
+## Connect a client
+
+Add a remote Streamable HTTP server pointing to `https://immo-agent-vienna.vercel.app/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key.
+
+| Tool | Example |
+| --- | --- |
+| `compare_districts` | Contrast the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. |
+| `benchmark_apartment` | Compare €390,000 for 65 m² in 1020 with similarly sized homes. |
+| `price_cuts` | Find the largest asking-price reductions within a ten-minute walk of the U-Bahn. |
+| `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
+| `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
+
+Results use advertised figures. A removed ad does not establish a completed sale. Check the sample sizes before interpreting comparisons. The public preview is cached for 15 minutes and uses photographed listings. MCP analysis includes eligible market observations even when a photo is missing.
+
+## Search visibility
+
+Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-agent-vienna.vercel.app/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
+
+The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. Change the canonical origin in `dashboard/lib/site.ts` if the site moves to a custom domain.

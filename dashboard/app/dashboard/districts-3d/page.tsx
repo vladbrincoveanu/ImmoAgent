@@ -1,3 +1,5 @@
+export const metadata = { robots: { index: false }, alternates: null };
+
 export default function Districts3DPage() {
   return (
     <main id="top" tabIndex={-1} className="p-6 text-gray-500">

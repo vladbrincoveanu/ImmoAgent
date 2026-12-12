@@ -1,0 +1,39 @@
+'use client';
+
+import { useState } from 'react';
+
+type Report = {
+  views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
+  sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
+  recent: { email: string; interest: string; source: string; created_at: string }[];
+};
+
+export function Demand() {
+  const [report, setReport] = useState<Report>();
+  const [message, setMessage] = useState('');
+  if (!report) return <form className="beta-form" onSubmit={async e => {
+    e.preventDefault();
+    const password = new FormData(e.currentTarget).get('password');
+    e.currentTarget.reset();
+    try {
+      const res = await fetch('/api/admin/demand', { cache: 'no-store', headers: { Authorization: `Bearer ${password}` } });
+      if (!res.ok) throw new Error();
+      setReport(await res.json());
+    } catch { setMessage('Report unavailable. Check your admin password and try again.'); }
+  }}>
+    <label>Admin password<input required name="password" type="password" autoComplete="current-password" /></label>
+    <button className="beta-button">View demand</button><p role="status">{message}</p>
+  </form>;
+  return <>
+    <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>
+    <p>Views include repeats. Checkout starts include abandoned sessions. Paid spots count current subscribers only.</p>
+    <div className="report-table"><table>
+      <thead><tr>{['Source', 'Views', 'Waitlist', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.views}</td><td>{s.requests}</td><td>{s.checkouts}</td><td>{s.paid}</td></tr>)}</tbody>
+    </table></div>
+    <h2>Latest waitlist requests</h2>
+    {report.recent.length === 0 && <p>No requests yet.</p>}
+    {report.recent.map(r => <p key={r.email}><b>{r.email}</b> · {r.source} · {r.created_at.slice(0, 10)}<br />{r.interest}</p>)}
+    <button className="beta-link" onClick={() => { setMessage(''); setReport(undefined); }}>Close report</button>
+  </>;
+}

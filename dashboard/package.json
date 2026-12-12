@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@types/nodemailer": "^8.0.1",
     "leaflet": "^1.9.4",
     "mongodb": "^6.3.0",
@@ -19,7 +20,9 @@
     "nodemailer": "^9.1.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-leaflet": "^4.0.0"
+    "react-leaflet": "^4.0.0",
+    "stripe": "^23.3.0",
+    "zod": "^4.6.7"
   },
   "overrides": {
     "postcss": "^8.5.24",

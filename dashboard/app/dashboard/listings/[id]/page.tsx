@@ -1,3 +1,6 @@
+import { cache } from 'react'
+import { pageInfo } from '@/lib/site'
+import { indexableListing } from '@/lib/indexable-listings'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { getDb } from '@/lib/mongodb'
@@ -7,19 +10,25 @@ interface Props {
   params: Promise<{ id: string }>
 }
 
-export default async function ListingDetailPage({ params }: Props) {
-  const { id: rawId } = await params
-  let listing = null
-  let db = null
-  try {
-    db = await getDb()
-    if (!db) throw new Error('DB not available')
-    const id = rawId.includes('-') ? rawId : rawId
-    listing = await db.collection('listings').findOne({ _id: new ObjectId(id) })
-  } catch (e) {
-    notFound()
-  }
+const getListing = cache(async (id: string) => {
+  const db = getDb()
+  if (!db || !ObjectId.isValid(id)) return null
+  return db.collection('listings').findOne({ _id: new ObjectId(id) })
+})
 
+export async function generateMetadata({ params }: Props) {
+  const { id } = await params
+  const listing = await getListing(id)
+  const db = getDb()
+  if (!listing || !db || !await db.collection('listings').findOne(
+    { _id: listing._id, ...indexableListing }, { projection: { _id: 1 } }
+  )) return { robots: { index: false }, alternates: null }
+  return pageInfo('/dashboard/listings/' + listing._id, String(listing.title).slice(0, 100),
+    `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ImmoScouter.`)
+}
+
+export default async function ListingDetailPage({ params }: Props) {
+  const listing = await getListing((await params).id)
   if (!listing) notFound()
 
   const scoreBreakdown = listing.score_breakdown || {}

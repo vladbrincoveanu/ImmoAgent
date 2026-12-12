@@ -1,10 +1,12 @@
+import { site } from '@/lib/site';
 import type { Metadata, Viewport } from 'next';
 import '@fontsource-variable/outfit';
 import './globals.css';
 import { SiteHeader } from '@/components/SiteHeader';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://immo-agent-vienna.vercel.app'),
+  metadataBase: new URL(site),
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION },
   title: { default: 'ImmoScouter · Apartments in Vienna', template: '%s · ImmoScouter' },
   description: 'Search for apartments to buy and co-op flats to rent across all 23 districts of Vienna.',
   openGraph: {

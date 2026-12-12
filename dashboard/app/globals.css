@@ -145,6 +145,11 @@ html { scroll-padding-top: var(--nav); }
 .site-alerts:active { transform: translateY(1px); }
 .nav__toggle { display: none; }
 
+@media (min-width: 721px) and (max-width: 940px) {
+  .site-header nav { gap: 20px; }
+  .site-header nav a svg { display: none; }
+  .site-header .wrap { gap: 18px; }
+}
 @media (max-width: 720px) {
   :root { --nav: 64px; --gut: 20px; }
   .site-header .wrap { gap: 8px; }

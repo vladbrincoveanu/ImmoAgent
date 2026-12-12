@@ -111,7 +111,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
   });
 
   // Alerts are ungated: any user subscribing gets a subscription, not an
-  // upgrade prompt. Quota gating now only applies to saved searches.
+  // upgrade prompt. Saved searches are also free.
   test('EmailAlerts modal opens and subscribes without a paywall', async ({ page }) => {
     await page.goto('/dashboard?profile=default', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');

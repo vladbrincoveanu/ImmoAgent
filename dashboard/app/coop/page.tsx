@@ -1,3 +1,4 @@
+import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { RENT_BUCKETS } from '@/lib/coop-rent';
@@ -9,7 +10,7 @@ import { CoopFilters } from '@/components/CoopFilters';
 import './coop.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Co-op flats — live' };
+export const metadata = pageInfo('/coop', 'Vienna co-op rentals from builders', 'Compare Vienna co-op flats by rent, district and upfront contribution. Browse offers directly from builders.');
 
 const ROW_LIMIT = 200;
 

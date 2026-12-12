@@ -1,3 +1,4 @@
+import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { privateCoopQuery } from '@/lib/coop-query';
@@ -12,9 +13,7 @@ import '../coop.css';
 // and delivery are on the critical path.
 export const dynamic = 'force-dynamic';
 
-export const metadata = {
-  title: 'Private co-op transfers — live',
-};
+export const metadata = pageInfo('/coop/private', 'Private co-op transfers in Vienna', 'Explore Vienna co-op handovers from outgoing tenants by district, monthly rent and upfront costs.');
 
 const ROW_LIMIT = 200;
 const Q_MAX_LEN = 80;
