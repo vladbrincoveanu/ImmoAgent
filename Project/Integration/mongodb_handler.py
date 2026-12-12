@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from Application.helpers.utils import load_config
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
-from Application.scraping.purchase_quality import auction_ad
+from Application.scraping.purchase_quality import AUCTION_TITLE, AUCTION_URL, auction_ad, timestamp_seconds
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
@@ -140,7 +140,8 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
 
     if existing.get('listing_status') == 'taken':
         taken_at = existing.get('taken_at')
-        days_off_market = (now - taken_at).days if taken_at else 0
+        withdrawn = timestamp_seconds(taken_at)
+        days_off_market = max(0, int((timestamp_seconds(now) - withdrawn) // 86400)) if withdrawn else 0
         relist_events = list(existing.get('relist_events', []))
         relist_events.append({
             'delisted_at': taken_at,
@@ -593,13 +594,16 @@ class MongoDBHandler:
             "processed_at": {"$gte": since, "$lte": time.time() + 300},
             "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
             "is_genossenschaft": {"$ne": True}, "coop_kind": {"$ne": "private_transfer"},
+            "price_total": {"$type": "number"}, "area_m2": {"$type": "number"},
+            "$nor": [{"url": AUCTION_URL}, {"title": AUCTION_TITLE}],
         }
         if urls is not None:
             query["url"] = {"$in": urls}
-        rows = self.collection.find(query, {"url": 1, "title": 1, "price_total": 1, "area_m2": 1})
-        return any(row.get('url') and row.get('price_total') and row.get('area_m2')
-                   and not auction_ad(row.get('url'), row.get('title'))
-                   and is_valid_listing_data(row)[0] for row in rows)
+        # Stop on the first valid price without duplicating GLOBAL_VALIDATION in MongoDB.
+        fields = {"_id": 0, "url": 1, "price_total": 1, "area_m2": 1}
+        with self.collection.find(query, fields).batch_size(10) as rows:
+            return any(row.get('url') and row.get('price_total') and row.get('area_m2')
+                       and is_valid_listing_data(row)[0] for row in rows)
 
     def recently_scraped(self, url: str) -> bool:
         """Revisit known purchase URLs after a day to collect changed prices."""

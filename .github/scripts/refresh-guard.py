@@ -11,10 +11,11 @@ def overdue(runs, hours, now):
     # gh returns newest first. Failed attempts get a cooldown, but only
     # successful runs restart the normal freshness interval.
     for run in runs:
-        if run['status'] != 'completed':
-            return False
         started = datetime.fromisoformat(run['createdAt'].replace('Z', '+00:00'))
-        interval = hours if run['conclusion'] == 'success' else 2
+        # A stale runner must not block recovery indefinitely. The workflow
+        # concurrency group serializes a replacement with any remaining work.
+        failed = run['status'] == 'completed' and run['conclusion'] != 'success'
+        interval = 2 if failed else hours
         if now - started < timedelta(hours=interval):
             return False
     return True

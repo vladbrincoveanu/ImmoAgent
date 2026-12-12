@@ -28,7 +28,7 @@ from Application.helpers.utils import (
     load_config,
     get_walking_times,
 )
-from Application.scraping.purchase_quality import auction_ad, purchase_key
+from Application.scraping.purchase_quality import auction_ad, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import geocode_listing, ViennaGeocoder
 from Domain.location import Coordinates
@@ -577,12 +577,13 @@ def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
 
 
 def can_reactivate(existing, observed_at, url):
-    from datetime import datetime, timezone
-    taken = existing.get('taken_at')
-    if isinstance(taken, datetime):
-        taken = (taken if taken.tzinfo else taken.replace(tzinfo=timezone.utc)).timestamp()
-    if taken is not None and (not isinstance(taken, (float, int)) or taken >= observed_at):
+    observed = timestamp_seconds(observed_at)
+    if observed is None:
         return False
+    if existing.get('taken_at') is not None:
+        taken = timestamp_seconds(existing['taken_at'])
+        if taken is None or taken >= observed:
+            return False
     return validate_url(url)
 
 
@@ -621,10 +622,19 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             if not listing_dict.get('source_enum'):
                 listing_dict['source_enum'] = listing_dict.get('source')
             if not listing_dict.get('is_genossenschaft'):
-                if (not listing_dict.get('price_total') or not listing_dict.get('area_m2')
-                        or not is_valid_listing_data(listing_dict)[0] or auction_ad(listing.url, listing.title)):
+                if auction_ad(listing.url, listing.title):
                     continue
-                observed_at = listing_dict.get('processed_at')
+                # Do not let a partial scrape overwrite or renew the previous price.
+                if not listing_dict.get('price_total') or not listing_dict.get('area_m2'):
+                    logging.warning("Incomplete %s purchase, missing price or area", listing_dict['source_enum'])
+                    continue
+                valid, reason = is_valid_listing_data(listing_dict)
+                if not valid:
+                    logging.info("Skipped invalid %s purchase (%s)", listing_dict['source_enum'], reason)
+                    continue
+                observed_at = timestamp_seconds(listing_dict.get('processed_at'))
+                if observed_at is None and listing_dict.get('processed_at') is not None:
+                    continue
                 listing_dict['processed_at'] = observed_at or time.time()
                 listing_dict['first_scraped_at'] = listing_dict['processed_at']
             listing_dict = derive_profile_fields(listing_dict)
@@ -719,8 +729,11 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
 
                     purchase = not listing_dict.get('is_genossenschaft')
-                    if purchase and not can_reactivate(existing_by_fingerprint, listing_dict['processed_at'], listing.url):
-                        continue
+                    if purchase:
+                        if existing_by_fingerprint.get('taken_at') is not None and observed_at is None:
+                            continue
+                        if not can_reactivate(existing_by_fingerprint, listing_dict['processed_at'], listing.url):
+                            continue
                     update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict)
                     if purchase:
                         update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
