@@ -44,7 +44,7 @@ function createServer(db: Db) {
   return server;
 }
 
-// Stateless HTTP. Each request must present a current paid credential.
+// Stateless HTTP. Check the read credential on every request.
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const key = bearer(req);

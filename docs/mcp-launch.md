@@ -38,6 +38,18 @@ Repeated signups leave both deliveries untouched. If a provider rejects a send, 
 
 The 35-minute checkout hold is tied to a random reservation and a browser-only cookie. After payment, visit `/mcp/account` in the checkout browser within 24 hours. Claim both keys once. Only hashes are stored. The management key opens the Stripe portal and replaces the MCP key. Never give the management key to an AI client. Lost credentials require manual support and billing ownership verification.
 
+## Private operator access
+
+The site operator can provision one read-only MCP key without a Stripe subscription. It has the same five tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot manage a subscription or open the private demand report.
+
+Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.
+
+```sh
+node dashboard/scripts/mcp-owner-key.mjs create --stdout | your-secret-store-command
+```
+
+The command refuses to print the key to a terminal. The server stores only its SHA-256 digest. A second `create` leaves the existing key intact. Use `rotate --stdout` with the same secure pipeline to replace a lost key and update each client. Run `node dashboard/scripts/mcp-owner-key.mjs revoke` to disable operator access. The old key stops working immediately after either operation.
+
 ## Connect a client
 
 Add a remote Streamable HTTP server pointing to `https://immo-agent-vienna.vercel.app/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key.

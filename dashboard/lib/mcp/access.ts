@@ -47,7 +47,8 @@ export type Seat = {
   requests?: number;
 };
 
-export const seats = (db: Db) => db.collection<Seat>('mcp_seats');
+const seatCollection = 'mcp_seats';
+export const seats = (db: Db) => db.collection<Seat>(seatCollection);
 
 export async function reserve(db: Db, source: string, claim: string) {
   // Mongo's unique _id constraint serializes competing checkouts for each spot.
@@ -67,18 +68,25 @@ export async function reserve(db: Db, source: string, claim: string) {
 }
 
 export function bearer(req: Request) {
-  const match = /^Bearer (immo_mcp_[a-zA-Z0-9_-]{43})$/.exec(req.headers.get('authorization') ?? '');
-  return match ? hash(match[1]) : null;
+  const match = /^Bearer (immo_mcp_(owner_)?[a-zA-Z0-9_-]{43})$/.exec(req.headers.get('authorization') ?? '');
+  return match ? { owner: !!match[2], key_hash: hash(match[1]) } : null;
 }
 
-export async function authorize(db: Db, key_hash: string) {
+type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 'requests'> & { _id: number | string };
+
+export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; key_hash: string }) {
   const window = Math.floor(Date.now() / 60000);
-  const active = { key_hash, state: 'active' as const, paid_until: { $gt: new Date() } };
-  const granted = await seats(db).updateOne({
+  // The separate owner record is provisioned offline. Both key types must
+  // match a stored digest atomically and share the same per-key rate limit.
+  const keys = db.collection<AccessRecord>(owner ? 'mcp_owner_keys' : seatCollection);
+  const active = owner
+    ? { _id: 'owner', key_hash }
+    : { key_hash, state: 'active' as const, paid_until: { $gt: new Date() } };
+  const granted = await keys.updateOne({
     ...active, $or: [{ window: { $ne: window } }, { requests: { $lt: 60 } }],
   }, [{ $set: { window, last_used: '$$NOW',
     requests: { $cond: [{ $eq: ['$window', window] }, { $add: ['$requests', 1] }, 1] },
     calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } } }]);
   if (granted.matchedCount) return 200;
-  return await seats(db).findOne(active, { projection: { _id: 1 } }) ? 429 : 401;
+  return await keys.findOne(active, { projection: { _id: 1 } }) ? 429 : 401;
 }

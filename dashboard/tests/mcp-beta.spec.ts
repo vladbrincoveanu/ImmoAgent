@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const unique = () => randomBytes(12).toString('hex');
@@ -60,7 +62,63 @@ test('waitlist records first-touch interest once, protected report and closed ch
   }
 });
 
-test('MCP requires paid activation and supports one-time claim, read tools, rotation and expiry', async ({ request, context, baseURL }) => {
+test('Owner provisioning keeps read access separate from beta seats and billing', async ({ request, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated local owner key only');
+  const uri = 'mongodb://127.0.0.1:27017/immo';
+  const client = await MongoClient.connect(uri);
+  const owners = client.db().collection<{ _id: string; key_hash: string; window?: number; requests?: number }>('mcp_owner_keys');
+  const seats = client.db().collection('mcp_seats');
+  const command = (...args: string[]) => spawnSync(process.execPath, [
+    resolve(__dirname, '../scripts/mcp-owner-key.mjs'), ...args,
+  ], { encoding: 'utf8', env: { ...process.env, MONGODB_URI: uri } });
+  const call = (key: string) => request.post('/api/mcp', {
+    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream' },
+    data: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  let currentHash = '';
+  try {
+    const before = await seats.countDocuments();
+    const created = command('create', '--stdout');
+    expect(created.status).toBe(0);
+    const key = created.stdout;
+    currentHash = hash(key);
+    expect(key).toMatch(/^immo_mcp_owner_[a-zA-Z0-9_-]{43}$/);
+    const stored = await owners.findOne({ _id: 'owner' });
+    expect(stored?.key_hash).toBe(currentHash);
+    expect(JSON.stringify(stored)).not.toContain(key);
+    expect(command('create', '--stdout').status).not.toBe(0);
+    expect((await call('immo_mcp_owner_' + 'X'.repeat(43))).status()).toBe(401);
+    expect((await call(key)).status()).toBe(200);
+    for (const action of ['rotate', 'portal']) {
+      expect((await request.post('/api/beta/account', {
+        headers: { Authorization: 'Bearer ' + key }, data: { action },
+      })).status()).toBe(401);
+    }
+    // Retry once if the server clock rolls to the next minute during the request.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const window = Math.floor(Date.now() / 60000);
+      await owners.updateOne({ key_hash: currentHash }, { $set: { requests: 60, window } });
+      const response = await call(key);
+      if (!attempt && Math.floor(Date.now() / 60000) !== window) continue;
+      expect(response.status()).toBe(429);
+      break;
+    }
+    const rotated = command('rotate', '--stdout');
+    expect(rotated.status).toBe(0);
+    currentHash = hash(rotated.stdout);
+    expect((await call(key)).status()).toBe(401);
+    expect((await call(rotated.stdout)).status()).toBe(200);
+    expect(await seats.countDocuments()).toBe(before);
+    expect(command('revoke').status).toBe(0);
+    expect((await call(rotated.stdout)).status()).toBe(401);
+    expect(command('rotate', '--stdout').status).not.toBe(0);
+  } finally {
+    if (currentHash) await owners.deleteOne({ _id: 'owner', key_hash: currentHash });
+    await client.close();
+  }
+});
+
+test('Customer MCP requires paid activation and supports one-time claim, read tools, rotation and expiry', async ({ request, context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'local test seat only');
   const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
   const seats = client.db().collection('mcp_seats');
