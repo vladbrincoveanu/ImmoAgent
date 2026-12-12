@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from Domain.listing import Listing
+from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_quality import ad_text, set_advertised_walk, auction_ad, removed_redirect
 from Domain.sources import Source
 from Application.analyzer import StructuredAnalyzer
@@ -297,6 +298,8 @@ class ImmoKurierScraper:
 
             if auction_ad(url, listing.title):
                 return None
+            listing.validated_url = validated_detail_url(
+                url, soup, final_url=response.url, status_code=response.status_code)
 
             # Calculate price per m2
             if listing.price_total and listing.area_m2:

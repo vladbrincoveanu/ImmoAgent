@@ -29,11 +29,12 @@ class TestSaveListingsDedup(unittest.TestCase):
 
         listing = Listing(url="https://www.willhaben.at/new-url", source=Source.WILLHABEN,
                            title="Test flat", bezirk="1100", address="Musterstraße 1, 1100 Wien",
-                           area_m2=70.0, rooms=3, price_total=210000, unit_number="5")
+                           area_m2=70.0, rooms=3, price_total=210000, unit_number="5", processed_at=1767225600)
+        listing.validated_url = listing.url
 
-        with patch("Application.main.validate_url", return_value=True) as validate:
+        with patch("Application.main.validate_url") as validate:
             save_listings_to_mongodb([listing], mongo_uri="mongodb://fake/")
-        validate.assert_called_once_with(listing.url)
+        validate.assert_not_called()
 
         mock_collection.update_one.assert_called_once()
         call_args = mock_collection.update_one.call_args

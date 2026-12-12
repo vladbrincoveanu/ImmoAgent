@@ -28,6 +28,7 @@ from Application.scraping.field_extractors import (
 )
 
 from Domain.listing import Listing
+from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_quality import ad_text, set_advertised_walk
 from Domain.sources import Source
 from Integration.telegram_bot import TelegramBot
@@ -774,6 +775,7 @@ class DerStandardScraper:
                 score=0  # Will be calculated
             )
 
+            listing.validated_url = validated_detail_url(actual_url, soup)
             # NEW APPROACH: Extract data from embedded JSON in script tags
             property_data = self.extract_property_data_from_json(soup)
             if property_data:

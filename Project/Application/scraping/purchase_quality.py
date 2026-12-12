@@ -28,7 +28,9 @@ def timestamp_seconds(value):
         value = value.timestamp()
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or value <= 0:
+    # Reject unsupported micro/nanosecond epochs instead of treating them as
+    # millisecond dates beyond the maximum representable year (9999).
+    if not 0 < value < 253_402_300_800_000 or not math.isfinite(value):
         return None
     # Match the cutover used by the dashboard's coerceDateExpr.
     return value / 1000 if value >= 1_000_000_000_000 else value

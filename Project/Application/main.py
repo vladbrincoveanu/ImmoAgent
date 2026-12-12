@@ -576,15 +576,18 @@ def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
         logging.warning(f"_persist_profile_scores failed for {listing_dict.get('url', '<no-url>')}: {e}")
 
 
-def can_reactivate(existing, observed_at, url):
-    observed = timestamp_seconds(observed_at)
+def can_reactivate(existing: Dict, listing: Listing) -> bool:
+    """Only reuse the scraper's validation of this exact URL and a newer observation."""
+    if not listing.url or listing.validated_url != listing.url:
+        return False
+    observed = timestamp_seconds(listing.processed_at)
     if observed is None:
         return False
     if existing.get('taken_at') is not None:
         taken = timestamp_seconds(existing['taken_at'])
         if taken is None or taken >= observed:
             return False
-    return validate_url(url)
+    return True
 
 
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
@@ -612,6 +615,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         for listing in listings:
             listing = normalize_listing_schema(listing)
             listing_dict = asdict(listing)
+            listing_dict.pop('validated_url', None)
             # `asdict` keeps Enum instances intact. MongoDB cannot encode the
             # source Enum, and a missing source_enum makes downstream dedup and
             # dashboard filters disagree about the document's source.
@@ -692,7 +696,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     for field in ('listing_status', 'url_is_valid', 'taken_at', 'processed_at'):
                         selector[field] = existing_by_url.get(field)
                     if listing_dict['listing_status'] == 'taken' or listing_dict.get('url_is_valid') is False:
-                        if observed_at and can_reactivate(existing_by_url, observed_at, listing.url):
+                        if can_reactivate(existing_by_url, listing):
                             listing_dict.update(listing_status='active', taken_at=None, url_is_valid=True)
                 if not collection.replace_one(selector, listing_dict).matched_count:
                     continue
@@ -726,11 +730,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
 
                     purchase = not listing_dict.get('is_genossenschaft')
-                    if purchase:
-                        if existing_by_fingerprint.get('taken_at') is not None and observed_at is None:
-                            continue
-                        if not can_reactivate(existing_by_fingerprint, listing_dict['processed_at'], listing.url):
-                            continue
+                    if purchase and not can_reactivate(existing_by_fingerprint, listing):
+                        continue
                     update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict)
                     if purchase:
                         update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')

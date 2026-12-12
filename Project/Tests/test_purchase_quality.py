@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / 'Project'))
 
 from Application import main
 from Application.cleanup import mark_taken_listings
+from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_quality import ad_text, auction_ad, distinct_purchases, removed_redirect, set_advertised_walk
 from Domain.listing import Listing
 from Domain.sources import Source
@@ -41,9 +42,60 @@ def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
     (None, None, False),
 ])
 def test_reactivation_requires_a_later_observation(taken, observed, expected):
-    with patch.object(main, 'validate_url', return_value=True) as validate:
-        assert main.can_reactivate({'taken_at': taken}, observed, 'https://fixture.invalid') is expected
-        assert validate.call_count == int(expected)
+    ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=observed)
+    ad.validated_url = ad.url
+    with patch.object(main, 'validate_url') as validate:
+        assert main.can_reactivate({'taken_at': taken}, ad) is expected
+        validate.assert_not_called()
+
+
+def test_reactivation_is_bound_to_the_checked_detail_url():
+    ad = Listing('https://fixture.invalid/one', Source.IMMO_KURIER, processed_at=time.time())
+    with patch.object(main, 'validate_url') as validate:
+        assert not main.can_reactivate({}, ad)
+        ad.validated_url = ad.url
+        ad.url = 'https://fixture.invalid/two'
+        assert not main.can_reactivate({}, ad)
+        validate.assert_not_called()
+
+
+def test_validate_scraped_detail_without_refetching():
+    url = 'https://www.dibeo.at/expose/123'
+    page = BeautifulSoup('<title>3-Zimmer-Wohnung in Wien</title><script>id=404</script>', 'html.parser')
+    with patch('requests.sessions.Session.request') as fetch:
+        assert validated_detail_url(url, page) == url
+        assert validated_detail_url(url, page, status_code=202) is None
+        assert validated_detail_url(url, page, final_url='https://www.dibeo.at/a/seller?entityRemoved=1') is None
+        notice = BeautifulSoup('<title>3-Zimmer-Wohnung</title><p>Diese Anzeige wurde entfernt</p>', 'html.parser')
+        assert validated_detail_url(url, notice) is None
+        for heading in ['404', 'Anzeige wurde entfernt', 'Objekt nicht mehr verfügbar']:
+            removed = BeautifulSoup(f'<h1>{heading}</h1>', 'html.parser')
+            assert validated_detail_url(url, removed) is None
+        fetch.assert_not_called()
+
+
+def test_daily_cooldown_excludes_incomplete_expired_and_future_purchases():
+    handler = object.__new__(MongoDBHandler)
+    handler.collection = MagicMock()
+    url = 'https://fixture.invalid/ad'
+    now = time.time()
+    row = {'price_total': 259000, 'processed_at': now}
+    handler.collection.find_one.return_value = row
+    assert not handler.recently_scraped(url)
+    row['area_m2'] = 85
+    for stamp in (now, now * 1000, datetime.fromtimestamp(now, timezone.utc)):
+        row['processed_at'] = stamp
+        assert handler.recently_scraped(url)
+    for stamp in ((now - 7 * 86400) * 1000, now + 86400, None):
+        row['processed_at'] = stamp
+        assert not handler.recently_scraped(url)
+
+
+@pytest.mark.parametrize('stamp', [1767225600000000, 1767225600000000000])
+def test_unsupported_precision_cannot_reopen_an_ad(stamp):
+    ad = Listing('https://fixture.invalid/home', Source.IMMO_KURIER, processed_at=stamp)
+    ad.validated_url = ad.url
+    assert not main.can_reactivate({'taken_at': 1767225601}, ad)
 
 
 def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
@@ -220,6 +272,7 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
     url = 'https://fixture.invalid/' + uuid4().hex
     ad = Listing(url, Source.IMMO_KURIER, title='U-Bahn in 3 Gehminuten', bezirk='1100',
                  price_total=259000, area_m2=85, rooms=3, processed_at=time.time())
+    ad.validated_url = validated_detail_url(url, BeautifulSoup(f'<h1>{ad.title}</h1>', 'html.parser'))
     set_advertised_walk(ad, ad.title)
     with MongoClient(uri) as client:
         listings = client['immo_ci']['quality']
@@ -236,9 +289,11 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert 'missing price or area' in caplog.text
             assert listings.find_one({'url': url})['price_total'] == 220000
             assert not handler.has_purchase_observation(ad.processed_at, [url])
-            with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main, 'validate_url', return_value=True):
+            with patch('Integration.mongodb_handler.MongoDBHandler'), patch('requests.sessions.Session.request') as fetch:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
+                fetch.assert_not_called()
             stored = listings.find_one({'url': url})
+            assert 'validated_url' not in stored
             assert stored['price_total'] == 259000
             assert stored['price_history'][0]['price_total'] == 220000
             assert stored['ubahn_walk_minutes'] == 3 and stored['ubahn_walk_source'] == 'listing'
@@ -259,8 +314,9 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert withdrawn['listing_status'] == 'taken'
             assert withdrawn['processed_at'] == ad.processed_at / 1000
             ad.processed_at = withdrawn['taken_at'] + timedelta(seconds=1)
-            with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main, 'validate_url', return_value=True):
+            with patch('Integration.mongodb_handler.MongoDBHandler'), patch('requests.sessions.Session.request') as fetch:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
+                fetch.assert_not_called()
             refreshed = listings.find_one({'url': url})
             assert refreshed['listing_status'] == 'active' and refreshed['url_is_valid']
             assert refreshed['processed_at'] == ad.processed_at.replace(tzinfo=timezone.utc).timestamp()

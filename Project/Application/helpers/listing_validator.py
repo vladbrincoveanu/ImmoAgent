@@ -10,6 +10,7 @@ import re
 import unicodedata
 import requests
 from typing import Dict, Any, Optional
+from urllib.parse import urlsplit
 from Application.buyer_profiles import GLOBAL_VALIDATION
 from Application.scraping.purchase_quality import removed_redirect
 
@@ -22,6 +23,28 @@ SOFT_404_PATTERNS = [
     'listing not found', 'nicht vorhanden',
     'objekt nicht mehr', 'ist nicht mehr aktiv',
 ]
+
+
+def validated_detail_url(url: str, soup, *, final_url: Optional[str] = None, status_code: int = 200) -> Optional[str]:
+    """Validate a detail page already loaded successfully by a scraper."""
+    parsed = urlsplit(url)
+    if status_code != 200 or parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        return None
+    if removed_redirect(final_url or url):
+        return None
+    # Broad soft-404 markers (notably "404") can also occur in scripts and asset hashes.
+    headings = ' '.join(tag.get_text(' ', strip=True) for tag in soup.select('title, h1')).lower()
+    if not headings or any(marker in headings for marker in SOFT_404_PATTERNS if marker != '404'):
+        return None
+    if re.search(r'\b404\b', headings):
+        return None
+    # A withdrawn ad can keep its original title above a removal notice.
+    text = ' '.join(soup.stripped_strings).lower()
+    if any(phrase in text for phrase in ('anzeige wurde entfernt', 'inserat nicht mehr verfügbar',
+                                        'objekt nicht mehr verfügbar', 'listing not found',
+                                        'this page is no longer')):
+        return None
+    return url
 
 
 def validate_url(url: Optional[str], timeout: int = 10) -> bool:
@@ -344,4 +367,4 @@ def get_validation_stats(listings: list) -> Dict[str, Any]:
         'valid': valid,
         'invalid': invalid,
         'valid_percentage': (valid / total * 100) if total > 0 else 0
-    } 
+    }

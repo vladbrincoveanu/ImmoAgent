@@ -283,6 +283,7 @@ class MongoDBHandler:
 
     def insert_listing(self, listing: Dict) -> bool:
         listing_data = dict(listing)
+        listing_data.pop('validated_url', None)
         if not listing_data.get('is_genossenschaft') and auction_ad(listing_data.get('url'), listing_data.get('title')):
             return False
         price_val = listing_data.get('price_total')
@@ -369,6 +370,7 @@ class MongoDBHandler:
         sent_to_telegram and re-spams. Returns one of:
         "inserted" | "updated" | "duplicate" | "invalid" | "error"."""
         listing_data = dict(listing)
+        listing_data.pop('validated_url', None)
         if self.collection is None:
             return "error"
         valid, reason = is_valid_listing_data(listing_data)
@@ -614,11 +616,18 @@ class MongoDBHandler:
                        for row in rows)
 
     def recently_scraped(self, url: str) -> bool:
-        """Revisit known purchase URLs after a day to collect changed prices."""
-        return self.collection.find_one({
-            "url": url, "processed_at": {"$gte": time.time() - 86400},
+        """Only complete purchases start the daily cooldown. Older rows may use ms or UTC dates."""
+        row = self.collection.find_one({
+            "url": url,
             "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
-        }, {"_id": 1}) is not None
+        }, {"_id": 0, "processed_at": 1, "price_total": 1, "area_m2": 1, "is_genossenschaft": 1})
+        if not row:
+            return False
+        observed = timestamp_seconds(row.get("processed_at"))
+        now = time.time()
+        if observed is None or not now - 86400 <= observed <= now + 300:
+            return False
+        return bool(row.get("is_genossenschaft")) or is_valid_listing_data(row, require_purchase_fields=True)[0]
 
     def listing_exists(self, url: str) -> bool:
         try:

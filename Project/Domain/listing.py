@@ -93,3 +93,5 @@ class Listing:
     first_seen_at:          Optional[str]   = None   # ISO8601; earliest date the source recorded this unit (mygewo: `first_seen`) — proxy for a "posted" date, not the Bauträger's own publish date
     unit_fingerprint:        Optional[str]   = None   # cross-source dedup key; see compute_unit_fingerprint
     ubahn_walk_source: Optional[str] = None
+    # Validated against the detail response during this scrape. Never restore from storage.
+    validated_url: Optional[str] = field(default=None, init=False, repr=False, compare=False)
