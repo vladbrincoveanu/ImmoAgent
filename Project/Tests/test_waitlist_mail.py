@@ -76,5 +76,22 @@ def test_implicit_tls_and_explicit_starttls(monkeypatch):
         mail.send(signup(), "owner")
         server = plain.return_value.__enter__.return_value
         server.starttls.assert_called_once()
-        server.login.assert_called_once()
+        server.auth.assert_called_once()
         server.send_message.assert_called_once()
+
+
+def test_gmail_single_auth_attempt_preserves_rejection():
+    smtp = MagicMock()
+    smtp.auth.side_effect = SMTPAuthenticationError(535, b"example")
+    try:
+        mail.authenticate(smtp, "smtp.gmail.com", "user@example.org", "abcd efgh ijkl mnop\n")
+    except SMTPAuthenticationError as exc:
+        assert exc.smtp_code == 535
+    else:
+        raise AssertionError("Expected Gmail rejection")
+    mechanism, challenge = smtp.auth.call_args.args
+    assert mechanism == "PLAIN"
+    assert challenge() == "\x00user@example.org\x00abcdefghijklmnop"
+    smtp.login.assert_not_called()
+    mail.authenticate(smtp, "smtp.example.org", "other", "custom password")
+    smtp.login.assert_called_once_with("other", "custom password")

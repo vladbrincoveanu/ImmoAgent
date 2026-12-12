@@ -44,8 +44,22 @@ def build_message(signup, channel, sender):
     return message
 
 
+def authenticate(smtp, host, user, password):
+    if host != "smtp.gmail.com":
+        smtp.login(user, password)
+        return
+    # Google displays app passwords in groups. Submit once over TLS and
+    # preserve the first status instead of retrying another AUTH mechanism
+    # on a connection that Gmail may have already closed.
+    password = "".join(password.split())
+    if not user or not password:
+        raise ValueError("Missing SMTP credentials")
+    smtp.ehlo_or_helo_if_needed()
+    smtp.auth("PLAIN", lambda challenge=None: f"\0{user}\0{password}")
+
+
 def send(signup, channel):
-    user, password = os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"]
+    user, password = os.environ["SMTP_USER"].strip(), os.environ["SMTP_PASSWORD"]
     message = build_message(signup, channel, user)
     host = os.getenv("SMTP_HOST", "smtp.gmail.com")
     port = int(os.getenv("SMTP_PORT", "465"))
@@ -61,7 +75,7 @@ def send(signup, channel):
                 stage = "starttls"
                 smtp.starttls(context=context)
             stage = "authentication"
-            smtp.login(user, password)
+            authenticate(smtp, host, user, password)
             stage = "submission"
             smtp.send_message(message)
             stage = "quit"
