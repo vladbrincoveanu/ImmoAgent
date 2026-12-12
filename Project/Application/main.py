@@ -18,7 +18,7 @@ from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.genossenschaft_scraper import scrape_all as scrape_all_genossenschaft
 from Application.analyzer import StructuredAnalyzer
-from Integration.mongodb_handler import MongoDBHandler
+from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Integration.telegram_bot import TelegramBot
 from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
@@ -590,6 +590,20 @@ def can_reactivate(existing: Dict, listing: Listing) -> bool:
     return True
 
 
+def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
+    """Keep incomplete purchases out of scoring, alerts and the last good observation."""
+    if listing.is_genossenschaft:
+        return True
+    if auction_ad(listing.url, listing.title):
+        return False
+    valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)
+    if not valid:
+        if listing.price_total is None or listing.area_m2 is None:
+            mongo.record_incomplete_purchase(vars(listing), reason)
+        logging.warning("Skipped invalid %s purchase (%s)", listing.source, reason)
+    return valid
+
+
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings") -> int:
     """Save listings to MongoDB with deduplication"""
@@ -599,9 +613,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
-        from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data, handle_fingerprint_match
+        from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match
         from types import SimpleNamespace
-        mongodb_handler = MongoDBHandler(uri=mongo_uri)
+        mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
 
         client = pymongo.MongoClient(mongo_uri)
         db = client[db_name]
@@ -613,6 +627,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         duplicate_count = 0
 
         for listing in listings:
+            # Direct save callers can bypass the pre-scoring check in main().
+            if not ready_for_inventory(listing, mongodb_handler):
+                continue
             listing = normalize_listing_schema(listing)
             listing_dict = asdict(listing)
             listing_dict.pop('validated_url', None)
@@ -626,13 +643,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             if not listing_dict.get('source_enum'):
                 listing_dict['source_enum'] = listing_dict.get('source')
             if not listing_dict.get('is_genossenschaft'):
-                if auction_ad(listing.url, listing.title):
-                    continue
-                # Partial ads remain eligible to retry without renewing the last valid price.
-                valid, reason = is_valid_listing_data(listing_dict, require_purchase_fields=True)
-                if not valid:
-                    logging.warning("Skipped invalid %s purchase (%s)", listing_dict['source_enum'], reason)
-                    continue
                 observed_at = timestamp_seconds(listing_dict.get('processed_at'))
                 if observed_at is None and listing_dict.get('processed_at') is not None:
                     continue
@@ -1004,6 +1014,7 @@ def main():
     else:
         logging.info("📱 Telegram notifications disabled (use --send-to-telegram to enable)")
 
+    all_listings = [ad for ad in all_listings if ready_for_inventory(ad, mongo)]
     if all_listings:
         # Calculate scores for all listings and save to MongoDB
         logging.info(f"💾 Saving {len(all_listings)} listings to MongoDB...")

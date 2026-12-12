@@ -31,6 +31,24 @@ def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
         assert is_valid_listing_data(row)[0]  # Legacy partial records remain readable.
 
 
+def test_diagnostic_write_failure_does_not_publish_bad_data_or_block_the_batch(caplog):
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.db = MagicMock()
+    handler.collection = handler.db.listings
+    handler.metrics_collection = handler.db.validation_metrics
+    failures = handler.db['purchase_validation_failures']
+    failures.replace_one.side_effect = OperationFailure('read-only')
+    partial = Listing('https://fixture.invalid/partial', Source.WILLHABEN, price_total=240000)
+    other = Listing('https://fixture.invalid/complete', Source.WILLHABEN, price_total=245000, area_m2=70)
+    assert not handler.insert_listing(vars(partial))
+    handler.collection.insert_one.assert_not_called()
+    assert [ad for ad in (partial, other) if main.ready_for_inventory(ad, handler)] == [other]
+    failures.replace_one.assert_called_once()
+    assert 'Could not record incomplete purchase' in caplog.text
+
+
 @pytest.mark.parametrize("taken,observed,expected", [
     (datetime(2026, 1, 1), 1767225599000, False),
     (1767225600000, 1767225601, True),
@@ -100,9 +118,13 @@ def test_unsupported_precision_cannot_reopen_an_ad(stamp):
 
 def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
     taken = int((time.time() - 3 * 86400 - 60) * 1000)
-    update = handle_fingerprint_match({'taken_at': taken, 'listing_status': 'taken'}, {})
+    update = handle_fingerprint_match({'taken_at': taken, 'listing_status': 'taken', 'price_total': 250000},
+                                      {'price_total': 240000})
     assert update['relist_events'][0]['days_off_market'] == 3
     assert update['relist_events'][0]['delisted_at'] == taken
+    recorded_at = update['price_history'][0]['recorded_at']
+    assert recorded_at.tzinfo is timezone.utc
+    assert update['relist_events'][0]['republished_at'] == recorded_at
 
 
 def test_repost_order_uses_time_instead_of_storage_format():
@@ -260,6 +282,43 @@ def test_freshness_probe_rejects_auctions_and_incomplete_rows():
             assert not handler.has_purchase_observation(now, [ad['url'] for ad in ads])
         finally:
             handler.collection.delete_many({'test_run': run})
+
+
+@pytest.mark.integration
+def test_incomplete_purchase_keeps_a_diagnostic_without_blocking_the_next_scrape():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    url = 'https://fixture.invalid/' + uuid4().hex
+    ad = Listing(url, Source.WILLHABEN, title='New ad', price_total=240000, processed_at=time.time())
+    with MongoClient(uri) as client:
+        db = client['immo_ci']
+        handler = object.__new__(MongoDBHandler)
+        handler.collection = db.quality
+        failures = db.purchase_validation_failures
+        try:
+            assert main.save_listings_to_mongodb([ad, ad], uri, 'immo_ci', 'quality') == 0
+            assert failures.count_documents({'url': url}) == 1
+            failed = failures.find_one({'url': url})
+            assert failed['price_total'] == 240000 and failed['area_m2'] is None
+            assert failed['source_enum'] == 'willhaben' and failed['reason'] == 'missing price or area'
+            assert 'processed_at' not in failed and 'sent_to_telegram' not in failed
+            assert failures.index_information()['failed_at_1']['expireAfterSeconds'] == 7 * 86400
+            assert db.quality.find_one({'url': url}) is None
+            assert not handler.recently_scraped(url)
+            assert not handler.has_purchase_observation(ad.processed_at, [url])
+            ad.area_m2 = 80
+            with patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
+                assert main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality') == 1
+            assert handler.recently_scraped(url)
+            assert handler.has_purchase_observation(ad.processed_at, [url])
+            assert db.quality.count_documents({'url': url}) == 1
+        finally:
+            db.quality.delete_one({'url': url})
+            failures.delete_one({'url': url})
 
 
 @pytest.mark.integration

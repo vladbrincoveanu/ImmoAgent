@@ -1,13 +1,17 @@
-import math
-import pymongo
-from pymongo import MongoClient
-from pymongo.errors import ConnectionFailure, OperationFailure
-from typing import Dict, Any, Optional, List, Tuple
-from datetime import datetime, timedelta, timezone
-import os
 import json
+import logging
+import math
+import os
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from typing import Dict, Any, Optional, List, Tuple
+
+import pymongo
+from bson.errors import BSONError
+from pymongo import MongoClient
+from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
+
 from Application.helpers.utils import load_config
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
@@ -16,7 +20,7 @@ from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Domain.constants import RENTAL_KEYWORDS, PRICE_ON_REQUEST_KEYWORDS
-import logging
+
 logger = logging.getLogger(__name__)
 
 # Per-profile precalculation support
@@ -291,7 +295,9 @@ class MongoDBHandler:
             logging.info(f"🚫 Skipping save: invalid or missing price_total ({price_val}) for URL {listing_data.get('url')}")
             return False
 
-        valid, reason = is_valid_listing_data(listing_data)
+        # Scrapers may try an early insert before the integrated save records failures.
+        valid, reason = is_valid_listing_data(
+            listing_data, require_purchase_fields=not listing_data.get('is_genossenschaft'))
         if not valid:
             logging.info(f"🚫 Skipping save: validation failed — {reason}")
             source = listing_data.get('source_enum', listing_data.get('source', 'unknown'))
@@ -597,6 +603,25 @@ class MongoDBHandler:
         except Exception as e:
             logging.error(f"Error updating coordinates: {e}")
             return False
+
+    def record_incomplete_purchase(self, listing: Dict, reason: str) -> None:
+        """Retain the latest extraction failure per URL outside the searchable inventory."""
+        url = listing.get('url')
+        if not isinstance(url, str) or not url or self.db is None:
+            return
+        source = listing.get('source_enum') or listing.get('source')
+        try:
+            failures = self.db['purchase_validation_failures']
+            if not getattr(self, '_failure_index_ready', False):
+                failures.create_index('failed_at', expireAfterSeconds=7 * 86400)
+                self._failure_index_ready = True
+            snapshot = {key: listing.get(key) for key in ('url', 'title', 'price_total', 'area_m2')}
+            snapshot.update(source_enum=getattr(source, 'value', source), reason=reason,
+                            failed_at=datetime.now(timezone.utc))
+            failures.replace_one({'_id': url_hash(url)}, snapshot, upsert=True)
+        except (PyMongoError, BSONError, OverflowError) as exc:
+            # A diagnostic write must not interrupt the next listing in this batch.
+            logger.warning("Could not record incomplete purchase for %s (%s)", source, type(exc).__name__)
 
     def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
         """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""
