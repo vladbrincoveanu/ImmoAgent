@@ -2,7 +2,7 @@
 # Keep pins in sync with requirements.txt.
 requests==2.34.2
 beautifulsoup4==4.12.3
-pymongo==4.8.0
+pymongo==4.18.3
 certifi>=2023.7.22
 # WillhabenScraper (instantiated by run_coop.py for the private-Ablöse crawl)
 # unconditionally builds a StructuredAnalyzer, which imports pydantic — not
