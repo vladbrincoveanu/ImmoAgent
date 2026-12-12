@@ -15,10 +15,16 @@ Use distinct links for each audience. For instance, share `/mcp?utm_source=buyer
 Open the [private demand report](https://immo-agent-vienna.vercel.app/admin/demand) using the admin password. Counts are cumulative. Compare weekly changes by source.
 
 - Offer views count page loads where the price was visible, including repeat visits.
-- Waitlist signups count distinct normalized emails. The first source and optional use case are retained. The report shows the latest 100 requests. The waitlist sends no automatic emails.
+- Waitlist signups count distinct normalized emails. The first source and optional use case are retained. The report shows the latest 100 requests. Each new signup queues one confirmation and one owner notification. The private report shows their independent statuses. A sent status means the SMTP provider accepted the message.
 - Checkout starts count new Stripe sessions. Some visitors will abandon payment.
 - Paid spots count active subscriptions within their paid period. Connected members have made at least one authenticated MCP request. Use Stripe for receipts, refunds and revenue.
 - To gauge intent, compare requests per 100 views across campaigns with similar traffic. Follow up with people who requested beta updates when checkout opens. Then check which campaigns produce paying members who connect and renew.
+
+## Waitlist mail
+
+The existing co-op polling workflow processes pending messages using the repository’s MongoDB and SMTP secrets. The contact address receives a link to the private report. Signup details stay inside the report. Replies to the receipt go to the public contact address.
+
+Repeated signups leave both deliveries untouched. If a provider rejects a send, the worker retries after 2, 10, 30 and 120 minutes. Check the **Deliver queued MCP waitlist emails** step in GitHub Actions for the error category and the demand report for failed jobs. Historical records without a mail queue are skipped.
 
 ## Open Stripe Checkout
 

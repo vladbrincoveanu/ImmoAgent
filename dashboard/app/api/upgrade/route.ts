@@ -12,9 +12,16 @@ export async function POST(req: Request) {
   const { email, interest, source } = parsed.data;
   try {
     if (await limited(db, req, 'join', 15)) return error(429, 'Please try again later.');
+    const now = new Date();
+    // Insert the two delivery jobs with the signup. A repeated POST must
+    // never reset an in-flight or completed delivery, or email someone twice.
+    const queued = { status: 'pending', attempts: 0, due: now };
     await db.collection<{ _id: string }>('upgrade_requests').updateOne(
       { _id: hash('mcp/' + email) },
-      { $setOnInsert: { reason: 'mcp_beta', source, email, interest, monthlyEuro, created_at: new Date() } },
+      { $setOnInsert: {
+        reason: 'mcp_beta', source, email, interest, monthlyEuro, created_at: now,
+        mail: { receipt: queued, owner: queued },
+      } },
       { upsert: true },
     );
     return Response.json({ ok: true });

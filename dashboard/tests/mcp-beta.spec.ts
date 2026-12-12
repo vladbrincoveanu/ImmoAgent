@@ -39,9 +39,14 @@ test('waitlist records first-touch interest once, protected report and closed ch
     await page.locator('textarea').fill('Compare rent');
     await page.getByRole('button', { name: 'Join the beta waitlist' }).click();
     await expect(page.getByRole('status')).toContainText('on the waitlist');
+    const signup = await db.collection('upgrade_requests').findOne({ email });
+    expect(signup?.mail.receipt).toMatchObject({ status: 'pending', attempts: 0, due: expect.any(Date) });
+    expect(signup?.mail.owner).toEqual(signup?.mail.receipt);
+    await db.collection('upgrade_requests').updateOne({ email }, { $set: { 'mail.receipt.status': 'sent' } });
     expect((await request.post('/api/upgrade', { data: { email: email.toUpperCase() } })).status()).toBe(200);
     const leads = await db.collection('upgrade_requests').find({ email }).toArray();
     expect(leads).toHaveLength(1);
+    expect(leads[0].mail.receipt.status).toBe('sent');
     expect(leads[0]).toMatchObject({ interest: 'Compare rent', source: 'test-beta', monthlyEuro: 19 });
     if (process.env.ADMIN_PASSWORD) {
       await page.goto('/admin/demand');

@@ -5,7 +5,10 @@ import { useState } from 'react';
 type Report = {
   views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
   sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
-  recent: { email: string; interest: string; source: string; created_at: string }[];
+  recent: {
+    email: string; interest: string; source: string; created_at: string;
+    mail?: { receipt?: { status: string }; owner?: { status: string } };
+  }[];
 };
 
 export function Demand() {
@@ -33,7 +36,9 @@ export function Demand() {
     </table></div>
     <h2>Latest waitlist requests</h2>
     {report.recent.length === 0 && <p>No requests yet.</p>}
-    {report.recent.map(r => <p key={r.email}><b>{r.email}</b> · {r.source} · {r.created_at.slice(0, 10)}<br />{r.interest}</p>)}
+    {report.recent.map(r => <p key={r.email}><b>{r.email}</b> · {r.source} · {r.created_at.slice(0, 10)}{r.interest && <><br />{r.interest}</>}
+        {r.mail && <><br /><small>Subscriber confirmation {r.mail.receipt?.status} · Owner notification {r.mail.owner?.status}</small></>}
+      </p>)}
     <button className="beta-link" onClick={() => { setMessage(''); setReport(undefined); }}>Close report</button>
   </>;
 }

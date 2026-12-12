@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     leads.aggregate<{ _id: string; requests: number }>([
       { $match: query }, { $group: { _id: '$source', requests: { $sum: 1 } } },
     ]).toArray(),
-    leads.find(query, { projection: { _id: 0, created_at: 1, email: 1, interest: 1, source: 1 } })
+    leads.find(query, { projection: { _id: 0, created_at: 1, email: 1, interest: 1, source: 1, 'mail.receipt.status': 1, 'mail.owner.status': 1 } })
       .sort({ created_at: -1 }).limit(100).toArray(),
   ]);
   const active = customers.filter(s => s.state === 'active' && s.paid_until && s.paid_until > new Date());

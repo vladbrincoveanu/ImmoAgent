@@ -1,0 +1,62 @@
+from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
+from smtplib import SMTPAuthenticationError
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from Application import waitlist_mail as mail
+
+
+def signup(attempt=1):
+    return {"_id": "test-key", "email": "subscriber@example.org", "interest": "private text",
+            "mail": {"receipt": {"attempts": attempt}, "owner": {"attempts": attempt}}}
+
+
+def test_mail_goes_to_correct_people_without_forwarding_free_text():
+    row = signup()
+    receipt = mail.build_message(row, "receipt", "sender@example.org")
+    notice = mail.build_message(row, "owner", "sender@example.org")
+    assert str(receipt["To"]) == row["email"]
+    assert str(receipt["Reply-To"]) == mail.CONTACT
+    assert "haven't been charged" in receipt.get_content()
+    assert str(notice["To"]) == mail.CONTACT
+    assert "/admin/demand" in notice.get_content()
+    assert row["email"] not in notice.as_string()
+    assert row["interest"] not in notice.as_string()
+    assert receipt["Message-ID"] != notice["Message-ID"]
+
+
+def test_independent_claims_and_retries():
+    now = datetime.now(timezone.utc)
+    collection = MagicMock()
+    collection.find_one_and_update.return_value = signup()
+    with patch.object(mail, "send", side_effect=[SMTPAuthenticationError(535, b"private"), None]):
+        assert mail.deliver_one(collection, "receipt", now)
+        args = collection.find_one_and_update.call_args.args
+        assert args[0]["reason"] == "mcp_beta"
+        assert args[0]["mail.receipt.due"] == {"$lte": now}
+        assert collection.update_one.call_args.args[0]["mail.receipt.lease"] == args[1]["$set"]["mail.receipt.lease"]
+        result = collection.update_one.call_args.args[1]["$set"]["mail.receipt"]
+        assert result["status"] == "retrying"
+        assert result["due"] > now
+        assert "private" not in str(result)
+        assert mail.deliver_one(collection, "owner", now)
+        result = collection.update_one.call_args.args[1]["$set"]["mail.owner"]
+        assert result["status"] == "sent"
+        assert "due" not in result
+
+
+def test_empty_queue_and_exhausted_retries():
+    collection = MagicMock()
+    collection.find_one_and_update.return_value = None
+    with patch.object(mail, "send") as send:
+        mail.drain(collection)
+        send.assert_not_called()
+        collection.find_one_and_update.return_value = signup(len(mail.RETRY_MINUTES) + 1)
+        send.side_effect = TimeoutError()
+        mail.deliver_one(collection, "receipt", datetime.now(timezone.utc) + timedelta(days=1))
+        result = collection.update_one.call_args.args[1]["$set"]["mail.receipt"]
+        assert result["status"] == "failed"
+        assert "due" not in result

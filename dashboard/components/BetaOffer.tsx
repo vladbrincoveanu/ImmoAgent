@@ -29,7 +29,7 @@ export function BetaOffer({ checkout, remaining }: { checkout: boolean; remainin
 
   return <div id="access" ref={ref}>
     <p className="beta-rate"><strong>€{monthlyEuro}</strong> / month <span>·</span> {remaining === null ? `${capacity} paid beta spots` : `${remaining} of ${capacity} spots available`}</p>
-    {done ? <p className="beta-thanks" role="status">You’re on the waitlist. We’ll email you when a spot opens. You haven’t been charged.</p>
+    {done ? <p className="beta-thanks" role="status">You’re on the waitlist. We’ll send one confirmation per email address, then let you know when a spot opens. You haven’t been charged.</p>
       : <form className="beta-form" onSubmit={async e => {
         e.preventDefault();
         if (busy) return;

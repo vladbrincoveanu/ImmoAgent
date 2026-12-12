@@ -1,0 +1,110 @@
+"""Deliver the two transactional messages queued by the MCP waitlist."""
+import logging
+import os
+import smtplib
+import ssl
+import time
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.headerregistry import Address
+from uuid import uuid4
+
+import certifi
+from pymongo import MongoClient, ReturnDocument
+
+SITE = "https://immo-agent-vienna.vercel.app"
+CONTACT = "contact@vladbrincoveanu.xyz"
+RETRY_MINUTES = (2, 10, 30, 120)
+logger = logging.getLogger("waitlist_mail")
+
+
+def build_message(signup, channel, sender):
+    message = EmailMessage()
+    message["From"] = Address(display_name="ImmoScouter", addr_spec=sender)
+    message["Reply-To"] = CONTACT
+    message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-agent-vienna.vercel.app>"
+    if channel == "receipt":
+        message["To"] = Address(addr_spec=signup["email"])
+        message["Subject"] = "You're on the ImmoScouter MCP waitlist"
+        message.set_content(
+            "Thanks for joining the ImmoScouter MCP beta waitlist.\n\n"
+            "We'll let you know when a paid spot opens. You haven't been charged "
+            "or subscribed to a paid plan. The web app is free.\n\n"
+            f"Explore the beta at {SITE}/mcp\n\n"
+            "If you didn't sign up or want to leave the waitlist, reply to this email.\n"
+        )
+    else:
+        # Keep subscriber addresses and free text inside the private report.
+        message["To"] = CONTACT
+        message["Subject"] = "New ImmoScouter MCP waitlist signup"
+        message.set_content(
+            "Someone joined the ImmoScouter MCP beta waitlist.\n\n"
+            f"View their request in the private demand report.\n{SITE}/admin/demand\n"
+        )
+    return message
+
+
+def send(signup, channel):
+    user, password = os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"]
+    message = build_message(signup, channel, user)
+    with smtplib.SMTP(os.getenv("SMTP_HOST", "smtp.gmail.com"),
+                       int(os.getenv("SMTP_PORT", "587")), timeout=10) as smtp:
+        smtp.starttls(context=ssl.create_default_context(cafile=certifi.where()))
+        smtp.login(user, password)
+        smtp.send_message(message)
+
+
+def deliver_one(requests, channel, now):
+    """Claim atomically. Expired claims recover if a scheduled job is interrupted."""
+    field = f"mail.{channel}"
+    lease = uuid4().hex
+    signup = requests.find_one_and_update(
+        {"reason": "mcp_beta", f"{field}.status": {"$in": ["pending", "retrying", "sending"]},
+         f"{field}.due": {"$lte": now}},
+        {"$set": {f"{field}.lease": lease, f"{field}.status": "sending",
+                  f"{field}.due": now + timedelta(minutes=5)},
+         "$inc": {f"{field}.attempts": 1}},
+        projection={"email": 1, field: 1}, sort=[("created_at", 1)],
+        return_document=ReturnDocument.AFTER,
+    )
+    if signup is None:
+        return False
+
+    attempt = signup["mail"][channel]["attempts"]
+    try:
+        send(signup, channel)
+    except (OSError, smtplib.SMTPException, ValueError, KeyError) as exc:
+        # SMTP errors can contain recipient addresses and server responses.
+        # Record the category only, including in the public Actions logs.
+        category = type(exc).__name__
+        logger.warning("Waitlist %s failed (%s), attempt %d", channel, category, attempt)
+        result = {"status": "failed", "error": category}
+        if attempt <= len(RETRY_MINUTES):
+            result.update(status="retrying", due=now + timedelta(minutes=RETRY_MINUTES[attempt-1]))
+    else:
+        result = {"status": "sent", "sent_at": now}
+        logger.info("Waitlist %s accepted by mail server", channel)
+    result["attempts"] = attempt
+    requests.update_one({"_id": signup["_id"], f"{field}.lease": lease}, {"$set": {field: result}})
+    return True
+
+
+def drain(requests):
+    # Bound the runtime so a mail backlog cannot stall the property poll.
+    end = time.monotonic() + 35
+    for _ in range(10):
+        worked = False
+        for channel in ("receipt", "owner"):
+            if time.monotonic() >= end:
+                return
+            if deliver_one(requests, channel, datetime.now(timezone.utc)):
+                worked = True
+        if not worked:
+            return
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=8000,
+                     tlsCAFile=certifi.where()) as client:
+        drain(client["immo"]["upgrade_requests"])
