@@ -60,3 +60,21 @@ def test_empty_queue_and_exhausted_retries():
         result = collection.update_one.call_args.args[1]["$set"]["mail.receipt"]
         assert result["status"] == "failed"
         assert "due" not in result
+
+
+def test_implicit_tls_and_explicit_starttls(monkeypatch):
+    monkeypatch.setenv("SMTP_USER", "sender@example.org")
+    monkeypatch.setenv("SMTP_PASSWORD", "test-only")
+    monkeypatch.delenv("SMTP_PORT", raising=False)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    with patch.object(mail.smtplib, "SMTP_SSL") as tls, patch.object(mail.smtplib, "SMTP") as plain:
+        mail.send(signup(), "receipt")
+        assert tls.call_args.args == ("smtp.gmail.com", 465)
+        tls.return_value.__enter__.return_value.send_message.assert_called_once()
+        plain.assert_not_called()
+        monkeypatch.setenv("SMTP_PORT", "587")
+        mail.send(signup(), "owner")
+        server = plain.return_value.__enter__.return_value
+        server.starttls.assert_called_once()
+        server.login.assert_called_once()
+        server.send_message.assert_called_once()

@@ -47,11 +47,29 @@ def build_message(signup, channel, sender):
 def send(signup, channel):
     user, password = os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"]
     message = build_message(signup, channel, user)
-    with smtplib.SMTP(os.getenv("SMTP_HOST", "smtp.gmail.com"),
-                       int(os.getenv("SMTP_PORT", "587")), timeout=10) as smtp:
-        smtp.starttls(context=ssl.create_default_context(cafile=certifi.where()))
-        smtp.login(user, password)
-        smtp.send_message(message)
+    host = os.getenv("SMTP_HOST", "smtp.gmail.com")
+    port = int(os.getenv("SMTP_PORT", "465"))
+    context = ssl.create_default_context(cafile=certifi.where())
+    stage = "connect"
+    try:
+        # Gmail accepts both implicit TLS and STARTTLS. Only submit once,
+        # since a disconnect after DATA can mean delivery already occurred.
+        connection = (smtplib.SMTP_SSL(host, port, timeout=10, context=context)
+                      if port == 465 else smtplib.SMTP(host, port, timeout=10))
+        with connection as smtp:
+            if port != 465:
+                stage = "starttls"
+                smtp.starttls(context=context)
+            stage = "authentication"
+            smtp.login(user, password)
+            stage = "submission"
+            smtp.send_message(message)
+            stage = "quit"
+    except OSError as exc:
+        logger.warning("SMTP %s on port %d: %s (%s)", stage, port,
+                       type(exc).__name__, getattr(exc, "smtp_code", "no status"))
+        if stage != "quit":
+            raise
 
 
 def deliver_one(requests, channel, now):
