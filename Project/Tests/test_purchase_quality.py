@@ -31,22 +31,46 @@ def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
         assert is_valid_listing_data(row)[0]  # Legacy partial records remain readable.
 
 
-def test_diagnostic_write_failure_does_not_publish_bad_data_or_block_the_batch(caplog):
+def test_partial_write_failure_does_not_publish_bad_data_or_block_the_batch(caplog):
     from pymongo.errors import OperationFailure
 
     handler = object.__new__(MongoDBHandler)
     handler.db = MagicMock()
     handler.collection = handler.db.listings
     handler.metrics_collection = handler.db.validation_metrics
-    failures = handler.db['purchase_validation_failures']
-    failures.replace_one.side_effect = OperationFailure('read-only')
+    partials = handler.db['partial_purchases']
+    partials.replace_one.side_effect = OperationFailure('read-only')
     partial = Listing('https://fixture.invalid/partial', Source.WILLHABEN, price_total=240000)
     other = Listing('https://fixture.invalid/complete', Source.WILLHABEN, price_total=245000, area_m2=70)
     assert not handler.insert_listing(vars(partial))
     handler.collection.insert_one.assert_not_called()
     assert [ad for ad in (partial, other) if main.ready_for_inventory(ad, handler)] == [other]
-    failures.replace_one.assert_called_once()
-    assert 'Could not record incomplete purchase' in caplog.text
+    partials.replace_one.assert_called_once()
+    assert 'Could not stage partial purchase' in caplog.text
+
+
+@pytest.mark.parametrize('case', ['unrelated', 'auction', 'withdrawn', 'partial', 'outside criteria', 'timeout'])
+def test_retry_keeps_existing_results_and_excludes_unverified_ads(case):
+    scraper = MagicMock()
+    existing = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER)
+    results = [existing]
+    url = {'unrelated': 'https://other.invalid/expose/1',
+           'auction': 'https://www.dibeo.at/expose/asyndrom/2'}.get(case, 'https://www.dibeo.at/expose/2')
+    scraper.mongo.claim_partial_purchase.return_value = url
+    ad = Listing(url, Source.IMMO_KURIER, price_total=235000, area_m2=70, processed_at=time.time())
+    if case != 'withdrawn':
+        ad.validated_url = url
+    if case == 'partial':
+        ad.price_total = None
+    if case == 'timeout':
+        scraper.scrape_single_listing.side_effect = requests.Timeout()
+    scraper.scrape_single_listing.return_value = ad
+    scraper.meets_criteria.return_value = case != 'outside criteria'
+    with patch.object(main, 'smart_sleep'):
+        main.retry_partial_purchase(scraper, 'immo_kurier', results)
+    assert results == [existing]
+    scraper.mongo.claim_partial_purchase.assert_called_once_with('immo_kurier', [existing.url])
+    assert scraper.scrape_single_listing.call_count == int(case not in ('unrelated', 'auction'))
 
 
 @pytest.mark.parametrize("taken,observed,expected", [
@@ -285,40 +309,60 @@ def test_freshness_probe_rejects_auctions_and_incomplete_rows():
 
 
 @pytest.mark.integration
-def test_incomplete_purchase_keeps_a_diagnostic_without_blocking_the_next_scrape():
+def test_partial_purchase_can_recover_after_leaving_search_results():
     uri = os.getenv('MONGODB_URI', '')
     if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
         pytest.skip('Requires local MongoDB')
     from pymongo import MongoClient
     from uuid import uuid4
 
-    url = 'https://fixture.invalid/' + uuid4().hex
+    url = 'https://www.willhaben.at/iad/immobilien/d/' + uuid4().hex
     ad = Listing(url, Source.WILLHABEN, title='New ad', price_total=240000, processed_at=time.time())
     with MongoClient(uri) as client:
         db = client['immo_ci']
         handler = object.__new__(MongoDBHandler)
+        handler.db = db
         handler.collection = db.quality
-        failures = db.purchase_validation_failures
+        partials = db.partial_purchases
         try:
             assert main.save_listings_to_mongodb([ad, ad], uri, 'immo_ci', 'quality') == 0
-            assert failures.count_documents({'url': url}) == 1
-            failed = failures.find_one({'url': url})
+            assert partials.count_documents({'url': url}) == 1
+            failed = partials.find_one({'url': url})
             assert failed['price_total'] == 240000 and failed['area_m2'] is None
             assert failed['source_enum'] == 'willhaben' and failed['reason'] == 'missing price or area'
             assert 'processed_at' not in failed and 'sent_to_telegram' not in failed
-            assert failures.index_information()['failed_at_1']['expireAfterSeconds'] == 7 * 86400
+            assert partials.index_information()['observed_at_1']['expireAfterSeconds'] == 7 * 86400
             assert db.quality.find_one({'url': url}) is None
             assert not handler.recently_scraped(url)
             assert not handler.has_purchase_observation(ad.processed_at, [url])
-            ad.area_m2 = 80
+            scraper = MagicMock(mongo=handler)
+            scraper.scrape_search_agent_page.side_effect = lambda *args, **kwargs: []
+            updated = Listing(url, Source.WILLHABEN, title='New ad', price_total=235000,
+                              area_m2=80, processed_at=time.time())
+            updated.validated_url = url
+            scraper.scrape_single_listing.return_value = updated
+            config = {'willhaben': {'search_url_extra': []}}
+            with patch.object(main, 'WillhabenScraper', return_value=scraper), patch.object(main, 'smart_sleep'):
+                assert main.scrape_willhaben(config, 1)[0] == []
+                scraper.scrape_single_listing.assert_not_called()
+                yesterday = datetime.now(timezone.utc) - timedelta(hours=25)
+                partials.update_one({'url': url}, {'$set': {'observed_at': yesterday}})
+                assert handler.claim_partial_purchase('willhaben', [url]) is None
+                recovered, _ = main.scrape_willhaben(config, 1)
+                assert recovered == [updated]
+                assert main.scrape_willhaben(config, 1)[0] == []
+                scraper.scrape_single_listing.assert_called_once_with(url)
             with patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
-                assert main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality') == 1
+                assert main.save_listings_to_mongodb(recovered, uri, 'immo_ci', 'quality') == 1
+            assert db.quality.find_one({'url': url})['price_total'] == 235000
             assert handler.recently_scraped(url)
             assert handler.has_purchase_observation(ad.processed_at, [url])
             assert db.quality.count_documents({'url': url}) == 1
+            partials.update_one({'url': url}, {'$set': {'retried_at': None}})
+            assert handler.claim_partial_purchase('willhaben', []) is None
         finally:
             db.quality.delete_one({'url': url})
-            failures.delete_one({'url': url})
+            partials.delete_one({'url': url})
 
 
 @pytest.mark.integration

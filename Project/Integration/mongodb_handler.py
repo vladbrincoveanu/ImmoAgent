@@ -604,24 +604,40 @@ class MongoDBHandler:
             logging.error(f"Error updating coordinates: {e}")
             return False
 
-    def record_incomplete_purchase(self, listing: Dict, reason: str) -> None:
-        """Retain the latest extraction failure per URL outside the searchable inventory."""
+    def save_partial_purchase(self, listing: Dict, reason: str) -> None:
+        """Stage a partial record by URL for a detail retry outside the searchable inventory."""
         url = listing.get('url')
         if not isinstance(url, str) or not url or self.db is None:
             return
         source = listing.get('source_enum') or listing.get('source')
         try:
-            failures = self.db['purchase_validation_failures']
-            if not getattr(self, '_failure_index_ready', False):
-                failures.create_index('failed_at', expireAfterSeconds=7 * 86400)
-                self._failure_index_ready = True
-            snapshot = {key: listing.get(key) for key in ('url', 'title', 'price_total', 'area_m2')}
-            snapshot.update(source_enum=getattr(source, 'value', source), reason=reason,
-                            failed_at=datetime.now(timezone.utc))
-            failures.replace_one({'_id': url_hash(url)}, snapshot, upsert=True)
+            partials = self.db['partial_purchases']
+            if not getattr(self, '_partial_indexes_ready', False):
+                partials.create_index('observed_at', expireAfterSeconds=7 * 86400)
+                partials.create_index([('source_enum', 1), ('retried_at', 1), ('observed_at', 1)])
+                self._partial_indexes_ready = True
+            fields = ('url', 'title', 'bezirk', 'rooms', 'price_total', 'area_m2')
+            partial = {key: listing.get(key) for key in fields}
+            partial.update(source_enum=getattr(source, 'value', source), reason=reason,
+                           observed_at=datetime.now(timezone.utc), retried_at=None)
+            partials.replace_one({'_id': url_hash(url)}, partial, upsert=True)
         except (PyMongoError, BSONError, OverflowError) as exc:
-            # A diagnostic write must not interrupt the next listing in this batch.
-            logger.warning("Could not record incomplete purchase for %s (%s)", source, type(exc).__name__)
+            logger.warning("Could not stage partial purchase for %s (%s)", source, type(exc).__name__)
+
+    def claim_partial_purchase(self, source: str, seen_urls: List[str]) -> Optional[str]:
+        """Claim at most one extra detail lookup per source run, once per partial observation."""
+        now = datetime.now(timezone.utc)
+        row = self.db['partial_purchases'].find_one_and_update(
+            {'source_enum': source, 'retried_at': None, 'url': {'$nin': seen_urls},
+             'observed_at': {'$gt': now - timedelta(days=7), '$lte': now - timedelta(days=1)}},
+            {'$set': {'retried_at': now}}, sort=[('observed_at', 1)],
+            projection={'_id': 0, 'url': 1, 'observed_at': 1})
+        if not row:
+            return None
+        # A normal search may already have recovered it while this record awaited retry.
+        if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
+            return None
+        return row['url']
 
     def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
         """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""

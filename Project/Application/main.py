@@ -27,6 +27,7 @@ from Application.helpers.utils import (
     ViennaDistrictHelper,
     load_config,
     get_walking_times,
+    smart_sleep,
 )
 from Application.scraping.purchase_quality import auction_ad, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
@@ -448,6 +449,33 @@ def cleanup_url_verification_enabled(cleanup_config: Dict, explicitly_requested:
     return bool(explicitly_requested or cleanup_config.get('verify_urls', False))
 
 
+_DETAIL_PREFIXES = {
+    'willhaben': ('https://www.willhaben.at/iad/immobilien/d/',),
+    'immo_kurier': ('https://www.dibeo.at/expose/',),
+    'derstandard': ('https://immobilien.derstandard.at/detail/',
+                    'https://immobilien.derstandard.at/immobiliendetail/',
+                    'https://immobilien.derstandard.at/immobiliensuche/neubau/detail/'),
+}
+
+
+def retry_partial_purchase(scraper, source: str, listings: List[Listing]) -> None:
+    """Recover a missing detail even when the ad has fallen off the search pages."""
+    try:
+        url = scraper.mongo.claim_partial_purchase(source, [ad.url for ad in listings])
+        if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
+            return
+        smart_sleep(1)
+        ad = scraper.scrape_single_listing(url)
+        # Use a single checked detail page for both fields. Never splice in a stale price.
+        if (ad and ad.url == url and ad.validated_url == url and not ad.is_genossenschaft
+                and not auction_ad(url, ad.title) and is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]
+                and scraper.meets_criteria(ad)):
+            listings.append(ad)
+    except Exception as exc:
+        # An optional retry must not lose the results of a successful search.
+        logging.warning("Partial purchase retry failed for %s (%s)", source, type(exc).__name__)
+
+
 def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
     """Scrape Willhaben listings"""
     try:
@@ -467,6 +495,7 @@ def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
             extra_listings = scraper.scrape_search_agent_page(extra_url, max_pages=max_pages)
             all_listings.extend(extra_listings)
 
+        retry_partial_purchase(scraper, "willhaben", all_listings)
         logging.info(f"✅ Willhaben scraping complete: {len(all_listings)} matching listings found")
         return all_listings, "willhaben"
     except Exception as e:
@@ -485,6 +514,7 @@ def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         search_url = immo_kurier_config.get('search_url', DEFAULT_IMMO_KURIER_SEARCH_URL)
         
         listings = scraper.scrape_search_results(search_url, max_pages=max_pages)
+        retry_partial_purchase(scraper, "immo_kurier", listings)
         logging.info(f"✅ Immo Kurier scraping complete: {len(listings)} matching listings found")
         return listings, "immo_kurier"
     except Exception as e:
@@ -507,6 +537,8 @@ def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         if not source_available:
             reason = getattr(scraper, 'source_unavailable_reason', 'unknown error')
             logging.warning(f"⚠️ derStandard source unavailable ({reason})")
+        else:
+            retry_partial_purchase(scraper, "derstandard", listings)
 
         if source_available or listings:
             logging.info(f"✅ derStandard: {len(listings)} listings found")
@@ -599,7 +631,7 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
     valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)
     if not valid:
         if listing.price_total is None or listing.area_m2 is None:
-            mongo.record_incomplete_purchase(vars(listing), reason)
+            mongo.save_partial_purchase(vars(listing), reason)
         logging.warning("Skipped invalid %s purchase (%s)", listing.source, reason)
     return valid
 
