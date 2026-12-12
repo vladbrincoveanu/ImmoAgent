@@ -34,65 +34,55 @@ export function ListingCard({ listing, onClick, destLat, destLon, destName }: Li
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={listing.title || 'View listing'}
+      onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick(listing._id);
+        }
+      }}
       onClick={() => onClick(listing._id)}
-      className="group bg-white rounded-xl shadow-sm border border-[#E8E4E0] overflow-hidden cursor-pointer hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200"
+      className="group listing-card bg-white rounded-xl border border-[#dededb] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200"
     >
-      <div className="relative aspect-[16/10] bg-[#F9F7F4] overflow-hidden">
-        {hasImage ? (
+      {hasImage && (
+        <div className="aspect-[16/10] overflow-hidden">
           <img
-            src={listing.image_url!}
-            alt={listing.title || 'Property image'}
-            className="w-full h-full object-cover"
+            src={listing.image_url!} alt="" loading="lazy"
+            className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]"
             onError={() => setImageError(true)}
           />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-[#E8E4E0]">
-            <svg className="w-8 h-8 text-[#8B8B8B]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0h4" />
-            </svg>
-          </div>
-        )}
-
-        {listing.score != null && (
-          <div className="absolute top-2 right-2">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold text-white bg-[#E07A5F]">
-              {listing.score}
-            </span>
-          </div>
-        )}
-
-        <div className="absolute bottom-2 left-2">
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium text-[#3D405B] bg-white bg-opacity-90">
-            {SOURCE_LABELS[listing.source_enum] ?? '?'}
-          </span>
         </div>
-      </div>
-
-      <div className="p-4">
-        <h3 className="font-medium text-[#2D2D2D] line-clamp-2 text-sm leading-snug mb-2">
+      )}
+      <div className="p-5">
+        <div className="flex items-center justify-between gap-2 text-sm text-neutral-600">
+          <span>{SOURCE_LABELS[listing.source_enum] ?? listing.source_enum}</span>
+          {listing.score != null && <span className="font-medium text-neutral-900">Score {listing.score}</span>}
+        </div>
+        <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
           {listing.title || 'Untitled'}
-        </h3>
-
-        <p className="font-bold text-[#3D405B] text-base mb-1">
+        </h2>
+        <p className="text-2xl font-medium tracking-tight mb-1">
           {formatPrice(listing.price_total, listing.price_is_estimated)}
         </p>
-        <div className="mb-1">
-          <EquityBadge
+        {listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
+          Equity {' '}<EquityBadge
             downPct={listing.estimated_down_pct}
             downPctKimv={listing.estimated_down_pct_kimv}
             equityEur={listing.estimated_equity_eur}
             confidence={listing.bank_score_confidence}
           />
-        </div>
+        </div>}
 
-        <div className="flex items-center gap-3 text-xs mb-2">
+        <div className="flex flex-wrap items-center gap-3 text-sm mb-2">
           {listing.monatsrate != null && (
-            <span className="text-[#3D405B] font-medium">
+            <span className="text-neutral-700 font-medium">
               {formatEur(listing.monatsrate, '/mo')}
             </span>
           )}
           {listing.cashNeeded != null && (
-            <span className="text-[#3D405B] font-medium">
+            <span className="text-neutral-700 font-medium">
               {formatEur(listing.cashNeeded)} cash
             </span>
           )}
@@ -112,29 +102,29 @@ export function ListingCard({ listing, onClick, destLat, destLon, destName }: Li
         )}
 
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs text-[#8B8B8B]">
-            {listing.area_m2 != null && <span>{listing.area_m2}m²</span>}
+          <div className="flex items-center gap-2 text-sm text-neutral-600">
+            {listing.area_m2 != null && <span>{listing.area_m2} m²</span>}
             {listing.rooms != null && <span>· {listing.rooms} rooms</span>}
           </div>
           {listing.bezirk && (
-            <span className="text-[10px] font-medium text-[#8B8B8B] bg-[#F9F7F4] px-1.5 py-0.5 rounded">
+            <span className="text-xs font-medium text-neutral-600 bg-[#F9F7F4] px-1.5 py-0.5 rounded">
               {listing.bezirk}
             </span>
           )}
         </div>
-        <div className="mt-1.5 flex items-center gap-1 flex-wrap">
+        <div className="mt-3 pt-3 border-t border-neutral-200 flex items-center gap-1 flex-wrap">
           {listing.coordinate_source === 'exact' && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title="Exact address geocoded">
+            <span className="inline-flex items-center gap-0.5 text-xs font-medium text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title="Exact address geocoded">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Exact
             </span>
           )}
           {listing.coordinate_source === 'landmark' && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded" title="Geocoded to a nearby landmark">
+            <span className="inline-flex items-center gap-0.5 text-xs font-medium text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded" title="Geocoded to a nearby landmark">
               <span className="w-1.5 h-1.5 rounded-full bg-orange-500" /> Landmark
             </span>
           )}
           {listing.coordinate_source === 'district' && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded" title="District centroid only — address not geocodable">
+            <span className="inline-flex items-center gap-0.5 text-xs font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded" title="District centroid only — address not geocodable">
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> District
             </span>
           )}
@@ -143,7 +133,7 @@ export function ListingCard({ listing, onClick, destLat, destLon, destName }: Li
           )}
           {listing.ubahn_walk_minutes != null && (
             <span
-              className={`inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded ${
+              className={`inline-flex items-center gap-0.5 text-xs font-medium px-1.5 py-0.5 rounded ${
                 listing.ubahn_walk_minutes <= 5 ? 'text-green-700 bg-green-50' :
                 listing.ubahn_walk_minutes <= 10 ? 'text-yellow-700 bg-yellow-50' :
                 'text-gray-600 bg-gray-50'

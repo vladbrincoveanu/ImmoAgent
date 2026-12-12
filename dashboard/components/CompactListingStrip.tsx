@@ -22,7 +22,7 @@ export function CompactListingStrip({ listings, hoveredId, highlightedId, onHove
         <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
           {listings.length} listing{listings.length === 1 ? '' : 's'}
         </p>
-        <p className="text-[10px] text-gray-400">Click to highlight on map · Click again for details</p>
+        <p className="text-[10px] text-gray-400">Tap to locate, tap again for details</p>
       </div>
       {listings.length === 0 ? (
         <p className="text-gray-400 text-sm">No listings match your filters.</p>
@@ -45,7 +45,7 @@ export function CompactListingStrip({ listings, hoveredId, highlightedId, onHove
             >
               <div className="flex items-baseline justify-between gap-1 mb-1">
                 <span className="font-bold text-heading truncate">
-                  {l.price_total ? `€${l.price_total.toLocaleString('de-AT')}` : '—'}
+                  {l.price_total ? `€${l.price_total.toLocaleString('de-AT')}` : '—'}{l.is_genossenschaft && '/mo'}
                 </span>
                 {l.score != null && (
                   <span className="text-[10px] font-bold text-white bg-accent rounded px-1.5 py-0.5 shrink-0">

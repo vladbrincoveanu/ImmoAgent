@@ -14,9 +14,10 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     }));
     expect(bodyOverflow.overflow).toBeLessThanOrEqual(8); // <= 8px tolerance
 
-    // Both map and listings strip should be visible
+    // Both map and desktop listing rail should be visible
     await expect(page.locator('.leaflet-container')).toBeVisible();
-    await expect(page.locator('[data-testid="compact-listings-strip"]')).toBeVisible();
+    await expect(page.getByTestId('listing-rail')).toBeVisible();
+    await expect(page.locator('.leaflet-container')).toHaveCount(1);
   });
 
   test('/dashboard has ProfileSelector in header (not only in filter bar)', async ({ page }) => {
@@ -45,9 +46,9 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     expect(page.url()).toContain('min_score=40');
   });
 
-  test('Below zone avg filter narrows results', async ({ page }) => {
-    const noFilter = await (await fetch('http://localhost:3010/api/insights?')).json();
-    const filtered = await (await fetch('http://localhost:3010/api/insights?below_avg_pct=20')).json();
+  test('Below zone avg filter narrows results', async ({ request }) => {
+    const noFilter = await (await request.get('/api/insights?')).json();
+    const filtered = await (await request.get('/api/insights?below_avg_pct=20')).json();
     expect(filtered.total).toBeLessThanOrEqual(noFilter.total);
     expect(filtered.below_avg_count).toBeGreaterThan(0);
   });

@@ -83,6 +83,11 @@ export async function GET(request: NextRequest) {
       filter.bezirk = district;
     }
 
+    // Apply the budget before limiting results so lower-ranked affordable homes survive.
+    const maxPrice = Number(searchParams.get('max_price'));
+    if (Number.isFinite(maxPrice) && maxPrice > 0) {
+      filter.price_total = { $lte: maxPrice };
+    }
 
     const listings = await db
       .collection<Document>('listings')

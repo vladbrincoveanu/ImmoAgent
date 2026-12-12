@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Map infrastructure overlay + zone stats', () => {
-  test('map page shows U-Bahn + school markers', async ({ page }) => {
+  test('map shows U-Bahn and school markers when their layers are enabled', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     // networkidle never settles here: map tiles stream continuously once
     // the infra layers are on, so wait on the DOM instead.
@@ -9,6 +9,11 @@ test.describe('Map infrastructure overlay + zone stats', () => {
 
     const ubahnMarkers = page.locator('path[stroke="#1d4ed8"]');
     const schoolMarkers = page.locator('path[stroke="#16a34a"]');
+    await expect(ubahnMarkers).toHaveCount(0);
+    await expect(schoolMarkers).toHaveCount(0);
+    await page.getByTestId('layers-btn').click();
+    await page.getByTestId('layer-row-stations').click();
+    await page.getByTestId('layer-row-schools').click();
     await expect
       .poll(async () => (await ubahnMarkers.count()) + (await schoolMarkers.count()), { timeout: 15000 })
       .toBeGreaterThan(10);

@@ -49,7 +49,7 @@ export default function TakenStatsPage() {
   if (loading) return <div className="p-8 text-center">Laden...</div>;
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
+    <main id="top" tabIndex={-1} className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
           <h1 className="text-3xl font-bold text-gray-900">Taken Listings Analytics</h1>
@@ -190,7 +190,7 @@ export default function TakenStatsPage() {
           </div>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 

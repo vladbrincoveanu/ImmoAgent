@@ -112,22 +112,15 @@ export default async function PrivateCoopPage({
     'rounded-lg border border-[#E8E4E0] bg-white px-3 py-1.5 text-sm text-[#2D2D2D]';
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8" data-testid="coop-private-page">
+    <main id="top" tabIndex={-1} className="mx-auto max-w-4xl px-4 py-8" data-testid="coop-private-page">
       <div className="mb-6">
         <CoopTabs active="private" />
-        <h1 className="text-2xl font-bold text-[#3D405B]">
+        <h1 className="text-3xl font-medium tracking-tight">
           Private co-op transfers
         </h1>
         <p className="mt-1 text-sm text-[#6B6B6B]">
-          Flats passed on directly by their tenants — no waiting list,{' '}
-          <strong>first come first served</strong>. Source: Willhaben · Vienna ·
-          polled every minute by an external trigger; notifications typically
-          arrive in 2–3 minutes.
-        </p>
-        <p className="mt-1 text-xs text-[#6B6B6B]">
-          A hit needs both a transfer signal (Ablöse, Nachmieter, Weitergabe) and
-          a co-op signal — a kitchen buy-out in a privately financed flat does not
-          land here.
+          Vienna co-op flats offered directly by outgoing tenants on Willhaben.
+          Each ad mentions a co-op and a handover, such as Ablöse, Nachmieter or Weitergabe.
         </p>
 
         <form
@@ -161,7 +154,7 @@ export default async function PrivateCoopPage({
           <button
             type="submit"
             data-testid="private-filter-apply"
-            className="rounded-lg bg-[#3D405B] px-3 py-1.5 text-sm font-medium text-white"
+            className="rounded-lg bg-[#171716] px-3 py-1.5 text-sm font-medium text-white"
           >
             Filter
           </button>
@@ -197,7 +190,7 @@ export default async function PrivateCoopPage({
                   <CoopThumb src={r.image_url} bezirk={r.bezirk} />
                   <div className="min-w-0 flex-1">
                     <div
-                      className="truncate font-semibold text-[#3D405B]"
+                      className="truncate font-semibold text-[#171716]"
                       data-testid="private-title"
                     >
                       {r.title || r.address || 'Co-op flat'}

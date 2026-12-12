@@ -132,18 +132,10 @@ test.describe('Filter system — live UI verification', () => {
   });
 
   test('compound: district=02 + profile=owner_occupier → 2 listings with owner_occupier scores', async ({ page }) => {
-    page.on('response', (r) => {
-      if (r.url().includes('/api/listings/top')) {
-        console.log('  [debug] API call:', r.url(), 'status:', r.status());
-      }
-    });
+    const initialResponse = page.waitForResponse(r => r.url().includes('/api/listings/top?district=02'));
     await page.goto('/dashboard?district=02', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Top Property Picks/i })).toBeVisible({ timeout: 15000 });
-    // Wait for at least one listings/top response
-    await page.waitForResponse((r) => r.url().includes('/api/listings/top'), { timeout: 10000 });
-    await page.waitForTimeout(1000);  // let state propagate
-    const count = await page.getByText(/listings matching your filters/).textContent();
-    console.log('  [debug] count text:', count);
+    await expect(page.getByRole('heading', { name: /Top Property Picks/i })).toBeVisible();
+    expect((await initialResponse).ok()).toBe(true);
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Leopoldstadt big C')).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Margareten flat B')).toHaveCount(0);

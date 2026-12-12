@@ -5,9 +5,9 @@ import { CommuteFilter } from './CommuteFilter';
 import { type SortOption } from '@/lib/filters';
 
 const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
-  { value: 'score_desc', label: 'Score (high to low)' },
-  { value: 'price_asc', label: 'Price (low to high)' },
-  { value: 'price_desc', label: 'Price (high to low)' },
+  { value: 'score_desc', label: 'Highest score' },
+  { value: 'price_asc', label: 'Lowest price' },
+  { value: 'price_desc', label: 'Highest price' },
   { value: 'date_desc', label: 'Newest first' },
   { value: 'area_desc', label: 'Largest first' },
 ];
@@ -19,7 +19,7 @@ interface FilterBarProps {
   onMinScoreChange: (v: string) => void;
   district: string;
   onDistrictChange: (v: string) => void;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   sortBy?: SortOption;
   onSortChange?: (sort: SortOption) => void;
   maxPrice?: string;
@@ -55,121 +55,69 @@ export function FilterBar({
   const effectiveSort = sortBy ?? 'score_desc';
 
   return (
-    <div className="hidden md:flex flex-wrap gap-3 mb-6 items-center">
-      <div className="flex items-center gap-2 ml-auto">
-        <label className="text-sm font-medium text-gray-700">Min Score</label>
-        <input
-          type="number" min="0" max="100" value={minScore}
-          onChange={(e) => onMinScoreChange(e.target.value)}
-          className="w-20 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-
+    <div className="purchase-filters">
+      <label>District
+        <input type="text" inputMode="numeric" placeholder="e.g. 02" value={district}
+          onChange={e => onDistrictChange(e.target.value)} />
+      </label>
       {maxPrice != null && onMaxPriceChange && (
-        <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-gray-700">Max Price EUR</label>
-          <input
-            type="number" min="0" step="10000" value={maxPrice}
-            onChange={(e) => onMaxPriceChange(e.target.value)}
-            className="w-28 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-      )}
-
-      <div className="flex items-center gap-2">
-        <label className="text-sm font-medium text-gray-700">District</label>
-        <input
-          type="text" placeholder="e.g. 02" value={district}
-          onChange={(e) => onDistrictChange(e.target.value)}
-          className="w-20 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-
-      <button
-        onClick={onRefresh}
-        className="px-4 py-1.5 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 transition-colors"
-      >
-        Refresh
-      </button>
-
-      <div className="flex items-center gap-2">
-        <label className="text-sm font-medium text-gray-700">Sort</label>
-        <select
-          value={effectiveSort}
-          onChange={(e) => onSortChange?.(e.target.value as SortOption)}
-          className="rounded-md border border-border bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent text-gray-700"
-        >
-          {SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
-      </div>
-
-      {showUnfinanceable != null && onShowUnfinanceableChange && (
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showUnfinanceable}
-            onChange={(e) => onShowUnfinanceableChange(e.target.checked)}
-            className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <span className="text-sm font-medium text-gray-700">Show unfinanceable</span>
+        <label>Max price (€)
+          <input type="number" min="0" step="any" value={maxPrice}
+            onChange={e => onMaxPriceChange(e.target.value)} />
         </label>
       )}
-
-      {equity != null && onEquityChange && (
-        <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-gray-700">Equity (EUR)</label>
-          <input
-            type="number" min="0" step="1000" value={equity}
-            onChange={(e) => onEquityChange(e.target.value)}
-            className="w-28 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-      )}
-
-      {rate != null && onRateChange && (
-        <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-gray-700">Rate (%)</label>
-          <input
-            type="number" min="0" step="0.1" value={rate}
-            onChange={(e) => onRateChange(e.target.value)}
-            className="w-20 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-      )}
-
+      <label>Min score
+        <input type="number" min="0" max="100" step="any" value={minScore}
+          onChange={e => onMinScoreChange(e.target.value)} />
+      </label>
       {maxEquity != null && onMaxEquityChange && (
-        <div className="flex items-center gap-2" data-testid="max-equity-filter">
-          <label className="text-sm font-medium text-gray-700">Max Equity Req'd</label>
-          <input
-            type="number" min="0" step="1000" placeholder="e.g. 200000"
-            value={maxEquity}
-            onChange={(e) => onMaxEquityChange(e.target.value)}
-            className="w-28 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
+        <label data-testid="max-equity-filter">Max equity (€)
+          <input type="number" min="0" step="any" placeholder="e.g. 200000" value={maxEquity}
+            onChange={e => onMaxEquityChange(e.target.value)} />
+        </label>
       )}
-
-      {belowAvgPct != null && onBelowAvgPctChange && (
-        <div className="flex items-center gap-2" data-testid="below-avg-filter">
-          <label className="text-sm font-medium text-gray-700">Below zone avg by %</label>
-          <input
-            type="number" min="0" max="100" step="5" placeholder="e.g. 10"
-            value={belowAvgPct}
-            onChange={(e) => onBelowAvgPctChange(e.target.value)}
-            className="w-20 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            title="Show only listings priced at least this % below their district's average"
-          />
-        </div>
+      {onDestChange && (
+        <CommuteFilter destName={destName} maxCommute={maxCommute}
+          onDestChange={onDestChange} onMaxChange={onMaxCommuteChange} />
       )}
-
-      <CommuteFilter
-        destName={destName}
-        maxCommute={maxCommute}
-        onDestChange={onDestChange}
-        onMaxChange={onMaxCommuteChange}
-      />
+      <label>Sort by
+        <select value={effectiveSort} onChange={e => onSortChange?.(e.target.value as SortOption)}>
+          {SORT_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+      </label>
+      <div className="filter-actions">
+        {onRefresh && <button type="button" onClick={onRefresh}>Refresh</button>}
+        {showUnfinanceable != null && onShowUnfinanceableChange && (
+          <details>
+            <summary>Financing and discounts</summary>
+            <div className="extra-filters">
+              {equity != null && onEquityChange && (
+                <label>Equity (€)
+                  <input type="number" min="0" step="any" value={equity}
+                    onChange={e => onEquityChange(e.target.value)} />
+                </label>
+              )}
+              {rate != null && onRateChange && (
+                <label>Interest rate (%)
+                  <input type="number" min="0" step="any" value={rate}
+                    onChange={e => onRateChange(e.target.value)} />
+                </label>
+              )}
+              {belowAvgPct != null && onBelowAvgPctChange && (
+                <label data-testid="below-avg-filter">Below district average (%)
+                  <input type="number" min="0" max="100" step="any" placeholder="e.g. 10" value={belowAvgPct}
+                    onChange={e => onBelowAvgPctChange(e.target.value)} />
+                </label>
+              )}
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={showUnfinanceable}
+                  onChange={e => onShowUnfinanceableChange(e.target.checked)} />
+                Show unfinanceable listings
+              </label>
+            </div>
+          </details>
+        )}
+      </div>
     </div>
   );
 }

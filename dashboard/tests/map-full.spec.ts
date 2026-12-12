@@ -48,27 +48,32 @@ test.describe('Map page structure', () => {
     expect(unexpected).toHaveLength(0);
   });
 
-  test('sidebar shows LISTINGS header with count', async ({ page }) => {
+  test('sidebar shows listing count', async ({ page }) => {
     const errors = await collectErrors(page);
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
 
-    const listingsHeader = page.locator('text=LISTINGS').first();
+    const listingsHeader = page.getByTestId('rail-count');
     await expect(listingsHeader).toBeVisible({ timeout: 10000 });
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected).toHaveLength(0);
   });
 
-  test('sidebar filter bar has all controls', async ({ page }) => {
+  test('map filters open from the toolbar', async ({ page }) => {
     const errors = await collectErrors(page);
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
 
-    await expect(page.locator('input[type="number"]').first()).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('input[placeholder="e.g. 02"]')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('button:has-text("Refresh")')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('select').first()).toBeVisible({ timeout: 5000 });
+    await page.getByTestId('filters-btn').click();
+    const filters = page.getByTestId('filter-popover');
+    await expect(filters.getByLabel('Min score')).toBeVisible();
+    await expect(filters.getByLabel('District')).toBeVisible();
+    await expect(filters.getByLabel('Max price (€)')).toBeVisible();
+    await expect(filters.getByLabel('Commute to')).toBeVisible();
+    await expect(filters.getByTestId('filter-apply')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(filters).toBeHidden();
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected).toHaveLength(0);
@@ -138,14 +143,11 @@ test.describe('Sidebar interactions', () => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
 
-    const listingsHeader = page.locator('text=LISTINGS').first();
+    const listingsHeader = page.getByTestId('rail-count');
     await expect(listingsHeader).toBeVisible({ timeout: 10000 });
 
-    const refreshBtn = page.locator('button:has-text("Refresh")').first();
-    if (await refreshBtn.isVisible()) {
-      await refreshBtn.click();
-      await page.waitForTimeout(1500);
-    }
+    await page.reload();
+    await expect(listingsHeader).toContainText(/\d+ in view/);
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected).toHaveLength(0);
@@ -171,7 +173,8 @@ test.describe('Sidebar interactions', () => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
 
-    const scoreInput = page.locator('input[type="number"]').first();
+    await page.getByTestId('filters-btn').click();
+    const scoreInput = page.getByLabel('Min score');
     await expect(scoreInput).toBeVisible({ timeout: 10000 });
     await scoreInput.fill('50');
     await expect(scoreInput).toHaveValue('50');
@@ -185,7 +188,8 @@ test.describe('Sidebar interactions', () => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
 
-    const districtInput = page.locator('input[placeholder="e.g. 02"]');
+    await page.getByTestId('filters-btn').click();
+    const districtInput = page.getByLabel('District');
     await expect(districtInput).toBeVisible({ timeout: 10000 });
     await districtInput.fill('02');
     await expect(districtInput).toHaveValue('02');
@@ -231,7 +235,9 @@ test.describe('Marker interactions', () => {
         await page.waitForTimeout(200);
         await markers.nth(1).click({ force: true });
         await page.waitForTimeout(200);
-        await markers.nth(Math.floor(count / 2)).click({ force: true });
+        // The second click starts a zoom. A fixed index may already have left the viewport.
+        await page.locator('.leaflet-marker-icon').first().dispatchEvent('click');
+        await expect(page.getByTestId('selected-card')).toBeVisible();
         await page.waitForTimeout(200);
       }
     }
@@ -241,28 +247,21 @@ test.describe('Marker interactions', () => {
   });
 });
 
-test.describe('BottomSheet (mobile viewport)', () => {
+test.describe('Mobile map', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('BottomSheet renders with drag handle and count', async ({ page }) => {
+  test('mobile strip has a listing count and opens filters', async ({ page }) => {
     const errors = await collectErrors(page);
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
-    await page.waitForTimeout(3000);
-
-    const handle = page.locator('.rounded-full').first();
-    await expect(handle).toBeVisible({ timeout: 8000 });
+    await expect(page.getByTestId('compact-listings-strip')).toContainText(/\d+ listing/);
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected).toHaveLength(0);
   });
 
-  // FilterDrawer was removed from /map in T9. The /map page no longer mounts a
-  // FilterDrawer at any viewport (mobile uses BottomSheet's own filter entry,
-  // desktop uses MapFilterPopover via the top bar). FilterDrawer behavior is
-  // already covered by MapFilterPopover tests in tests/desktop-redesign.spec.ts (T5).
-  // The 4 FilterDrawer tests have been removed: tapping FAB opens drawer,
-  // backdrop close, Close button, Reset button.
 });
 
 test.describe('ListingDetail modal', () => {

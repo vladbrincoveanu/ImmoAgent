@@ -1,25 +1,22 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { filtersFromParams, paramsFromFilters, type FilterState } from './filters';
 
 export function useFilters() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const sp = useSearchParams();
+  const params = useSearchParams();
+  const state = useMemo(() => filtersFromParams(params), [params]);
 
-  const state = useMemo(() => filtersFromParams(sp), [sp]);
-
-  const update = useCallback(
-    (patch: Partial<FilterState>) => {
-      const next: FilterState = { ...state, ...patch };
-      const params = paramsFromFilters(next);
-      const qs = params.toString();
-      router.push(qs ? `${pathname}?${qs}` : pathname);
-    },
-    [state, router, pathname],
-  );
+  const update = useCallback((patch: Partial<FilterState>) => {
+    // A second control can fire before React renders the first change. The
+    // history API updates the URL synchronously and keeps Back/Forward working.
+    const { pathname, search } = window.location;
+    const current = filtersFromParams(new URLSearchParams(search));
+    const query = paramsFromFilters({ ...current, ...patch }).toString();
+    const next = query ? `${pathname}?${query}` : pathname;
+    if (next !== pathname + search) window.history.pushState(null, '', next);
+  }, []);
 
   return { ...state, update };
 }

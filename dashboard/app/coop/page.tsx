@@ -1,5 +1,6 @@
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
+import { RENT_BUCKETS } from '@/lib/coop-rent';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { CoopThumb } from '@/components/CoopThumb';
 import { CoopTabs } from '@/components/CoopTabs';
@@ -229,13 +230,6 @@ const AREA_BUCKETS: Bucket[] = [
   { value: '100-', label: '100 m²+', min: 99.01 },
 ];
 
-const RENT_BUCKETS: Bucket[] = [
-  { value: '0-500', label: 'up to €500', max: 500 },
-  { value: '500-749', label: '€500–749', min: 500, max: 749 },
-  { value: '750-999', label: '€750–999', min: 750, max: 999 },
-  { value: '1000-', label: '€1,000+', min: 1000 },
-];
-
 const CAPITAL_BUCKETS: Bucket[] = [
   { value: '0-5000', label: 'up to €5,000', max: 5000 },
   { value: '5000-9999', label: '€5,000–9,999', min: 5000, max: 9999 },
@@ -326,11 +320,11 @@ export default async function CoopPage({
   const inputCls =
     'rounded-lg border border-[#E8E4E0] bg-white px-3 py-1.5 text-sm text-[#2D2D2D]';
   const chipCls =
-    'cursor-pointer select-none rounded-full border border-[#E8E4E0] bg-white px-3 py-1 text-xs font-medium text-[#2D2D2D] transition-colors has-[:checked]:border-[#3D405B] has-[:checked]:bg-[#3D405B] has-[:checked]:text-white';
-  const groupLabelCls = 'mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#6B6B6B]';
+    'cursor-pointer select-none rounded-lg border border-[#E8E4E0] bg-white px-3 py-2 text-sm has-[:focus-visible]:outline font-medium text-[#2D2D2D] transition-colors has-[:checked]:border-[#3D405B] has-[:checked]:bg-[#171716] has-[:checked]:text-white';
+  const groupLabelCls = 'mb-1.5 block text-sm font-medium text-[#6B6B6B]';
 
   const chipGroup = (name: string, options: Bucket[], selected: string[], testidPrefix: string) => (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-1.5 items-center">
       {options.map((opt) => (
         <label key={opt.value} className={chipCls} data-testid={`${testidPrefix}-${opt.value}`}>
           <input
@@ -375,55 +369,27 @@ export default async function CoopPage({
   );
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8" data-testid="coop-page">
+    <main id="top" tabIndex={-1} className="mx-auto max-w-4xl px-4 py-8" data-testid="coop-page">
       <div className="mb-6">
         <CoopTabs active="offers" />
-        <h1 className="text-2xl font-bold text-[#3D405B]">Co-op flats</h1>
+        <h1 className="text-3xl font-medium tracking-tight">Co-op flats</h1>
         <p className="mt-1 text-sm text-[#6B6B6B]">
-          Live results, aggregated from{' '}
-          <a
-            href="https://mygewo.at/genossenschaftswohnungen/suche"
-            className="underline hover:text-[#3D405B]"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            mygewo.at
-          </a>{' '}
-          across all developers · rentals only (no buy-in option) · Vienna ·
-          refreshed continuously (about every 5&nbsp;min)
-        </p>
-        <p className="mt-2 text-sm">
-          <a
-            href="/coop/private"
-            className="font-medium text-[#3D405B] underline"
-          >
-            → Private transfers straight from tenants
-          </a>{' '}
-          <span className="text-[#6B6B6B]">
-            (no waiting list, first come first served)
-          </span>
-        </p>
-        <p className="mt-2 text-sm">
-          <a
-            href="/coop/private"
-            data-testid="coop-private-link"
-            className="font-medium text-[#3D405B] underline"
-          >
-            → Private Weitergaben von Mieter:innen
-          </a>{' '}
-          <span className="text-[#6B6B6B]">
-            (ohne Warteliste, wer zuerst kommt)
-          </span>
+          Vienna rentals from{' '}
+          <a className="underline" href="https://mygewo.at/genossenschaftswohnungen/suche"
+            target="_blank" rel="noopener noreferrer">MyGEWO</a>{' '}
+          with no purchase option. For tenant handovers, see{' '}
+          <a href="/coop/private" data-testid="coop-private-link" className="underline">private transfers</a>.
         </p>
 
         <form
           method="get"
           data-testid="coop-filters"
-          className="mt-4 space-y-3 rounded-xl border border-[#E8E4E0] bg-white p-4"
+          className="mt-6 grid gap-4 sm:grid-cols-2 rounded-xl border border-[#E8E4E0] bg-white p-5"
         >
-          <div className="flex flex-wrap gap-2">
-            <select name="bezirk" defaultValue={bezirk} data-testid="filter-bezirk" className={inputCls}>
+          <div className="sm:col-span-2 flex flex-wrap gap-2">
+            <select aria-label="District" name="bezirk" defaultValue={bezirk} data-testid="filter-bezirk" className={inputCls}>
               <option value="">All districts</option>
+              {bezirk && !districts.includes(bezirk) && <option value={bezirk}>{bezirk}</option>}
               {districts.map((d) => (
                 <option key={d} value={d}>
                   {d}
@@ -474,7 +440,7 @@ export default async function CoopPage({
 
           <div>
             <span className={groupLabelCls}>Outdoor space</span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 items-center">
               {FEATURE_OPTIONS.map((f) => (
                 <label key={f.value} className={chipCls} data-testid={`filter-feature-${f.value}`}>
                   <input
@@ -490,11 +456,11 @@ export default async function CoopPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-3 sm:justify-end">
             <button
               type="submit"
               data-testid="filter-apply"
-              className="rounded-lg bg-[#3D405B] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90"
+              className="rounded-lg bg-[#171716] px-6 py-2.5 text-base font-medium text-white hover:opacity-90"
             >
               Filter
             </button>
@@ -504,7 +470,7 @@ export default async function CoopPage({
           </div>
         </form>
 
-        <p className="mt-3 text-sm font-medium text-[#3D405B]" data-testid="coop-count">
+        <p className="mt-3 text-sm font-medium text-[#171716]" data-testid="coop-count">
           {total} {total === 1 ? 'match' : 'matches'}
           {total > filtered.length && ` · showing the ${filtered.length} newest`}
         </p>
@@ -543,7 +509,7 @@ export default async function CoopPage({
                 <div className="flex items-start gap-3">
                   <CoopThumb src={r.image_url} bezirk={r.bezirk} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold text-[#3D405B]" data-testid="coop-address">
+                    <div className="truncate font-semibold text-[#171716]" data-testid="coop-address">
                       {r.address || r.title || 'Co-op flat'}
                     </div>
                     <div className="mt-1 text-sm text-[#2D2D2D]" data-testid="coop-specs">
@@ -571,7 +537,7 @@ export default async function CoopPage({
                     {r.bezirk && (
                       <span
                         data-testid="coop-district"
-                        className="rounded bg-[#3D405B] px-2 py-0.5 text-xs font-medium text-white"
+                        className="rounded bg-[#171716] px-2 py-0.5 text-xs font-medium text-white"
                       >
                         {r.bezirk}
                       </span>
@@ -581,7 +547,7 @@ export default async function CoopPage({
                 <div className="mt-1 flex items-center gap-2 text-xs text-[#6B6B6B]">
                   {r.bautraeger && <span data-testid="coop-dev">{r.bautraeger}</span>}
                   {posted && <span>· {posted}</span>}
-                  <span className="ml-auto text-[#3D405B]">View offer →</span>
+                  <span className="ml-auto text-[#171716]">View offer →</span>
                 </div>
               </a>
             </li>

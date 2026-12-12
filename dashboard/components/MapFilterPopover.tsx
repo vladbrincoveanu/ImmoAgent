@@ -53,8 +53,9 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
       className="absolute top-[52px] right-5 w-[280px] bg-card border border-line rounded-xl shadow-[0_12px_32px_rgba(22,36,58,0.14)] p-[18px] z-[1300]"
       onClick={(e) => e.stopPropagation()}
     >
-      <label className="block text-[12px] font-semibold text-ink-2 mb-1.5">District</label>
+      <label htmlFor="map-district" className="block text-[12px] font-semibold text-ink-2 mb-1.5">District</label>
       <input
+        id="map-district"
         data-testid="filter-district"
         type="text"
         placeholder="e.g. 02"
@@ -62,8 +63,9 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
         onChange={(e) => setDistrict(e.target.value)}
         className="w-full text-[13px] border border-line rounded-lg px-2.5 py-1.5"
       />
-      <label className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Min score</label>
+      <label htmlFor="map-min-score" className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Min score</label>
       <input
+        id="map-min-score"
         data-testid="filter-min-score"
         type="number"
         min={0}
@@ -72,8 +74,9 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
         onChange={(e) => setMinScore(Number(e.target.value))}
         className="w-full text-[13px] border border-line rounded-lg px-2.5 py-1.5"
       />
-      <label className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Max price (€)</label>
+      <label htmlFor="map-max-price" className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Max price (€)</label>
       <input
+        id="map-max-price"
         data-testid="filter-max-price"
         type="number"
         min={0}
@@ -81,8 +84,9 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
         onChange={(e) => setMaxPrice(Number(e.target.value))}
         className="w-full text-[13px] border border-line rounded-lg px-2.5 py-1.5"
       />
-      <label className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Commute to</label>
+      <label htmlFor="map-commute" className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Commute to</label>
       <select
+        id="map-commute"
         data-testid="filter-commute"
         value={commuteTo}
         onChange={(e) => setCommuteTo(e.target.value)}
@@ -96,8 +100,9 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
       </select>
       {commuteTo && (
         <>
-          <label className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Max commute (min)</label>
+          <label htmlFor="map-max-commute" className="block text-[12px] font-semibold text-ink-2 mt-3.5 mb-1.5">Max commute (min)</label>
           <input
+            id="map-max-commute"
             data-testid="filter-max-commute"
             type="number"
             min={5}

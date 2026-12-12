@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState, useCallback, useEffect, useMemo, Suspense } from 'react';
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import React, { useState, useCallback, useEffect, useMemo, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ListingCard } from '@/components/ListingCard';
-import { FilterBar, SortOption } from '@/components/FilterBar';
+import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { ListingDetail } from '@/components/ListingDetail';
 import { ProfileSelector } from '@/components/ProfileSelector';
@@ -12,7 +12,7 @@ import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { EmailAlertsModal } from '@/components/EmailAlertsModal';
 import { ListingBase } from '@/lib/types';
 import { useFilters } from '@/lib/useFilters';
-import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { DEFAULT_PROFILE } from '@/lib/profile';
 
 function calcMonatsrate(loanAmount: number, rate: number): number {
   if (loanAmount <= 0 || rate <= 0) return 0;
@@ -37,9 +37,12 @@ function DashboardContent() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
-  const [scoresById, setScoresById] = useState<Record<string, Record<string, number | null>>>({});
 
+  const pendingRequest = useRef<AbortController | null>(null);
   const fetchListings = useCallback(async () => {
+    pendingRequest.current?.abort();
+    const controller = new AbortController();
+    pendingRequest.current = controller;
     setLoading(true);
     setFetchError(false);
     try {
@@ -48,47 +51,29 @@ function DashboardContent() {
       if (district) params.set('district', district);
       params.set('sort', sortBy);
       if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
-      if (maxPrice && maxPrice !== '500000') params.set('max_price', maxPrice);
+      if (maxPrice) params.set('max_price', maxPrice);
       if (maxEquity) params.set('max_equity', maxEquity);
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
 
-      const res = await fetch(`/api/listings/top?${params.toString()}`);
+      const res = await fetch(`/api/listings/top?${params.toString()}`, { signal: controller.signal });
       if (!res.ok) throw new Error(`Listings request failed: ${res.status}`);
       const data = await res.json();
       if (data.error) throw new Error(data.error);
-      const items = (data.listings ?? []) as Array<ListingBase & { scores?: Record<string, number | null> | null }>;
-      setListings(items);
-      const map: Record<string, Record<string, number | null>> = {};
-      for (const l of items) {
-        map[l._id] = (l.scores && typeof l.scores === 'object') ? l.scores : { [profile]: l.score ?? null };
-      }
-      setScoresById(map);
-    } catch (err) {
-      console.error(err);
+      setListings(data.listings ?? []);
+    } catch {
+      if (controller.signal.aborted) return;
       setListings([]);
-      setScoresById({});
       setFetchError(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [minScore, district, sortBy, profile, maxPrice, maxEquity, belowAvgPct]);
 
-  useEffect(() => { fetchListings(); }, [fetchListings]);
-
-  // Re-sort locally when profile changes (no network call)
   useEffect(() => {
-    if (Object.keys(scoresById).length === 0) return;
-    setListings((prev) => {
-      const sorted = [...prev].sort((a, b) => {
-        const sa = scoresById[a._id]?.[profile] ?? a.score ?? 0;
-        const sb = scoresById[b._id]?.[profile] ?? b.score ?? 0;
-        return sb - sa;
-      });
-      return sorted;
-    });
-  }, [profile, scoresById]);
+    fetchListings();
+    return () => pendingRequest.current?.abort();
+  }, [fetchListings]);
 
-  const equityNum = Number(equity) || 100000;
   const rateNum = Number(rate) || 3.8;
 
   const enrichedListings = useMemo(() => {
@@ -98,7 +83,6 @@ function DashboardContent() {
       const bankLtv = 1 - downPct / 100;
       const loanAmount = l.price_total * bankLtv;
       const monatsrate = Math.round(calcMonatsrate(loanAmount, rateNum));
-      const taxAmount = Math.round(l.price_total * 0.11);
       const cashNeeded = Math.round(l.price_total * (downPct / 100 + 0.11));
       return {
         ...l,
@@ -151,16 +135,16 @@ function DashboardContent() {
   }, [enrichedListings, maxPrice, showUnfinanceable, maxEquity, belowAvgPct, maxCommute, destLat, destLon]);
 
   return (
-    <main className="min-h-screen bg-gray-50 p-6 pb-24 md:pb-6">
-      <div className="max-w-6xl mx-auto">
+    <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-white pt-8 pb-24">
+      <div className="wrap">
         <header className="mb-4 flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Top Property Picks</h1>
-            <p className="text-sm text-gray-500 mt-1">
+            <h1 className="text-3xl font-medium tracking-tight">Top Property Picks</h1>
+            {!loading && !fetchError && <p className="text-sm text-gray-600 mt-1" role="status">
               {filteredListings.length} listing{filteredListings.length === 1 ? '' : 's'} matching your filters
-            </p>
+            </p>}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center flex-wrap gap-2">
             <ProfileSelector value={profile} onChange={(v) => update({ profile: v })} />
             <SaveSearchButton />
             <button
@@ -184,8 +168,6 @@ function DashboardContent() {
             </a>
           </div>
         </header>
-
-        <SmartInsightsPanel />
 
         {/* Desktop-only filter bar */}
         <div className="hidden md:block">
@@ -215,6 +197,8 @@ function DashboardContent() {
             onMaxCommuteChange={(v) => update({ maxCommute: v })}
           />
         </div>
+
+        <SmartInsightsPanel />
 
         {loading ? (
           <p className="text-gray-500">Loading...</p>
@@ -257,7 +241,7 @@ function DashboardContent() {
       {/* Mobile filter FAB */}
       <button
         onClick={() => setFilterDrawerOpen(true)}
-        className="md:hidden fixed bottom-6 right-6 w-14 h-14 rounded-full bg-accent text-white shadow-lg flex items-center justify-center z-50 hover:opacity-90 transition-opacity"
+        className="md:hidden fixed bottom-6 right-6 w-14 h-14 rounded-full bg-neutral-900 text-white shadow-lg flex items-center justify-center z-50 hover:opacity-90 transition-opacity"
         aria-label="Open filters"
       >
         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -266,27 +250,7 @@ function DashboardContent() {
       </button>
 
       {/* Filter drawer modal */}
-      <FilterDrawer
-        open={filterDrawerOpen}
-        onClose={() => setFilterDrawerOpen(false)}
-        profile={profile}
-        onProfileChange={(v) => update({ profile: v })}
-        minScore={minScore}
-        onMinScoreChange={(v) => update({ minScore: v })}
-        district={district}
-        onDistrictChange={(v) => update({ district: v })}
-        onRefresh={fetchListings}
-        sortBy={sortBy}
-        onSortChange={(v) => update({ sortBy: v })}
-        maxPrice={maxPrice}
-        onMaxPriceChange={(v) => update({ maxPrice: v })}
-        showUnfinanceable={showUnfinanceable}
-        onShowUnfinanceableChange={(v) => update({ showUnfinanceable: v })}
-        equity={equity}
-        onEquityChange={(v) => update({ equity: v })}
-        rate={rate}
-        onRateChange={(v) => update({ rate: v })}
-      />
+      {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
 
       {selectedId && (
         <ListingDetail

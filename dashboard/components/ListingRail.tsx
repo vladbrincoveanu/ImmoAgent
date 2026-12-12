@@ -39,6 +39,7 @@ export function ListingRail({ listings, selectedId, onSelect, sortMode, onSortCh
           )}
         </span>
         <select
+          aria-label="Sort listings"
           data-testid="rail-sort"
           value={sortMode}
           onChange={(e) => onSortChange(e.target.value as SortOption)}

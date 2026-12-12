@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { promises as fs } from 'fs';
-import path from 'path';
+import stationsByDistrict from '@/data/ubahn_coordinates.json';
 
 export const dynamic = 'force-dynamic';
 
-const DATA_ROOT = path.join(process.cwd(), '..', 'Project', 'data');
+// Bundle the same station data as the infrastructure map. A standalone
+// dashboard deployment has no access to the scraper's sibling directory.
+const stations = Object.entries(stationsByDistrict).flatMap(([postal, entries]) =>
+  entries.map(station => ({ ...station, postal }))
+);
 
-interface UbahnEntry { name: string; lat: number; lon: number }
-interface UbahnMap { [postal: string]: UbahnEntry[] }
-
-const HAVERSINE_KMH = 111.195; // km per degree latitude
 const WALK_KMH = 4.8; // ~80m/min
 const TRAIN_KMH = 30; // average U-Bahn including stops
 
@@ -21,22 +20,6 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
   const lat2 = b.lat * Math.PI / 180;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(x));
-}
-
-let ubahnCache: UbahnMap | null = null;
-let ubahnListCache: Array<{ name: string; lat: number; lon: number; postal: string }> | null = null;
-
-async function loadUbahn(): Promise<{ byPostal: UbahnMap; flat: Array<{ name: string; lat: number; lon: number; postal: string }> }> {
-  if (ubahnCache && ubahnListCache) return { byPostal: ubahnCache, flat: ubahnListCache };
-  const raw = await fs.readFile(path.join(DATA_ROOT, 'ubahn_coordinates.json'), 'utf-8');
-  const data = JSON.parse(raw) as UbahnMap;
-  ubahnCache = data;
-  const flat: Array<{ name: string; lat: number; lon: number; postal: string }> = [];
-  for (const [postal, stations] of Object.entries(data)) {
-    for (const s of stations) flat.push({ name: s.name, lat: s.lat, lon: s.lon, postal });
-  }
-  ubahnListCache = flat;
-  return { byPostal: data, flat };
 }
 
 export async function GET(request: NextRequest) {
@@ -52,22 +35,21 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { flat } = await loadUbahn();
     const listing = { lat: listingLat, lon: listingLon };
     const destination = { lat: destLat, lon: destLon };
 
     // Find nearest U-Bahn to listing
-    let nearestToListing: typeof flat[0] | null = null;
+    let nearestToListing: typeof stations[number] | null = null;
     let minListingDist = Infinity;
-    for (const s of flat) {
+    for (const s of stations) {
       const d = haversineKm(listing, s);
       if (d < minListingDist) { minListingDist = d; nearestToListing = s; }
     }
 
     // Find nearest U-Bahn to destination
-    let nearestToDest: typeof flat[0] | null = null;
+    let nearestToDest: typeof stations[number] | null = null;
     let minDestDist = Infinity;
-    for (const s of flat) {
+    for (const s of stations) {
       const d = haversineKm(destination, s);
       if (d < minDestDist) { minDestDist = d; nearestToDest = s; }
     }

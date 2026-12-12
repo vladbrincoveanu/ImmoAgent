@@ -10,6 +10,7 @@
     "test": "jest"
   },
   "dependencies": {
+    "@fontsource-variable/outfit": "^5.3.1",
     "@types/nodemailer": "^8.0.1",
     "leaflet": "^1.9.4",
     "mongodb": "^6.3.0",

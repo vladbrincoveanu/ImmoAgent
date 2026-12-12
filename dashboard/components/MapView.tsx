@@ -6,7 +6,7 @@ import 'leaflet/dist/leaflet.css';
 import type { Feature, GeoJsonObject } from 'geojson';
 import { MapListing } from '@/lib/types';
 import { priceToColor } from '@/lib/heatmap-color';
-import { useEffect, useRef, useState, memo, useCallback, ReactNode } from 'react';
+import { useEffect, useRef, useState, memo, useCallback } from 'react';
 
 const PIN_COLOR_DEFAULT = '#16243a';
 const PIN_COLOR_SELECTED = '#2456e6';
@@ -71,7 +71,6 @@ interface MapViewProps {
   listings: MapListing[];
   selectedListingId: string | null;
   layers: LayerState;
-  layersPopoverSlot?: ReactNode;
   stationData?: StationFeature[] | null;
   schoolData?: SchoolFeature[] | null;
   onPinClick: (listing: MapListing) => void;
@@ -91,11 +90,7 @@ function BoundsTracker({ onBoundsChange }: { onBoundsChange?: (bounds: ViewportB
 
   const emit = useCallback(() => {
     if (!onBoundsChange) return;
-    // A hidden map (e.g. the mobile instance at desktop width, which is
-    // display:none and 0x0) reports degenerate bounds. Both the desktop and
-    // mobile MapView instances share one onBoundsChange handler, so letting an
-    // unsized map emit would clobber the visible map's bounds and filter every
-    // listing out of view. Only a map with real dimensions may report bounds.
+    // Wait until Leaflet has measured the viewport.
     const size = map.getSize();
     if (size.x === 0 || size.y === 0) return;
     const b = map.getBounds();
@@ -139,8 +134,6 @@ function SelectionAnimator({
     if (!selectedListingId) return;
     const target = listings.find((l) => l._id === selectedListingId);
     if (!target || !target.coordinates) return;
-    // A hidden map (the mobile instance at desktop width, 0x0 / display:none)
-    // must never hijack focus — same guard as BoundsTracker (commit 2f32f06).
     const size = map.getSize();
     if (size.x === 0 || size.y === 0) return;
     map.flyTo([target.coordinates.lat, target.coordinates.lon], 16, {
@@ -209,7 +202,7 @@ function MarkerLayer({
         marker.setLatLng([listing.coordinates.lat, listing.coordinates.lon]);
         marker.setIcon(icon);
       } else {
-        marker = L.marker([listing.coordinates.lat, listing.coordinates.lon], { icon });
+        marker = L.marker([listing.coordinates.lat, listing.coordinates.lon], { icon, title: listing.title ?? undefined });
         marker.on('click', () => onPinClick(listing));
         marker.on('mouseover', () => onHover?.(listing._id));
         marker.on('mouseout', () => onHoverEnd?.());
@@ -359,7 +352,6 @@ export const MapView = memo(function MapView({
   listings,
   selectedListingId,
   layers,
-  layersPopoverSlot,
   stationData = null,
   schoolData = null,
   onPinClick,
@@ -374,6 +366,7 @@ export const MapView = memo(function MapView({
   return (
     <div className="relative h-full w-full">
       <MapContainer
+        id="map"
         center={viennaCenter}
         zoom={13}
         style={{ height: '100%', width: '100%' }}
@@ -403,12 +396,6 @@ export const MapView = memo(function MapView({
           />
         )}
       </MapContainer>
-
-      {layersPopoverSlot && (
-        <div className="absolute top-3 right-3 z-[1000] pointer-events-none">
-          <div className="pointer-events-auto">{layersPopoverSlot}</div>
-        </div>
-      )}
 
       {layers.heatmap && (
         <div

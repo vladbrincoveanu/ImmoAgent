@@ -1,31 +1,29 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import '@fontsource-variable/outfit';
 import './globals.css';
+import { SiteHeader } from '@/components/SiteHeader';
 
 export const metadata: Metadata = {
-  title: 'Immo Scouter Dashboard',
+  metadataBase: new URL('https://immo-agent-vienna.vercel.app'),
+  title: { default: 'ImmoScouter · Apartments in Vienna', template: '%s · ImmoScouter' },
+  description: 'Search for apartments to buy and co-op flats to rent across all 23 districts of Vienna.',
+  openGraph: {
+    title: 'ImmoScouter · Apartments in Vienna',
+    description: 'Compare purchase prices and co-op rents by district in Vienna.',
+    images: ['/vienna.webp'],
+    type: 'website',
+  },
+  twitter: { card: 'summary_large_image' },
+  other: { 'page-type': 'software', 'site-kind': 'software' },
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export const viewport: Viewport = { themeColor: '#ffffff' };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="font-dm-sans">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-      </head>
-      <body className="font-dm-sans bg-[#F9F7F4]">
-        <header className="h-12 border-b border-[#E8E4E0] bg-white flex items-center px-4 shrink-0">
-          <a href="/dashboard" className="text-sm font-medium text-[#3D405B] hover:text-[#2D2D2D]">Dashboard</a>
-          <a href="/dashboard/map" className="ml-4 text-sm font-medium text-[#3D405B] hover:text-[#2D2D2D]">Map</a>
-          {/* One entry for both co-op feeds — the offers/private split lives in
-              CoopTabs inside the page, not in the top-level header. */}
-          <a href="/coop" className="ml-4 text-sm font-medium text-[#3D405B] hover:text-[#2D2D2D]">Co-op</a>
-          <a href="/alerts" className="ml-4 text-sm font-medium text-[#3D405B] hover:text-[#2D2D2D]">Alerts</a>
-        </header>
+    <html lang="en" data-type="software" data-radius="soft">
+      <body>
+        <SiteHeader />
         {children}
       </body>
     </html>

@@ -23,40 +23,43 @@ export function SlimListingCard({ listing, selected, onClick }: SlimListingCardP
       ? Math.round(listing.price_total / listing.area_m2)
       : null;
   return (
-    <div
+    <button
+      type="button"
+      aria-pressed={selected}
       data-testid="slim-listing-card"
       data-id={listing._id}
       onClick={onClick}
-      className={`flex gap-3 px-2.5 py-3 rounded-[10px] cursor-pointer border ${
+      className={`w-full text-left flex gap-3 px-2.5 py-3 rounded-[10px] cursor-pointer border ${
         selected ? 'bg-accent-soft border-[#c9d7fb]' : 'border-transparent hover:bg-bg'
       }`}
     >
-      <div className="w-14 h-14 rounded-lg flex-shrink-0 bg-gradient-to-br from-[#dde4ee] to-[#c9d3e2] flex items-center justify-center text-ink-3 overflow-hidden">
+      <span className="w-14 h-14 rounded-lg flex-shrink-0 bg-neutral-100 flex items-center justify-center text-ink-3 overflow-hidden">
         {listing.image_url ? (
           <img src={listing.image_url} alt="" className="w-full h-full object-cover" />
         ) : (
           HOUSE_SVG
         )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div data-testid="price" className="text-[14px] font-bold tracking-tight">
-          {formatPrice(listing.price_total)}
-        </div>
-        <div data-testid="title" className="text-[12.5px] text-ink-2 truncate my-0.5">
+      </span>
+      <span className="min-w-0 flex-1">
+        <span data-testid="price" className="block text-[14px] font-bold tracking-tight">
+          {formatPrice(listing.price_total)}{listing.is_genossenschaft && ' / month'}
+        </span>
+        <span data-testid="title" className="block text-[13px] text-ink-2 truncate my-0.5">
           {listing.title}
-        </div>
-        <div data-testid="sub" className="text-[11.5px] text-ink-3">
-          {listing.area_m2?.toFixed(1)} m² · €{pricePerM2}/m²
-        </div>
-      </div>
-      <span
+        </span>
+        <span data-testid="sub" className="text-xs text-ink-2">
+          {listing.area_m2 != null && `${listing.area_m2.toFixed(1)} m²`}
+          {!listing.is_genossenschaft && pricePerM2 != null && ` · €${pricePerM2}/m²`}
+        </span>
+      </span>
+      {listing.score != null && <span
         data-testid="score"
         className={`self-start text-[11.5px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
           isLowScore ? 'bg-mid-soft text-mid-ink' : 'bg-good-soft text-good'
         }`}
       >
         {listing.score?.toFixed(1)}
-      </span>
-    </div>
+      </span>}
+    </button>
   );
 }

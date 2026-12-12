@@ -31,41 +31,32 @@ export function SmartInsightsPanel() {
     let cancelled = false;
     setLoading(true);
     fetch(`/api/insights?${searchParams.toString()}`)
-      .then((r) => r.json())
+      .then((r) => r.ok ? r.json() : null)
       .then((d) => { if (!cancelled) setData(d); })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setData(null); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [searchParams]);
 
-  if (loading || !data) {
-    return <div className="text-xs text-muted">Loading insights…</div>;
-  }
+  if (!data || data.visible == null) return null;
 
-  const cards: Array<{ label: string; value: string; sub?: string; tone?: 'good' | 'neutral' | 'warn' }> = [
-    { label: 'Listings', value: `${data.visible}`, sub: data.unfinanceable_count > 0 ? `${data.unfinanceable_count} unfinanceable` : undefined, tone: 'neutral' },
-    { label: 'Avg Price', value: formatK(data.avg_price), tone: 'neutral' },
-    { label: 'Avg €/m²', value: data.avg_price_per_m2 ? `€${data.avg_price_per_m2}` : '—', tone: 'neutral' },
-    { label: 'Avg Score', value: data.avg_score != null ? `${data.avg_score}` : '—', tone: data.avg_score != null && data.avg_score >= 55 ? 'good' : 'neutral' },
-    { label: 'Districts', value: `${data.district_count}`, sub: data.district_count > 1 ? 'in this view' : undefined, tone: 'neutral' },
-    { label: 'Below zone avg', value: `${data.below_avg_count}`, sub: `${data.best_deal_pct}% of total`, tone: data.best_deal_pct >= 30 ? 'good' : 'neutral' },
-    { label: 'U-Bahn ≤5 min', value: `${data.good_transit_count}`, tone: 'good' },
+  const cards: Array<{ label: string; value: string; sub?: string }> = [
+    { label: 'Listings', value: `${data.visible}`, sub: data.unfinanceable_count > 0 ? `${data.unfinanceable_count} unfinanceable` : undefined },
+    { label: 'Avg Price', value: formatK(data.avg_price) },
+    { label: 'Avg €/m²', value: data.avg_price_per_m2 ? `€${data.avg_price_per_m2}` : '—' },
+    { label: 'Avg Score', value: data.avg_score != null ? `${data.avg_score}` : '—' },
+    { label: 'Districts', value: `${data.district_count}` },
+    { label: 'Below zone avg', value: `${data.below_avg_count}`, sub: `${data.best_deal_pct}% of total` },
+    { label: 'U-Bahn ≤5 min', value: `${data.good_transit_count}` },
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-4" data-testid="smart-insights">
-      {cards.map((c) => (
-        <div
-          key={c.label}
-          className={`rounded-lg border px-3 py-2 ${
-            c.tone === 'good' ? 'border-green-200 bg-green-50' :
-            c.tone === 'warn' ? 'border-yellow-200 bg-yellow-50' :
-            'border-border bg-white'
-          }`}
-        >
-          <p className="text-[10px] uppercase tracking-wide text-muted font-semibold">{c.label}</p>
-          <p className="text-lg font-bold text-heading leading-tight">{c.value}</p>
-          {c.sub && <p className="text-[10px] text-muted leading-tight">{c.sub}</p>}
+    <div className="insights" data-testid="smart-insights" aria-busy={loading}>
+      {cards.map(({ label, value, sub }) => (
+        <div key={label}>
+          <p>{label}</p>
+          <strong>{value}</strong>
+          {sub && <span>{sub}</span>}
         </div>
       ))}
     </div>

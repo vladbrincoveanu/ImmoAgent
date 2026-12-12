@@ -29,7 +29,7 @@ type Alert = {
 };
 
 const inputCls =
-  'rounded-lg border border-[#E8E4E0] bg-white px-3 py-2 text-sm text-[#2D2D2D]';
+  'block w-full mt-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base font-normal text-neutral-900';
 
 /** "Ablöse, Nachmieter , " → ["Ablöse", "Nachmieter"]. Split on the comma only:
  * a space is legitimate inside a key ("Nachmieter gesucht"). */
@@ -208,8 +208,8 @@ export default function AlertsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-8" data-testid="alerts-page">
-      <h1 className="text-2xl font-bold text-[#3D405B]">Alerts</h1>
+    <main id="top" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8" data-testid="alerts-page">
+      <h1 className="text-3xl font-medium tracking-tight">Alerts</h1>
       <p className="mt-1 text-sm text-[#6B6B6B]">
         Alerts on newly posted co-op ads. cron-job.org triggers the poll every minute;
         expect 2–3&nbsp;min from the ad going live to a Telegram or email notification.
@@ -218,21 +218,22 @@ export default function AlertsPage() {
       <form
         onSubmit={create}
         data-testid="alert-form"
-        className="mt-6 space-y-3 rounded-xl border border-[#E8E4E0] bg-white p-4"
+        className="mt-6 space-y-4 text-sm"
       >
-        <input
-          type="text"
-          value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-          placeholder="Keywords, comma-separated — e.g. Ablöse, Nachmieter, 1100"
-          aria-label="Keywords"
-          data-testid="alert-keywords"
-          className={`${inputCls} w-full`}
-        />
-        <p className="text-xs text-[#6B6B6B]">
-          Keywords are optional narrowing filters and one hit is enough: you are
-          notified as soon as ANY keyword appears in the title or ad text. Leave
-          this empty to get every unit in the selected feed.
+        <label className="block font-medium">Keywords
+          <input
+            type="text"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="Ablöse, Nachmieter, 1100"
+            aria-label="Keywords"
+            data-testid="alert-keywords"
+            className={inputCls}
+          />
+        </label>
+        <p className="text-neutral-600">
+          Separate keywords with commas. A match in the title or description is enough.
+          Leave this blank to receive every match.
         </p>
 
         <label className="flex items-start gap-2 text-sm text-[#2D2D2D]">
@@ -245,76 +246,53 @@ export default function AlertsPage() {
           />
           <span>
             Private tenant handover only
-            <span className="block text-xs text-[#6B6B6B]">
-              Requires both a co-op marker and a handover marker (Weitergabe,
-              Nachmieter, Ablöse) in the same ad. Keywords alone cannot do this —
-              they are OR-ed, so &ldquo;Ablöse&rdquo; on its own would let every
-              kitchen buyout through. Leave unchecked to watch all new
-              builder-direct MyGEWO rentals.
+            <span className="block text-neutral-600">
+              Look for tenants passing on a co-op flat. Leave unchecked for rentals from developers on MyGEWO.
             </span>
           </span>
         </label>
 
         <div className="grid grid-cols-2 gap-3">
-          <input type="number" min="0" value={minArea}
-            onChange={(e) => setMinArea(e.target.value)}
-            placeholder="Size from (m²)" aria-label="Size from"
-            data-testid="alert-min-area" className={inputCls} />
-          <input type="number" min="0" value={maxArea}
-            onChange={(e) => setMaxArea(e.target.value)}
-            placeholder="Size to (m²)" aria-label="Size to"
-            data-testid="alert-max-area" className={inputCls} />
-          <input type="number" min="0" step="0.5" value={minRooms}
-            onChange={(e) => setMinRooms(e.target.value)}
-            placeholder="Rooms from" aria-label="Rooms from"
-            data-testid="alert-min-rooms" className={inputCls} />
-          <input type="number" min="0" step="0.5" value={maxRooms}
-            onChange={(e) => setMaxRooms(e.target.value)}
-            placeholder="Rooms to" aria-label="Rooms to"
-            data-testid="alert-max-rooms" className={inputCls} />
-          <input type="number" min="0" value={maxPrice}
-            onChange={(e) => setMaxPrice(e.target.value)}
-            placeholder="Max price (€)" aria-label="Max price"
-            data-testid="alert-max-price" className={`${inputCls} col-span-2`} />
+          {[
+            { id: 'min-area', label: 'Size from (m²)', value: minArea, set: setMinArea },
+            { id: 'max-area', label: 'Size to (m²)', value: maxArea, set: setMaxArea },
+            { id: 'min-rooms', label: 'Rooms from', value: minRooms, set: setMinRooms, step: 0.5 },
+            { id: 'max-rooms', label: 'Rooms to', value: maxRooms, set: setMaxRooms, step: 0.5 },
+            { id: 'max-price', label: 'Max price (€)', value: maxPrice, set: setMaxPrice },
+          ].map(({ id, label, value, set, step }) => (
+            <label key={id} className={id === 'max-price' ? 'col-span-2' : undefined}>
+              {label}
+              <input type="number" min="0" step={step} value={value}
+                onChange={(e) => set(e.target.value)}
+                data-testid={`alert-${id}`} className={inputCls} />
+            </label>
+          ))}
         </div>
-        <p className="text-xs text-[#6B6B6B]">
-          Leave a field empty for &ldquo;don&rsquo;t care&rdquo;. If the ad omits
-          a value you still get notified — flagged as unverified. Better one hit
-          too many than one too late.
+        <p className="text-neutral-600">
+          All filters are optional. If a listing leaves out a detail, you’ll still get the alert with that detail marked as unverified.
         </p>
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email (optional)"
-          aria-label="Email"
-          data-testid="alert-email"
-          className={`${inputCls} w-full`}
-        />
-        <input
-          type="text"
-          value={chatId}
-          onChange={(e) => setChatId(e.target.value)}
-          placeholder="Telegram chat ID (optional, e.g. -1001234567890)"
-          aria-label="Telegram chat ID"
-          data-testid="alert-chatid"
-          className={`${inputCls} w-full`}
-        />
-        {/* Spelled out because a bot token pasted here is a real mistake: it
-            leaks the token and the id never validates. */}
-        <p className="text-xs text-[#6B6B6B]">
-          At least one channel is required. Email can be used alone, but it must
-          be confirmed before delivery. Telegram alerts do not need email
-          confirmation, but a chat ID alone cannot prove ownership of a shared
-          channel feed. The chat ID is a plain number (message @userinfobot to
-          get yours), <strong>not</strong>{' '}a bot token — this app uses its own
-          bot.
-        </p>
+        <fieldset className="border-t border-neutral-300 pt-5">
+          <legend className="pr-3 text-lg font-medium">Where to send alerts</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>Email
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                data-testid="alert-email" className={inputCls} />
+            </label>
+            <label>Telegram chat ID
+              <input type="text" value={chatId} onChange={(e) => setChatId(e.target.value)}
+                placeholder="e.g. -1001234567890" data-testid="alert-chatid" className={inputCls} />
+            </label>
+          </div>
+          <p className="mt-3 text-neutral-600">
+            Choose at least one channel. Confirm your email to receive alerts by email.
+            For Telegram, get your numeric chat ID from @userinfobot. Keep your bot token private.
+          </p>
+        </fieldset>
         <button
           type="submit"
           disabled={busy}
           data-testid="alert-submit"
-          className="rounded-lg bg-[#3D405B] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          className="rounded-lg bg-[#171716] px-5 py-3 text-base font-medium text-white disabled:opacity-60"
         >
           {busy ? 'Saving…' : 'Create alert'}
         </button>
@@ -325,7 +303,7 @@ export default function AlertsPage() {
         )}
       </form>
 
-      <h2 className="mt-8 text-lg font-semibold text-[#3D405B]">Active alerts</h2>
+      <h2 className="mt-8 text-lg font-semibold text-[#171716]">Active alerts</h2>
       {!loaded ? (
         <p className="mt-2 text-sm text-[#6B6B6B]">Loading…</p>
       ) : alerts.length === 0 ? (
@@ -340,7 +318,7 @@ export default function AlertsPage() {
               data-testid="alert-item"
               className="rounded-lg border border-[#E8E4E0] bg-white px-4 py-3 text-sm"
             >
-              <span className="font-medium text-[#3D405B]">
+              <span className="font-medium text-[#171716]">
                 {keysOf(a).join(', ') || '(all hits)'}
               </span>
               {describeFilters(a.filters) && (
@@ -359,7 +337,7 @@ export default function AlertsPage() {
                   type="button"
                   data-testid="alert-test"
                   onClick={() => void sendTest(a._id)}
-                  className="rounded border border-[#E8E4E0] px-2 py-1 text-xs text-[#3D405B]"
+                  className="rounded border border-[#E8E4E0] px-2 py-1 text-xs text-[#171716]"
                 >
                   Test notification
                 </button>

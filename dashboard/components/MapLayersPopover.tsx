@@ -9,7 +9,6 @@ interface LayerState {
 
 interface MapLayersPopoverProps {
   open: boolean;
-  onClose: () => void;
   layers: LayerState;
   onToggle: (key: 'listings' | 'stations' | 'schools' | 'heatmap') => void;
   counts: { listings: number; stations: number; schools: number; heatmap: number };
@@ -22,22 +21,24 @@ const ROWS: Array<{ key: 'listings' | 'stations' | 'schools' | 'heatmap'; name: 
   { key: 'heatmap', name: 'District prices', color: '#d73027', dotColor: 'bg-[#d73027]' },
 ];
 
-export function MapLayersPopover({ open, onClose, layers, onToggle, counts }: MapLayersPopoverProps) {
+export function MapLayersPopover({ open, layers, onToggle, counts }: MapLayersPopoverProps) {
   if (!open) return null;
   return (
     <div
       data-testid="layers-popover"
-      className="absolute top-[42px] right-0 w-[224px] bg-card border border-line rounded-xl shadow-[0_12px_32px_rgba(22,36,58,0.14)] p-2 z-[1100]"
+      className="absolute top-[52px] right-5 w-[224px] bg-card border border-line rounded-xl shadow-[0_12px_32px_rgba(22,36,58,0.14)] p-2 z-[1100]"
       onClick={(e) => e.stopPropagation()}
     >
       {ROWS.map((row) => {
         const on = layers[row.key];
         return (
-          <div
+          <button
+            type="button"
+            aria-pressed={on}
             key={row.key}
             data-testid={`layer-row-${row.key}`}
             onClick={() => onToggle(row.key)}
-            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer text-[13px] hover:bg-bg ${
+            className={`flex items-center text-left w-full gap-2.5 px-2.5 py-3 rounded-lg cursor-pointer text-[13px] hover:bg-bg ${
               on ? 'bg-bg' : ''
             }`}
           >
@@ -56,7 +57,7 @@ export function MapLayersPopover({ open, onClose, layers, onToggle, counts }: Ma
                 }`}
               />
             </span>
-          </div>
+          </button>
         );
       })}
     </div>

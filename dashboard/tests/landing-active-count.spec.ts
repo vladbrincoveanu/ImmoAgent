@@ -56,6 +56,7 @@ test.beforeAll(async () => {
     await listings.insertMany([
       coopRow('coop'),
       purchaseRow('purchase'),
+      { ...purchaseRow('over-budget'), price_total: 450000 },
       coopRow('coop-taken'),
       takenRow('taken-explicit'),
     ]);
@@ -88,11 +89,17 @@ test('landing page shows non-zero active listings for producer-shaped rows', asy
 
   await page.goto('/');
 
-  const stat = page.locator('div').filter({ hasText: /^\d{1,3}\+$/ }).first();
-  await expect(stat, 'landing active-listing count').toBeVisible();
-  const shown = parseInt((await stat.innerText()).replace('+', ''), 10);
+  const stat = page.getByTestId('active-count');
+  await expect(stat).toHaveText(expectedActive.toLocaleString('en-GB'));
+  expect(expectedActive).toBeGreaterThan(0);
+});
 
-  expect(Number.isFinite(shown), `count parsed as "${shown}"`).toBe(true);
-  expect(shown).toBe(expectedActive);
-  expect(shown).toBeGreaterThan(0);
+test('purchase budget applies before the list and map result limits', async ({ request }) => {
+  for (const endpoint of ['top', 'map']) {
+    const response = await request.get(`/api/listings/${endpoint}?district=1220&max_price=300000&sort=price_desc&limit=1`);
+    expect(response.ok()).toBe(true);
+    const { listings } = await response.json();
+    expect(listings).toHaveLength(1);
+    expect(listings[0].price_total).toBe(300000);
+  }
 });

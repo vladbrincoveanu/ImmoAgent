@@ -1,0 +1,176 @@
+.home { background: var(--p-bg); }
+.home .hero {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - var(--nav));
+}
+.home .wrap {
+  position: relative;
+  z-index: 1;
+  padding-top: clamp(52px, 9svh, 112px);
+}
+.hero-text {
+  display: flex;
+  align-items: center;
+  gap: 4%;
+  justify-content: space-between;
+}
+.hero-text h1 {
+  font-size: clamp(48px, 5.55vw, 80px);
+  line-height: 1.02;
+  letter-spacing: -.04em;
+  font-weight: 450;
+  text-wrap: balance;
+}
+.hero-text h1 span { color: var(--p-action); }
+.hero__lead {
+  max-width: 32%;
+  font-size: clamp(18px, 1.4vw, 20px);
+  line-height: 1.45;
+  color: var(--p-muted);
+  text-wrap: pretty;
+}
+.street {
+  display: block;
+  flex: 1;
+  position: relative;
+  z-index: 0;
+  min-height: 230px;
+  overflow: hidden;
+  background-color: #e4d7cb;
+}
+.street img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 38%;
+}
+
+.apartment-search {
+  display: grid;
+  grid-template-columns: 1fr 1.36fr 1fr auto;
+  align-items: center;
+  background: white;
+  margin-top: clamp(40px, 7svh, 72px);
+  margin-bottom: -48px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  padding: 11px 15px;
+  box-shadow: 0 10px 24px rgb(35 28 20 / 9%);
+}
+.apartment-search label {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 16px;
+  padding-top: 8px;
+  padding-inline: clamp(16px, 2.4vw, 40px);
+  cursor: pointer;
+}
+.apartment-search label:first-child { padding-left: 16px; }
+.apartment-search label + label { border-left: 1px solid var(--rule); }
+.apartment-search svg {
+  grid-row: span 2;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.apartment-search label > span {
+  font-size: 14px;
+  color: var(--p-muted);
+  line-height: 20px;
+}
+.apartment-search select {
+  appearance: none;
+  padding: 0 20px 8px 0;
+  min-height: 44px;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--p-ink);
+  line-height: 28px;
+  border: 0;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%2344403d' stroke-linecap='round' stroke-width='1.7'%3E%3Cpath d='m3 6 5 5 5-5'/%3E%3C/svg%3E") right 0 top 10px no-repeat;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.apartment-search label:is(:hover, :focus-within) svg { color: var(--p-action); }
+.apartment-search select:focus-visible { outline: 2px solid var(--p-action); outline-offset: 4px; border-radius: 4px; }
+.apartment-search button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  color: white;
+  background: var(--p-action);
+  border-radius: 9px;
+  padding-inline: clamp(20px, 2.4vw, 36px);
+  height: 64px;
+  font-size: 17px;
+  font-weight: 500;
+  transition: transform 150ms var(--ease), background-color 150ms;
+}
+.apartment-search button:hover { background: #bb2319; transform: translateY(-1px); }
+.apartment-search button:active { transform: translateY(1px) scale(.985); }
+.home-footer { background: var(--p-ink); color: white; }
+.home-footer .wrap {
+  display: flex;
+  align-items: baseline;
+  padding-block: 24px;
+  gap: 32px;
+  font-size: 15px;
+}
+.home-footer details { max-width: 390px; }
+.home-footer summary { cursor: pointer; padding-block: 12px; list-style: none; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.home-footer summary::-webkit-details-marker { display: none; }
+.home-footer summary::after { content: '+'; font-size: 20px; line-height: 1; }
+.home-footer details[open] summary::after { content: '−'; }
+.home-footer p { padding-block: 8px; color: #d5d5d1; font-size: 16px; }
+.home-footer a { margin-left: auto; color: #d5d5d1; font-size: 14px; padding-block: 12px; }
+.home-footer :is(summary, a):hover { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 1080px) {
+  .hero-text { display: block; }
+  .hero-text h1 { font-size: clamp(42px, 7.5vw, 72px); }
+  .hero__lead { max-width: 52ch; margin-top: 16px; }
+  .apartment-search { padding: 8px 12px; margin-bottom: -45px; }
+  .apartment-search label { gap: 0 10px; padding-inline: 16px; }
+  .apartment-search label:first-child { padding-left: 8px; }
+  .apartment-search select, .apartment-search button { font-size: 16px; }
+  .apartment-search button { height: 56px; padding-inline: 18px; }
+}
+@media (max-width: 900px) {
+  .apartment-search { grid-template-columns: 1fr 1fr; gap: 20px 0; margin-bottom: -75px; padding: 20px; }
+  .apartment-search label:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .apartment-search label:nth-child(even) { padding-right: 0; }
+  .home-footer .wrap { flex-wrap: wrap; gap: 8px 24px; }
+}
+@media (max-width: 600px) {
+  .home .wrap { padding-top: 36px; }
+  .hero-text h1 { font-size: clamp(40px, 11vw, 54px); max-width: 12ch; }
+  .hero__lead { font-size: 17px; margin-top: 12px; }
+  .apartment-search { grid-template-columns: 1fr; gap: 0; padding: 4px 16px 16px; margin: 24px 0 -88px; }
+  .apartment-search label { padding: 8px 0 0; gap: 0 14px; }
+  .apartment-search label + label { border-left: 0; border-top: 1px solid var(--rule); }
+  .apartment-search button { margin-top: 8px; height: 52px; }
+  .street { min-height: 235px; }
+  .home-footer .wrap { display: block; }
+  .home-footer a { display: inline-block; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home [data-enter] .hero-text { animation: arrive 480ms var(--ease); }
+  .home [data-enter] .apartment-search { animation: arrive 550ms 60ms var(--ease) backwards; }
+  .home [data-enter] img { animation: settle 950ms var(--ease); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apartment-search button { transition: none; }
+}
+@keyframes arrive { from { opacity: .7; transform: translateY(8px); } }
+@keyframes settle { from { transform: scale(1.025); } }

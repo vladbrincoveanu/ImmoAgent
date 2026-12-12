@@ -66,7 +66,7 @@ async function clickMarkerByIndex(page: Page, index: number) {
 }
 
 test.describe('Pin click → sidebar selection (the critical bug)', () => {
-  test('clicking a marker: popup opens AND sidebar highlights AND zoom does NOT lock the map', async ({ page }) => {
+  test('clicking a marker: selection card opens AND sidebar highlights AND zoom does NOT lock the map', async ({ page }) => {
     const errors = await collectErrors(page);
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
@@ -85,10 +85,10 @@ test.describe('Pin click → sidebar selection (the critical bug)', () => {
     await clickMarkerByIndex(page, 0);
     await page.waitForTimeout(1500);
 
-    const popup = page.locator('.leaflet-popup');
+    const popup = page.getByTestId('selected-card');
     await expect(popup).toBeVisible({ timeout: 5000 });
 
-    const highlightedItem = page.locator('.border-accent').first();
+    const highlightedItem = page.locator('[data-testid="slim-listing-card"][aria-pressed="true"]');
     await expect(highlightedItem).toBeVisible({ timeout: 3000 });
 
     if (initialZoomVisible) {
@@ -106,24 +106,16 @@ test.describe('Pin click → sidebar selection (the critical bug)', () => {
     expect(unexpected).toHaveLength(0);
   });
 
-  test('sidebar click selects listing on map and popup opens', async ({ page }) => {
+  test('sidebar click selects listing on map and selection card opens', async ({ page }) => {
     const errors = await collectErrors(page);
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
-    await page.waitForTimeout(3000);
-
-    const leaflet = page.locator('.leaflet-container');
-    if (await leaflet.count() === 0) return;
-
-    const markers = page.locator('.leaflet-marker-icon');
-    const count = await markers.count();
-    if (count === 0) return;
-
-    await clickMarkerByIndex(page, 0);
-    await page.waitForTimeout(1000);
-
-    const popup = page.locator('.leaflet-popup');
-    await expect(popup).toBeVisible({ timeout: 5000 });
+    const first = page.getByTestId('slim-listing-card').first();
+    await expect(first).toBeVisible();
+    const title = await first.getByTestId('title').innerText();
+    await first.click();
+    await expect(page.getByTestId('selected-card')).toContainText(title);
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
 
     const zoomIn = page.locator('.leaflet-control-zoom-in');
     if (await zoomIn.isVisible()) {

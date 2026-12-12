@@ -180,28 +180,17 @@ test.describe('Map interaction freeze tests', () => {
 
     // T8: SelectedCard is now at bottom-left 320px wide (was bottom-center max-w-md)
     const card = page.locator('[data-testid="selected-card"]');
-    const cardVisible = await card.isVisible().catch(() => false);
-    if (cardVisible) {
-      const box = await card.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box?.width).toBe(320);
-      // Bottom-left: x should be small (< 50)
-      expect(box?.x).toBeLessThan(50);
-      // Vertical position should be in the lower half of the viewport
-      expect(box?.y).toBeGreaterThan(400);
+    await expect(card).toBeVisible();
+    const box = await card.boundingBox();
+    const map = await leaflet.boundingBox();
+    expect(box!.width).toBe(320);
+    expect(box!.x - map!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x - map!.x).toBeLessThan(50);
+    expect(box!.y).toBeGreaterThan(400);
+    await expect(card.getByTestId('view-listing-cta')).toBeVisible();
 
-      // View listing CTA replaces the old "View details" button
-      const viewCta = card.locator('[data-testid="view-listing-cta"]');
-      await expect(viewCta).toBeVisible();
-
-      // Map click dismisses
-      const bbox = await leaflet.boundingBox();
-      if (bbox) {
-        await page.mouse.click(bbox.x + 10, bbox.y + 10);
-        await page.waitForTimeout(300);
-        await expect(card).not.toBeVisible();
-      }
-    }
+    await leaflet.click({ position: { x: 80, y: 80 } });
+    await expect(card).not.toBeVisible();
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected.length).toBe(0);

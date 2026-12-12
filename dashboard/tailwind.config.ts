@@ -9,8 +9,7 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        'dm-sans': ['DM Sans', 'sans-serif'],
-        sans: ['Inter', '-apple-system', 'sans-serif'],
+        sans: ['Outfit Variable', 'sans-serif'],
       },
       colors: {
         // New /dashboard/map tokens (cool palette)

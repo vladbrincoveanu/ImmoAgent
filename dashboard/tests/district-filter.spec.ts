@@ -33,8 +33,9 @@ test.describe('District filter roundtrip', () => {
     await page.locator('[data-testid="profile-selector"]').first().selectOption('owner_occupier');
     await expect(page).toHaveURL(/district=15/);
     await expect(page).toHaveURL(/profile=owner_occupier/);
-    const compoundCall = apiCalls.find((u) => u.includes('district=15') && u.includes('profile=owner_occupier'));
-    expect(compoundCall).toBeTruthy();
+    await expect.poll(() => apiCalls.some((url) =>
+      url.includes('district=15') && url.includes('profile=owner_occupier')
+    )).toBe(true);
   });
 
   test('district + profile + maxPrice all persist across reload', async ({ page }) => {

@@ -3,14 +3,13 @@
 import React, { useState, useCallback, useEffect, useMemo, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
-import { MapView, type ViewportBounds, type LayerState, type StationFeature, type SchoolFeature } from '@/components/MapView';
+import { type ViewportBounds, type LayerState, type StationFeature, type SchoolFeature } from '@/components/MapView';
 import { MapTopBar } from '@/components/MapTopBar';
 import { MapFilterPopover, type MapFilterState, COMMUTE_COORDS } from '@/components/MapFilterPopover';
 import { MapLayersPopover } from '@/components/MapLayersPopover';
 import { ListingRail } from '@/components/ListingRail';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SelectedCard } from '@/components/SelectedCard';
-import { BottomSheet } from '@/components/BottomSheet';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
 import { ProfileSelector } from '@/components/ProfileSelector';
@@ -18,7 +17,6 @@ import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { useFilters } from '@/lib/useFilters';
-import { SortOption } from '@/lib/filters';
 
 const MapViewDynamic = dynamic(
   () => import('@/components/MapView').then((m) => m.MapView),
@@ -44,25 +42,23 @@ function MapPage() {
 
   const [listings, setListings] = useState<MapListing[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [bounds, setBounds] = useState<ViewportBounds | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [snapPoints, setSnapPoints] = useState<[number, number, number]>([64, 360, 720]);
-  const [scoresById, setScoresById] = useState<Record<string, Record<string, number | null>>>({});
+  const [mobile, setMobile] = useState(false);
 
-  // New layout state
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [layers, setLayers] = useState<LayerState>({
     listings: true,
-    stations: true,
-    schools: true,
+    stations: false,
+    schools: false,
     heatmap: false,
   });
   const [stationData, setStationData] = useState<StationFeature[]>([]);
   const [schoolData, setSchoolData] = useState<SchoolFeature[]>([]);
-  const [railSort, setRailSort] = useState<SortOption>(sortBy || 'score_desc');
 
   const { newListings } = useListingsSSE();
 
@@ -81,88 +77,57 @@ function MapPage() {
   }, []);
 
   useEffect(() => {
-    if (newListings.length === 0) return;
-    setListings((prev) => {
-      const existingIds = new Set(prev.map((l) => l._id));
-      const merged = newListings
-        .filter((l) => !existingIds.has(l._id))
-        .map((l): MapListing => ({
-          _id: l._id,
-          title: l.title ?? '',
-          url: l.url ?? '',
-          source_enum: l.source_enum as MapListing['source_enum'],
-          bezirk: l.bezirk ?? '',
-          price_total: l.price_total ?? null,
-          area_m2: l.area_m2 ?? null,
-          rooms: l.rooms ?? null,
-          score: l.score ?? null,
-          image_url: l.image_url ?? null,
-          coordinates: null,
-          coordinate_source: 'none',
-          price_is_estimated: false,
-          landmark_hint: null,
-        }));
-      if (merged.length === 0) return prev;
-      return [...merged, ...prev];
-    });
-  }, [newListings]);
-
-  useEffect(() => {
-    const handleResize = () => {
-      const h = window.innerHeight;
-      setSnapPoints([64, Math.round(h * 0.45), Math.round(h * 0.9)]);
+    const narrow = window.matchMedia('(max-width: 767px)');
+    const onChange = () => {
+      setMobile(narrow.matches);
+      setFilterDrawerOpen(false);
+      setFiltersOpen(false);
+      setLayersOpen(false);
     };
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    onChange();
+    narrow.addEventListener('change', onChange);
+    return () => narrow.removeEventListener('change', onChange);
   }, []);
 
-  const fetchListings = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (minScore !== '0') params.set('min_score', minScore);
-      if (district) params.set('district', district);
-      params.set('sort', sortBy);
-      if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
-      if (maxPrice) params.set('max_price', maxPrice);
-      if (maxEquity) params.set('max_equity', maxEquity);
-      if (equity) params.set('equity', equity);
-      if (rate) params.set('rate', rate);
-      if (showUnfinanceable) params.set('unfinanceable', 'true');
-      if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
-      if (genossenschaft) params.set('genossenschaft', 'true');
+  const [retry, setRetry] = useState(0);
 
-      const res = await fetch(`/api/listings/map?${params}`);
-      const data = await res.json();
-      const items = (data.listings ?? []) as Array<MapListing & { scores?: Record<string, number | null> | null }>;
-      setListings(items);
-      const map: Record<string, Record<string, number | null>> = {};
-      for (const l of items) {
-        map[l._id] = (l.scores && typeof l.scores === 'object') ? l.scores : { [profile]: l.score ?? null };
-      }
-      setScoresById(map);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [minScore, district, sortBy, profile, maxPrice, maxEquity, equity, rate, showUnfinanceable, belowAvgPct, genossenschaft]);
-
-  useEffect(() => { fetchListings(); }, [fetchListings]);
-
-  // Re-sort locally on profile change
   useEffect(() => {
-    if (Object.keys(scoresById).length === 0) return;
-    setListings((prev) => {
-      const sorted = [...prev].sort((a, b) => {
-        const sa = scoresById[a._id]?.[profile] ?? a.score ?? 0;
-        const sb = scoresById[b._id]?.[profile] ?? b.score ?? 0;
-        return sb - sa;
-      });
-      return sorted;
-    });
-  }, [profile, scoresById]);
+    const controller = new AbortController();
+    async function fetchListings() {
+      setFailed(false);
+      setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (minScore !== '0') params.set('min_score', minScore);
+        if (district) params.set('district', district);
+        params.set('sort', sortBy);
+        if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
+        if (maxPrice) params.set('max_price', maxPrice);
+        if (maxEquity) params.set('max_equity', maxEquity);
+        if (equity) params.set('equity', equity);
+        if (rate) params.set('rate', rate);
+        if (showUnfinanceable) params.set('unfinanceable', 'true');
+        if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
+        if (genossenschaft) params.set('genossenschaft', 'true');
+
+        const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal });
+        if (!res.ok) throw new Error('Map unavailable');
+        const data = await res.json();
+        if (!controller.signal.aborted) setListings(data.listings ?? []);
+      } catch {
+        if (controller.signal.aborted) return;
+        setListings([]);
+        setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    // Requery when a listing arrives so the server applies the current search and sort order.
+    fetchListings();
+    return () => controller.abort();
+  }, [minScore, district, sortBy, profile, maxPrice, maxEquity, equity, rate, showUnfinanceable,
+      belowAvgPct, genossenschaft, newListings, retry]);
 
   const filteredListings = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
@@ -218,30 +183,9 @@ function MapPage() {
     [filteredListings]
   );
 
-  // Apply rail sort to viewport listings
-  const sortedRailListings = useMemo(() => {
-    const arr = [...viewportListings];
-    arr.sort((a, b) => {
-      switch (railSort) {
-        case 'price_asc':
-          return (a.price_total ?? Infinity) - (b.price_total ?? Infinity);
-        case 'price_desc':
-          return (b.price_total ?? -1) - (a.price_total ?? -1);
-        case 'area_desc':
-          return (b.area_m2 ?? -1) - (a.area_m2 ?? -1);
-        case 'date_desc':
-          return 0; // no date on MapListing; preserve insertion order
-        case 'score_desc':
-        default:
-          return (b.score ?? -1) - (a.score ?? -1);
-      }
-    });
-    return arr;
-  }, [viewportListings, railSort]);
-
   const selectedListing = useMemo(
-    () => listings.find((l) => l._id === selectedListingId) ?? null,
-    [listings, selectedListingId]
+    () => filteredListings.find((l) => l._id === selectedListingId) ?? null,
+    [filteredListings, selectedListingId]
   );
 
   // MapFilterState translation: useFilters (URL) state ↔ MapFilterPopover local state
@@ -282,11 +226,11 @@ function MapPage() {
 
   // Layer counts
   const layerCounts = useMemo(() => ({
-    listings: listings.length,
+    listings: filteredListings.length,
     stations: stationData.length,
     schools: schoolData.length,
     heatmap: 23,
-  }), [listings, stationData, schoolData]);
+  }), [filteredListings, stationData, schoolData]);
 
   const handlePinClick = useCallback((listing: MapListing) => {
     setSelectedListingId(listing._id);
@@ -303,9 +247,18 @@ function MapPage() {
   }, []);
 
   return (
-    <>
-      {/* DESKTOP — top bar + rail + map */}
-      <div className="hidden md:flex flex-col h-screen map-desktop bg-bg">
+    <main id="top" tabIndex={-1} className="flex flex-col h-[calc(100dvh-var(--nav))] bg-bg">
+      {mobile ? (
+        <header className="h-14 border-b bg-white flex items-center justify-between px-4 shrink-0">
+          <h1 className="sr-only">Property Map</h1>
+          <a href={`/dashboard${searchParams.size ? '?' + searchParams.toString() : ''}`}
+            className="flex items-center text-sm font-medium">← List</a>
+          <button type="button" aria-label="Open filters" onClick={() => setFilterDrawerOpen(true)}
+            className="rounded-full px-4 bg-neutral-900 text-white text-sm font-medium">
+            Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
+          </button>
+        </header>
+      ) : (
         <MapTopBar
           activeFilterCount={activeFilterCount}
           filtersOpen={filtersOpen}
@@ -328,6 +281,14 @@ function MapPage() {
               }}
             />
           }
+          layersPopover={
+            <MapLayersPopover
+              open={layersOpen}
+              layers={layers}
+              onToggle={(k) => setLayers((s) => ({ ...s, [k]: !s[k] }))}
+              counts={layerCounts}
+            />
+          }
           filterPopover={
             <MapFilterPopover
               open={filtersOpen}
@@ -337,157 +298,61 @@ function MapPage() {
             />
           }
         />
+      )}
 
-        <div className="flex flex-1 overflow-hidden">
+      <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
+        {!mobile && (
           <ListingRail
-            listings={sortedRailListings}
+            listings={viewportListings}
             selectedId={selectedListingId}
             onSelect={setSelectedListingId}
-            sortMode={railSort}
-            onSortChange={setRailSort}
+            sortMode={sortBy}
+            onSortChange={(sortBy) => update({ sortBy })}
             noCoordCount={noCoordCount}
           />
+        )}
 
-          <div className="flex-1 relative">
-            {loading ? (
-              <div className="h-full flex items-center justify-center bg-gray-50">
-                <p className="text-gray-500">Loading...</p>
-              </div>
-            ) : listings.length === 0 ? (
-              <div className="h-full flex items-center justify-center bg-gray-50">
-                <p className="text-gray-400">No listings match your filters.</p>
-              </div>
-            ) : (
-              <>
-                <MapViewDynamic
-                  listings={viewportListings}
-                  selectedListingId={selectedListingId}
-                  layers={layers}
-                  stationData={stationData}
-                  schoolData={schoolData}
-                  layersPopoverSlot={
-                    <MapLayersPopover
-                      open={layersOpen}
-                      onClose={() => setLayersOpen(false)}
-                      layers={layers}
-                      onToggle={(k) => setLayers((s) => ({ ...s, [k]: !s[k] }))}
-                      counts={layerCounts}
-                    />
-                  }
-                  onPinClick={handlePinClick}
-                  onMapClick={() => setSelectedListingId(null)}
-                  onBoundsChange={setBounds}
-                />
-              </>
-            )}
-
-            {selectedListing && !loading && (
-              <div data-testid="selected-card-slot" className="absolute inset-0 pointer-events-none">
-                <div className="pointer-events-auto">
-                  <SelectedCard
-                    listing={selectedListing}
-                    onClose={handleCloseDetail}
-                    onViewDetails={handleViewDetails}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+        <div className="flex-1 min-h-0 relative">
+          {loading && listings.length === 0 ? <MapLoadingState /> : failed ? (
+            <div className="grid h-full place-content-center gap-3 text-center" role="alert">
+              <p>Couldn’t load listings.</p>
+              <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
+            </div>
+          ) : filteredListings.length === 0 ? (
+            <p className="h-full grid place-items-center text-neutral-600">No listings match your filters.</p>
+          ) : (
+            <MapViewDynamic
+              listings={filteredListings}
+              selectedListingId={selectedListingId}
+              layers={layers}
+              stationData={stationData}
+              schoolData={schoolData}
+              onPinClick={handlePinClick}
+              onMapClick={handleCloseDetail}
+              onBoundsChange={setBounds}
+            />
+          )}
+          {selectedListing && !loading && !mobile && (
+            <SelectedCard listing={selectedListing} onClose={handleCloseDetail} onViewDetails={handleViewDetails} />
+          )}
         </div>
-      </div>
 
-      {/* MOBILE — existing BottomSheet flow */}
-      <div data-testid="mobile-map-fallback" className="md:hidden">
-        <div className="h-[calc(100dvh-48px)] max-h-[calc(100dvh-48px)] flex flex-col overflow-hidden bg-warm-bg">
-          <header className="h-14 border-b border-gray-200 bg-white flex items-center px-4 gap-4 shrink-0">
-            <a href={`/dashboard${searchParams.toString() ? `?${searchParams.toString()}` : ''}`}
-               className="text-sm text-gray-600 hover:text-gray-900 font-medium flex items-center gap-1">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-              </svg>
-              List
-            </a>
-            <h1 className="text-base font-semibold text-gray-900">Property Map</h1>
-            <div className="ml-auto">
-              <ProfileSelector value={profile} onChange={(v) => update({ profile: v })} />
-            </div>
-          </header>
-
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <div className="flex-1 min-h-0 flex overflow-hidden">
-              <div className="flex-1 relative">
-                {loading ? (
-                  <div className="h-full flex items-center justify-center bg-gray-50">
-                    <p className="text-gray-500">Loading...</p>
-                  </div>
-                ) : listings.length === 0 ? (
-                  <div className="h-full flex items-center justify-center bg-gray-50">
-                    <p className="text-gray-400">No listings match your filters.</p>
-                  </div>
-                ) : (
-                  <MapViewDynamic
-                    listings={listings}
-                    selectedListingId={selectedListingId}
-                    layers={layers}
-                    stationData={stationData}
-                    schoolData={schoolData}
-                    onPinClick={handlePinClick}
-                    onMapClick={handleCloseDetail}
-                    onBoundsChange={setBounds}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="h-[40vh] min-h-[220px] max-h-[50vh] border-t border-gray-200 bg-white overflow-y-auto shrink-0">
-              <CompactListingStrip
-                listings={filteredListings}
-                hoveredId={null}
-                highlightedId={selectedListingId}
-                onHover={() => {}}
-                onHoverEnd={() => {}}
-                onClick={(l) => setSelectedListingId(l._id)}
-              />
-            </div>
+        {mobile && !failed && (!loading || listings.length > 0) && (
+          <div data-testid="mobile-map-fallback" className="h-[40dvh] border-t bg-white overflow-y-auto shrink-0">
+            <CompactListingStrip
+              listings={filteredListings}
+              hoveredId={null}
+              highlightedId={selectedListingId}
+              onHover={() => {}}
+              onHoverEnd={() => {}}
+              onClick={(l) => l._id === selectedListingId ? handleViewDetails(l._id) : setSelectedListingId(l._id)}
+            />
           </div>
-
-          <button
-            onClick={() => setFilterDrawerOpen(true)}
-            className="md:hidden fixed bottom-6 right-6 w-14 h-14 rounded-full bg-accent text-white shadow-lg flex items-center justify-center z-[1100] hover:opacity-90 transition-opacity"
-            aria-label="Open filters"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-            </svg>
-          </button>
-
-          <FilterDrawer
-            open={filterDrawerOpen}
-            onClose={() => setFilterDrawerOpen(false)}
-            profile={profile}
-            onProfileChange={(v) => update({ profile: v })}
-            minScore={minScore}
-            onMinScoreChange={(v) => update({ minScore: v })}
-            district={district}
-            onDistrictChange={(v) => update({ district: v })}
-            onRefresh={fetchListings}
-            sortBy={sortBy}
-            onSortChange={(v) => update({ sortBy: v })}
-            maxPrice={maxPrice}
-            onMaxPriceChange={(v) => update({ maxPrice: v })}
-            showUnfinanceable={showUnfinanceable}
-            onShowUnfinanceableChange={(v) => update({ showUnfinanceable: v })}
-          />
-        </div>
+        )}
       </div>
-
-      {detailId && (
-        <ListingDetail
-          id={detailId}
-          onClose={handleCloseDetail}
-        />
-      )}
-    </>
+      {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
+      {detailId && <ListingDetail id={detailId} onClose={handleCloseDetail} />}
+    </main>
   );
 }
 

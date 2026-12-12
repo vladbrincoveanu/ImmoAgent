@@ -11,13 +11,14 @@ test('ListingRail renders at 340px width with count + sort header', async ({ pag
   await expect(rail.locator('[data-testid="rail-sort"]')).toBeVisible();
 });
 
-test('MapTopBar shows brand "Immo Scouter", Filters button with badge, Layers button', async ({ page }) => {
+test('Shared header shows ImmoScouter once above map controls', async ({ page }) => {
   await page.goto('/dashboard/map');
   const top = page.locator('[data-testid="map-top-bar"]');
   await expect(top).toBeVisible();
   const box = await top.boundingBox();
   expect(box?.height).toBe(56);
-  await expect(top.locator('[data-testid="brand"]')).toHaveText('Immo Scouter');
+  await expect(page.getByRole('link', { name: 'ImmoScouter' })).toBeVisible();
+  await expect(top.getByRole('heading', { name: 'Property Map' })).toBeVisible();
   await expect(top.locator('[data-testid="filters-btn"]')).toBeVisible();
   await expect(top.locator('[data-testid="layers-btn"]')).toBeVisible();
 });
@@ -87,8 +88,9 @@ test('T8: SelectedCard opens at bottom-left 320px wide with fact chips and View 
   const box = await card.boundingBox();
   expect(box).not.toBeNull();
   expect(box?.width).toBe(320);
-  // Bottom-left: left value should be small (< 50), bottom close to viewport bottom
-  expect(box?.x).toBeLessThan(50);
+  const map = await page.locator('#map').boundingBox();
+  expect(box!.x - map!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x - map!.x).toBeLessThan(50);
   expect(box?.y).toBeGreaterThan(400);
   await expect(card.locator('[data-testid="fact-m2"]')).toBeVisible();
   await expect(card.locator('[data-testid="fact-eur-m2"]')).toBeVisible();
@@ -96,7 +98,7 @@ test('T8: SelectedCard opens at bottom-left 320px wide with fact chips and View 
   await expect(card.locator('[data-testid="view-listing-cta"]')).toBeVisible();
 });
 
-test('T9: Desktop layout shows top-bar + rail + map; mobile shows BottomSheet fallback at 375px', async ({ page }) => {
+test('T9: Desktop layout shows top-bar + rail + map; mobile shows compact list at 375px', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/dashboard/map');
   await expect(page.locator('[data-testid="map-top-bar"]')).toBeVisible();
@@ -105,6 +107,7 @@ test('T9: Desktop layout shows top-bar + rail + map; mobile shows BottomSheet fa
 
   // Mobile fallback
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.reload();
-  await expect(page.locator('[data-testid="mobile-map-fallback"]')).toBeVisible();
+  await expect(page.getByTestId('mobile-map-fallback')).toBeVisible();
+  await expect(page.locator('.leaflet-container')).toHaveCount(1);
+  await expect(page.getByTestId('listing-rail')).toHaveCount(0);
 });
