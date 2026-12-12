@@ -94,9 +94,15 @@ jobs:
         timeout-minutes: 2
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-        run: python Project/Application/waitlist_mail.py
+          SMTP_USER: ${{ secrets.WAITLIST_SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.WAITLIST_SMTP_PASSWORD }}
+          WAITLIST_OWNER_EMAIL: ${{ secrets.WAITLIST_OWNER_EMAIL }}
+        run: |
+          if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASSWORD" ]; then
+            echo "::warning::Waitlist mail is paused. Configure WAITLIST_SMTP_USER and WAITLIST_SMTP_PASSWORD. Pending messages are retained."
+            exit 0
+          fi
+          python Project/Application/waitlist_mail.py
       - name: Fast co-op poll (one poll or manual window)
         working-directory: Project
         env:

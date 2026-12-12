@@ -35,7 +35,10 @@ def build_message(signup, channel, sender):
         )
     else:
         # Keep subscriber addresses and free text inside the private report.
-        message["To"] = CONTACT
+        # A mailbox that sends to its own forwarding alias may see only
+        # the Sent copy. Allow direct delivery to the owner's inbox.
+        owner = os.getenv("WAITLIST_OWNER_EMAIL", "").strip() or CONTACT
+        message["To"] = Address(addr_spec=owner)
         message["Subject"] = "New ImmoScouter MCP waitlist signup"
         message.set_content(
             "Someone joined the ImmoScouter MCP beta waitlist.\n\n"

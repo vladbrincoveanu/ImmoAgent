@@ -14,7 +14,8 @@ def signup(attempt=1):
             "mail": {"receipt": {"attempts": attempt}, "owner": {"attempts": attempt}}}
 
 
-def test_mail_goes_to_correct_people_without_forwarding_free_text():
+def test_mail_goes_to_correct_people_without_forwarding_free_text(monkeypatch):
+    monkeypatch.delenv("WAITLIST_OWNER_EMAIL", raising=False)
     row = signup()
     receipt = mail.build_message(row, "receipt", "sender@example.org")
     notice = mail.build_message(row, "owner", "sender@example.org")
@@ -26,6 +27,15 @@ def test_mail_goes_to_correct_people_without_forwarding_free_text():
     assert row["email"] not in notice.as_string()
     assert row["interest"] not in notice.as_string()
     assert receipt["Message-ID"] != notice["Message-ID"]
+
+
+def test_direct_owner_delivery_keeps_public_reply_address(monkeypatch):
+    monkeypatch.setenv("WAITLIST_OWNER_EMAIL", " owner@example.org ")
+    notice = mail.build_message(signup(), "owner", "owner@example.org")
+    receipt = mail.build_message(signup(), "receipt", "owner@example.org")
+    assert str(notice["To"]) == "owner@example.org"
+    assert str(receipt["To"]) == "subscriber@example.org"
+    assert str(receipt["Reply-To"]) == mail.CONTACT
 
 
 def test_independent_claims_and_retries():
