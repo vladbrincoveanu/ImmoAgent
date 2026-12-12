@@ -18,6 +18,7 @@ export interface ListingBase {
   rooms: number | null;
   score: number | null;
   processed_at: number | null;
+  first_scraped_at?: number | string | null;
   image_url: string | null;
   url_is_valid: boolean;
   price_is_estimated?: boolean;
@@ -118,6 +119,7 @@ export interface ListingDetail {
   image_url: string | null;
   sent_to_telegram: boolean;
   processed_at: number | null;
+  first_scraped_at?: number | string | null;
   local_image_path: string | null;
   coordinates: Coordinates | null;
   coordinate_source: CoordinateSource;

@@ -2,12 +2,18 @@ name: Run ImmoAgent
 
 on:
   schedule:
-    - cron: '0 6 * * 1-5'   # 6 AM UTC  (8 AM Vienna) — morning batch
-    - cron: '0 11 * * 1-5'  # 11 AM UTC (1 PM Vienna) — midday batch
-    - cron: '0 15 * * 1-5'  # 3 PM UTC  (5 PM Vienna) — afternoon batch
-    - cron: '0 18 * * 1-5'  # 6 PM UTC  (8 PM Vienna) — evening batch
-    - cron: '0 9 * * 6'     # 9 AM UTC  Saturday only  — weekend sweep
-  workflow_dispatch:     # allows manual triggering
+    - cron: '17 6,11,15,18 * * 1-5'  # UTC, away from the top of the hour
+    - cron: '17 9 * * 6'
+  workflow_dispatch:
+    inputs:
+      recovery:
+        description: Refresh purchases only, without reports or cleanup
+        type: boolean
+        default: false
+
+concurrency:
+  group: purchase-scrape
+  cancel-in-progress: false
 
 jobs:
   scrape:
@@ -28,11 +34,16 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r Project/requirements.txt
-          pip install --upgrade pymongo
 
       - name: Scrape listings
-        run: python Project/run.py
+        run: |
+          if [[ "$RECOVERY" == true ]]; then
+            python Project/run.py --purchase-refresh --skip-images
+          else
+            python Project/run.py --require-fresh-purchases
+          fi
         env:
+          RECOVERY: ${{ inputs.recovery }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           TELEGRAM_MAIN_BOT_TOKEN: ${{ secrets.TELEGRAM_MAIN_BOT_TOKEN }}
           TELEGRAM_MAIN_CHAT_ID: ${{ secrets.TELEGRAM_MAIN_CHAT_ID }}
@@ -42,6 +53,7 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
 
   top5:
+    if: inputs.recovery != true
     runs-on: ubuntu-latest
     needs: scrape
 

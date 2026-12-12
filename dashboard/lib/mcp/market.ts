@@ -1,3 +1,4 @@
+import { purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality';
 import type { Db, ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { site } from '@/lib/site';
@@ -28,7 +29,7 @@ export const comparable = z.strictObject({
 
 type Unit = {
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
-  own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
+  processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   estimated_rental_yield_pct?: number; price_history?: Array<{ price_total: number }>;
 };
 type Filter = z.infer<typeof saleFilters> | z.infer<typeof rentFilters>;
@@ -54,19 +55,21 @@ async function inventory(db: Db, f: Filter, publicPreview = false) {
   const base = rent
     ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
-  const rows = await db.collection<Unit>(COLLECTIONS.LISTINGS).find({
+  const match = {
     ...base, ...(publicPreview && { ...PHOTO_QUERY, title: { $nin: [null, ''] } }),
     bezirk: { $in: f.districts ?? Object.keys(DISTRICT_CENTROIDS) },
     price_total: { $gt: 0, ...(max && { $lte: max }) },
     area_m2: { $gte: f.min_area_m2 ?? 1 },
     ...(f.min_rooms && { rooms: { $gte: f.min_rooms } }),
-    ...(f.max_ubahn_walk_minutes !== undefined && { ubahn_walk_minutes: { $gte: 0, $lte: f.max_ubahn_walk_minutes } }),
-  }, {
-    projection: { _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1, own_funds: 1,
+    ...(f.max_ubahn_walk_minutes !== undefined && { ...sourcedWalk(f.max_ubahn_walk_minutes) }),
+  };
+  const rows = await db.collection(COLLECTIONS.LISTINGS).aggregate<Unit>([
+    ...(rent ? [{ $match: match }] : purchaseStages(match)),
+    { $project: { processed_at: 1, ubahn_walk_source: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1, own_funds: 1,
       ubahn_walk_minutes: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1,
-      'price_history.price_total': 1 },
-    timeoutMS: 4000,
-  }).limit(10001).toArray();
+      'price_history.price_total': 1 } },
+    { $limit: 10001 },
+  ], { timeoutMS: 4000 }).toArray();
   if (rows.length > 10000) throw new RangeError('Narrow the districts or budget.');
   return rows.filter(u => typeof u.bezirk === 'string' && positive(u.price_total) && positive(u.area_m2)
     && (rent || (rate(u) >= 1000 && rate(u) <= 20000)));
@@ -90,13 +93,15 @@ export async function compare(db: Db, f: Filter, publicPreview = false) {
     const group = rows.filter(u => u.bezirk === postcode);
     const stats = (key: keyof Unit) => distribution(group.map(u => u[key]));
     const shared = { postcode, listings: group.length, area_m2: stats('area_m2'),
-      ubahn_walk_minutes: stats('ubahn_walk_minutes') };
+      ubahn_walk_minutes: distribution(group.map(walkMinutes)) };
     return rent ? { ...shared, monthly_rent_eur: stats('price_total'), upfront_funds_eur: stats('own_funds') }
       : { ...shared, asking_eur: stats('price_total'), eur_per_m2: distribution(group.map(rate)),
         estimated_equity_eur: stats('estimated_equity_eur'), estimated_yield_pct: stats('estimated_rental_yield_pct'),
         reduced_since_last_price: group.filter(drop).length };
   });
-  return { as_of: new Date().toISOString(), market: rent ? f.source : 'purchase',
+  const latest = Math.max(0, ...rows.map(({ processed_at: t }) =>
+    t instanceof Date ? t.getTime() : typeof t === 'number' ? (t < 1e12 ? t * 1000 : t) : 0));
+  return { as_of: latest ? new Date(latest).toISOString() : null, market: rent ? f.source : 'purchase',
     listings: rows.length, districts };
 }
 
@@ -126,8 +131,8 @@ export async function marketHistory(db: Db, f: z.infer<typeof historyFilter>) {
   const rows = await db.collection(COLLECTIONS.LISTINGS).aggregate<{
     month: string; days: number | null; eur_per_m2: number;
   }>([
-    { $match: { bezirk: f.district, listing_status: 'taken', is_genossenschaft: { $ne: true },
-      coop_kind: { $ne: 'private_transfer' }, price_total: { $gt: 0 }, area_m2: { $gt: 0 } } },
+    ...purchaseStages({ bezirk: f.district, listing_status: 'taken',
+      price_total: { $gt: 0 }, area_m2: { $gt: 0 } }, true),
     { $project: {
       _id: 0, end: coerceDateExpr({ $ifNull: ['$taken_at', null] }),
       start: coerceDateExpr({ $ifNull: ['$first_scraped_at', '$processed_at'] }),

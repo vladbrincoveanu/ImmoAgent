@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Dict
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Integration.telegram_bot import TelegramBot
+from Application.scraping.purchase_quality import removed_redirect
 
 logger = logging.getLogger(__name__)
 
@@ -406,7 +407,7 @@ def mark_taken_listings(
 
         try:
             resp = requests.head(probe_url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout)
-            if resp.status_code in (404, 410):
+            if resp.status_code in (404, 410) or removed_redirect(resp.url):
                 url_invalid = True
             elif resp.status_code == 200 and source == 'derstandard':
                 try:
@@ -422,7 +423,8 @@ def mark_taken_listings(
                 except Exception:
                     pass
         except requests.exceptions.RequestException:
-            url_invalid = True
+            # Timeouts are not evidence of removal. Retry on the next pass.
+            url_invalid = False
 
         if url_invalid:
             was_updated = mongo_handler.mark_listing_taken(url)

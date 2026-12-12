@@ -69,3 +69,17 @@ Results use advertised figures. A removed ad does not establish a completed sale
 Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-agent-vienna.vercel.app/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
 
 The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. Change the canonical origin in `dashboard/lib/site.ts` if the site moves to a custom domain.
+
+## Purchase data quality
+
+Current purchase results require a price and area observed within the past seven days. The dashboard, sitemap and MCP exclude withdrawn listings, auction feeds and titles advertising bidding procedures. A working source URL cannot refresh a price. The district comparison's `as_of` is the latest matching observation, or null when none qualify. Historical removals are separate and do not establish that a sale closed.
+
+Reposts count once when the title, address, district, area, rooms, floor, unit and price match. A known unit number and address allow a price change. Rows missing key details fall back to URL identity. These rules can miss reposts with edited titles. Walking times come from explicit pedestrian distances in the advertised text. Unknown times do not enter transit filters or distributions. Check the sample size `n` before comparing districts.
+
+The scheduled scraper checks that at least one valid purchase was seen in the last day. Every fifteenth co-op poll and every fallback cron tick check the last successful purchase and revalidation runs. After 12 hours without a successful purchase run or 26 hours without revalidation, the guard dispatches the overdue workflow on main. Failed attempts have a two-hour cooldown. Recovery skips cleanup and reports, and requires a newly persisted observation from the current run. Inventory may be sparse while a missed scrape recovers.
+
+To inspect the decision without dispatching jobs, use an authenticated GitHub CLI from the repository root.
+
+```sh
+DRY_RUN=1 GITHUB_REPOSITORY=vladbrincoveanu/ImmoAgent python3 .github/scripts/refresh-guard.py
+```

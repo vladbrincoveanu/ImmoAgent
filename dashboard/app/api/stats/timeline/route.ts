@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { coerceDateExpr } from '@/lib/mongo-date';
 import { getDb } from '@/lib/mongodb';
 
 export async function GET(request: NextRequest) {
@@ -13,10 +14,11 @@ export async function GET(request: NextRequest) {
 
   try {
     const createdPipeline = [
-      { $match: { processed_at: { $gte: cutoff.getTime() / 1000 } } },
+      { $project: { firstSeen: coerceDateExpr({ $ifNull: ['$first_scraped_at', '$processed_at'] }) } },
+      { $match: { firstSeen: { $gte: cutoff } } },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: { $toDate: { $multiply: ['$processed_at', 1000] } } } },
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$firstSeen' } },
           count: { $sum: 1 }
         }
       },

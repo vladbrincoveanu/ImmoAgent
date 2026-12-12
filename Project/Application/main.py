@@ -28,6 +28,7 @@ from Application.helpers.utils import (
     load_config,
     get_walking_times,
 )
+from Application.scraping.purchase_quality import auction_ad, purchase_key
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import geocode_listing, ViennaGeocoder
 from Domain.location import Coordinates
@@ -554,14 +555,11 @@ def normalize_listing_schema(listing: Listing) -> Listing:
     if listing.price_total and listing.area_m2 and not listing.price_per_m2:
         listing.price_per_m2 = listing.price_total / listing.area_m2
     
-    # Set walking times if bezirk is present and not already set
-    if listing.bezirk and (not listing.ubahn_walk_minutes or not listing.school_walk_minutes):
-        ubahn, school = get_walking_times(listing.bezirk)
-        if not listing.ubahn_walk_minutes:
-            listing.ubahn_walk_minutes = ubahn
-        if not listing.school_walk_minutes:
-            listing.school_walk_minutes = school
-    
+    if not listing.is_genossenschaft and listing.ubahn_walk_source != 'listing':
+        listing.ubahn_walk_minutes = None
+    if listing.bezirk and not listing.school_walk_minutes:
+        _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
+
     return listing
 
 def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
@@ -576,6 +574,16 @@ def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
             mongodb_handler.update_profile_scores(listing_dict['_id'], all_scores)
     except Exception as e:
         logging.warning(f"_persist_profile_scores failed for {listing_dict.get('url', '<no-url>')}: {e}")
+
+
+def can_reactivate(existing, observed_at, url):
+    from datetime import datetime, timezone
+    taken = existing.get('taken_at')
+    if isinstance(taken, datetime):
+        taken = (taken if taken.tzinfo else taken.replace(tzinfo=timezone.utc)).timestamp()
+    if taken is not None and (not isinstance(taken, (float, int)) or taken >= observed_at):
+        return False
+    return validate_url(url)
 
 
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
@@ -612,6 +620,13 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     listing_dict[field] = value.value
             if not listing_dict.get('source_enum'):
                 listing_dict['source_enum'] = listing_dict.get('source')
+            if not listing_dict.get('is_genossenschaft'):
+                if (not listing_dict.get('price_total') or not listing_dict.get('area_m2')
+                        or not is_valid_listing_data(listing_dict)[0] or auction_ad(listing.url, listing.title)):
+                    continue
+                observed_at = listing_dict.get('processed_at')
+                listing_dict['processed_at'] = observed_at or time.time()
+                listing_dict['first_scraped_at'] = listing_dict['processed_at']
             listing_dict = derive_profile_fields(listing_dict)
 
             # Co-op listings get their own validation gate + cross-source dedup
@@ -655,9 +670,25 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     from datetime import datetime
                     price_history.append({'price_total': old_price, 'recorded_at': datetime.utcnow()})
                 listing_dict['price_history'] = price_history
+                if not listing_dict.get('is_genossenschaft'):
+                    listing_dict['first_scraped_at'] = (existing_by_url.get('first_scraped_at')
+                                                        or existing_by_url.get('processed_at')
+                                                        or listing_dict['processed_at'])
+                    if not listing_dict.get('coordinates') and existing_by_url.get('coordinates'):
+                        for field in ('coordinates', 'coordinate_source', 'coordinate_precision_m', 'landmark_hint'):
+                            listing_dict[field] = existing_by_url.get(field)
 
                 listing_dict = preserve_delivery_state(existing_by_url, listing_dict)
-                collection.replace_one({"_id": existing_by_url['_id']}, listing_dict)
+                selector = {"_id": existing_by_url['_id']}
+                if not listing_dict.get('is_genossenschaft'):
+                    # Do not overwrite a withdrawal racing the read/replace pair.
+                    for field in ('listing_status', 'url_is_valid', 'taken_at', 'processed_at'):
+                        selector[field] = existing_by_url.get(field)
+                    if listing_dict['listing_status'] == 'taken' or listing_dict.get('url_is_valid') is False:
+                        if observed_at and can_reactivate(existing_by_url, observed_at, listing.url):
+                            listing_dict.update(listing_status='active', taken_at=None, url_is_valid=True)
+                if not collection.replace_one(selector, listing_dict).matched_count:
+                    continue
                 duplicate_count += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
@@ -665,6 +696,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 existing_by_fingerprint = collection.find_one(
                     {"content_fingerprint": fingerprint, "source_enum": source_enum}
                 )
+                # A rounded-area fingerprint can match a different flat in the same building.
+                if (existing_by_fingerprint and not listing_dict.get('is_genossenschaft')
+                        and purchase_key(existing_by_fingerprint) != purchase_key(listing_dict)):
+                    existing_by_fingerprint = None
                 if existing_by_fingerprint:
                     logging.info(f"🚫 Skipping duplicate by content fingerprint: {listing.title} (URL: {listing.url})")
                     duplicate_count += 1
@@ -682,12 +717,23 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 coords = Coordinates(coords_dict['lat'], coords_dict['lon'])
                                 geocoding_handler = ViennaGeocoder()
                                 listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
-                                listing_dict['ubahn_walk_minutes'] = geocoding_handler.get_walking_distance_to_nearest_ubahn(coords)
 
-
+                    purchase = not listing_dict.get('is_genossenschaft')
+                    if purchase and not can_reactivate(existing_by_fingerprint, listing_dict['processed_at'], listing.url):
+                        continue
                     update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict)
+                    if purchase:
+                        update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
+                                                              or existing_by_fingerprint.get('processed_at')
+                                                              or listing_dict['processed_at'])
+                        for field in ('processed_at', 'ubahn_walk_minutes', 'ubahn_walk_source'):
+                            update_payload[field] = listing_dict.get(field)
+                        # A repost may be the only working link to the same property.
+                        update_payload.update(url=listing.url, url_is_valid=True)
                     if update_payload:
-                        collection.update_one({"_id": existing_by_fingerprint["_id"]}, {"$set": update_payload})
+                        collection.update_one({"_id": existing_by_fingerprint["_id"],
+                                               "taken_at": existing_by_fingerprint.get('taken_at')},
+                                              {"$set": update_payload})
                     continue
                 result = collection.insert_one(listing_dict)
                 listing_dict['_id'] = result.inserted_id
@@ -709,7 +755,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             coords = Coordinates(coords_dict['lat'], coords_dict['lon'])
                             geocoding_handler = ViennaGeocoder()
                             listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
-                            listing_dict['ubahn_walk_minutes'] = geocoding_handler.get_walking_distance_to_nearest_ubahn(coords)
 
         mongodb_handler.close()
         client.close()
@@ -729,8 +774,14 @@ def main():
     logging.info("🚀 Starting Integrated Immo-Scouter Main Job")
     logging.info("=" * 60)
     
+    import sys
+    recovery = "--purchase-refresh" in sys.argv
+    require_inventory = "--require-fresh-purchases" in sys.argv
+    refresh_started = time.time()
     config = load_config()
     if not config:
+        if recovery or require_inventory:
+            raise RuntimeError("Missing refresh configuration")
         logging.error("❌ Cannot proceed without configuration")
         return
     
@@ -741,7 +792,9 @@ def main():
     bot_chat_id = os.getenv('TELEGRAM_DEV_CHAT_ID') or dev_config.get('chat_id')
 
     # Test system components
-    component_status = test_system_components(config)
+    # Recovery runs use the real database operation below as their health check.
+    # Avoid the normal integration self-test that writes a sentinel and sends chat pings.
+    component_status = None if recovery else test_system_components(config)
     
     # Setup Telegram error logging if configured
     if bot_token and bot_chat_id:
@@ -757,14 +810,15 @@ def main():
         logging.info("ℹ️ Telegram not configured, skipping error logging setup")
     
     # Check MongoDB status
-    if not component_status['mongodb']:
+    if component_status is not None and not component_status['mongodb']:
+        if require_inventory:
+            raise RuntimeError("Purchase scrape could not connect to MongoDB")
         logging.error("❌ MongoDB is required but not working. Please fix the connection.")
         return
     
     # Initialize MongoDB handler
     mongo = MongoDBHandler(uri=config.get('mongodb_uri'))
     
-    import sys
     skip_images = "--skip-images" in sys.argv
     willhaben_only = "--willhaben-only" in sys.argv
     immo_kurier_only = "--immo-kurier-only" in sys.argv
@@ -792,7 +846,7 @@ def main():
     # an explicit --cleanup) so it cannot rate-limit a source before scraping.
     cleanup_config = config.get('cleanup', {})
     cleanup_enabled = cleanup_config.get('enabled', True)
-    should_cleanup = should_run_cleanup(cleanup_enabled, run_cleanup)
+    should_cleanup = not recovery and should_run_cleanup(cleanup_enabled, run_cleanup)
     max_age_days = cleanup_config.get('max_age_days', 180)
     if should_cleanup:
         # Run comprehensive cleanup first (checks ALL listings for broken URLs)
@@ -868,8 +922,9 @@ def main():
             ('willhaben', scrape_willhaben),
             ('immo_kurier', scrape_immo_kurier),
             ('derstandard', scrape_derstandard),
-            ('genossenschaft', scrape_genossenschaft)
         ])
+        if not recovery:
+            scrapers_to_run.append(('genossenschaft', scrape_genossenschaft))
     
     all_listings: List[Listing] = []
     scraping_results = {}
@@ -900,7 +955,8 @@ def main():
                     )
                 # Lightweight revalidation of source's active listings
                 try:
-                    revalidate_scraped_source(mongo, source, source_available)
+                    if not recovery:
+                        revalidate_scraped_source(mongo, source, source_available)
                 except Exception as rev_e:
                     logging.warning(f"   ⚠️ Revalidation failed for {source}: {rev_e}")
             except Exception as e:
@@ -1046,6 +1102,11 @@ def main():
         logging.info("❌ No listings found matching your criteria.")
         logging.info("💡 Consider adjusting your criteria in config.json")
     
+    if require_inventory and not mongo.has_purchase_observation(refresh_started - 86400):
+        raise RuntimeError("No current purchase observations in the last day")
+    if recovery and not mongo.has_purchase_observation(refresh_started, [ad.url for ad in all_listings]):
+        raise RuntimeError("No current purchase observations after refresh")
+
     logging.info("\n✅ Integrated Immo-Scouter Main Job Completed")
     logging.info("=" * 60)
 
@@ -1062,6 +1123,8 @@ if __name__ == "__main__":
     import argparse
     
     parser = argparse.ArgumentParser(description="Integrated Immo-Scouter: Vienna Real Estate Scraper with Parallel Processing")
+    parser.add_argument("--require-fresh-purchases", action="store_true", help="Fail a scheduled run if no purchases were observed in the last day")
+    parser.add_argument("--purchase-refresh", action="store_true", help="Recover a missed purchase scrape without cleanup or reports")
     parser.add_argument("--skip-images", action="store_true", help="Skip image downloading and optimization")
     parser.add_argument("--download-only", action="store_true", help="Only download images (skip scraping)")
     parser.add_argument("--optimize-only", action="store_true", help="Only optimize existing images (skip scraping)")

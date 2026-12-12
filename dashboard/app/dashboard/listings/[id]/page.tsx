@@ -1,3 +1,4 @@
+import { currentListing } from '@/lib/purchase-quality';
 import { cache } from 'react'
 import { pageInfo } from '@/lib/site'
 import { indexableListing } from '@/lib/indexable-listings'
@@ -13,7 +14,7 @@ interface Props {
 const getListing = cache(async (id: string) => {
   const db = getDb()
   if (!db || !ObjectId.isValid(id)) return null
-  return db.collection('listings').findOne({ _id: new ObjectId(id) })
+  return db.collection('listings').findOne({ _id: new ObjectId(id), ...currentListing() })
 })
 
 export async function generateMetadata({ params }: Props) {

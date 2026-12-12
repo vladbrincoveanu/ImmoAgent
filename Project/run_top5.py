@@ -41,6 +41,7 @@ def ensure_config_json_on_path():
 ensure_config_json_on_path()
 
 from Application.helpers.utils import load_config
+from Application.scraping.purchase_quality import distinct_purchases
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, validate_url, filter_valid_urls
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.buyer_profiles import BuyerPersona
@@ -609,11 +610,11 @@ def main(argv: Optional[List[str]] = None):
         if include_investment_analysis:
             print(f"📊 Including investment analysis (RE vs ETF comparison)")
         
-        # Fetch top listings from MongoDB (all time, excluding recently sent)
+        # Fetch top listings from MongoDB (recent observations, excluding recently sent)
         listings = mongo.get_top_listings(
             limit=pool_size,  # Get a larger pool of listings to select from
             min_score=min_score,
-            days_old=365,  # Look back 1 year to get all available listings
+            days_old=7,
             excluded_districts=excluded_districts,
             min_rooms=min_rooms,
             exclude_recently_sent=exclude_recently_sent,  # Control duplicate suppression
@@ -623,7 +624,7 @@ def main(argv: Optional[List[str]] = None):
         # Enrich and guard against missing prices
         listings = [
             enrich_listing(l, rent_benchmarks)
-            for l in listings
+            for l in distinct_purchases(listings)
             if isinstance(l.get('price_total'), (int, float)) and l.get('price_total', 0) > 0
         ]
         

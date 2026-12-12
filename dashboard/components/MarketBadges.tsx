@@ -1,12 +1,13 @@
 'use client';
 
 interface TimeOnMarketBadgeProps {
-  processedAt: number | null | undefined;
+  processedAt: number | string | null | undefined;
 }
 
 export function TimeOnMarketBadge({ processedAt }: TimeOnMarketBadgeProps) {
   if (!processedAt) return null;
-  const ms = processedAt > 1e12 ? processedAt : processedAt * 1000;
+  const ms = typeof processedAt === 'string' ? Date.parse(processedAt) : processedAt > 1e12 ? processedAt : processedAt * 1000;
+  if (!Number.isFinite(ms)) return null;
   const ageMs = Date.now() - ms;
   const days = Math.floor(ageMs / (1000 * 60 * 60 * 24));
 

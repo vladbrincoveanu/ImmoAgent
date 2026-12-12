@@ -11,6 +11,7 @@ import unicodedata
 import requests
 from typing import Dict, Any, Optional
 from Application.buyer_profiles import GLOBAL_VALIDATION
+from Application.scraping.purchase_quality import removed_redirect
 
 
 SOFT_404_PATTERNS = [
@@ -40,7 +41,7 @@ def validate_url(url: Optional[str], timeout: int = 10) -> bool:
                 break
         body = chunk.decode('utf-8', errors='ignore').lower()
         is_soft_404 = any(p in body for p in SOFT_404_PATTERNS)
-        is_valid = resp.status_code == 200 and not is_soft_404
+        is_valid = resp.status_code == 200 and not is_soft_404 and not removed_redirect(resp.url)
         if not is_valid:
             logging.debug(f"URL rejected: {url} (HTTP {resp.status_code}, soft_404={is_soft_404})")
         return is_valid

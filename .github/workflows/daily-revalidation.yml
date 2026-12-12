@@ -2,8 +2,12 @@ name: Daily Listing Revalidation
 
 on:
   schedule:
-    - cron: '0 6 * * *'  # 06:00 UTC daily
+    - cron: '43 5 * * *'  # 05:43 UTC daily
   workflow_dispatch:       # Manual trigger
+
+concurrency:
+  group: daily-revalidation
+  cancel-in-progress: false
 
 jobs:
   revalidate:
@@ -17,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           cd Project
-          pip install pymongo requests python-dotenv
+          pip install -r requirements.txt
       - name: Run daily revalidation
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}

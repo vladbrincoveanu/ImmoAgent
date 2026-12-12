@@ -1,3 +1,4 @@
+import { currentListing, purchaseStages, sourcedWalk } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -13,7 +14,7 @@ export async function GET(
   try { oid = new ObjectId(id); }
   catch { return NextResponse.json({ error: 'Invalid listing ID' }, { status: 400 }); }
 
-  const listing = await db.collection('listings').findOne({ _id: oid });
+  const listing = await db.collection('listings').findOne({ _id: oid, ...currentListing() });
   if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!listing.bezirk) return NextResponse.json({ error: 'No district' }, { status: 422 });
 
@@ -22,40 +23,27 @@ export async function GET(
   const area = listing.area_m2;
 
   const districtStats = await db.collection('listings').aggregate([
-    {
-      $match: {
-        bezirk: district,
-        url_is_valid: { $ne: false },
-        listing_status: { $ne: 'taken' },
-        price_total: { $gt: 0 },
-        area_m2: { $gt: 0 },
-      },
-    },
+    ...purchaseStages({ bezirk: district, price_total: { $gt: 0 }, area_m2: { $gt: 0 } }),
     {
       $group: {
         _id: null,
         count: { $sum: 1 },
+        budget: { $sum: { $cond: [{ $lte: ['$price_total', 500000] }, 1, 0] } },
         avg_price: { $avg: '$price_total' },
         avg_price_per_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } },
         min_price: { $min: '$price_total' },
         max_price: { $max: '$price_total' },
         avg_area: { $avg: '$area_m2' },
         avg_rooms: { $avg: '$rooms' },
+        avg_school_min: { $avg: '$school_walk_minutes' },
       },
     },
   ]).toArray();
 
-  const budgetMatchCount = await db.collection('listings').countDocuments({
-    bezirk: district,
-    url_is_valid: { $ne: false },
-    listing_status: { $ne: 'taken' },
-    price_total: { $gt: 0, $lte: 500000 },
-    area_m2: { $gt: 0 },
-  });
-
+  const budgetMatchCount = districtStats[0]?.budget ?? 0;
   const infraNearby = await db.collection('listings').aggregate([
-    { $match: { bezirk: district, ubahn_walk_minutes: { $ne: null } } },
-    { $group: { _id: null, avg_ubahn_min: { $avg: '$ubahn_walk_minutes' }, avg_school_min: { $avg: '$school_walk_minutes' } } },
+    ...purchaseStages({ bezirk: district, ...sourcedWalk() }),
+    { $group: { _id: null, avg_ubahn_min: { $avg: '$ubahn_walk_minutes' } } },
   ]).toArray();
 
   const ds = districtStats[0] ?? { count: 0, avg_price: null, avg_price_per_m2: null, min_price: null, max_price: null, avg_area: null, avg_rooms: null };
@@ -87,6 +75,6 @@ export async function GET(
     },
     matching_budget: budgetMatchCount,
     avg_ubahn_minutes: infra.avg_ubahn_min ? Math.round(infra.avg_ubahn_min * 10) / 10 : null,
-    avg_school_minutes: infra.avg_school_min ? Math.round(infra.avg_school_min * 10) / 10 : null,
+    avg_school_minutes: ds.avg_school_min ? Math.round(ds.avg_school_min * 10) / 10 : null,
   });
 }

@@ -1,3 +1,4 @@
+import { purchaseStages } from '@/lib/purchase-quality';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 
@@ -11,15 +12,7 @@ export async function GET() {
     const stats = await db
       .collection('listings')
       .aggregate<{ _id: string; avg_price_per_m2: number; count: number }>([
-        {
-          $match: {
-            url_is_valid: { $ne: false },
-            listing_status: { $ne: 'taken' },
-            price_total: { $gt: 0 },
-            area_m2: { $gt: 0 },
-            bezirk: { $nin: [null, ''] },
-          },
-        },
+        ...purchaseStages({ bezirk: { $nin: [null, ''] } }),
         {
           $group: {
             _id: '$bezirk',

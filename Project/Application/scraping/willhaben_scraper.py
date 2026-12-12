@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from dataclasses import dataclass
 
 from Domain.listing import Listing
+from Application.scraping.purchase_quality import set_advertised_walk
 from Domain.location import Coordinates
 from Domain.sources import Source
 from Application.analyzer import StructuredAnalyzer
@@ -479,11 +480,9 @@ class WillhabenScraper:
                 if street_addr:
                     listing.address = street_addr
 
-            # Get walking times
+            set_advertised_walk(listing, f"{listing.title or ''} {self.extract_listing_description(soup)}")
             if listing.bezirk:
-                ubahn_minutes, school_minutes = get_walking_times(listing.bezirk)
-                listing.ubahn_walk_minutes = ubahn_minutes
-                listing.school_walk_minutes = school_minutes
+                _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
             
             # New fields for prime_new_build profile
             listing.street_view = self.extract_street_view(soup)
@@ -1913,8 +1912,8 @@ class WillhabenScraper:
                         expanded_urls.append(listing_url)
 
                 for listing_url in expanded_urls:
-                    if self.mongo.listing_exists(listing_url):
-                        print(f"⏭️  Skipping already processed: {listing_url}")
+                    if self.mongo.recently_scraped(listing_url):
+                        print(f"⏭️  Skipping recently processed: {listing_url}")
                         continue
                     
                     # Add delay between requests to avoid rate limiting

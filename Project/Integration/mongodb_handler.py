@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from Application.helpers.utils import load_config
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
+from Application.scraping.purchase_quality import auction_ad
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
@@ -273,6 +274,8 @@ class MongoDBHandler:
 
     def insert_listing(self, listing: Dict) -> bool:
         listing_data = dict(listing)
+        if not listing_data.get('is_genossenschaft') and auction_ad(listing_data.get('url'), listing_data.get('title')):
+            return False
         price_val = listing_data.get('price_total')
         if not isinstance(price_val, (int, float)) or price_val <= 0:
             logging.info(f"🚫 Skipping save: invalid or missing price_total ({price_val}) for URL {listing_data.get('url')}")
@@ -583,6 +586,27 @@ class MongoDBHandler:
         except Exception as e:
             logging.error(f"Error updating coordinates: {e}")
             return False
+
+    def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
+        """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""
+        query = {
+            "processed_at": {"$gte": since, "$lte": time.time() + 300},
+            "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
+            "is_genossenschaft": {"$ne": True}, "coop_kind": {"$ne": "private_transfer"},
+        }
+        if urls is not None:
+            query["url"] = {"$in": urls}
+        rows = self.collection.find(query, {"url": 1, "title": 1, "price_total": 1, "area_m2": 1})
+        return any(row.get('url') and row.get('price_total') and row.get('area_m2')
+                   and not auction_ad(row.get('url'), row.get('title'))
+                   and is_valid_listing_data(row)[0] for row in rows)
+
+    def recently_scraped(self, url: str) -> bool:
+        """Revisit known purchase URLs after a day to collect changed prices."""
+        return self.collection.find_one({
+            "url": url, "processed_at": {"$gte": time.time() - 86400},
+            "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
+        }, {"_id": 1}) is not None
 
     def listing_exists(self, url: str) -> bool:
         try:
@@ -1394,6 +1418,7 @@ class MongoDBHandler:
 
         base_query = {
             "processed_at": {"$gte": cutoff_timestamp},
+            "listing_status": {"$ne": "taken"},
             "url_is_valid": {"$ne": False},
         }
 

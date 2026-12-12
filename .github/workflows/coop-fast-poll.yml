@@ -50,6 +50,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   poll:
+    outputs:
+      check_schedules: ${{ steps.cadence.outputs.check }}
     runs-on: ubuntu-latest
     # Must exceed POLL_WINDOW_MINUTES plus one poll's own runtime, or the job is
     # killed mid-poll and the final iteration is lost.
@@ -61,6 +63,13 @@ jobs:
       # are forced to one poll by coop-poll-window.sh.
       POLL_WINDOW_MINUTES: ${{ github.event.inputs.window_minutes }}
     steps:
+      - name: Check purchase schedules every fifteenth poll
+        id: cadence
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if (( GITHUB_RUN_NUMBER % 15 == 0 )) || [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Warn if TELEGRAM_COOP_CHANNEL_ID secret is missing
         env:
           COOP_ID: ${{ secrets.TELEGRAM_COOP_CHANNEL_ID }}
@@ -133,3 +142,20 @@ jobs:
         # tests/tests/test_coop_poll_window.py, run by `cd tests && python run_tests.py`.
         # (The repo tracks that directory lower-case; macOS only makes "Tests" work.)
         run: bash "$GITHUB_WORKSPACE/.github/scripts/coop-poll-window.sh"
+
+  recover-schedules:
+    needs: poll
+    if: always() && needs.poll.outputs.check_schedules == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recover overdue scrape or revalidation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/refresh-guard.py

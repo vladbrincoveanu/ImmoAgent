@@ -33,6 +33,7 @@ function purchaseRow(suffix: string) {
     source_enum: 'LANDING_FIXTURE',
     bezirk: '1220',
     area_m2: 75,
+    processed_at: Math.floor(Date.now() / 1000),
     price_total: 300000,
     listing_status: 'active',
   };
