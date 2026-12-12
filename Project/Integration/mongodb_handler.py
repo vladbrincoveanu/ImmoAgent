@@ -29,7 +29,16 @@ logger = logging.getLogger(__name__)
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
 LISTING_DELIVERY_CHANNELS = {"vienna", "coop", "private_coop"}
 NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
-PARTIAL_RETRIES_PER_SOURCE = 3
+
+
+def partial_retry_limit() -> int:
+    """Keep the per-source budget small even when draining a backlog."""
+    try:
+        limit = int(os.getenv('PARTIAL_RETRIES_PER_SOURCE') or '3')
+    except ValueError:
+        logger.warning("Invalid PARTIAL_RETRIES_PER_SOURCE, using 3")
+        return 3
+    return max(1, min(20, limit))
 
 
 def _validate_listing_delivery_channel(channel: str) -> str:
@@ -620,32 +629,39 @@ class MongoDBHandler:
         try:
             partials = self.db['partial_purchases']
             if not getattr(self, '_partial_indexes_ready', False):
-                # Pending records have a null retried_at and survive missed runs.
-                # Only a claimed record starts the seven-day retention period.
-                partials.create_index('retried_at', expireAfterSeconds=7 * 86400)
-                partials.create_index([('source_enum', 1), ('retried_at', 1), ('observed_at', 1)])
+                # Only a confirmed, persisted observation can start record expiry.
+                partials.create_index('resolved_at', expireAfterSeconds=7 * 86400)
+                partials.create_index([('source_enum', 1), ('next_retry_at', 1)])
                 self._partial_indexes_ready = True
             fields = ('url', 'title', 'bezirk', 'rooms', 'price_total', 'area_m2')
             partial = {key: listing.get(key) for key in fields}
+            now = datetime.now(timezone.utc)
             partial.update(source_enum=getattr(source, 'value', source), reason=reason,
-                           observed_at=datetime.now(timezone.utc), retried_at=None)
+                           observed_at=now, next_retry_at=now + timedelta(days=1))
             partials.replace_one({'_id': url_hash(url)}, partial, upsert=True)
         except (PyMongoError, BSONError, OverflowError) as exc:
             logger.warning("Could not stage partial purchase for %s (%s)", source, type(exc).__name__)
 
     def claim_partial_purchases(self, source: str, seen_urls: List[str]) -> Iterator[str]:
-        """Claim the oldest pending URLs individually, even after a prolonged outage."""
+        """Reserve due URLs for one day. Timeouts and crashes leave each URL eligible again."""
         now = datetime.now(timezone.utc)
-        pending = {'source_enum': source, 'retried_at': None, 'url': {'$nin': seen_urls},
-                   'observed_at': {'$lte': now - timedelta(days=1)}}
-        for _ in range(PARTIAL_RETRIES_PER_SOURCE):
-            row = self.db['partial_purchases'].find_one_and_update(
-                pending, {'$set': {'retried_at': now}}, sort=[('observed_at', 1)],
-                projection={'_id': 0, 'url': 1, 'observed_at': 1})
+        next_retry = now + timedelta(days=1)
+        partials = self.db['partial_purchases']
+        seen = set(seen_urls)
+        for _ in range(partial_retry_limit()):
+            row = partials.find_one_and_update(
+                {'source_enum': source, 'next_retry_at': {'$lte': now}},
+                {'$set': {'next_retry_at': next_retry}}, sort=[('next_retry_at', 1)],
+                projection={'url': 1, 'observed_at': 1})
             if not row:
                 return
-            # A normal search may already have recovered it while this record awaited retry.
-            if not self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
+            # A subsequent run confirms persistence after either a normal scrape or a retry.
+            # Do not resolve a newer partial that replaced this one during the check.
+            if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
+                partials.update_one(
+                    {'_id': row['_id'], 'observed_at': row['observed_at'], 'next_retry_at': next_retry},
+                    {'$set': {'resolved_at': now}, '$unset': {'next_retry_at': ''}})
+            elif row['url'] not in seen:
                 yield row['url']
 
     def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:

@@ -466,7 +466,11 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
             if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
                 continue
             smart_sleep(1)
-            ad = scraper.scrape_single_listing(url)
+            try:
+                ad = scraper.scrape_single_listing(url)
+            except requests.RequestException as exc:
+                logging.warning("Detail request failed for %s (%s), queued for retry", source, type(exc).__name__)
+                continue
             # Use a single checked detail page for both fields. Never splice in a stale price.
             if not ad or ad.url != url or ad.validated_url != url or ad.is_genossenschaft or auction_ad(url, ad.title):
                 continue

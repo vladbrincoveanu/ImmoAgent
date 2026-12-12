@@ -92,7 +92,9 @@ def purchase_key(row):
 
 def distinct_purchases(rows):
     seen = set()
-    for row in sorted(rows, key=lambda x: timestamp_seconds(x.get('processed_at')) or 0, reverse=True):
+    observations = ((observation_seconds(row.get('processed_at')), row) for row in rows)
+    dated = (pair for pair in observations if pair[0] is not None)
+    for _, row in sorted(dated, key=lambda pair: pair[0], reverse=True):
         if (row.get('is_genossenschaft') or row.get('coop_kind') == 'private_transfer'
                 or auction_ad(row.get('url'), row.get('title'))):
             continue

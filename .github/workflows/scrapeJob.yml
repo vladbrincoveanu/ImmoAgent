@@ -50,6 +50,7 @@ jobs:
           fi
         env:
           RECOVERY: ${{ inputs.recovery }}
+          PARTIAL_RETRIES_PER_SOURCE: ${{ vars.PARTIAL_RETRIES_PER_SOURCE }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           TELEGRAM_MAIN_BOT_TOKEN: ${{ secrets.TELEGRAM_MAIN_BOT_TOKEN }}
           TELEGRAM_MAIN_CHAT_ID: ${{ secrets.TELEGRAM_MAIN_CHAT_ID }}

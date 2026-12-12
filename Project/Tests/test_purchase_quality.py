@@ -21,7 +21,13 @@ from Application.scraping.purchase_quality import (
 )
 from Domain.listing import Listing
 from Domain.sources import Source
-from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match, is_valid_listing_data
+from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match, is_valid_listing_data, partial_retry_limit
+
+
+@pytest.mark.parametrize('value,expected', [('', 3), ('bad', 3), ('-1', 1), ('8', 8), ('100', 20)])
+def test_retry_limit_is_configurable_and_bounded(monkeypatch, value, expected):
+    monkeypatch.setenv('PARTIAL_RETRIES_PER_SOURCE', value)
+    assert partial_retry_limit() == expected
 
 
 @pytest.mark.parametrize("price,area", [(300000, None), (None, 70), (300000, -70),
@@ -190,6 +196,9 @@ def test_repost_order_uses_time_instead_of_storage_format():
     rows = [
         {'url': 'https://fixture.invalid/repost', 'processed_at': 1767225600000},
         {'url': 'https://fixture.invalid/repost', 'processed_at': datetime(2026, 1, 1, 0, 0, 1)},
+        {'url': 'https://fixture.invalid/unknown'},
+        {'url': 'https://fixture.invalid/invalid', 'processed_at': 'invalid'},
+        {'url': 'https://fixture.invalid/repost', 'processed_at': time.time() + 86400},
     ]
     assert [row['processed_at'] for row in distinct_purchases(rows)] == [rows[1]['processed_at']]
 
@@ -222,7 +231,8 @@ def test_top_picks_filter_auctions_and_keep_separate_units():
     flat = dict(title="Apartment", area_m2=75, rooms=3, bezirk="1100", address="Weg 1",
                 unit_number="7", price_total=250000, ubahn_walk_minutes=4)
     rows = [dict(flat, processed_at=1), dict(flat, processed_at=2, price_total=245000),
-            dict(flat, unit_number="8"), dict(flat, title="Versteigerung"), dict(flat, is_genossenschaft=True)]
+            dict(flat, processed_at=1, unit_number="8"), dict(flat, processed_at=1, title="Versteigerung"),
+            dict(flat, processed_at=1, is_genossenschaft=True)]
     picks = list(distinct_purchases(rows))
     assert [row["price_total"] for row in picks] == [245000, 250000]
     assert all(row["ubahn_walk_minutes"] is None for row in picks)
@@ -370,7 +380,8 @@ def test_freshness_probe_rejects_auctions_and_incomplete_rows():
 
 
 @pytest.mark.integration
-def test_unclaimed_partial_purchases_survive_an_outage_and_retry_in_order():
+def test_unclaimed_partial_purchases_survive_an_outage_and_retry_in_order(monkeypatch):
+    monkeypatch.delenv('PARTIAL_RETRIES_PER_SOURCE', raising=False)
     uri = os.getenv('MONGODB_URI', '')
     if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
         pytest.skip('Requires local MongoDB')
@@ -388,13 +399,15 @@ def test_unclaimed_partial_purchases_survive_an_outage_and_retry_in_order():
             for i, url in enumerate(urls):
                 ad = Listing(url, Source.IMMO_KURIER, price_total=240000)
                 assert not main.ready_for_inventory(ad, handler)
-                partials.update_one({'url': url}, {'$set': {'observed_at': now - timedelta(days=14-i)}})
-            assert not any('observed_at' in index['key'][0] and 'expireAfterSeconds' in index
-                           for index in partials.index_information().values())
+                observed = now - timedelta(days=14-i)
+                partials.update_one({'url': url}, {'$set': {'observed_at': observed,
+                                                           'next_retry_at': observed + timedelta(days=1)}})
+            ttl = [index['key'] for index in partials.index_information().values() if 'expireAfterSeconds' in index]
+            assert ttl == [[('resolved_at', 1)]]
             assert not list(handler.claim_partial_purchases('willhaben', []))
             batch = handler.claim_partial_purchases('immo_kurier', [])
             assert next(batch) == urls[0]
-            assert partials.count_documents({'url': {'$in': urls}, 'retried_at': None}) == 4
+            assert partials.count_documents({'url': {'$in': urls}, 'next_retry_at': {'$lte': now}}) == 4
             assert list(batch) == urls[1:3]
             assert list(handler.claim_partial_purchases('immo_kurier', [])) == urls[3:]
             assert not list(handler.claim_partial_purchases('immo_kurier', []))
@@ -425,8 +438,8 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
             assert failed['price_total'] == 240000 and failed['area_m2'] is None
             assert failed['source_enum'] == 'willhaben' and failed['reason'] == 'missing price or area'
             assert 'processed_at' not in failed and 'sent_to_telegram' not in failed
-            assert failed['retried_at'] is None
-            assert partials.index_information()['retried_at_1']['expireAfterSeconds'] == 7 * 86400
+            assert 'resolved_at' not in failed
+            assert partials.index_information()['resolved_at_1']['expireAfterSeconds'] == 7 * 86400
             assert db.quality.find_one({'url': url}) is None
             assert not handler.recently_scraped(url)
             assert not handler.has_purchase_observation(ad.processed_at, [url])
@@ -435,26 +448,37 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
             updated = Listing(url, Source.WILLHABEN, title='New ad', price_total=235000,
                               area_m2=80, processed_at=time.time())
             updated.validated_url = url
-            scraper.scrape_single_listing.return_value = updated
+            scraper.scrape_single_listing.side_effect = [requests.Timeout(), updated]
             config = {'willhaben': {'search_url_extra': []}}
             with patch.object(main, 'WillhabenScraper', return_value=scraper), patch.object(main, 'smart_sleep'):
                 assert main.scrape_willhaben(config, 1)[0] == []
                 scraper.scrape_single_listing.assert_not_called()
                 yesterday = datetime.now(timezone.utc) - timedelta(hours=25)
-                partials.update_one({'url': url}, {'$set': {'observed_at': yesterday}})
+                partials.update_one({'url': url}, {'$set': {'observed_at': yesterday, 'next_retry_at': yesterday}})
                 assert not list(handler.claim_partial_purchases('willhaben', [url]))
+                partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
+                assert main.scrape_willhaben(config, 1)[0] == []  # Timeout.
+                pending = partials.find_one({'url': url})
+                assert 'resolved_at' not in pending
+                assert pending['next_retry_at'].replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
+                assert main.scrape_willhaben(config, 1)[0] == []  # Still reserved.
+                scraper.scrape_single_listing.assert_called_once_with(url)
+                partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
                 recovered, _ = main.scrape_willhaben(config, 1)
                 assert recovered == [updated]
                 assert main.scrape_willhaben(config, 1)[0] == []
-                scraper.scrape_single_listing.assert_called_once_with(url)
+                assert scraper.scrape_single_listing.call_count == 2
+                assert 'resolved_at' not in partials.find_one({'url': url})
             with patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
                 assert main.save_listings_to_mongodb(recovered, uri, 'immo_ci', 'quality') == 1
             assert db.quality.find_one({'url': url})['price_total'] == 235000
             assert handler.recently_scraped(url)
             assert handler.has_purchase_observation(ad.processed_at, [url])
             assert db.quality.count_documents({'url': url}) == 1
-            partials.update_one({'url': url}, {'$set': {'retried_at': None}})
+            partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
             assert not list(handler.claim_partial_purchases('willhaben', []))
+            resolved = partials.find_one({'url': url})
+            assert resolved['resolved_at'] and 'next_retry_at' not in resolved
         finally:
             db.quality.delete_one({'url': url})
             partials.delete_one({'url': url})
