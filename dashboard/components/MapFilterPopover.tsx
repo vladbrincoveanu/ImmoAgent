@@ -1,11 +1,13 @@
 'use client';
 
+import type { Requirements } from '@/lib/filters';
+import { HomeRequirements } from './HomeRequirements';
 import { useState, useEffect } from 'react';
 
-export interface MapFilterState {
+export interface MapFilterState extends Requirements {
   district: string;
   minScore: number;
-  maxPrice: number;
+  maxPrice: string;
   commuteTo: string;
   maxCommute: number;
 }
@@ -31,6 +33,7 @@ export const COMMUTE_COORDS: Record<string, { lat: string; lon: string }> = Obje
 export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterPopoverProps) {
   const [district, setDistrict] = useState(initial.district);
   const [minScore, setMinScore] = useState(initial.minScore);
+  const [requirements, setRequirements] = useState<Requirements>(initial);
   const [maxPrice, setMaxPrice] = useState(initial.maxPrice);
   const [commuteTo, setCommuteTo] = useState(initial.commuteTo);
   const [maxCommute, setMaxCommute] = useState(initial.maxCommute || 45);
@@ -40,6 +43,7 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
       setDistrict(initial.district);
       setMinScore(initial.minScore);
       setMaxPrice(initial.maxPrice);
+      setRequirements(initial);
       setCommuteTo(initial.commuteTo);
       setMaxCommute(initial.maxCommute || 45);
     }
@@ -80,10 +84,14 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
         data-testid="filter-max-price"
         type="number"
         min={0}
+        placeholder="Any price"
         value={maxPrice}
-        onChange={(e) => setMaxPrice(Number(e.target.value))}
+        onChange={(e) => setMaxPrice(e.target.value)}
         className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
       />
+      <div className="purchase-filters !grid-cols-1">
+        <HomeRequirements value={requirements} change={patch => setRequirements(current => ({ ...current, ...patch }))} />
+      </div>
       <label htmlFor="map-commute" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Commute to</label>
       <select
         id="map-commute"
@@ -117,7 +125,7 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
       <button
         data-testid="filter-apply"
         onClick={() => {
-          onApply({ district, minScore, maxPrice, commuteTo, maxCommute });
+          onApply({ ...requirements, district, minScore, maxPrice, commuteTo, maxCommute });
           onClose();
         }}
         className="w-full mt-4 bg-[#d92b21] text-white text-sm font-semibold py-2 rounded-lg"

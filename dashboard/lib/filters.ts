@@ -13,6 +13,9 @@ export type FilterState = {
   district: string;
   sortBy: SortOption;
   maxPrice: string;
+  minRooms: string;
+  minArea: string;
+  minYear: string;
   showUnfinanceable: boolean;
   equity: string;
   rate: string;
@@ -32,7 +35,10 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
     minScore: searchParams.get('min_score') ?? '0',
     district: searchParams.get('district') ?? '',
     sortBy: parseSort(searchParams.get('sort')),
-    maxPrice: searchParams.get('max_price') ?? '500000',
+    maxPrice: searchParams.get('max_price') ?? '',
+    minRooms: searchParams.get('min_rooms') ?? '',
+    minArea: searchParams.get('min_area') ?? '',
+    minYear: searchParams.get('min_year') ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
     equity: searchParams.get('equity') ?? '100000',
     rate: searchParams.get('rate') ?? '3.8',
@@ -47,12 +53,21 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
   };
 }
 
+export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear'>;
+
+export function setHomeRequirements(params: URLSearchParams, filters: Requirements) {
+  if (filters.minRooms) params.set('min_rooms', filters.minRooms);
+  if (filters.minArea) params.set('min_area', filters.minArea);
+  if (filters.minYear) params.set('min_year', filters.minYear);
+}
+
 export function paramsFromFilters(filters: FilterState): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.minScore && filters.minScore !== '0') params.set('min_score', filters.minScore);
   if (filters.district) params.set('district', filters.district);
   if (filters.sortBy && filters.sortBy !== 'score_desc') params.set('sort', filters.sortBy);
-  if (filters.maxPrice && filters.maxPrice !== '500000') params.set('max_price', filters.maxPrice);
+  if (filters.maxPrice) params.set('max_price', filters.maxPrice);
+  setHomeRequirements(params, filters);
   if (filters.showUnfinanceable) params.set('unfinanceable', 'true');
   if (filters.equity && filters.equity !== '100000') params.set('equity', filters.equity);
   if (filters.rate && filters.rate !== '3.8') params.set('rate', filters.rate);

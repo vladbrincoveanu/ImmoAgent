@@ -13,6 +13,7 @@ import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { EmailAlertsModal } from '@/components/EmailAlertsModal';
 import { ListingBase } from '@/lib/types';
+import { setHomeRequirements } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
@@ -27,7 +28,7 @@ function calcMonatsrate(loanAmount: number, rate: number): number {
 function DashboardContent() {
   const searchParams = useSearchParams();
   const {
-    minScore, district, sortBy, maxPrice, showUnfinanceable,
+    minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
     equity, rate, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute,
     update,
@@ -35,6 +36,10 @@ function DashboardContent() {
 
   const [rows, setListings] = useState<ListingBase[]>([]);
   const { listings, onPhotoError } = usePhotographedListings(rows);
+  const [inventoryTotal, setInventoryTotal] = useState(0);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -42,19 +47,23 @@ function DashboardContent() {
   const [alertsOpen, setAlertsOpen] = useState(false);
 
   const pendingRequest = useRef<AbortController | null>(null);
-  const fetchListings = useCallback(async () => {
+  const fetchListings = useCallback(async (offset = 0) => {
     pendingRequest.current?.abort();
     const controller = new AbortController();
     pendingRequest.current = controller;
-    setLoading(true);
+    setLoading(!offset);
+    setLoadingMore(!!offset);
+    setMoreError(false);
     setFetchError(false);
     try {
       const params = new URLSearchParams();
+      if (offset) params.set('offset', String(offset));
       if (minScore !== '0') params.set('min_score', minScore);
       if (district) params.set('district', district);
       params.set('sort', sortBy);
       if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
       if (maxPrice) params.set('max_price', maxPrice);
+      setHomeRequirements(params, { minRooms, minArea, minYear });
       if (maxEquity) params.set('max_equity', maxEquity);
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
 
@@ -62,15 +71,30 @@ function DashboardContent() {
       if (!res.ok) throw new Error(`Listings request failed: ${res.status}`);
       const data = await res.json();
       if (data.error) throw new Error(data.error);
-      setListings(data.listings ?? []);
+      if (controller.signal.aborted) return;
+      setNextOffset(data.nextOffset ?? null);
+      setInventoryTotal(data.inventoryTotal ?? 0);
+      setListings(previous => {
+        const incoming: ListingBase[] = data.listings ?? [];
+        if (!offset) return incoming;
+        const seen = new Set(previous.map(row => row._id));
+        return [...previous, ...incoming.filter(row => !seen.has(row._id))];
+      });
     } catch {
       if (controller.signal.aborted) return;
+      if (offset) {
+        setMoreError(true);
+        return;
+      }
       setListings([]);
       setFetchError(true);
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, maxEquity, belowAvgPct]);
+  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, belowAvgPct]);
 
   useEffect(() => {
     fetchListings();
@@ -144,7 +168,9 @@ function DashboardContent() {
           <div>
             <h1 className="text-3xl font-medium tracking-tight">Top Property Picks</h1>
             {!loading && !fetchError && <p className="text-sm text-gray-600 mt-1" role="status">
+              {nextOffset !== null && `Showing `}
               {filteredListings.length} listing{filteredListings.length === 1 ? '' : 's'} matching your filters
+              {nextOffset !== null && ` · ${nextOffset} of ${inventoryTotal} ads loaded`}
             </p>}
           </div>
           <div className="flex items-center flex-wrap gap-2">
@@ -175,11 +201,12 @@ function DashboardContent() {
         {/* Desktop-only filter bar */}
         <div className="hidden md:block">
           <FilterBar
+            requirements={{ minRooms, minArea, minYear }} onRequirementsChange={update}
             minScore={minScore}
             onMinScoreChange={(v) => update({ minScore: v })}
             district={district}
             onDistrictChange={(v) => update({ district: v })}
-            onRefresh={fetchListings}
+            onRefresh={() => fetchListings()}
             sortBy={sortBy}
             onSortChange={(v) => update({ sortBy: v })}
             maxPrice={maxPrice}
@@ -211,14 +238,16 @@ function DashboardContent() {
             <p className="mt-1 text-sm text-red-800">The listing service is temporarily unavailable. Try again in a moment.</p>
             <button
               type="button"
-              onClick={fetchListings}
+              onClick={() => fetchListings()}
               className="mt-4 rounded-md bg-red-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800"
             >
               Retry loading listings
             </button>
           </div>
         ) : filteredListings.length === 0 ? (
-          listings.length === 0 ? (
+          nextOffset !== null ? (
+            <p className="text-muted">No matches in the listings loaded so far.</p>
+          ) : listings.length === 0 ? (
             <div className="rounded-lg border border-border bg-white p-6" data-testid="dashboard-empty">
               <h2 className="text-base font-semibold text-heading">No active purchase listings</h2>
               <p className="mt-1 text-sm text-muted">No properties with photos match these filters right now.</p>
@@ -237,6 +266,15 @@ function DashboardContent() {
             {filteredListings.map((l) => (
               <ListingCard onPhotoError={onPhotoError} key={l._id} listing={l} onClick={setSelectedId} destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined} destName={destName || undefined} />
             ))}
+          </div>
+        )}
+        {!loading && !fetchError && nextOffset !== null && (
+          <div className="mt-8 text-center">
+            {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
+            <button type="button" className="rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50"
+              disabled={loadingMore} onClick={() => fetchListings(nextOffset)}>
+              {loadingMore ? 'Loading…' : 'Load more listings'}
+            </button>
           </div>
         )}
       </div>

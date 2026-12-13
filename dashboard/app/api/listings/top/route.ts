@@ -7,7 +7,7 @@ import { validateDistrict, validateSort, validateMinScore, validateLimit, valida
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { resolveCoordinates } from '@/lib/district-centroids';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const config = require('../../../../config.json');
 
@@ -16,6 +16,8 @@ type ListingDocument = Document;
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const limit = validateLimit(searchParams.get('limit'), 100);
+  const offsetParam = Number(searchParams.get('offset'));
+  const offset = Number.isSafeInteger(offsetParam) && offsetParam > 0 ? offsetParam : 0;
   const minScore = validateMinScore(searchParams.get('min_score'));
   const district = validateDistrict(searchParams.get('district'));
   const sort = validateSort(searchParams.get('sort'));
@@ -62,6 +64,7 @@ export async function GET(request: NextRequest) {
           { price_total: { $gt: 0 } },
           { area_m2: { $gt: 0 } },
           ...purchasePricePerSqmConditions(),
+          ...purchasePreferences(searchParams),
           { title: { $nin: [null, ""] } },
         ];
 
@@ -95,10 +98,20 @@ export async function GET(request: NextRequest) {
       filter.price_total = { $lte: maxPrice };
     }
 
-    const listings = await db.collection('listings').aggregate<WithId<Document>>([
+    // Count before local financing, commute, relative value and failed-photo filters.
+    // Use a stable tie breaker so equal scores don't reshuffle across pages.
+    const [page] = await db.collection('listings').aggregate<{
+      rows: WithId<Document>[]; count: { n: number }[];
+    }>([
       ...(genossenschaft ? [{ $match: filter }] : purchaseStages(filter)),
-      { $sort: sortBy }, { $limit: limit },
+      { $facet: {
+        rows: [{ $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit }],
+        count: [{ $count: 'n' }],
+      } },
     ]).toArray();
+    const listings = page?.rows ?? [];
+    const inventoryTotal = page?.count[0]?.n ?? 0;
+    const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
 
     // Compute district avg prices for zone-vs-avg calculation
     const districts = Array.from(new Set(listings.map((l) => l.bezirk).filter((d): d is string => typeof d === 'string' && d.length > 0)));
@@ -166,7 +179,7 @@ export async function GET(request: NextRequest) {
       finalResult = finalResult.filter((l) => l.score == null || l.score >= minScore);
     }
 
-    return NextResponse.json({ listings: finalResult, total: finalResult.length });
+    return NextResponse.json({ listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset });
   } catch (err) {
     console.error('[/api/listings/top]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });

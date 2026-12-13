@@ -16,6 +16,7 @@ export const filters = {
   max_ubahn_walk_minutes: z.number().min(0).max(120).optional(),
 };
 export const saleFilters = z.strictObject({
+  min_year_built: z.number().int().min(1).max(9999).optional(),
   ...filters, max_price_eur: z.number().positive().max(100_000_000).optional(),
 });
 export const rentFilters = z.strictObject({
@@ -60,6 +61,7 @@ async function inventory(db: Db, f: Filter, publicPreview = false) {
     bezirk: { $in: f.districts ?? Object.keys(DISTRICT_CENTROIDS) },
     price_total: { $gt: 0, ...(max && { $lte: max }) },
     area_m2: { $gte: f.min_area_m2 ?? 1 },
+    ...(!rent && f.min_year_built && { year_built: { $gte: f.min_year_built } }),
     ...(f.min_rooms && { rooms: { $gte: f.min_rooms } }),
     ...(f.max_ubahn_walk_minutes !== undefined && { ...sourcedWalk(f.max_ubahn_walk_minutes) }),
   };

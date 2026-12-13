@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import type { Requirements } from '@/lib/filters';
+import { HomeRequirements } from './HomeRequirements';
 import { CommuteFilter } from './CommuteFilter';
 import { type SortOption } from '@/lib/filters';
 
@@ -15,6 +17,8 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
 export type { SortOption };
 
 interface FilterBarProps {
+  requirements?: Requirements;
+  onRequirementsChange?: (patch: Partial<Requirements>) => void;
   minScore: string;
   onMinScoreChange: (v: string) => void;
   district: string;
@@ -41,6 +45,7 @@ interface FilterBarProps {
 }
 
 export function FilterBar({
+  requirements, onRequirementsChange,
   minScore, onMinScoreChange,
   district, onDistrictChange,
   onRefresh, sortBy, onSortChange,
@@ -52,6 +57,7 @@ export function FilterBar({
   belowAvgPct, onBelowAvgPctChange,
   destName, maxCommute, onDestChange, onMaxCommuteChange,
 }: FilterBarProps) {
+  const requirementCount = requirements ? Object.values(requirements).filter(Boolean).length : 0;
   const effectiveSort = sortBy ?? 'score_desc';
 
   return (
@@ -62,7 +68,7 @@ export function FilterBar({
       </label>
       {maxPrice != null && onMaxPriceChange && (
         <label>Max price (€)
-          <input type="number" min="0" step="any" value={maxPrice}
+          <input type="number" min="0" step="any" placeholder="Any price" value={maxPrice}
             onChange={e => onMaxPriceChange(e.target.value)} />
         </label>
       )}
@@ -89,8 +95,9 @@ export function FilterBar({
         {onRefresh && <button type="button" onClick={onRefresh}>Refresh</button>}
         {showUnfinanceable != null && onShowUnfinanceableChange && (
           <details>
-            <summary>Financing and discounts</summary>
+            <summary>More filters{requirementCount > 0 && ` · ${requirementCount} active`}</summary>
             <div className="extra-filters">
+              {requirements && onRequirementsChange && <HomeRequirements value={requirements} change={onRequirementsChange} />}
               {equity != null && onEquityChange && (
                 <label>Equity (€)
                   <input type="number" min="0" step="any" value={equity}

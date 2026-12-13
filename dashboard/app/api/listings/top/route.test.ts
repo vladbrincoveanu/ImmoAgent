@@ -52,13 +52,6 @@ jest.mock('@/lib/coop-query', () => ({
     bezirk: { $regex: '^1\\d{3}$' },
   }),
 }), { virtual: true });
-jest.mock('@/lib/purchase-listing-query', () => ({
-  purchasePricePerSqmConditions: () => [
-    { $expr: { $gte: [{ $divide: ['$price_total', '$area_m2'] }, 1000] } },
-    { $expr: { $lte: [{ $divide: ['$price_total', '$area_m2'] }, 20000] } },
-  ],
-}), { virtual: true });
-
 import { GET as getMap } from '../map/route';
 
 function conditionsFor(url: string, handler: (request: NextRequest) => Promise<Response>) {
