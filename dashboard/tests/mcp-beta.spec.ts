@@ -123,6 +123,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
   const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
   const seats = client.db().collection('mcp_seats');
   const claim = unique();
+  const email = unique() + '@example.org';
   const reservation = unique();
   const auth = (token: string) => ({ Authorization: 'Bearer ' + token });
   const call = (token: string, method: string, params: object = {}) => request.post('/api/mcp', {
@@ -152,8 +153,11 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect((await call(managementKey, 'tools/list')).status()).toBe(401);
     expect((await invoke(key, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name).toBe('immo-scouter-vienna');
     const { tools } = await invoke(key, 'tools/list');
-    expect(tools).toHaveLength(5);
+    expect(tools).toHaveLength(6);
+    expect(tools.find((t: { name: string }) => t.name === 'send_feedback')?.annotations)
+      .toMatchObject({ readOnlyHint: false, destructiveHint: false });
     for (const tool of tools) {
+      if (tool.name === 'send_feedback') continue;
       expect(tool.annotations.readOnlyHint).toBe(true);
       const args = tool.name === 'benchmark_apartment' ? { district: '1020', area_m2: 65, asking_price_eur: 390000 }
         : tool.name === 'district_history' ? { district: '1020' } : {};
@@ -163,6 +167,29 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     }
     const invalid = await invoke(key, 'tools/call', { name: 'compare_districts', arguments: { districts: [{ $ne: null }] } });
     expect(invalid.isError).toBe(true);
+    const submit = (data: object) => invoke(key, 'tools/call', { name: 'send_feedback', arguments: data });
+    for (const message of ['  ', 'a'.repeat(1501), key, managementKey]) {
+      expect((await submit({ message, email })).isError).toBe(true);
+    }
+    const note = { message: 'Please add floor plans ' + reservation, email, category: 'feature' };
+    expect((await submit(note)).structuredContent).toEqual({ received: true });
+    expect((await submit(note)).structuredContent).toEqual({ received: true });
+    const inbox = client.db().collection('mcp_feedback');
+    const saved = await inbox.find({ email }).toArray();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject(note);
+    expect(JSON.stringify(saved)).not.toContain(hash(key));
+    if (process.env.ADMIN_PASSWORD) {
+      const page = await context.newPage();
+      await page.goto('/admin/demand');
+      await page.getByLabel('Admin password').fill(process.env.ADMIN_PASSWORD);
+      await page.getByRole('button', { name: 'View demand' }).click();
+      await expect(page.getByText(note.message)).toBeVisible();
+      await expect(page.getByText('Reply to ' + email)).toBeVisible();
+    }
+    for (let i = 0; i < 4; i++) expect((await submit({ message: 'Note ' + i, email })).structuredContent.received).toBe(true);
+    expect((await submit({ message: 'Limit reached', email })).isError).toBe(true);
+    expect(await inbox.countDocuments({ email })).toBe(5);
     const rotate = (token: string) => request.post('/api/beta/account', { headers: auth(token), data: { action: 'rotate' } });
     expect((await rotate(key)).status()).toBe(401);
     const replacement = (await (await rotate(managementKey)).json()).key;
@@ -171,6 +198,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     await seats.updateOne({ reservation }, { $set: { paid_until: new Date(0) } });
     expect((await call(replacement, 'tools/list')).status()).toBe(401);
   } finally {
+    await client.db().collection('mcp_feedback').deleteMany({ email });
     await seats.deleteOne({ reservation });
     await client.close();
   }

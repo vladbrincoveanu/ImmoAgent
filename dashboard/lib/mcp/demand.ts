@@ -17,14 +17,19 @@ export async function limited(db: Db, request: Request, action: string, max: num
   if (!process.env.VERCEL) return false;
   const ip = request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip');
   if (!ip) return false;
-  const bucket = Math.floor(Date.now() / 3600000);
+  return hourlyLimit(db, action, ip, max);
+}
+
+export const hourBucket = (now = Date.now()) => Math.floor(now / 3600000);
+
+export async function hourlyLimit(db: Db, action: string, identity: string, max: number, bucket = hourBucket()) {
   const counters = db.collection<{ _id: string; count: number; expires: Date }>('mcp_limits');
   if (!initialized.has(db)) {
     await counters.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
     initialized.add(db);
   }
   const record = await counters.findOneAndUpdate(
-    { _id: hash(`${action}/${bucket}/${ip}/${process.env.ADMIN_PASSWORD || ''}`) },
+    { _id: hash(`${action}/${bucket}/${identity}/${process.env.ADMIN_PASSWORD || ''}`) },
     { $inc: { count: 1 }, $setOnInsert: { expires: new Date(Date.now() + 7200000) } },
     { upsert: true, returnDocument: 'after' });
   return (record?.count ?? 0) > max;

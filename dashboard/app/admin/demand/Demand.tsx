@@ -5,6 +5,7 @@ import { useState } from 'react';
 type Report = {
   views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
   sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
+  feedback: { created_at: string; category: string; message: string; email?: string }[];
   recent: {
     email: string; interest: string; source: string; created_at: string;
     mail?: { receipt?: { status: string }; owner?: { status: string } };
@@ -34,6 +35,13 @@ export function Demand() {
       <thead><tr>{['Source', 'Views', 'Waitlist', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
       <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.views}</td><td>{s.requests}</td><td>{s.checkouts}</td><td>{s.paid}</td></tr>)}</tbody>
     </table></div>
+    <h2>MCP feedback</h2>
+    {report.feedback.length === 0 && <p>No feedback yet.</p>}
+    {report.feedback.map((item, index) => <article key={index} className="mb-4 border-b pb-4 [overflow-wrap:anywhere]">
+      <small><b className="capitalize">{item.category}</b> · {new Date(item.created_at).toLocaleString('en-GB')}</small>
+      <p className="whitespace-pre-wrap">{item.message}</p>
+      {item.email && <small>Reply to {item.email}</small>}
+    </article>)}
     <h2>Latest waitlist requests</h2>
     {report.recent.length === 0 && <p>No requests yet.</p>}
     {report.recent.map(r => <p key={r.email}><b>{r.email}</b> · {r.source} · {r.created_at.slice(0, 10)}{r.interest && <><br />{r.interest}</>}

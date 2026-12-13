@@ -33,6 +33,8 @@ export default async function MCPPage() {
           <dd>Track monthly changes in listing duration and final asking prices for ads marked taken.</dd>
           <dt>How much cash do I need for a co-op?</dt>
           <dd>Compare monthly rent and upfront contributions separately for builder listings and private transfers.</dd>
+          <dt>Can I report an incorrect listing?</dt>
+          <dd>Ask your assistant to send feedback to ImmoScouter. Include the listing link and what looks wrong. Add your email if you want a reply.</dd>
         </dl>
         <p>Results use advertised prices. Sample sizes accompany the estimates. Completed sales are outside this dataset.</p>
       </div>

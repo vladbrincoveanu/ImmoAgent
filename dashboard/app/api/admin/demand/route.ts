@@ -1,5 +1,6 @@
 import { getDb } from '@/lib/mongodb';
 import { adminAllowed, error, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
+import { feedback } from '@/lib/mcp/feedback';
 import { limited } from '@/lib/mcp/demand';
 import { capacity, monthlyEuro } from '@/lib/site';
 
@@ -13,13 +14,15 @@ export async function GET(req: Request) {
   if (!adminAllowed(req)) return error(401, 'Invalid admin password');
   const leads = db.collection('upgrade_requests');
   const query = { reason: 'mcp_beta' };
-  const [customers, funnel, bySource, recent] = await Promise.all([
+  const [customers, funnel, bySource, recent, messages] = await Promise.all([
     seats(db).find({}, { projection: { _id: 0, state: 1, source: 1, paid_until: 1, calls: 1, last_used: 1 } }).toArray(),
     db.collection<{ _id: string; views?: number; checkouts?: number }>('mcp_funnel').find().toArray(),
     leads.aggregate<{ _id: string; requests: number }>([
       { $match: query }, { $group: { _id: '$source', requests: { $sum: 1 } } },
     ]).toArray(),
     leads.find(query, { projection: { _id: 0, created_at: 1, email: 1, interest: 1, source: 1, 'mail.receipt.status': 1, 'mail.owner.status': 1 } })
+      .sort({ created_at: -1 }).limit(100).toArray(),
+    feedback(db).find({}, { projection: { _id: 0, created_at: 1, category: 1, message: 1, email: 1 } })
       .sort({ created_at: -1 }).limit(100).toArray(),
   ]);
   const active = customers.filter(s => s.state === 'active' && s.paid_until && s.paid_until > new Date());
@@ -32,6 +35,6 @@ export async function GET(req: Request) {
       const f = funnel.find(f => f._id === source);
       return { source, views: f?.views ?? 0, requests: bySource.find(r => r._id === source)?.requests ?? 0,
         checkouts: f?.checkouts ?? 0, paid: active.filter(s => s.source === source).length };
-    }), recent,
+    }), recent, feedback: messages,
   }, { headers: privateHeaders });
 }
