@@ -1,25 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { getOrCreateUserId, setUserCookie, isPro } from '@/lib/user';
+import { COOKIE_NAME } from '@/lib/user';
+import { paidAlerts } from '@/lib/mcp/alert-access';
+import { privateHeaders } from '@/lib/mcp/access';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const userId = getOrCreateUserId(req);
+  const userId = req.cookies.get(COOKIE_NAME)?.value;
   try {
     const [pro, count] = await Promise.all([
-      isPro(db, userId),
-      db.collection('saved_searches').countDocuments({ user_id: userId }),
+      paidAlerts(db, req),
+      userId ? db.collection('saved_searches').countDocuments({ user_id: userId }) : 0,
     ]);
-    const res = NextResponse.json({
-      is_pro: pro,
+    return NextResponse.json({
+      is_pro: Boolean(pro),
       saved_search_count: count,
       saved_search_limit: null,
-    });
-    setUserCookie(res, userId);
-    return res;
+    }, { headers: privateHeaders });
   } catch (err) {
     console.error('[/api/me GET]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });

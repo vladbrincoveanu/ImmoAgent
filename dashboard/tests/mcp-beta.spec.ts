@@ -10,11 +10,13 @@ const unique = () => randomBytes(12).toString('hex');
 test('pricing and contact are discoverable from free search, with public canonical pages', async ({ page, request }) => {
   await page.goto('/?utm_source=launch');
   await expect(page.getByRole('search')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'MCP & pricing' })).toHaveAttribute('href', '/mcp');
+  await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp');
   await expect(page.locator('a[href^="mailto:contact@vladbrincoveanu.xyz"]')).toBeVisible();
-  await page.getByRole('link', { name: 'Explore the MCP beta' }).click();
+  await page.getByRole('button', { name: 'Ask via MCP' }).click();
+  await expect(page.getByText(/One match at/)).toBeVisible();
+  await page.getByRole('link', { name: 'Explore Pro' }).click();
   await expect(page).toHaveURL(/mcp\?utm_source=launch/);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Vienna property data');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Co-op alerts');
   await expect(page.locator('.beta-rate')).toContainText('€19');
   await expect(page.locator('.beta-rate')).toContainText('50');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-agent-vienna.vercel.app/mcp');
@@ -37,7 +39,7 @@ test('waitlist records first-touch interest once, protected report and closed ch
     expect((await request.post('/api/beta/checkout', { data: {} })).status()).toBe(503);
     await page.goto('/mcp?utm_source=test-beta');
     await page.getByLabel('Email address').fill(email);
-    await page.locator('summary').click();
+    await page.locator('#access summary').click();
     await page.locator('textarea').fill('Compare rent');
     await page.getByRole('button', { name: 'Join the beta waitlist' }).click();
     await expect(page.getByRole('status')).toContainText('on the waitlist');
@@ -150,10 +152,13 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     const { key, managementKey } = await res.json();
     expect(JSON.stringify(await seats.findOne({ reservation }))).not.toContain(key);
     expect((await claimKey()).status()).toBe(401);
+    const alerts = '/api/saved-searches/alert';
+    expect((await context.request.get(alerts)).status()).toBe(200);
+    expect((await request.post('/api/beta/account', { headers: auth(key), data: { action: 'alerts' } })).status()).toBe(401);
     expect((await call(managementKey, 'tools/list')).status()).toBe(401);
     expect((await invoke(key, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name).toBe('immo-scouter-vienna');
     const { tools } = await invoke(key, 'tools/list');
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(8);
     expect(tools.find((t: { name: string }) => t.name === 'send_feedback')?.annotations)
       .toMatchObject({ readOnlyHint: false, destructiveHint: false });
     for (const tool of tools) {
@@ -165,6 +170,21 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
       expect(result.structuredContent.basis).toContain('advertised');
       expect(JSON.stringify(result)).not.toMatch(/email|address|key_hash|user_id|phone/);
     }
+    const flats = client.db().collection('listings');
+    const sample = { title: 'Co-op example', bezirk: '1010', image_url: '/vienna-small.webp',
+      price_total: 888, area_m2: 65, rooms: 3, is_genossenschaft: true, buyable: false, test: reservation };
+    const fixtures = await flats.insertMany([{ ...sample, own_funds: 0 }, { ...sample, own_funds: null },
+      { ...sample, area_m2: 12, own_funds: 0 }, { ...sample, own_funds: 7000, coop_source: 'willhaben', coop_kind: 'private_transfer' }]);
+    const search = async (source: string, cap: number) => (await invoke(key, 'tools/call', { name: 'search_coops',
+      arguments: { source, districts: ['1010'], max_contribution_eur: cap, max_monthly_rent_eur: 890 } })).structuredContent;
+    const direct = await search('builder', 0);
+    expect(direct.listings).toContainEqual(expect.objectContaining({ contribution_eur: 0,
+      listing: expect.stringContaining(String(fixtures.insertedIds[0])) }));
+    for (const i of [1, 2, 3]) expect(JSON.stringify(direct)).not.toContain(String(fixtures.insertedIds[i]));
+    const transfers = await search('private_transfer', 7000);
+    expect(transfers.listings).toContainEqual(expect.objectContaining({ contribution_eur: 7000,
+      listing: expect.stringContaining(String(fixtures.insertedIds[3])) }));
+    expect(JSON.stringify(await search('private_transfer', 6000))).not.toContain(String(fixtures.insertedIds[3]));
     const invalid = await invoke(key, 'tools/call', { name: 'compare_districts', arguments: { districts: [{ $ne: null }] } });
     expect(invalid.isError).toBe(true);
     const submit = (data: object) => invoke(key, 'tools/call', { name: 'send_feedback', arguments: data });
@@ -197,7 +217,9 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect((await call(replacement, 'tools/list')).status()).toBe(200);
     await seats.updateOne({ reservation }, { $set: { paid_until: new Date(0) } });
     expect((await call(replacement, 'tools/list')).status()).toBe(401);
+    expect((await context.request.get(alerts)).status()).toBe(402);
   } finally {
+    await client.db().collection('listings').deleteMany({ test: reservation });
     await client.db().collection('mcp_feedback').deleteMany({ email });
     await seats.deleteOne({ reservation });
     await client.close();

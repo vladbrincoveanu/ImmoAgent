@@ -51,8 +51,8 @@ test.describe('filtered views still render properties', () => {
 
   test('dashboard view with min_score filter shows a non-zero match count', async ({ page }) => {
     await page.goto('/dashboard?min_score=30');
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
-    await expect(page.getByText(/^[1-9]\d* listings? matching your filters$/)).toBeVisible({
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
+    await expect(page.getByText(/^[1-9]\d* listings?$/)).toBeVisible({
       timeout: 15000,
     });
   });
@@ -61,7 +61,7 @@ test.describe('filtered views still render properties', () => {
     await page.goto(
       '/dashboard?dest_name=Stephansplatz&dest_lat=48.2083&dest_lon=16.3731&max_commute=45'
     );
-    await expect(page.getByText(/^[1-9]\d* listings? matching your filters$/)).toBeVisible({
+    await expect(page.getByText(/^[1-9]\d* listings?$/)).toBeVisible({
       timeout: 15000,
     });
   });

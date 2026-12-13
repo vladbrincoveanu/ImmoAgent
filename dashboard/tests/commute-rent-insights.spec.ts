@@ -58,6 +58,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('dashboard shows Smart Insights panel with 7 cards', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Market overview' }).click();
     await expect(page.locator('[data-testid="smart-insights"]')).toBeVisible();
     const cards = page.locator('[data-testid="smart-insights"] > div');
     expect(await cards.count()).toBe(7);
@@ -65,9 +66,11 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('dashboard shows CommuteFilter with destination dropdown', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Open filters' }).click();
     await expect(page.locator('[data-testid="commute-filter"]')).toBeVisible();
     const dropdown = page.locator('[data-testid="commute-destination"]');
     await expect(dropdown).toBeVisible();
+    await expect(dropdown).toContainText(/stephansplatz/i);
     const opts = await dropdown.locator('option').allTextContents();
     expect(opts.length).toBeGreaterThan(1);
     expect(opts.some((o) => o.toLowerCase().includes('stephansplatz'))).toBeTruthy();
@@ -115,13 +118,13 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('map page header has ProfileSelector', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('header [data-testid="profile-selector"]')).toBeVisible();
   });
 
   test('MapLayersPopover shows U-Bahn and School layer rows with counts', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1000);
 
     // Open the layers popover from the map top bar
@@ -153,7 +156,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('U-Bahn dots render with a permanent name label on the map (the literal complaint: "dots do not say anything")', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1500);
 
     // First enable the U-Bahn layer via the popover (default is off in T7)
@@ -178,7 +181,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('School dots render on the map when Schools layer is enabled', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1500);
 
     // Enable Schools layer first (default is off)

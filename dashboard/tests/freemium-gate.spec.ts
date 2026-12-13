@@ -2,6 +2,19 @@ import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 
 test.describe('free web features', () => {
+  test('a late initial read cannot overwrite the first saved search cookie', async ({ request }) => {
+    for (const path of ['/api/saved-searches', '/api/me']) {
+      const read = await request.get(path);
+      expect(read.status()).toBe(200);
+      expect(read.headers()['set-cookie'] ?? '').not.toContain('immo_user=');
+    }
+    const saved = await request.post('/api/saved-searches', { data: { name: 'First save', params: {} } });
+    expect(saved.status()).toBe(201);
+    expect(saved.headers()['set-cookie']).toContain('immo_user=');
+    const list = await request.get('/api/saved-searches');
+    expect((await list.json()).items).toMatchObject([{ name: 'First save' }]);
+  });
+
   test('saved searches have no plan limit', async ({ page }) => {
     await page.goto('/dashboard');
     for (let i = 1; i <= 3; i++) {
@@ -31,23 +44,9 @@ test.describe('free web features', () => {
     await expect(page.getByText('one too many')).toBeVisible();
   });
 
-  test('alerts are ungated: API returns 201, modal subscribes a free user', async ({ page }) => {
-    await page.goto('/dashboard');
-    const res = await page.request.post('/api/saved-searches/alert', {
-      data: { email: 'gate-test@example.com', params: {}, frequency: 'daily' },
-    });
-    expect(res.status()).toBe(201);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
-    // A free user still gets a real subscription, not an upgrade record.
-    expect(body.email).toBe('gate-test@example.com');
-
-    await page.getByTestId('open-alerts').click();
-    await expect(page.getByTestId('email-alerts-modal')).toBeVisible();
-    await page.getByTestId('alerts-email').fill('gate-test@example.com');
-    await page.getByTestId('alerts-submit').click();
-    await expect(page.getByTestId('alerts-success')).toBeVisible();
-    await expect(page.getByTestId('alerts-paywall')).toHaveCount(0);
+  test('anonymous subscriptions require Pro even with a valid email address', async ({ page }) => {
+    const res = await page.request.post('/api/saved-searches/alert', { data: { email: 'gate-test@example.com' } });
+    expect(res.status()).toBe(402);
   });
 
   test('/api/me reports no quota', async ({ page }) => {
@@ -66,7 +65,7 @@ test.describe('free web features', () => {
 
   // Pro entitlement path — needs direct DB access to seed is_pro, so it only
   // runs against the local server (localhost Mongo). Skipped on prod runs.
-  test('pro user: unlimited saves and alerts allowed', async ({ page, baseURL, context }) => {
+  test('legacy Pro flag cannot activate paid alerts', async ({ page, baseURL, context }) => {
     test.skip(!baseURL?.includes('localhost'), 'requires local Mongo to seed a pro user');
     const proId = `u_protest${Date.now().toString(16)}`;
     const client = new MongoClient('mongodb://localhost:27017/immo');
@@ -87,10 +86,10 @@ test.describe('free web features', () => {
       expect(res.status(), `pro save #${i}`).toBe(201);
     }
     const me = await page.request.get('/api/me');
-    expect((await me.json()).is_pro).toBe(true);
+    expect((await me.json()).is_pro).toBe(false);
     const alert = await page.request.post('/api/saved-searches/alert', {
       data: { email: 'pro-test@example.com', params: {}, frequency: 'daily' },
     });
-    expect(alert.status()).toBe(201);
+    expect(alert.status()).toBe(402);
   });
 });

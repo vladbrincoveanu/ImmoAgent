@@ -72,6 +72,14 @@ def test_empty_queue_and_exhausted_retries():
         assert "due" not in result
 
 
+def test_waitlist_backlog_does_not_repeat_the_paid_seat_scan():
+    alerts = MagicMock()
+    seats = alerts.database["mcp_seats"]
+    with patch.object(mail, "deliver_one", side_effect=lambda _, channel, *args: channel == "receipt"):
+        mail.drain(MagicMock(), alerts)
+    seats.distinct.assert_called_once()
+
+
 def test_implicit_tls_and_explicit_starttls(monkeypatch):
     monkeypatch.setenv("SMTP_USER", "sender@example.org")
     monkeypatch.setenv("SMTP_PASSWORD", "test-only")

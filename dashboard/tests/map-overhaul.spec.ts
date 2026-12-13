@@ -4,7 +4,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
   test('map page fits MacBook viewport (1440x900) with all sections visible without page scroll', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
 
     // The body should not overflow vertically
     const bodyOverflow = await page.evaluate(() => ({
@@ -20,16 +20,17 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await expect(page.locator('.leaflet-container')).toHaveCount(1);
   });
 
-  test('/dashboard has ProfileSelector in header (not only in filter bar)', async ({ page }) => {
+  test('/dashboard groups buyer profile with other preferences', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
-    const headerSelector = page.locator('header [data-testid="profile-selector"]');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    const headerSelector = page.locator('dialog [data-testid="profile-selector"]');
     await expect(headerSelector).toBeVisible();
   });
 
   test('/dashboard/map has ProfileSelector in header that syncs to URL', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     const headerSelector = page.locator('header [data-testid="profile-selector"]');
     await expect(headerSelector).toBeVisible();
     await headerSelector.selectOption('budget_buyer');
@@ -38,8 +39,8 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
 
   test('Filter URL sync — /dashboard filter reflects on map view when "Map view" clicked', async ({ page }) => {
     await page.goto('/dashboard?profile=eco_conscious&max_price=400000&min_score=40', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('[data-testid="open-map"]')).toBeVisible();
-    await page.locator('[data-testid="open-map"]').click();
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
     await page.waitForURL(/dashboard\/map/);
     expect(page.url()).toContain('profile=eco_conscious');
     expect(page.url()).toContain('max_price=400000');
@@ -55,7 +56,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
 
   test('Zone vs avg badge visible on listings with computed data', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
     const zoneBadges = page.locator('text=/[+-]?\\d+%\\s*zone/');
     expect(await zoneBadges.count()).toBeGreaterThan(0);
@@ -71,6 +72,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
   test('Smart Insights panel shows 7 cards (listings/avg price/ppm²/score/districts/below avg/transit)', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
+    await page.getByRole('button', { name: 'Market overview' }).click();
     await expect(page.locator('[data-testid="smart-insights"]')).toBeVisible();
     const cards = page.locator('[data-testid="smart-insights"] > div');
     expect(await cards.count()).toBe(7);
@@ -78,7 +80,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
 
   test('MapLayersPopover shows U-Bahn and School layer rows (replaces MapLegend)', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1000);
 
     // Open the layers popover from the map top bar

@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { filtersFromParams, type FilterState } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
 import { ProfileSelector } from './ProfileSelector';
-import { FilterBar } from './FilterBar';
+import { BasicFields, SortField } from './FilterBar';
+import { LtvFilter, FeesFilter } from './LtvFilter';
+import { HomeRequirements } from './HomeRequirements';
+import { CommuteFilter } from './CommuteFilter';
 
 export function FilterDrawer({ onClose }: { onClose: () => void }) {
   const { update, ...filters } = useFilters();
@@ -24,31 +27,75 @@ export function FilterDrawer({ onClose }: { onClose: () => void }) {
   return (
     <dialog ref={dialog} aria-labelledby="filter-title" onCancel={onClose}
       onClick={event => { if (event.target === dialog.current) onClose(); }}
-      className="m-0 mt-auto w-full max-w-none rounded-t-2xl backdrop:bg-black/40">
-      <form className="p-5" onSubmit={event => {
+      className="search-sheet">
+      <form onSubmit={event => {
         event.preventDefault();
         update(draft);
         onClose();
       }}>
-        <div className="flex items-center justify-between mb-4">
-          <h2 id="filter-title" className="text-xl font-medium">Filters</h2>
-          <button type="button" onClick={onClose}>Close</button>
+        <div className="sheet-heading">
+          <h2 id="filter-title">Filters</h2>
+          <button type="button" onClick={onClose} aria-label="Close">
+            <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M5 5l14 14M5 19 19 5"/>
+            </svg>
+          </button>
         </div>
-        <ProfileSelector value={draft.profile} onChange={profile => change({ profile })} />
-        <FilterBar {...draft} ltv={draft.genossenschaft ? undefined : draft.ltv} requirements={{ minArea: draft.minArea, minRooms: draft.minRooms, minYear: draft.minYear }}
-          onRequirementsChange={change} onMinScoreChange={minScore => change({ minScore })}
-          onDistrictChange={district => change({ district })} onSortChange={sortBy => change({ sortBy })}
-          onMaxPriceChange={maxPrice => change({ maxPrice })}
-          onShowUnfinanceableChange={showUnfinanceable => change({ showUnfinanceable })}
-          onLtvChange={draft.genossenschaft ? undefined : ltv => change({ ltv })} onFeesChange={draft.genossenschaft ? undefined : fees => change({ fees })} onRateChange={rate => change({ rate })}
-          onMaxEquityChange={maxEquity => change({ maxEquity })}
-          onBelowAvgPctChange={belowAvgPct => change({ belowAvgPct })}
-          onDestChange={(destName, destLat, destLon) => change({ destName, destLat, destLon })}
-          onMaxCommuteChange={maxCommute => change({ maxCommute })} />
-        <div className="flex gap-3">
-          <button type="button" onClick={() => setDraft(filtersFromParams(new URLSearchParams()))}
-            className="flex-1 h-12 border rounded-lg">Reset</button>
-          <button className="flex-1 h-12 rounded-lg bg-neutral-900 text-white">Apply filters</button>
+        <div className="sheet-scroll">
+          <fieldset>
+            <legend>Apartment</legend>
+            <div className="purchase-filters">
+              <BasicFields value={draft} change={change} />
+              <HomeRequirements value={draft} change={change} />
+              <label>Min score
+                <input type="number" min="0" max="100" step="any" value={draft.minScore}
+                  onChange={e => change({ minScore: e.target.value })} />
+              </label>
+            </div>
+          </fieldset>
+          {!draft.genossenschaft && <fieldset>
+            <legend>Financing</legend>
+            <div className="purchase-filters">
+              <LtvFilter value={draft.ltv} change={ltv => change({ ltv })} />
+              <label data-testid="max-equity-filter">{draft.ltv ? 'Max cash (€)' : 'Max equity (€)'}
+                <input type="number" min="0" step="any" placeholder="No limit" value={draft.maxEquity}
+                  onChange={e => change({ maxEquity: e.target.value })} />
+              </label>
+              <FeesFilter value={draft.fees} change={fees => change({ fees })} />
+              <label>Interest rate (%)
+                <input type="number" min="0" step="any" value={draft.rate} onChange={e => change({ rate: e.target.value })} />
+              </label>
+              <label data-testid="below-avg-filter" className="col-span-full">Below district average (%)
+                <input type="number" min="0" max="100" step="any" placeholder="Any" value={draft.belowAvgPct}
+                  onChange={e => change({ belowAvgPct: e.target.value })} />
+              </label>
+              {!draft.ltv && <label className="flex items-center gap-2 col-span-full">
+                <input type="checkbox" checked={draft.showUnfinanceable}
+                  onChange={e => change({ showUnfinanceable: e.target.checked })} />
+                Show unfinanceable listings
+              </label>}
+            </div>
+          </fieldset>}
+          <fieldset>
+            <legend>Preferences</legend>
+            <div className="purchase-filters">
+              <CommuteFilter destName={draft.destName} maxCommute={draft.maxCommute}
+                onDestChange={(destName, destLat, destLon) => change({ destName, destLat, destLon,
+                  ...(!destName && { maxCommute: '', includeUnknownWalk: false }) })}
+                onMaxChange={maxCommute => change({ maxCommute })} />
+              <div className="col-span-full">
+                <ProfileSelector value={draft.profile} onChange={profile => change({ profile })} />
+              </div>
+              <div className="col-span-full">
+                <SortField value={draft.sortBy} change={sortBy => change({ sortBy })} />
+              </div>
+            </div>
+          </fieldset>
+        </div>
+        <div className="sheet-footer">
+          <button type="button" onClick={() => setDraft({ ...filtersFromParams(new URLSearchParams()),
+            genossenschaft: draft.genossenschaft })}>Reset</button>
+          <button type="submit">Apply filters</button>
         </div>
       </form>
     </dialog>

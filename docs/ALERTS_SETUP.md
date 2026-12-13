@@ -48,7 +48,19 @@ GitHub Actions as `coop-fast-poll`.
 
 ## 3. Configure alert channels
 
-Create an alert at `/alerts`. At least one destination is required:
+Creating alerts requires a transaction-capable MongoDB deployment (Atlas, a replica set, or a sharded cluster). For local browser tests, use a single-node replica set on port 27017. The new alert and its queued confirmation become visible only when the membership check commits. If transactions are unavailable, creation returns 503 and sends no mail.
+
+Personal co-op alerts require an active [ImmoScouter Pro subscription](mcp-launch.md). The web app and poller must use the same MongoDB database. After checkout, claim the keys at `/mcp/account`. Open `/alerts` on that device, or use the management key to sign in on another device. Only hashes of the last five device sessions are kept. Sessions expire after 30 days. Signing out ends the current device session and leaves notifications running.
+
+Each alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
+
+The beta has 50 seats. Each subscription can keep 50 alert rules, including those awaiting email confirmation. Deleting a rule frees a slot. Free saved searches have no such limit.
+
+The poller refreshes the active list before each delivery query. The mail worker loads eligible reservations once per run and rechecks the individual subscription before sending a confirmation or test. If the subscription has lapsed, the worker releases the job without using a retry.
+
+Choose developer offers or private transfers. District, rent, upfront contribution, room and area limits are separate from keywords. Any keyword can match. The upfront limit accepts €0 to €1,000,000, the same range as MCP search. At least one destination is required.
+
+A known postcode outside your chosen district rules out the listing. If the provider omits the postcode or another filtered detail, personal alerts mark a potential match as unverified. Shared channels exclude these matches. This keeps incomplete listings visible to subscribers who can check the missing details themselves.
 
 - **Email-only:** enter a valid email address and leave Telegram empty. Click
   the confirmation link sent to that address. An unconfirmed email is not an
@@ -93,10 +105,7 @@ their values in this repository:
 
 The Python email sender defaults to `smtp.gmail.com:587`. A missing or failing
 SMTP configuration leaves the email channel pending so a later poll can retry
-it. The dashboard confirmation email also needs `SMTP_USER` and
-`SMTP_PASSWORD` in the Vercel project's Production environment. GitHub Actions
-secrets and Vercel environment variables are separate stores; setting SMTP in
-one does not configure the other.
+it. The production dashboard sends confirmation and test emails directly when both `SMTP_USER` and `SMTP_PASSWORD` are configured on Vercel. Otherwise, it queues them for the scheduled mail worker using the existing `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` GitHub secrets. This fallback only applies to missing configuration. A direct SMTP failure is reported without a second send. Local and preview deployments never enqueue these messages. The worker checks active reservations before claiming them. Only confirmed addresses can receive tests and listing notifications.
 
 ## 4. What each poll delivers
 
@@ -186,14 +195,15 @@ Telegram chat ID or email, matching keywords/filters, and a newly seen listing.
 
 ### Email or SMTP failures
 
-Use the dashboard **Test notification** button first. In Actions, verify
-`SMTP_USER` and `SMTP_PASSWORD` are set and valid; for Gmail, use an app
-password. The poll logs either `SMTP_USER/SMTP_PASSWORD unset — alert email NOT
-sent to ...` or `alert email to ... failed: ...`. A failed email remains pending
-and is retried on a later poll. If confirmation mail never arrives, fix the
-dashboard deployment's SMTP configuration and resend/create the alert; the
-poller delivers confirmed email-only subscriptions and Telegram-enabled
-subscriptions; it never sends an email until that email is confirmed.
+Refresh **Your alerts** to see whether a queued confirmation is waiting, sending,
+retrying, accepted by the mail server or failed. Check the scheduled mail worker
+and its `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` secrets if a queued
+confirmation stalls. For direct delivery check Vercel's SMTP configuration.
+After a final failure, check the address and recreate the alert.
+
+Once confirmed, use **Test notification**. For listing delivery, verify the
+poller's `SMTP_USER` and `SMTP_PASSWORD` in Actions. The poll retries pending
+listing emails on a later run while the alert and paid membership remain active.
 
 Never include PATs, SMTP passwords, bot tokens, MongoDB URIs, or other secrets
 in this guide, issue reports, or chat.

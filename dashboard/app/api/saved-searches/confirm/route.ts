@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 
+import { activeSeat } from '@/lib/mcp/alert-access';
+import { seats } from '@/lib/mcp/access';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
@@ -12,9 +15,17 @@ export async function GET(req: NextRequest) {
   if (!db) {
     return NextResponse.redirect(new URL('/?confirmed=error', req.url));
   }
+  // A confirmation link can be opened on a different device. Check the
+  // original reservation, never the visitor's cookies or the numeric seat ID.
+  const alert = await db.collection('alert_subscriptions').findOne(
+    { confirm_token: token, confirmed: false }, { projection: { pro_reservation: 1 } });
+  if (!alert) return NextResponse.redirect(new URL('/?confirmed=already', req.url));
+  if (!alert.pro_reservation || !await seats(db).findOne({ ...activeSeat(), reservation: alert.pro_reservation })) {
+    return NextResponse.redirect(new URL('/alerts', req.url));
+  }
   const result = await db.collection('alert_subscriptions').findOneAndUpdate(
-    { confirm_token: token, confirmed: false },
-    { $set: { confirmed: true, confirmed_at: new Date() } },
+    { _id: alert._id, confirm_token: token, confirmed: false, pro_reservation: alert.pro_reservation },
+    { $unset: { confirm_token: '' }, $set: { confirmed: true, confirmed_at: new Date() } },
   );
   if (!result) {
     return NextResponse.redirect(new URL('/?confirmed=already', req.url));

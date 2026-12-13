@@ -39,11 +39,14 @@ def _body(listing, unverified: bool = False) -> str:
     ] if s)
     if spec:
         bits.append(spec)
-    bits.append(str(getattr(listing, "url", "") or ""))
+    contribution = _format_number(getattr(listing, "own_funds", None), "€")
+    if contribution:
+        bits.append(f"Finanzierungsbeitrag: {contribution}")
+    bits.append(str(getattr(listing, "builder_url", None) or getattr(listing, "url", "") or ""))
     bits.append("")
     bits.append("Passende Wohnungsanzeige — Angaben bitte vor Ort prüfen.")
     if unverified:
-        bits.append("⚠️ Größe/Zimmer/Preis unbekannt — vor Ort prüfen")
+        bits.append("⚠️ Nicht alle Suchkriterien sind bestätigt. Bitte prüfen.")
     return "\n".join(bits)
 
 

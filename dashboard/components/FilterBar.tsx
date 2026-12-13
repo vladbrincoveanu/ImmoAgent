@@ -1,12 +1,8 @@
 'use client';
 
-import React from 'react';
-import type { Requirements } from '@/lib/filters';
-import { defaultFees } from '@/lib/financing';
-import { LtvFilter, FeesFilter } from './LtvFilter';
-import { HomeRequirements } from './HomeRequirements';
-import { CommuteFilter } from './CommuteFilter';
-import { type SortOption } from '@/lib/filters';
+import { filtersFromParams, type FilterState, type SortOption } from '@/lib/filters';
+import { useFilters } from '@/lib/useFilters';
+import { LtvFilter } from './LtvFilter';
 
 const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
   { value: 'score_desc', label: 'Highest score' },
@@ -16,119 +12,49 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
   { value: 'area_desc', label: 'Largest first' },
 ];
 
-export type { SortOption };
-
-interface FilterBarProps {
-  requirements?: Requirements;
-  onRequirementsChange?: (patch: Partial<Requirements>) => void;
-  minScore: string;
-  onMinScoreChange: (v: string) => void;
-  district: string;
-  onDistrictChange: (v: string) => void;
-  onRefresh?: () => void;
-  sortBy?: SortOption;
-  onSortChange?: (sort: SortOption) => void;
-  maxPrice?: string;
-  onMaxPriceChange?: (v: string) => void;
-  showUnfinanceable?: boolean;
-  onShowUnfinanceableChange?: (v: boolean) => void;
-  ltv?: string;
-  onLtvChange?: (v: string) => void;
-  fees?: string;
-  onFeesChange?: (v: string) => void;
-  rate?: string;
-  onRateChange?: (v: string) => void;
-  maxEquity?: string;
-  onMaxEquityChange?: (v: string) => void;
-  belowAvgPct?: string;
-  onBelowAvgPctChange?: (v: string) => void;
-  destName?: string;
-  maxCommute?: string;
-  onDestChange?: (name: string, lat: string, lon: string) => void;
-  onMaxCommuteChange?: (v: string) => void;
+export function SortField({ value, change }: { value: SortOption; change: (sort: SortOption) => void }) {
+  return <label>Sort by
+    <select value={value} onChange={event => change(event.target.value as SortOption)}>
+      {SORT_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+    </select>
+  </label>;
 }
 
-export function FilterBar({
-  requirements, onRequirementsChange,
-  minScore, onMinScoreChange,
-  district, onDistrictChange,
-  onRefresh, sortBy, onSortChange,
-  maxPrice, onMaxPriceChange,
-  showUnfinanceable, onShowUnfinanceableChange,
-  ltv, onLtvChange, fees, onFeesChange,
-  rate, onRateChange,
-  maxEquity, onMaxEquityChange,
-  belowAvgPct, onBelowAvgPctChange,
-  destName, maxCommute, onDestChange, onMaxCommuteChange,
-}: FilterBarProps) {
-  const requirementCount = requirements ? Object.values(requirements).filter(Boolean).length : 0;
-  const effectiveSort = sortBy ?? 'score_desc';
+export function BasicFields({ value, change }: {
+  value: FilterState;
+  change: (patch: Partial<FilterState>) => void;
+}) {
+  return <>
+    <label>District
+      <input type="text" inputMode="numeric" placeholder="All districts" value={value.district}
+        onChange={e => change({ district: e.target.value })} />
+    </label>
+    <label>Max price (€)
+      <input type="number" min="0" step="any" placeholder="Any price" value={value.maxPrice}
+        onChange={e => change({ maxPrice: e.target.value })} />
+    </label>
+  </>;
+}
 
+const defaults = filtersFromParams(new URLSearchParams());
+const additional: (keyof FilterState)[] = ['minRooms', 'minArea', 'minYear', 'minScore', 'maxEquity',
+  'fees', 'rate', 'belowAvgPct', 'destName', 'profile', 'showUnfinanceable'];
+
+export function FilterBar({ open }: { open: () => void }) {
+  const { update, ...fields } = useFilters();
+  const count = additional.filter(key => fields[key] !== defaults[key] && !(key === 'showUnfinanceable' && fields.ltv)).length;
   return (
-    <div className="purchase-filters">
-      <label>District
-        <input type="text" inputMode="numeric" placeholder="e.g. 02" value={district}
-          onChange={e => onDistrictChange(e.target.value)} />
-      </label>
-      {maxPrice != null && onMaxPriceChange && (
-        <label>Max price (€)
-          <input type="number" min="0" step="any" placeholder="Any price" value={maxPrice}
-            onChange={e => onMaxPriceChange(e.target.value)} />
-        </label>
-      )}
-      <label>Min score
-        <input type="number" min="0" max="100" step="any" value={minScore}
-          onChange={e => onMinScoreChange(e.target.value)} />
-      </label>
-      {ltv != null && onLtvChange && <LtvFilter value={ltv} change={onLtvChange} />}
-      {maxEquity != null && onMaxEquityChange && (
-        <label data-testid="max-equity-filter">{ltv ? 'Max cash (€)' : 'Max equity (€)'}
-          <input type="number" min="0" step="any" placeholder="e.g. 200000" value={maxEquity}
-            onChange={e => onMaxEquityChange(e.target.value)} />
-        </label>
-      )}
-      {onDestChange && (
-        <CommuteFilter destName={destName} maxCommute={maxCommute}
-          onDestChange={onDestChange} onMaxChange={onMaxCommuteChange} />
-      )}
-      <label>Sort by
-        <select value={effectiveSort} onChange={e => onSortChange?.(e.target.value as SortOption)}>
-          {SORT_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-        </select>
-      </label>
-      {ltv && <p className="col-span-full text-sm text-neutral-600" data-testid="ltv-summary">
-        {ltv}% loan-to-value · {ltv === '100' ? 'No down payment' : `${Number((100 - Number(ltv)).toFixed(2))}% down`} · {fees || defaultFees}% estimated fees paid in cash.
-        {' '}Adjust fees and interest in More filters.
-      </p>}
-      <div className="filter-actions">
-        {onRefresh && <button type="button" onClick={onRefresh}>Refresh</button>}
-        {showUnfinanceable != null && onShowUnfinanceableChange && (
-          <details>
-            <summary>More filters{requirementCount > 0 && ` · ${requirementCount} active`}</summary>
-            <div className="extra-filters">
-              {requirements && onRequirementsChange && <HomeRequirements value={requirements} change={onRequirementsChange} />}
-              {fees != null && onFeesChange && <FeesFilter value={fees} change={onFeesChange} />}
-              {rate != null && onRateChange && (
-                <label>Interest rate (%)
-                  <input type="number" min="0" step="any" value={rate}
-                    onChange={e => onRateChange(e.target.value)} />
-                </label>
-              )}
-              {belowAvgPct != null && onBelowAvgPctChange && (
-                <label data-testid="below-avg-filter">Below district average (%)
-                  <input type="number" min="0" max="100" step="any" placeholder="e.g. 10" value={belowAvgPct}
-                    onChange={e => onBelowAvgPctChange(e.target.value)} />
-                </label>
-              )}
-              {!ltv && <label className="flex items-center gap-2">
-                <input type="checkbox" checked={showUnfinanceable}
-                  onChange={e => onShowUnfinanceableChange(e.target.checked)} />
-                Show unfinanceable listings
-              </label>}
-            </div>
-          </details>
-        )}
-      </div>
+    <div className="purchase-filters quick-filters">
+      <BasicFields value={fields} change={update} />
+      <LtvFilter value={fields.ltv} change={ltv => update({ ltv })} />
+      <button className="open-filters" type="button" onClick={open} aria-haspopup="dialog" aria-label="Open filters">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+        </svg>
+        Filters{count > 0 && <span>{count}</span>}
+        {fields.ltv && <small className="min-[761px]:hidden">{fields.ltv}% LTV</small>}
+      </button>
+      <SortField value={fields.sortBy} change={sortBy => update({ sortBy })} />
     </div>
   );
 }

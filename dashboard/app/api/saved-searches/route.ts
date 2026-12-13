@@ -1,27 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
-import { getOrCreateUserId, setUserCookie } from '@/lib/user';
+import { COOKIE_NAME, getOrCreateUserId, setUserCookie } from '@/lib/user';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const userId = getOrCreateUserId(req);
+  // Only a save creates an ID. A late initial GET must never replace that cookie.
+  const userId = req.cookies.get(COOKIE_NAME)?.value;
+  if (!userId) return NextResponse.json({ items: [] });
   try {
     const items = await db.collection('saved_searches')
       .find({ user_id: userId })
       .sort({ created_at: -1 })
       .toArray();
-    const res = NextResponse.json({ items: items.map((s) => ({
+    return NextResponse.json({ items: items.map((s) => ({
       _id: s._id.toString(),
       name: s.name,
       params: s.params,
       created_at: s.created_at,
       last_match_count: s.last_match_count ?? null,
     })) });
-    setUserCookie(res, userId);
-    return res;
   } catch (err) {
     console.error('[/api/saved-searches GET]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });

@@ -1,6 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { districts } from '@/lib/district-names';
+import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
+import { AlertAccess } from '@/components/AlertAccess';
+import '../mcp/mcp.css';
 import { normalizeAlertKeywords } from '@/lib/alert-test';
 
 /** Alert dashboard: create a watch on builder-direct MyGEWO rentals or the
@@ -13,7 +17,7 @@ import { normalizeAlertKeywords } from '@/lib/alert-test';
 type AlertFilters = {
   min_area?: number; max_area?: number;
   min_rooms?: number; max_rooms?: number;
-  max_price?: number;
+  max_price?: number; max_contribution?: number; district?: string;
 };
 
 type Alert = {
@@ -25,8 +29,21 @@ type Alert = {
   email: string | null;
   telegram_chat_id: string | null;
   confirmed: boolean;
+  confirmation_status?: string | null;
   created_at: string | null;
 };
+
+function emailLabel(alert: Alert) {
+  if (alert.confirmed) return 'Email';
+  switch (alert.confirmation_status) {
+    case 'pending': return 'Email (confirmation queued)';
+    case 'sending': return 'Email (sending confirmation)';
+    case 'retrying': return 'Email (retrying confirmation)';
+    case 'sent': return 'Email (check your inbox)';
+    case 'failed': return 'Email (confirmation failed — check the address and recreate this alert)';
+    default: return 'Email (unconfirmed)';
+  }
+}
 
 const inputCls =
   'block w-full mt-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base font-normal text-neutral-900';
@@ -71,6 +88,8 @@ function errorMessages(value: unknown): string[] {
 function describeFilters(f: Alert['filters']): string {
   if (!f) return '';
   const parts: string[] = [];
+  if (f.district) parts.push(f.district);
+  if (f.max_contribution != null) parts.push('≤ €' + f.max_contribution + ' upfront');
   if (f.min_area || f.max_area) parts.push(`${f.min_area ?? '–'}–${f.max_area ?? '–'} m²`);
   if (f.min_rooms || f.max_rooms) parts.push(`${f.min_rooms ?? '–'}–${f.max_rooms ?? '–'} rm`);
   if (f.max_price) parts.push(`≤ ${f.max_price} €`);
@@ -79,6 +98,9 @@ function describeFilters(f: Alert['filters']): string {
 
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const latestLoad = useRef(0);
   const [keyword, setKeyword] = useState('');
   // The default source is already scoped to builder-direct MyGEWO rentals. The
   // checkbox opts into the separate private-tenant handover rubric.
@@ -87,30 +109,62 @@ export default function AlertsPage() {
   const [maxArea, setMaxArea] = useState('');
   const [minRooms, setMinRooms] = useState('');
   const [maxRooms, setMaxRooms] = useState('');
+  const [district, setDistrict] = useState('');
+  const [maxContribution, setMaxContribution] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [email, setEmail] = useState('');
   const [chatId, setChatId] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [access, setAccess] = useState<'loading' | 'member' | 'locked' | 'error'>('loading');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cursor?: string) => {
+    const request = ++latestLoad.current;
+    setLoadingMore(Boolean(cursor));
     try {
-      const res = await fetch('/api/saved-searches/alert', { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        setAlerts(Array.isArray(json.items) ? json.items : []);
+      if (!cursor) {
+        const session = await fetch('/api/me', { cache: 'no-store' });
+        if (!session.ok) throw new Error();
+        const member = (await session.json()).is_pro;
+        if (request !== latestLoad.current) return;
+        if (!member) return setAccess('locked');
       }
+      const query = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+      const res = await fetch('/api/saved-searches/alert' + query, { cache: 'no-store' });
+      if (request !== latestLoad.current) return;
+      if (res.status === 402) return setAccess('locked');
+      if (!res.ok) throw new Error();
+      const json = await res.json();
+      if (request !== latestLoad.current) return;
+      if (!Array.isArray(json.items)) throw new Error();
+      setAlerts(previous => cursor ? [...previous, ...json.items] : json.items);
+      setNextCursor(json.next_cursor ?? null);
+      setAccess('member');
     } catch {
-      // A failed list must not blank the create form — the user can still add one.
+      if (request === latestLoad.current) setAccess('error');
     } finally {
-      setLoaded(true);
+      if (request === latestLoad.current) setLoadingMore(false);
     }
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    setPrivateOnly(params.get('feed') === 'private');
+    const district = params.get('district');
+    if (district && districts.some((_, i) => String(1010 + i * 10) === district)) setDistrict(district);
     void load();
   }, [load]);
+
+  async function signOut() {
+    try {
+      const res = await fetch('/api/beta/account', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'signout' }),
+      });
+      if (!res.ok) throw new Error();
+      window.location.reload();
+    } catch { setStatus('Could not sign out. Please try again.'); }
+  }
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -128,7 +182,8 @@ export default function AlertsPage() {
           filters: {
             min_area: num(minArea), max_area: num(maxArea),
             min_rooms: num(minRooms), max_rooms: num(maxRooms),
-            max_price: num(maxPrice),
+            max_price: num(maxPrice), max_contribution: num(maxContribution),
+            district: district || undefined,
           },
           email: email || undefined,
           telegram_chat_id: chatId || undefined,
@@ -136,6 +191,7 @@ export default function AlertsPage() {
         }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 402) return setAccess('locked');
       if (res.ok) {
         setStatus(json.message ?? 'Alert created.');
         setKeyword('');
@@ -144,6 +200,7 @@ export default function AlertsPage() {
         setMinRooms('');
         setMaxRooms('');
         setMaxPrice('');
+        setMaxContribution('');
         setEmail('');
         setChatId('');
         void load();
@@ -163,6 +220,7 @@ export default function AlertsPage() {
       const res = await fetch(
         `/api/saved-searches/alert?id=${encodeURIComponent(id)}`,
         { method: 'DELETE' });
+      if (res.status === 402) return setAccess('locked');
       if (res.ok) {
         void load();
       } else {
@@ -185,6 +243,7 @@ export default function AlertsPage() {
         body: JSON.stringify({ id }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 402) return setAccess('locked');
       const sentChannels = stringList(json.sentChannels);
       const channels = sentChannels.length ? sentChannels : stringList(json.channels);
       const failedChannels = stringList(json.failedChannels);
@@ -207,70 +266,69 @@ export default function AlertsPage() {
     }
   }
 
+  if (access === 'locked') return <AlertAccess onAccess={load} />;
+  if (access !== 'member') return <main id="top" className="wrap py-12" role="main">
+    {access === 'loading' ? <p role="status">Checking membership…</p> : <>
+      <p role="alert">Could not load your alerts.</p>
+      <button type="button" className="underline" onClick={() => void load()}>Try again</button>
+    </>}
+  </main>;
+
   return (
     <main id="top" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8" data-testid="alerts-page">
-      <h1 className="text-3xl font-medium tracking-tight">Alerts</h1>
-      <p className="mt-1 text-sm text-[#6B6B6B]">
-        Alerts on newly posted co-op ads. cron-job.org triggers the poll every minute;
-        expect 2–3&nbsp;min from the ad going live to a Telegram or email notification.
-      </p>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-3xl font-medium tracking-tight">Co-op alerts</h1>
+        <button type="button" className="underline" onClick={signOut}>Sign out</button>
+      </div>
+      <p className="mt-2 text-sm text-neutral-600">Pro · <a className="underline" href="/mcp/account">MCP keys &amp; billing</a></p>
 
       <form
         onSubmit={create}
         data-testid="alert-form"
         className="mt-6 space-y-4 text-sm"
       >
-        <label className="block font-medium">Keywords
-          <input
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="Ablöse, Nachmieter, 1100"
-            aria-label="Keywords"
-            data-testid="alert-keywords"
-            className={inputCls}
-          />
+        <fieldset>
+          <legend className="sr-only">Source</legend>
+          <div className="grid grid-cols-2 rounded-xl bg-neutral-100 p-1 gap-1">
+            {['Developer offers', 'Private transfers'].map((label, index) => (
+              <label key={label} className="cursor-pointer">
+                <input type="radio" name="feed" className="peer sr-only" checked={privateOnly === Boolean(index)}
+                  data-testid={index ? 'alert-private-only' : 'alert-builder'} onChange={() => setPrivateOnly(Boolean(index))} />
+                <span className="flex items-center justify-center min-h-11 rounded-lg font-medium peer-checked:bg-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-red-600">
+                  {label}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label className="block">District
+          <select value={district} onChange={event => setDistrict(event.target.value)} className={inputCls}>
+            <option value="">All Vienna</option>
+            {districts.map((name, i) => <option key={name} value={1010 + i * 10}>{i + 1}. {name}</option>)}
+          </select>
         </label>
-        <p className="text-neutral-600">
-          Separate keywords with commas. A match in the title or description is enough.
-          Leave this blank to receive every match.
-        </p>
-
-        <label className="flex items-start gap-2 text-sm text-[#2D2D2D]">
-          <input
-            type="checkbox"
-            checked={privateOnly}
-            onChange={(e) => setPrivateOnly(e.target.checked)}
-            data-testid="alert-private-only"
-            className="mt-0.5"
-          />
-          <span>
-            Private tenant handover only
-            <span className="block text-neutral-600">
-              Look for tenants passing on a co-op flat. Leave unchecked for rentals from developers on MyGEWO.
-            </span>
-          </span>
-        </label>
-
         <div className="grid grid-cols-2 gap-3">
           {[
+            { id: 'max-price', label: 'Max rent (€/month)', value: maxPrice, set: setMaxPrice },
+            { id: 'max-contribution', label: 'Max upfront (€)', value: maxContribution, set: setMaxContribution, max: MAX_CONTRIBUTION_EUR },
             { id: 'min-area', label: 'Size from (m²)', value: minArea, set: setMinArea },
             { id: 'max-area', label: 'Size to (m²)', value: maxArea, set: setMaxArea },
             { id: 'min-rooms', label: 'Rooms from', value: minRooms, set: setMinRooms, step: 0.5 },
             { id: 'max-rooms', label: 'Rooms to', value: maxRooms, set: setMaxRooms, step: 0.5 },
-            { id: 'max-price', label: 'Max price (€)', value: maxPrice, set: setMaxPrice },
-          ].map(({ id, label, value, set, step }) => (
-            <label key={id} className={id === 'max-price' ? 'col-span-2' : undefined}>
+          ].map(({ id, label, value, set, step, max }) => (
+            <label key={id}>
               {label}
-              <input type="number" min="0" step={step} value={value}
+              <input type="number" min="0" max={max} step={step} placeholder="Any" value={value}
                 onChange={(e) => set(e.target.value)}
                 data-testid={`alert-${id}`} className={inputCls} />
             </label>
           ))}
         </div>
-        <p className="text-neutral-600">
-          All filters are optional. If a listing leaves out a detail, you’ll still get the alert with that detail marked as unverified.
-        </p>
+        <label className="block">Keywords
+          <input type="text" value={keyword} onChange={e => setKeyword(e.target.value)}
+            placeholder="Balkon, Terrasse" data-testid="alert-keywords" className={inputCls} />
+        </label>
+        <p className="text-neutral-600">Any comma-separated keyword can match. Missing listing details are flagged as unverified.</p>
         <fieldset className="border-t border-neutral-300 pt-5">
           <legend className="pr-3 text-lg font-medium">Where to send alerts</legend>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -284,8 +342,7 @@ export default function AlertsPage() {
             </label>
           </div>
           <p className="mt-3 text-neutral-600">
-            Choose at least one channel. Confirm your email to receive alerts by email.
-            For Telegram, get your numeric chat ID from @userinfobot. Keep your bot token private.
+            Confirm your email or <a className="underline" href="/api/saved-searches/alert/telegram" target="_blank" rel="noopener noreferrer">start the Telegram bot</a> and enter your numeric chat ID from @userinfobot.
           </p>
         </fieldset>
         <button
@@ -303,10 +360,8 @@ export default function AlertsPage() {
         )}
       </form>
 
-      <h2 className="mt-8 text-lg font-semibold text-[#171716]">Active alerts</h2>
-      {!loaded ? (
-        <p className="mt-2 text-sm text-[#6B6B6B]">Loading…</p>
-      ) : alerts.length === 0 ? (
+      <h2 className="mt-8 text-lg font-semibold text-[#171716]">Your alerts</h2>
+      {alerts.length === 0 ? (
         <p data-testid="alerts-empty" className="mt-2 text-sm text-[#6B6B6B]">
           No alerts created yet.
         </p>
@@ -319,7 +374,8 @@ export default function AlertsPage() {
               className="rounded-lg border border-[#E8E4E0] bg-white px-4 py-3 text-sm"
             >
               <span className="font-medium text-[#171716]">
-                {keysOf(a).join(', ') || '(all hits)'}
+                {a.kind === 'coop_private' ? 'Private transfers' : a.kind === 'mygewo' ? 'Developer offers' : 'Listings'}
+                {keysOf(a).length > 0 && ' · ' + keysOf(a).join(', ')}
               </span>
               {describeFilters(a.filters) && (
                 <span className="text-[#6B6B6B]">
@@ -330,7 +386,7 @@ export default function AlertsPage() {
                 {' · '}
                 {a.telegram_chat_id ? 'Telegram' : null}
                 {a.telegram_chat_id && a.email ? ' + ' : null}
-                {a.email ? `Email${a.confirmed ? '' : ' (unconfirmed)'}` : null}
+                {a.email ? emailLabel(a) : null}
               </span>
               <span className="ml-2 inline-flex gap-2">
                 <button
@@ -353,6 +409,12 @@ export default function AlertsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {nextCursor && (
+        <button type="button" className="mt-3 py-2 text-sm underline" disabled={loadingMore}
+          onClick={() => void load(nextCursor)}>
+          {loadingMore ? 'Loading…' : 'Load more alerts'}
+        </button>
       )}
     </main>
   );

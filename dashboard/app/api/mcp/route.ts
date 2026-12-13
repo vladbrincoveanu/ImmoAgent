@@ -3,7 +3,7 @@ import type { Db } from 'mongodb';
 import { feedbackInput, sendFeedback } from '@/lib/mcp/feedback';
 import { getDb } from '@/lib/mongodb';
 import { authorize, bearer, error, sameOrigin } from '@/lib/mcp/access';
-import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, rentFilters, saleFilters, searchFilters, searchListings } from '@/lib/mcp/market';
+import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, coopSearchFilters, searchCoops, rentFilters, saleFilters, searchFilters, searchListings } from '@/lib/mcp/market';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,6 +38,10 @@ function createServer(db: Db, keyHash: string) {
     description: 'Find the largest reductions from the previous recorded asking price among active Vienna apartments for sale.',
     inputSchema: saleFilters, annotations,
   }, input => report(reductions(db, input)));
+  server.registerTool('search_coops', {
+    description: 'Find individual Vienna co-op flats with links, lowest rent first. Set source to builder for developer offers or private_transfer for tenant transfers. Filter by district, rent, upfront contribution, rooms and size.',
+    inputSchema: coopSearchFilters, annotations,
+  }, input => report(searchCoops(db, input)));
   server.registerTool('compare_coops', {
     description: 'Compare monthly rents and upfront contributions for Vienna co-op flats. Choose builder listings or private transfers.',
     inputSchema: rentFilters, annotations,

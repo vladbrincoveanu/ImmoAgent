@@ -1,8 +1,6 @@
 import { purchaseStages } from '@/lib/purchase-quality';
-import { Suspense } from 'react';
-import { MarketExample } from '@/components/MarketExample';
+import { ProPreview } from '@/components/ProPreview';
 import { capacity, contact, monthlyEuro, pageInfo, site } from '@/lib/site';
-import './mcp/mcp.css';
 import { getDb } from '@/lib/mongodb';
 import { COLLECTIONS, ACTIVE_LISTING_QUERY } from '@/lib/listing-queries';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
@@ -10,7 +8,7 @@ import { ApartmentSearch } from '@/components/ApartmentSearch';
 import './home.css';
 
 export const metadata = pageInfo('/', 'Apartments for sale and co-op flats in Vienna',
-  'Search Vienna apartments across all 23 districts for free. Compare asking prices and co-op rents, save searches, and explore property data with MCP.');
+  'Browse Vienna apartments for free. Get email or Telegram alerts for new co-op rentals and private transfers, and search with your AI assistant via MCP on Pro.');
 
 async function activeListingCount() {
   try {
@@ -44,42 +42,56 @@ export default async function LandingPage({
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
         '@context': 'https://schema.org', '@type': 'WebApplication', name: 'ImmoScouter',
         url: site, applicationCategory: 'LifestyleApplication', operatingSystem: 'Any',
-        description: metadata.description, offers: { '@type': 'Offer', price: 0, priceCurrency: 'EUR' },
+        description: metadata.description, offers: [
+          { '@type': 'Offer', name: 'Search', price: 0, priceCurrency: 'EUR' },
+          { '@type': 'Offer', name: 'ImmoScouter Pro monthly subscription', price: monthlyEuro, priceCurrency: 'EUR', url: site + '/mcp' },
+        ],
       }) }} />
       <ConfirmBanner status={confirmed} />
       <main id="top" tabIndex={-1} className="home">
-        <section className="hero hero--product" data-enter="">
+        <section className="hero" data-enter="">
           <div className="wrap">
-            <div className="hero-text">
-              <h1>Apartments in Vienna<span>.</span></h1>
-              <p className="hero__lead">
-                {total !== null && total > 0 ? (
-                  <><span data-testid="active-count">{total.toLocaleString('en-GB')}</span> active {total === 1 ? 'listing' : 'listings'} · </>
-                ) : null}
-                Search all 23 districts for apartments to buy and co-op flats to rent.
-              </p>
+            <div className="pro-hero">
+              <div className="hero-text">
+                <p className="pro-label">ImmoScouter Pro</p>
+                <h1>Find your next<br />Vienna co-op<span>.</span></h1>
+                <p className="hero__lead">
+                  Get new rentals and private transfers by email or Telegram.
+                  Connect your AI assistant via MCP to compare rent and upfront costs.
+                </p>
+                <div className="hero-price"><strong>€{monthlyEuro}</strong> / month <span>{capacity} beta spots</span></div>
+                <div className="hero-links">
+                  <a className="pro-cta" href={mcpLink}>Explore Pro
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M3 12h17m-7-7 7 7-7 7"/>
+                    </svg>
+                  </a>
+                  <a href="/coop">Browse co-ops free</a>
+                </div>
+              </div>
+              <div className="hero-photo">
+                <picture className="street">
+                  <source media="(max-width: 820px)" srcSet="/vienna-small.webp" />
+                  <source type="image/avif" srcSet="/vienna.avif" />
+                  <img src="/vienna.webp" width="1680" height="817" fetchPriority="high"
+                    alt="A row of red, ochre and white apartment buildings in Vienna" />
+                </picture>
+                <ProPreview />
+              </div>
             </div>
-            <ApartmentSearch />
+            <div className="free-search" id="search">
+              <div>
+                <h2>Search Vienna for free</h2>
+                <p>{total !== null && total > 0 && <>
+                  <span data-testid="active-count">{total.toLocaleString('en-GB')}</span> active {total === 1 ? 'listing' : 'listings'} · </>
+                }23 districts</p>
+              </div>
+              <ApartmentSearch />
+            </div>
           </div>
-          <picture className="street">
-            <source media="(max-width: 820px)" srcSet="/vienna-small.webp" />
-            <source type="image/avif" srcSet="/vienna.avif" />
-            <img src="/vienna.webp" width="1680" height="817" fetchPriority="high"
-              alt="A row of red, ochre and white apartment buildings in Vienna"
-              data-source="stand-in" data-subject="Vienna apartment buildings" />
-          </picture>
-        </section>
-        <section className="wrap beta beta-pitch" id="mcp">
-          <div>
-            <h2>Ask your AI about Vienna property<span>.</span></h2>
-            <p className="beta-copy">Compare districts, check asking prices against similar homes and find price cuts in your own AI assistant. The web app stays free.</p>
-            <p className="beta-rate"><strong>€{monthlyEuro}</strong> / month <span>·</span> {capacity} paid beta spots</p>
-            <a className="beta-button" href={mcpLink}>Explore the MCP beta</a>
-          </div>
-          <Suspense fallback={<div className="market-sample">Comparing districts…</div>}><MarketExample /></Suspense>
         </section>
       </main>
-      <footer className="home-footer">
+      <footer className="closing home-footer">
         <div className="wrap">
           <details>
             <summary>How search works</summary>
@@ -87,7 +99,7 @@ export default async function LandingPage({
           </details>
           <details>
             <summary>Plans and pricing</summary>
-            <p>All web features, alerts and unlimited saved searches are free. Only the optional MCP connection costs €{monthlyEuro} per month.</p>
+            <p>Browse the map, compare listings and save searches for free. Pro includes co-op alerts and MCP access for €{monthlyEuro} per month.</p>
           </details>
           <a href={`mailto:${contact}?subject=ImmoScouter`}>{contact}</a>
           <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">Photo by Hervé Papaux on Unsplash</a>

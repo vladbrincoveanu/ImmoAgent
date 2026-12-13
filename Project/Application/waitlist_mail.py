@@ -1,4 +1,4 @@
-"""Deliver the two transactional messages queued by the MCP waitlist."""
+"""Deliver waitlist mail and paid alert confirmations and tests."""
 import logging
 import os
 import smtplib
@@ -23,13 +23,25 @@ def build_message(signup, channel, sender):
     message["From"] = Address(display_name="ImmoScouter", addr_spec=sender)
     message["Reply-To"] = CONTACT
     message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-agent-vienna.vercel.app>"
-    if channel == "receipt":
+    if channel in ("confirmation", "probe"):
         message["To"] = Address(addr_spec=signup["email"])
-        message["Subject"] = "You're on the ImmoScouter MCP waitlist"
+        if channel == "confirmation":
+            message["Subject"] = "Confirm your ImmoScouter co-op alert"
+            message.set_content(
+                "Follow this link to activate your Vienna co-op email alert.\n\n"
+                f"{SITE}/api/saved-searches/confirm?token={signup['confirm_token']}\n\n"
+                "If you did not request this, ignore this email."
+            )
+        else:
+            message["Subject"] = "Your ImmoScouter alert test"
+            message.set_content(f"Your email alert is set up. Manage it at {SITE}/alerts")
+    elif channel == "receipt":
+        message["To"] = Address(addr_spec=signup["email"])
+        message["Subject"] = "You're on the ImmoScouter Pro waitlist"
         message.set_content(
-            "Thanks for joining the ImmoScouter MCP beta waitlist.\n\n"
+            "Thanks for joining the ImmoScouter Pro beta waitlist.\n\n"
             "We'll let you know when a paid spot opens. You haven't been charged "
-            "or subscribed to a paid plan. The web app is free.\n\n"
+            "or subscribed to a paid plan. Pro includes co-op alerts and MCP access. Browsing stays free.\n\n"
             f"Explore the beta at {SITE}/mcp\n\n"
             "If you didn't sign up or want to leave the waitlist, reply to this email.\n"
         )
@@ -39,9 +51,9 @@ def build_message(signup, channel, sender):
         # the Sent copy. Allow direct delivery to the owner's inbox.
         owner = os.getenv("WAITLIST_OWNER_EMAIL", "").strip() or CONTACT
         message["To"] = Address(addr_spec=owner)
-        message["Subject"] = "New ImmoScouter MCP waitlist signup"
+        message["Subject"] = "New ImmoScouter Pro waitlist signup"
         message.set_content(
-            "Someone joined the ImmoScouter MCP beta waitlist.\n\n"
+            "Someone joined the ImmoScouter Pro beta waitlist.\n\n"
             f"View their request in the private demand report.\n{SITE}/admin/demand\n"
         )
     return message
@@ -89,21 +101,45 @@ def send(signup, channel):
             raise
 
 
-def deliver_one(requests, channel, now):
+def deliver_one(requests, channel, now, reservations=None):
     """Claim atomically. Expired claims recover if a scheduled job is interrupted."""
     field = f"mail.{channel}"
     lease = uuid4().hex
+    match = {"reason": "mcp_beta"}
+    projection = {"email": 1, field: 1}
+    if channel in ("confirmation", "probe"):
+        match = {"pro_reservation": {"$in": reservations or []}, "confirmed": channel == "probe"}
+        projection["pro_reservation"] = 1
+        if channel == "confirmation":
+            match["confirm_token"] = {"$regex": "^[a-f0-9]{48}$"}
+            projection["confirm_token"] = 1
     signup = requests.find_one_and_update(
-        {"reason": "mcp_beta", f"{field}.status": {"$in": ["pending", "retrying", "sending"]},
+        {**match, f"{field}.status": {"$in": ["pending", "retrying", "sending"]},
          f"{field}.due": {"$lte": now}},
         {"$set": {f"{field}.lease": lease, f"{field}.status": "sending",
                   f"{field}.due": now + timedelta(minutes=5)},
          "$inc": {f"{field}.attempts": 1}},
-        projection={"email": 1, field: 1}, sort=[("created_at", 1)],
+        projection=projection, sort=[("created_at", 1)],
         return_document=ReturnDocument.AFTER,
     )
     if signup is None:
         return False
+
+    claim = {"_id": signup["_id"], f"{field}.lease": lease}
+    if channel in ("confirmation", "probe"):
+        # A seat can expire or be reassigned while earlier messages are sent.
+        # Verify only the claimed recipient and release without spending a retry.
+        active = requests.database["mcp_seats"].find_one({
+            "reservation": signup["pro_reservation"], "state": "active",
+            "paid_until": {"$gt": datetime.now(timezone.utc)},
+        }, {"_id": 1})
+        if not active:
+            requests.update_one(claim, {
+                "$set": {f"{field}.status": "pending"},
+                "$inc": {f"{field}.attempts": -1},
+                "$unset": {f"{field}.lease": ""},
+            })
+            return True
 
     attempt = signup["mail"][channel]["attempts"]
     try:
@@ -112,21 +148,26 @@ def deliver_one(requests, channel, now):
         # SMTP errors can contain recipient addresses and server responses.
         # Record the category only, including in the public Actions logs.
         category = type(exc).__name__
-        logger.warning("Waitlist %s failed (%s), attempt %d", channel, category, attempt)
+        logger.warning("Mail %s failed (%s), attempt %d", channel, category, attempt)
         result = {"status": "failed", "error": category}
         if attempt <= len(RETRY_MINUTES):
             result.update(status="retrying", due=now + timedelta(minutes=RETRY_MINUTES[attempt-1]))
     else:
         result = {"status": "sent", "sent_at": now}
-        logger.info("Waitlist %s accepted by mail server", channel)
+        logger.info("Mail %s accepted by mail server", channel)
     result["attempts"] = attempt
-    requests.update_one({"_id": signup["_id"], f"{field}.lease": lease}, {"$set": {field: result}})
+    requests.update_one(claim, {"$set": {field: result}})
     return True
 
 
-def drain(requests):
+def drain(requests, alerts=None):
     # Bound the runtime so a mail backlog cannot stall the property poll.
     end = time.monotonic() + 35
+    # Candidate list for this run only. A claim still needs a live membership.
+    reservations = [] if alerts is None else alerts.database["mcp_seats"].distinct("reservation", {
+        "state": "active", "paid_until": {"$gt": datetime.now(timezone.utc)},
+        "reservation": {"$type": "string", "$ne": ""},
+    })
     for _ in range(10):
         worked = False
         for channel in ("receipt", "owner"):
@@ -134,6 +175,16 @@ def drain(requests):
                 return
             if deliver_one(requests, channel, datetime.now(timezone.utc)):
                 worked = True
+        if reservations:
+            alert_work = False
+            for channel in ("confirmation", "probe"):
+                if time.monotonic() >= end:
+                    return
+                if deliver_one(alerts, channel, datetime.now(timezone.utc), reservations):
+                    alert_work = True
+            if not alert_work:
+                reservations = []
+            worked = worked or alert_work
         if not worked:
             return
 
@@ -142,4 +193,4 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=8000,
                      tlsCAFile=certifi.where()) as client:
-        drain(client["immo"]["upgrade_requests"])
+        drain(client["immo"]["upgrade_requests"], client["immo"]["alert_subscriptions"])

@@ -87,17 +87,17 @@ test.describe('Filter system — live UI verification', () => {
 
   test('selecting district 02 narrows the visible listings to Leopoldstadt only', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Top Property Picks/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible({ timeout: 15000 });
 
     // Wait for first render: 4 mock listings
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Margareten flat B')).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Leopoldstadt big C')).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Neubau flat D')).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText(/4 listings matching your filters/)).toBeVisible();
+    await expect(page.getByText(/4 listings/)).toBeVisible();
 
     // Now select district 02 (Leopoldstadt)
-    await page.locator('input[placeholder="e.g. 02"]').fill('02');
+    await page.locator('input[placeholder="All districts"]').fill('02');
     await expect(page).toHaveURL(/district=02/);
 
     // Leopoldstadt cards still visible, other two gone
@@ -105,12 +105,12 @@ test.describe('Filter system — live UI verification', () => {
     await expect(page.getByText('Leopoldstadt big C')).toBeVisible();
     await expect(page.getByText('Margareten flat B')).toHaveCount(0);
     await expect(page.getByText('Neubau flat D')).toHaveCount(0);
-    await expect(page.getByText(/2 listings matching your filters/)).toBeVisible();
+    await expect(page.getByText(/2 listings/)).toBeVisible();
   });
 
   test('selecting profile=owner_occupier re-ranks by owner_occupier score, not default', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Top Property Picks/i })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
 
     // Default sort by score_desc: a3 (80) > a1 (70) > a4 (65) > a2 (60)
@@ -118,7 +118,9 @@ test.describe('Filter system — live UI verification', () => {
     const firstCard = page.locator('article, [data-listing], .listing-card, [class*="card"]').first();
 
     // Switch to owner_occupier profile
+    await page.getByRole('button', { name: 'Open filters' }).click();
     await page.locator('[data-testid="profile-selector"]').first().selectOption('owner_occupier');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/profile=owner_occupier/);
 
     // Re-fetch happens; wait for re-render. owner_occupier scores: a1=85, a3=75, a4=60, a2=55
@@ -134,15 +136,17 @@ test.describe('Filter system — live UI verification', () => {
   test('compound: district=02 + profile=owner_occupier → 2 listings with owner_occupier scores', async ({ page }) => {
     const initialResponse = page.waitForResponse(r => r.url().includes('/api/listings/top?district=02'));
     await page.goto('/dashboard?district=02', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Top Property Picks/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible();
     expect((await initialResponse).ok()).toBe(true);
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Leopoldstadt big C')).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Margareten flat B')).toHaveCount(0);
-    await expect(page.getByText(/2 listings matching your filters/)).toBeVisible();
+    await expect(page.getByText(/2 listings/)).toBeVisible();
 
     // Switch profile
+    await page.getByRole('button', { name: 'Open filters' }).click();
     await page.locator('[data-testid="profile-selector"]').first().selectOption('owner_occupier');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
 
     // Both URL params present (compound)
     await expect(page).toHaveURL(/district=02/);

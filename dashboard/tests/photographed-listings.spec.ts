@@ -23,7 +23,8 @@ test('missing and failed photos leave no card or gap in purchase counts and aver
   await page.goto('/dashboard');
   await expect(page.locator('.listing-card')).toHaveCount(1);
   await expect(page.locator('.listing-card')).toContainText('Flat 3');
-  await expect(page.getByRole('status')).toContainText('1 listing matching your filters');
+  await expect(page.getByRole('status')).toContainText('1 listing');
+  await page.getByRole('button', { name: 'Market overview' }).click();
   const metrics = page.getByTestId('smart-insights').locator('strong');
   await expect(metrics.nth(0)).toHaveText('1');
   await expect(metrics.nth(1)).toHaveText('€280k');

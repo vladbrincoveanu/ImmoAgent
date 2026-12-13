@@ -1,16 +1,74 @@
 import { test, expect } from '@playwright/test';
 
-/** The /alerts dashboard: create a keyword watch on the fast-poll feed.
- *
- * This form is the only way the owner configures the poller, so the whole cycle
- * is asserted on real rendered DOM, not screenshots: create with several keys
- * and numeric gates, see it listed, test it, delete it, get the empty state.
- *
- * Creating one needs no entitlement: the password gate was removed, so an
- * anonymous visitor must be able to go straight from the form to a stored
- * alert. */
+import { MongoClient } from 'mongodb';
+import { createHash, randomBytes } from 'node:crypto';
+
+test.beforeEach(async ({ context, baseURL }, info) => {
+  test.skip(!baseURL?.includes('localhost'), 'local subscriptions only');
+  const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const token = randomBytes(32).toString('hex');
+  const expires = new Date(Date.now() + 120000);
+  await db.db().collection('mcp_seats').insertOne({
+    reservation: info.testId, state: 'active', paid_until: expires,
+    alert_sessions: [{ digest: createHash('sha256').update(token).digest('hex'), expires }],
+  });
+  await db.close();
+  await context.addCookies([{ name: 'immo_alerts', value: token, url: baseURL! }]);
+});
+
+test.afterEach(async ({ baseURL }, info) => {
+  if (!baseURL?.includes('localhost')) return;
+  const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  await db.db().collection('mcp_seats').deleteMany({ reservation: info.testId });
+  await db.db().collection('alert_subscriptions').deleteMany({ pro_reservation: info.testId });
+  await db.close();
+});
 
 const ALERT_API = '**/api/saved-searches/alert';
+
+test('only one concurrent create can take the last slot and deleting a rule frees it', async ({ page }, info) => {
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const alerts = client.db().collection('alert_subscriptions');
+  const scope = { pro_reservation: info.testId };
+  const url = '/api/saved-searches/alert';
+  const create = () => page.request.post(url, { data: { telegram_chat_id: '-100123456' } });
+  try {
+    const seed = await alerts.insertMany(Array.from({ length: 49 }, () => ({ ...scope, kind: 'mygewo' })));
+    const responses = await Promise.all([create(), create()]);
+    expect(responses.map(r => r.status()).sort()).toEqual([201, 409]);
+    expect(await alerts.countDocuments(scope)).toBe(50);
+    expect((await page.request.delete(url + '?id=' + seed.insertedIds[0])).status()).toBe(200);
+    expect((await create()).status()).toBe(201);
+    expect(await alerts.countDocuments(scope)).toBe(50);
+  } finally { await client.close(); }
+});
+
+test('pages only this member’s alerts and reports confirmation progress without exposing mail secrets', async ({ page }, info) => {
+  const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  try {
+    await db.db().collection('alert_subscriptions').insertMany(Array.from({ length: 21 }, (_, i) => ({
+      pro_reservation: info.testId, kind: 'mygewo', email: 'tenant@example.org', confirmed: false,
+      keywords: ['Unit ' + i], confirm_token: 'hidden-token', created_at: new Date(1700000000000 + i),
+      mail: { confirmation: { status: i === 0 ? 'failed' : 'retrying', lease: 'hidden-lease' } },
+    })));
+  } finally { await db.close(); }
+  const url = '/api/saved-searches/alert';
+  const first = await (await page.request.get(url)).json();
+  expect(first.items).toHaveLength(20);
+  expect(JSON.stringify(first)).not.toMatch(/hidden-token|hidden-lease|pro_reservation/);
+  expect((await page.request.get(url + '?cursor=bad')).status()).toBe(400);
+  await page.goto('/alerts');
+  const items = page.getByTestId('alert-item');
+  await expect(items).toHaveCount(20);
+  await expect(items.first()).toContainText('Unit 20');
+  await expect(items.first()).toContainText('retrying');
+  const more = page.getByRole('button', { name: 'Load more alerts' });
+  await more.click();
+  await expect(items).toHaveCount(21);
+  await expect(items.last()).toContainText('Unit 0');
+  await expect(items.last()).toContainText('confirmation failed');
+  await expect(more).toHaveCount(0);
+});
 
 /** One stored alert, in the shape GET returns. */
 const STORED = {
@@ -81,13 +139,12 @@ test('defaults to all builder-direct MyGEWO rentals', async ({ page }) => {
   }));
 });
 
-test('the page states the real end-to-end latency, not an unverified number',
-  async ({ page }) => {
-    await page.goto('/alerts');
-    await expect(page.getByTestId('alerts-page')).toContainText(
-      'cron-job.org triggers the poll every minute; expect 2–3 min from the ad going live to a Telegram or email notification.',
-    );
-  });
+test('co-op feed links preserve the chosen district and source', async ({ page }) => {
+  await page.goto('/alerts?feed=private&district=1020');
+  await expect(page.getByLabel('District')).toHaveValue('1020');
+  await expect(page.getByTestId('alert-keywords')).toHaveValue('');
+  await expect(page.getByTestId('alert-private-only')).toBeChecked();
+});
 
 test('submitting with no channel surfaces an error instead of failing silently',
   async ({ page }) => {
@@ -128,8 +185,9 @@ test('keywords are sent as an array and blank filters stay undefined',
     await page.getByTestId('alert-keywords').fill('Ablöse, Nachmieter , ');
     await page.getByTestId('alert-min-area').fill('60');
     await page.getByTestId('alert-max-price').fill('900');
+    await page.getByTestId('alert-max-contribution').fill('0');
     await page.getByTestId('alert-chatid').fill('-100123456');
-    await page.getByTestId('alert-private-only').check();
+    await page.getByText('Private transfers', { exact: true }).click();
     await page.getByTestId('alert-submit').click();
 
     await expect(page.getByTestId('alert-status')).toBeVisible();
@@ -146,6 +204,7 @@ test('keywords are sent as an array and blank filters stay undefined',
     expect(body.kind).toBe('coop_private');
     expect(body.filters.min_area).toBe(60);
     expect(body.filters.max_price).toBe(900);
+    expect(body.filters.max_contribution).toBe(0);
     // An untouched field must stay undefined — 0 would match nothing.
     expect(body.filters.max_area).toBeUndefined();
   });
@@ -302,12 +361,13 @@ test('global nav reaches the alerts page and the private rubric', async ({ page 
   await page.goto('/dashboard');
   const nav = page.locator('body > header');
 
-  await expect(nav.getByRole('link', { name: 'Alerts' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Pro alerts and MCP' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Co-op' })).toBeVisible();
   // The old second co-op entry must be gone, or the tabs were not consolidated.
   await expect(nav.getByRole('link', { name: 'Ablöse' })).toHaveCount(0);
 
-  await nav.getByRole('link', { name: 'Alerts' }).click();
+  await nav.getByRole('link', { name: 'Pro alerts and MCP' }).click();
+  await page.getByRole('link', { name: 'My alerts' }).click();
   await expect(page).toHaveURL(/\/alerts$/);
   await expect(page.getByTestId('alerts-page')).toBeVisible();
 

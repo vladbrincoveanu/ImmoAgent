@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 # message is truncated defensively rather than rejected by the API at 2am.
 TELEGRAM_MAX_CHARS = 4096
 
-UNVERIFIED_PREFIX = "⚠️ Größe/Zimmer/Preis unbekannt — vor Ort prüfen\n"
+UNVERIFIED_PREFIX = "⚠️ Nicht alle Suchkriterien sind bestätigt. Bitte prüfen.\n"
 COOP_ALERT_KINDS = frozenset(("coop_private", "mygewo"))
 
 
@@ -115,6 +115,9 @@ def build_message(listing, unverified: bool) -> str:
     if bezirk:
         lines.append(f"📍 {bezirk}")
     lines.append(facts)
+    contribution = getattr(listing, "own_funds", None)
+    if isinstance(contribution, (int, float)):
+        lines.append(f"Finanzierungsbeitrag: {_num(contribution, ' €')}")
     if getattr(listing, "coop_kind", None) == "private_transfer":
         lines.append("🤝 Private Weitergabe / Ablöse")
     lines.append(url)
@@ -314,7 +317,7 @@ def retry_pending(
     more by the time this runs.
 
     Both channels are retried from their stored destination and rendered content;
-    no current alert or listing lookup is needed."""
+    the ledger query rechecks membership and alert existence before retrying."""
     try:
         # Materialised inside the try: a handler that returns a cursor can fail
         # on iteration rather than on the call, and that must not abort the poll.

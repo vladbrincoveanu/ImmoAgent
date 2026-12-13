@@ -68,7 +68,7 @@ export function SaveSearchButton() {
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
         </svg>
-        {saved ? 'Saved!' : 'Save search'}
+        <span className="save-label">{saved ? 'Saved!' : 'Save search'}</span>
       </button>
       {list.length > 0 && (
         <button
@@ -85,7 +85,7 @@ export function SaveSearchButton() {
         </button>
       )}
       {open && list.length > 0 && (
-        <div className="absolute right-0 top-full mt-1 w-80 bg-white border border-border rounded-md shadow-lg z-50 max-h-96 overflow-y-auto">
+        <div className="absolute right-0 top-full mt-1 w-80 max-w-[85vw] bg-white border border-border rounded-md shadow-lg z-50 max-h-96 overflow-y-auto">
           <div className="p-2 border-b border-border text-xs font-semibold text-muted uppercase tracking-wide">Saved searches</div>
           {list.map((s) => (
             <div key={s._id} className="flex items-center justify-between p-2 hover:bg-gray-50 border-b border-gray-100">

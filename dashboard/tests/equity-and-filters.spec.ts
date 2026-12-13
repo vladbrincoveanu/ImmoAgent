@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test.describe('Equity fix + max equity filter + coord precision badge', () => {
   test('equity badge no longer shows ? equity placeholder on listings with computed values', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
 
     const placeholders = page.getByText('? equity', { exact: true });
@@ -16,16 +16,17 @@ test.describe('Equity fix + max equity filter + coord precision badge', () => {
 
   test('max equity filter input is present and accepts input', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
-    // FilterBar hydrates after Suspense; wait for it.
-    await expect(page.locator('input[placeholder="e.g. 200000"]')).toBeVisible({ timeout: 15000 });
-    await page.locator('input[placeholder="e.g. 200000"]').fill('200000');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    await expect(page.getByLabel('Max equity (€)')).toBeVisible({ timeout: 15000 });
+    await page.getByLabel('Max equity (€)').fill('200000');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/max_equity=200000/);
   });
 
   test('coordinate precision badge visible on listings with exact coordinates', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
 
     const exactBadge = page.locator('text=/^Exact$/').first();

@@ -455,19 +455,22 @@ class TestLedgerHandler(unittest.TestCase):
         collection = MagicMock()
         collection.find.return_value = [OPEN_ALERT]
         handler.db = {"alert_subscriptions": collection}
+        handler._paid_alert_scope = lambda: {"pro_reservation": {"$in": ["member"]}}
 
         self.assertEqual(
             handler.get_alert_subscriptions(["coop_private", "keyword"]),
             [OPEN_ALERT])
 
         query = collection.find.call_args[0][0]
-        self.assertEqual(query, {"kind": {"$in": ["coop_private", "keyword"]}})
+        self.assertEqual(query, {"kind": {"$in": ["coop_private", "keyword"]},
+                                 "pro_reservation": {"$in": ["member"]}})
 
     def test_subscription_query_failure_is_not_fatal(self):
         handler = MongoDBHandler.__new__(MongoDBHandler)
         collection = MagicMock()
         collection.find.side_effect = RuntimeError("mongo down")
         handler.db = {"alert_subscriptions": collection}
+        handler._paid_alert_scope = lambda: {"pro_reservation": {"$in": ["member"]}}
 
         self.assertEqual(handler.get_alert_subscriptions("keyword"), [])
 

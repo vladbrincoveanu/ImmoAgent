@@ -1,14 +1,14 @@
-# ImmoScouter MCP beta
+# ImmoScouter Pro beta
 
-The web app is free, including saved searches, maps and alerts. The €19 monthly subscription covers six read-only analysis tools and a private feedback inbox. At most 50 members can hold spots at once. The limit includes pending checkouts.
+Browsing, maps and saved searches stay free. A €19 monthly subscription covers email and Telegram co-op alerts, seven read-only MCP tools and a private feedback inbox. At most 50 members can hold spots at once. The limit includes pending checkouts.
 
 ## Start with the waitlist
 
-Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [MCP and pricing](https://immo-agent-vienna.vercel.app/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
+Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [Pro alerts and MCP](https://immo-agent-vienna.vercel.app/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
 
 Suggested launch post
 
-> What can €400,000 buy in Vienna? Try the district comparison on ImmoScouter to see the median floor area of homes within budget. The website is free. We’re opening 50 spots for a €19/month beta that brings district comparisons, asking-price history and co-op costs into your AI assistant through MCP. [Join the waitlist](https://immo-agent-vienna.vercel.app/mcp?utm_source=launch). No payment today.
+> Looking for a Vienna co-op? Get new developer offers and private transfers by email or Telegram. Connect your AI assistant through MCP to compare rent and upfront costs. The €19/month Pro beta has 50 spots. [Join the waitlist](https://immo-agent-vienna.vercel.app/mcp?utm_source=launch). No payment today.
 
 Use distinct links for each audience. For instance, share `/mcp?utm_source=buyers` with buyers and `/mcp?utm_source=developers` with developers. Use letters, digits, underscores or hyphens. Keep names and emails out of campaign URLs.
 
@@ -36,11 +36,11 @@ Repeated signups leave both deliveries untouched. If a provider rejects a send, 
 4. Test payment, cancellation, a failed renewal, and key replacement in a Stripe sandbox. Verify the dashboard shows a paid member only after Stripe confirms payment. Repeat the product, portal and webhook setup in live mode when ready. Set the production values and redeploy. The live webhook path is `https://immo-agent-vienna.vercel.app/api/beta/webhook`.
 5. Check failed webhook deliveries in Stripe and resend after resolving errors. An expired session releases its pending spot through the webhook. A canceled subscription releases its spot. Past-due access is suspended. If issuing a refund that should end access, also cancel the subscription in Stripe.
 
-The 35-minute checkout hold is tied to a random reservation and a browser-only cookie. After payment, visit `/mcp/account` in the checkout browser within 24 hours. Claim both keys once. Only hashes are stored. The management key opens the Stripe portal and replaces the MCP key. Never give the management key to an AI client. Lost credentials require manual support and billing ownership verification.
+The 35-minute checkout hold is tied to a random reservation and a browser-only cookie. After payment, visit `/mcp/account` in the checkout browser within 24 hours. Claim both keys once. Only hashes are stored. Claiming the keys activates alerts on this device. The management key opens the Stripe portal, restores access at `/alerts` and replaces the MCP key. Never give the management key to an AI client. Lost credentials require manual support and billing ownership verification.
 
 ## Private operator access
 
-The site operator can provision one MCP key without a Stripe subscription. It has the same seven tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot manage a subscription or open the private demand report.
+The site operator can provision one MCP key without a Stripe subscription. It has the same eight tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.
 
 Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.
 
@@ -60,6 +60,7 @@ Add a remote Streamable HTTP server pointing to `https://immo-agent-vienna.verce
 | `compare_districts` | Contrast the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. |
 | `benchmark_apartment` | Compare €390,000 for 65 m² in 1020 with similarly sized homes. |
 | `price_cuts` | Find the largest asking-price reductions within a ten-minute walk of the U-Bahn. |
+| `search_coops` | Find matching co-op listings with links. Choose `builder` or `private_transfer` and set `max_monthly_rent_eur` or `max_contribution_eur`. A contribution limit requires a disclosed amount. |
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
 | `send_feedback` | Send ImmoScouter a correction about a listing, report a bug or suggest a feature. |

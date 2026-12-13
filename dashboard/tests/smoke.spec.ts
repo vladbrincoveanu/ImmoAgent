@@ -27,7 +27,7 @@ test.describe('Dashboard Smoke Tests', () => {
     await page.goto('/dashboard');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
     await expect(page.locator('input[type="number"]').first()).toBeVisible();
 
     expect(serverErrors.length).toBe(0);
@@ -42,7 +42,6 @@ test.describe('Dashboard Smoke Tests', () => {
     });
 
     await page.goto('/dashboard/map');
-    await page.waitForLoadState('networkidle');
     await expect(page.locator('h1')).toContainText('Property Map');
 
     // Scope to the desktop instance — the first .leaflet-container in the DOM
@@ -61,7 +60,7 @@ test.describe('Dashboard Smoke Tests', () => {
 
   test('dashboard map page is not stuck in loading state', async ({ page }) => {
     await page.goto('/dashboard/map');
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
 
     await expect(page.locator('text=Loading...')).toHaveCount(0, { timeout: 15000 });
   });
