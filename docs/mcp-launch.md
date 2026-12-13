@@ -127,4 +127,6 @@ Willhaben publishes the monthly amount separately from furniture payments, depos
 
 The **Verify private co-op rents** workflow checks up to 250 saved transfers each morning, starting with the oldest checks. Manual runs preview the counts by default. Select **Save verified rents** to apply confirmed prices. The check never creates alerts or replaces saved listings.
 
+Confirmed changes survive individual request failures. A completed pass warns if at least one ad was confirmed and failures total at most one ad or 10% of checks, whichever is greater. Larger failures and total outages fail the job. A block or five consecutive failures stop requests immediately and fail the job. The next run revisits unconfirmed records with their previous check dates.
+
 Setting the repository variable `TRANSFER_AVAILABILITY` to `true` also archives rented ads, direct 404 or 410 responses and redirects with the matching expired ID. Reserved flats leave the active feed until a later check confirms availability. Unrecognized pages and temporary failures leave listings unchanged. The co-op poll also searches for Genossenschaftswohnung ads outside the newest ten general rentals every 60th dispatch, on scheduled fallback polls and on single manual polls.

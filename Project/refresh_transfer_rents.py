@@ -55,10 +55,9 @@ def inspect_transfer(session, url):
 
 
 def refresh(handler, session, *, apply=False, update_availability=False):
-    stats = Counter()
     snapshots = handler.transfer_snapshots()
-    stats['candidates'] = len(snapshots)
-    failures = 0
+    stats = Counter(candidates=len(snapshots), checked=0, failed=0)
+    consecutive_failures = 0
     for row in snapshots:
         if stats['checked']:
             time.sleep(1)
@@ -69,11 +68,13 @@ def refresh(handler, session, *, apply=False, update_availability=False):
         stats['checked'] += 1
         stats[status] += 1
         if status not in ('active', 'reserved', 'sold', 'expired'):
-            failures += 1
-            if status == 'blocked' or failures >= 5:
+            stats['failed'] += 1
+            consecutive_failures += 1
+            if status == 'blocked' or consecutive_failures >= 5:
+                stats['stopped'] = True
                 break
             continue
-        failures = 0
+        consecutive_failures = 0
         if rent is not None:
             stats[f'{status}_with_rent'] += 1
         if apply:
@@ -96,9 +97,13 @@ if __name__ == '__main__':
         with requests.Session() as session:
             results = refresh(db, session, apply=args.apply, update_availability=args.update_availability)
         print('Transfer rent check', 'applied' if args.apply else 'preview', results, flush=True)
-        if (results['checked'] != results['candidates']
-                or results.get('blocked') or results.get('unavailable')
-                or results.get('unrecognized') or results.get('redirect') or results.get('unsupported')):
-            raise SystemExit('Some source checks failed. Unconfirmed records were left unchanged.')
+        # A small queue can tolerate one miss if another ad was confirmed.
+        # Never report success after a block, a stopped pass or a total outage.
+        failed, checked = results['failed'], results['checked']
+        if failed:
+            message = f'{failed} of {checked} source checks failed. Unconfirmed records were left unchanged.'
+            if results.get('stopped') or failed == checked or failed > max(1, checked // 10):
+                raise SystemExit(message)
+            print(f'::warning::{message}', flush=True)
     finally:
         db.close()

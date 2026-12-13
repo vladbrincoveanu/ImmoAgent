@@ -102,6 +102,42 @@ def test_refresh_reports_conflict_without_overwriting_newer_data():
     handler.record_transfer_check.assert_called_once()
 
 
+@pytest.mark.parametrize('codes, checked, saved, fails', [
+    ([], 0, 0, False),
+    ([200, 503, 200], 3, 2, False),
+    ([503, 503] + [200] * 18, 20, 18, False),
+    ([503, 503] + [200] * 17, 19, 17, True),
+    ([503], 1, 0, True),
+    ([200, 429, 200], 2, 1, True),
+    ([200] + [503] * 5 + [200], 6, 1, True),
+])
+def test_daily_refresh_exit_status(monkeypatch, capsys, codes, checked, saved, fails):
+    import runpy
+    from pathlib import Path
+    from unittest.mock import patch
+    monkeypatch.setenv('MONGODB_URI', 'mongodb://localhost:27017/immo_ci')
+    monkeypatch.setattr(sys, 'argv', ['refresh_transfer_rents.py', '--apply'])
+    script = Path(__file__).resolve().parents[1] / 'refresh_transfer_rents.py'
+    with patch('Integration.mongodb_handler.MongoDBHandler') as handler, \
+            patch('requests.Session') as requests_session, patch('time.sleep'):
+        db = handler.return_value
+        db.transfer_snapshots.return_value = [{'url': URL, '_id': i} for i in range(len(codes))]
+        get = requests_session.return_value.__enter__.return_value.get
+        get.side_effect = [session_for(detail(), code).get.return_value for code in codes]
+        if fails:
+            with pytest.raises(SystemExit, match='source checks failed'):
+                runpy.run_path(str(script), run_name='__main__')
+        else:
+            runpy.run_path(str(script), run_name='__main__')
+        assert get.call_count == checked
+        assert db.record_transfer_check.call_count == saved
+        assert [c.args[0]['_id'] for c in db.record_transfer_check.call_args_list] == [
+            i for i, code in enumerate(codes[:checked]) if code == 200]
+        db.close.assert_called_once()
+        if saved < checked and not fails:
+            assert '::warning::' in capsys.readouterr().out
+
+
 def test_guarded_update_preserves_ledger_and_never_turns_a_fee_into_rent():
     from Integration.mongodb_handler import MongoDBHandler
     handler = MongoDBHandler.__new__(MongoDBHandler)
