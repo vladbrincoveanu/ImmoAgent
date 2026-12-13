@@ -239,15 +239,7 @@ class WillhabenScraper:
         return street_addr
 
     def extract_coordinates(self, soup: BeautifulSoup) -> Optional[Coordinates]:
-        """Extract Willhaben's published exact coordinates from the COORDINATES
-        attribute in __NEXT_DATA__ (format 'lat,lon'). Returns None if absent or invalid.
-
-        Willhaben hands us the geocoded position directly, which is far more accurate
-        than geocoding the coarse LOCATION/ADDRESS_2 text — that text is often only
-        district-level ('Wien, 12. Bezirk, Meidling') or a bare street name without a
-        house number ('Aichholzgasse'), which Nominatim resolves to a district/street
-        centroid. Prefer these coordinates over address geocoding (see geocode_listing).
-        """
+        """Publisher map pins may be approximate, including district centres."""
         try:
             attrs = self.extract_attributes_dict(soup)
             raw = (attrs.get('COORDINATES') or [None])[0]
@@ -403,7 +395,7 @@ class WillhabenScraper:
                 source=Source.WILLHABEN,
                 title=(heading.get_text(' ', strip=True) if heading else None) or json_data.get('name'),
                 bezirk=self.extract_bezirk(soup) or json_data.get('address', {}).get('addressLocality'),
-                address=self.extract_address(soup) or json_data.get('address', {}).get('streetAddress'),
+                address=self.extract_address(soup),
                 price_total=self.extract_price(soup) or json_data.get('offers', {}).get('price'),
                 area_m2=self.extract_area(soup) or json_data.get('floorSize', {}).get('value'),
                 rooms=self.extract_rooms(soup) or json_data.get('numberOfRooms'),
@@ -428,22 +420,10 @@ class WillhabenScraper:
             if listing.price_total and listing.area_m2:
                 listing.price_per_m2 = listing.price_total / listing.area_m2
 
-            # Prefer Willhaben's own published coordinates over geocoding the coarse
-            # address text. When present, geocode_listing() sees coordinate_source
-            # 'exact' and skips the (approximate) Nominatim address lookup.
             wh_coords = self.extract_coordinates(soup)
             if wh_coords:
                 listing.coordinates = wh_coords
-                listing.coordinate_source = 'exact'
-
-            # Recover the house number from the title/description when the address we
-            # have is missing or lacks a real street+house-number (a bare street or a
-            # district string like "1120 Wien, 12. Bezirk, Meidling") — e.g.
-            # Neubauprojekt listings that carry the address only in free text.
-            if not listing.address or not self._STREET_HOUSENO_RE.search(listing.address):
-                street_addr = self.extract_street_from_description(soup)
-                if street_addr:
-                    listing.address = street_addr
+                listing.coordinate_source = 'publisher'
 
             listing.validated_url = validated_detail_url(
                 url, soup, final_url=response.url, status_code=response.status_code)
@@ -802,8 +782,26 @@ class WillhabenScraper:
         
         return None
 
-    def extract_price(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract price from text, handling various formats"""
+    @staticmethod
+    def _advertised_amount(text: str) -> Optional[float]:
+        """Parse one standalone price, including Austrian thousands separators."""
+        m = re.fullmatch(r'€?\s*([0-9][0-9.,]{0,20})\s*([kKmM]?)\s*€?', text.strip())
+        if not m:
+            return None
+        raw, suffix = m.groups()
+        if re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?', raw):
+            raw = raw.replace('.', '')
+        elif re.fullmatch(r'[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?', raw):
+            raw = raw.replace(',', '')
+        if not re.fullmatch(r'[0-9]+(?:[.,][0-9]{1,2})?', raw):
+            return None
+        price = float(raw.replace(',', '.')) * {'': 1, 'k': 1000, 'm': 1000000}[suffix.lower()]
+        return price if price > 1000 else None
+
+    def extract_price(self, soup: BeautifulSoup | str) -> Optional[float]:
+        """Read the purchase price from the ad or its standalone price field."""
+        if isinstance(soup, str):
+            return self._advertised_amount(soup)
         try:
             # Try multiple selectors that actually work on Willhaben
             price_selectors = [
@@ -818,30 +816,19 @@ class WillhabenScraper:
                 if elements:
                     for element in elements:
                         text = element.get_text(strip=True)
-                        # Look for price patterns in the text
+                        if '€' in text and (price := self._advertised_amount(text)):
+                            return price
                         price_match = re.search(r'€\s*([\d.,]+)', text)
-                        if price_match:
-                            price_str = price_match.group(1).replace('.', '').replace(',', '.')
-                            try:
-                                price = float(price_str)
-                                if price > 1000:  # Reasonable minimum price
-                                    return price  # Convert to float
-                            except ValueError:
-                                continue
-            
+                        if price_match and (price := self._advertised_amount(price_match[1].rstrip('.,'))):
+                            return price
+
             # Fallback: search for any text containing price pattern
             price_texts = soup.find_all(string=re.compile(r'€\s*[\d.,]+'))
             for text in price_texts:
                 price_match = re.search(r'€\s*([\d.,]+)', text)
-                if price_match:
-                    price_str = price_match.group(1).replace('.', '').replace(',', '.')
-                    try:
-                        price = float(price_str)
-                        if price > 1000:  # Reasonable minimum price
-                            return price  # Convert to float
-                    except ValueError:
-                        continue
-                        
+                if price_match and (price := self._advertised_amount(price_match[1].rstrip('.,'))):
+                    return price
+
             return None
         except Exception as e:
             print(f"Error extracting price: {e}")
@@ -1096,102 +1083,13 @@ class WillhabenScraper:
         return None
 
     def extract_address(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract full street address with improved patterns"""
-        try:
-            # First try to get address from JSON data
-            json_data = self.extract_from_json_data(soup)
-            if json_data.get('address'):
-                return json_data['address']
-            
-            # Try multiple selectors for address
-            address_selectors = [
-                '[data-testid="object-location-address"]',
-                '.address-line',
-                '.location-address',
-                '.object-location',
-                '.property-address',
-                '[data-testid*="address"]',
-                '.address-info',
-                '[data-testid*="location"]',
-                '.location-info'
-            ]
-            
-            for selector in address_selectors:
-                elem = soup.select_one(selector)
-                if elem:
-                    address_text = elem.get_text(strip=True)
-                    if address_text and len(address_text) > 5:  # Basic validation
-                        return address_text
-            
-            # Enhanced pattern matching for street addresses
-            all_text = soup.get_text()
-            
-            # Pattern 1: Specific street address patterns
-            street_patterns = [
-                r'([A-Za-zäöüßÄÖÜ\s]+straße\s+\d+[a-z]?)[,\s]*(\d{4})\s*Wien',
-                r'([A-Za-zäöüßÄÖÜ\s]+gasse\s+\d+[a-z]?)[,\s]*(\d{4})\s*Wien',
-                r'([A-Za-zäöüßÄÖÜ\s]+platz\s+\d+[a-z]?)[,\s]*(\d{4})\s*Wien',
-                r'([A-Za-zäöüßÄÖÜ\s]+weg\s+\d+[a-z]?)[,\s]*(\d{4})\s*Wien',
-                r'([A-Za-zäöüßÄÖÜ\s]+allee\s+\d+[a-z]?)[,\s]*(\d{4})\s*Wien',
-                r'([A-Za-zäöüßÄÖÜ\s]+ring\s+\d+[a-z]?)[,\s]*(\d{4})\s*Wien'
-            ]
-            
-            for pattern in street_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    street = match.group(1).strip()
-                    district = match.group(2)
-                    return f"{street}, {district} Wien"
-            
-            # Pattern 2: District-based fallback with more specific info
-            district_patterns = [
-                r'(\d{4})\s*Wien[,\s]*([^,\n]+?)(?:Bezirk|Döbling|Leopoldstadt|Landstraße|Wieden|Margareten|Mariahilf|Neubau|Josefstadt|Alsergrund|Favoriten|Simmering|Meidling|Hietzing|Penzing|Rudolfsheim|Ottakring|Hernals|Währing|Floridsdorf|Brigittenau|Donaustadt|Liesing)',
-                r'([^,\n]+?)(?:Bezirk|Döbling|Leopoldstadt|Landstraße|Wieden|Margareten|Mariahilf|Neubau|Josefstadt|Alsergrund|Favoriten|Simmering|Meidling|Hietzing|Penzing|Rudolfsheim|Ottakring|Hernals|Währing|Floridsdorf|Brigittenau|Donaustadt|Liesing)[,\s]*(\d{4})\s*Wien'
-            ]
-            
-            for pattern in district_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    if match.group(1).isdigit():
-                        district = match.group(1)
-                        area = match.group(2).strip()
-                    else:
-                        area = match.group(1).strip()
-                        district = match.group(2)
-                    return f"{area}, {district} Wien"
-            
-            # Pattern 3: Try to extract more specific location info
-            location_patterns = [
-                r'([^,\n]+?)\s*(\d{4})\s*Wien',
-                r'(\d{4})\s*Wien[,\s]*([^,\n]+?)(?=\s|$)',
-                r'([^,\n]+?)\s*Wien[,\s]*(\d{4})'
-            ]
-            
-            for pattern in location_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    if match.group(1).isdigit():
-                        district = match.group(1)
-                        area = match.group(2).strip()
-                    else:
-                        area = match.group(1).strip()
-                        district = match.group(2)
-                    # Clean up the area name
-                    area = re.sub(r'\s+', ' ', area).strip()
-                    if len(area) > 3:  # Only use if it's meaningful
-                        return f"{area}, {district} Wien"
-            
-            # Pattern 3: Simple district fallback
-            simple_district = re.search(r'(\d{4})\s*Wien', all_text)
-            if simple_district:
-                district = simple_district.group(1)
-                return f"{district} Wien"
-            
-            return None
-            
-        except Exception as e:
-            print(f"Error extracting address: {e}")
-            return None
+        """Only the advertised location may identify a property entrance."""
+        attrs = self.extract_attributes_dict(soup)
+        street = (attrs.get('LOCATION/ADDRESS_2') or [None])[0]
+        if isinstance(street, str) and street.strip():
+            return street.strip()
+        node = soup.select_one('[data-testid="object-location-address"], .object-location .address-line, .location-address')
+        return node.get_text(" ", strip=True) if node else None
 
     def extract_special_comment(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract special comments or conditions"""
@@ -1886,6 +1784,8 @@ class WillhabenScraper:
 
     def _ensure_serializable(self, data):
         """Ensure all data is JSON serializable for MongoDB"""
+        if isinstance(data, Coordinates):
+            return {'lat': data.lat, 'lon': data.lon}
         if isinstance(data, dict):
             return {key: self._ensure_serializable(value) for key, value in data.items()}
         elif isinstance(data, list):

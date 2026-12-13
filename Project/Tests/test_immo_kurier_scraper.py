@@ -73,3 +73,22 @@ def test_extracts_dibeo_area_and_vienna_postal_address():
     assert scraper.extract_area(soup) == 63
     assert scraper.extract_bezirk(soup) == "1220"
     assert scraper.extract_address(soup) == "1220 Wien"
+
+
+def test_related_ad_and_agent_addresses_do_not_override_the_advertised_postcode():
+    scraper = object.__new__(ImmoKurierScraper)
+    soup = BeautifulSoup(DETAIL_HTML.replace('<body>', '''<body>
+        <div class="featured-listings__item__address">Schottengasse 1, 1010 Wien</div>
+        <div class="address">Lange Allee 6A, 1220 Wien</div>'''), 'html.parser')
+    assert scraper.extract_address(soup) == '1220 Wien'
+    assert scraper.extract_bezirk(soup) == '1220'
+
+
+def test_broker_schema_is_not_the_property():
+    scraper = object.__new__(ImmoKurierScraper)
+    soup = BeautifulSoup('''<script type="application/ld+json">
+          {"@type":"RealEstateAgent","address":{"postalCode":"1010",
+            "streetAddress":"Schottengasse 1","addressLocality":"Wien"}}
+          </script><p class="property-address">Lange Allee, 1220 Wien</p>''', 'html.parser')
+    assert scraper.extract_address(soup) == 'Lange Allee, 1220 Wien'
+    assert scraper.extract_bezirk(soup) == '1220'

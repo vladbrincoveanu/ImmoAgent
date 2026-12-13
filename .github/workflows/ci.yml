@@ -64,6 +64,8 @@ jobs:
             Project/Tests/test_save_listings_url_replace.py \
             Project/Tests/test_purchase_quality.py \
             tests/test_taken_listings.py \
+            Project/Tests/test_geocode_precision.py \
+            tests/test_geocode_listing.py \
             Project/Tests/test_immo_kurier_scraper.py \
             Project/Tests/test_waitlist_mail.py \
             Project/Tests/test_alert_dispatcher.py \

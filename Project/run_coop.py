@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fast co-op poll -> Telegram/email alerts.
 
-Lightweight (requests + bs4, no Selenium, no scoring/geocoding): polls the
+Lightweight (requests + bs4, no Selenium, no scoring or remote geocoding): polls the
 Genossenschaft Bauträger adapters, upserts new units, and delivers matches that
 pass the coop_alerts filter. Driven by minutely repository_dispatch runs with a
 scheduled fallback.

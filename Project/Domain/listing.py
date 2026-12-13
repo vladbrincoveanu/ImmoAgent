@@ -43,8 +43,8 @@ class Listing:
     processed_at: Optional[float] = None
     local_image_path: Optional[str] = None
     coordinates: Optional[Coordinates] = None
-    coordinate_source: Optional[str] = None  # 'exact' | 'landmark' | 'none'
-    coordinate_precision_m: Optional[int] = None  # 10 | 200 | None; see compute_coordinate_precision_m()
+    coordinate_source: Optional[str] = None  # 'exact' | 'street' | 'publisher' | 'landmark' | 'none'
+    coordinate_precision_m: Optional[int] = None  # unset unless accuracy is measured
     landmark_hint: Optional[str] = None
     source_enum: Optional[Source] = None
     score: Optional[float] = None

@@ -523,45 +523,25 @@ class ViennaGeocoder:
 
 
 def geocode_listing(listing: Dict) -> Dict:
+    """Resolve the current ad before persistence, including on repeat scrapes.
+
+    An entrance is not a GPS fix for the flat. No radius is guaranteed.
+    Legacy 'exact' values may be street/district centroids. Recheck the text.
     """
-    Geocode a listing's location and store coordinates.
-    Returns updated listing dict with coordinates, coordinate_source, landmark_hint.
-    """
-    from .landmark_extractor import extract_landmark_hint
+    from .vienna_addresses import match_address
 
-    coordinates = listing.get('coordinates')
-    coordinate_source = listing.get('coordinate_source')
+    match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'))
+    source = listing.get('coordinate_source')
+    coords = listing.get('coordinates')
+    if match:
+        source, (lat, lon) = match
+        coords = {'lat': lat, 'lon': lon}
+    elif not (source in ('publisher', 'landmark') and isinstance(coords, dict)
+              and all(isinstance(coords.get(k), (float, int)) for k in ('lat', 'lon'))
+              and 48.11 < coords['lat'] < 48.33 and 16.17 < coords['lon'] < 16.59):
+        source, coords = 'none', None
 
-    # Already geocoded — skip
-    if coordinate_source in ('exact', 'landmark'):
-        listing['coordinate_precision_m'] = 10 if coordinate_source == 'exact' else 200
-        return listing
-
-    geocoder = ViennaGeocoder()
-
-    # Try exact address first
-    address = listing.get('address')
-    if address:
-        coords = geocoder.geocode_address(address)
-        if coords:
-            listing['coordinates'] = {'lat': coords.lat, 'lon': coords.lon}
-            listing['coordinate_source'] = 'exact'
-            listing['coordinate_precision_m'] = 10
-            return listing
-
-    # Try landmark hint from title
-    title = listing.get('title', '') or ''
-    hint = extract_landmark_hint(title)
-    if hint:
-        coords = geocoder.geocode_address(hint)
-        if coords:
-            listing['coordinates'] = {'lat': coords.lat, 'lon': coords.lon}
-            listing['coordinate_source'] = 'landmark'
-            listing['coordinate_precision_m'] = 200
-            listing['landmark_hint'] = hint.replace(', Wien, Austria', '')
-            return listing
-
-    # No usable location
-    listing['coordinate_source'] = 'none'
-    listing['coordinate_precision_m'] = None
-    return listing 
+    listing.update(coordinate_source=source, coordinates=coords, coordinate_precision_m=None)
+    if source != 'landmark':
+        listing['landmark_hint'] = None
+    return listing
