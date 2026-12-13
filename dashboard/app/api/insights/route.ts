@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { validateDistrict, validateMinScore } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
       { price_total: { $gt: 0 } },
       { area_m2: { $gt: 0 } },
       ...purchasePricePerSqmConditions(),
+      ...purchasePreferences(searchParams),
     ],
   };
   if (minScore > 0) {

@@ -1,6 +1,6 @@
 # ImmoScouter MCP beta
 
-The web app is free, including saved searches, maps and alerts. The €19 monthly subscription covers five read-only MCP tools. At most 50 members can hold spots at once. The limit includes pending checkouts.
+The web app is free, including saved searches, maps and alerts. The €19 monthly subscription covers five read-only analysis tools and a private feedback inbox. At most 50 members can hold spots at once. The limit includes pending checkouts.
 
 ## Start with the waitlist
 
@@ -40,7 +40,7 @@ The 35-minute checkout hold is tied to a random reservation and a browser-only c
 
 ## Private operator access
 
-The site operator can provision one read-only MCP key without a Stripe subscription. It has the same five tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot manage a subscription or open the private demand report.
+The site operator can provision one MCP key without a Stripe subscription. It has the same six tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot manage a subscription or open the private demand report.
 
 Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.
 
@@ -61,6 +61,9 @@ Add a remote Streamable HTTP server pointing to `https://immo-agent-vienna.verce
 | `price_cuts` | Find the largest asking-price reductions within a ten-minute walk of the U-Bahn. |
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
+| `send_feedback` | Send ImmoScouter a correction about a listing, report a bug or suggest a feature. |
+
+Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-agent-vienna.vercel.app/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
 
 Results use advertised figures. A removed ad does not establish a completed sale. Check the sample sizes before interpreting comparisons. The public preview is cached for 15 minutes and uses photographed listings. MCP analysis includes eligible market observations even when a photo is missing.
 
@@ -76,7 +79,9 @@ Current purchase results require a price and area observed within the past seven
 
 Reposts count once when the title, address, district, area, rooms, floor, unit and price match. A known unit number and address allow a price change. Rows missing key details fall back to URL identity. These rules can miss reposts with edited titles. Walking times come from explicit pedestrian distances in the advertised text. Unknown times do not enter transit filters or distributions. Check the sample size `n` before comparing districts.
 
-The scheduled scraper checks that at least one valid purchase was seen in the last day. Every fifteenth co-op poll and every fallback cron tick check the purchase and revalidation schedules. The guard checks for overdue purchases after 12 hours and overdue revalidation after 26 hours. It leaves recent running jobs alone. Failed attempts have a two-hour cooldown.
+Scheduled scans collect purchases without a buyer's budget, room, area or age restrictions. Set those on the dashboard or in an MCP query. Each portal starts with the first two pages, then resumes from its own saved position. A normal run covers up to 24 pages per portal. The scraper also revisits up to 100 older URLs per portal from day five onward. Failed attempts leave the original price and observation time unchanged.
+
+Each portal must return usable results and have a saved observation from the run, or a recent observation from that portal when the search is on its 24-hour cooldown. A missing source fails the job after the other sources save their results. Every fifteenth co-op poll and every fallback cron tick check the purchase and revalidation schedules. The guard checks for overdue purchases after 12 hours and overdue revalidation after 26 hours. It leaves recent running jobs alone. Failed attempts have a two-hour cooldown.
 
 A queued job cannot establish freshness. If an overdue workflow already has a queued run, the guard warns immediately and gives that run two hours from its creation to start. After that it can request a replacement on main. Each workflow runs one job group at a time. Recovery skips cleanup and reports, and requires a newly persisted observation from the current run. Inventory may be sparse while a missed scrape recovers.
 

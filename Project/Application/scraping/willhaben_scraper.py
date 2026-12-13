@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.purchase_scan import search_pages
 from Application.scraping.purchase_quality import set_advertised_walk
 from Domain.location import Coordinates
 from Domain.sources import Source
@@ -36,38 +37,24 @@ logger = logging.getLogger(__name__)
 
 
 def _is_blocked_page(content: str) -> Tuple[bool, str]:
-    """Detect if page shows captcha, challenge, or access denied"""
-    blocked_indicators = [
-        'access denied',
-        'captcha', 'recaptcha', 'hcaptcha',
-        'radware', 'imperva', 'cloudflare',
-        'bitte bestätigen', 'bestätigen sie',
-        'nicht verfügbar', 'seite gesperrt',
-        '403 forbidden'
-    ]
-    content_lower = content.lower()
-    for indicator in blocked_indicators:
-        if indicator in content_lower:
-            return True, indicator
+    """Advertising scripts and metadata can name a CDN on healthy pages."""
+    soup = BeautifulSoup(content, 'html.parser')
+    if soup.select_one('#challenge-form, #challenge-container, #cf-challenge-running, iframe[src*="captcha"]'):
+        return True, 'challenge'
+    visible = soup.get_text(' ', strip=True).lower()
+    for marker in ('access denied', 'captcha', 'seite gesperrt', '403 forbidden',
+                   'verify you are human', 'just a moment...', 'bestätigen sie, dass sie ein mensch'):
+        if marker in visible:
+            return True, marker
     return False, ''
 
 
 def _check_for_block(response) -> None:
-    """Raise exception if page is blocked/captcha"""
-    if not response.ok:
-        blocked, reason = _is_blocked_page(response.text)
-        if blocked:
-            raise RuntimeError(
-                f"Willhaben blocked request (HTTP {response.status_code}): "
-                f"detected '{reason}'. Consider: 1) rotating proxy, 2) waiting longer, "
-                f"3) checking if IP is banned"
-            )
+    if response.status_code in (403, 429):
+        raise RuntimeError(f"Willhaben unavailable (HTTP {response.status_code})")
     blocked, reason = _is_blocked_page(response.text)
     if blocked:
-        raise RuntimeError(
-            f"Willhaben returned captcha/challenge page: '{reason}'. "
-            f"IP may be temporarily banned."
-        )
+        raise RuntimeError(f"Willhaben returned a challenge page ({reason})")
 
 
 def _strip_html_to_text(val: str) -> str:
@@ -149,39 +136,24 @@ class WillhabenScraper:
             return {}
 
     def extract_listing_urls(self, soup: BeautifulSoup) -> List[str]:
-        """Extract listing URLs from search results page"""
+        """The page renders only a few links. The public search data contains the full page."""
         urls = []
-        
-        # Multiple selectors for different page layouts
-        selectors = [
-            'a[href*="/iad/immobilien/d/"]',
-            'a[href*="/iad/object/"]',
-            '.result-list-entry a[href*="/iad/"]',
-            '.search-result-entry a[href*="/iad/"]',
-            '[data-testid="result-item"] a[href*="/iad/"]',
-            'a[href*="immobilien"]'
-        ]
-        
-        for selector in selectors:
-            links = soup.select(selector)
-            for link in links:
-                href = link.get('href')
-                if href and isinstance(href, str) and '/iad/immobilien/' in href:
-                    if href.startswith('/'):
-                        # Get base URL from config or use default
-                        base_url = self.config.get('willhaben', {}).get('base_url', 'https://www.willhaben.at') if hasattr(self, 'config') else 'https://www.willhaben.at'
-                        href = f"{base_url}{href}"
-                    urls.append(href)
-        
-        # Remove duplicates while preserving order
-        seen = set()
-        unique_urls = []
-        for url in urls:
-            if url not in seen:
-                seen.add(url)
-                unique_urls.append(url)
-        
-        return unique_urls
+        script = soup.find('script', id='__NEXT_DATA__')
+        if script and script.string:
+            try:
+                result = json.loads(script.string)['props']['pageProps']['searchResult']
+                for ad in result['advertSummaryList']['advertSummary']:
+                    for field in ad['attributes']['attribute']:
+                        if field.get('name') == 'SEO_URL' and field.get('values'):
+                            urls.append('/iad/' + field['values'][0].lstrip('/'))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                logging.debug("Willhaben search data missing or malformed, using detail links")
+        urls.extend(a['href'] for a in soup.select('a[href*="/iad/immobilien/d/"]'))
+        base = 'https://www.willhaben.at'
+        return list(dict.fromkeys(
+            base + path for url in urls
+            if (path := url.removeprefix(base)).startswith('/iad/immobilien/d/')
+        ))
 
     def is_project_url(self, url: str) -> bool:
         """Return True if the URL is a Neubauprojekt project page (not an individual unit)."""
@@ -191,7 +163,7 @@ class WillhabenScraper:
         """Fetch a Neubauprojekt page and return individual unit listing URLs."""
         smart_sleep(1.0)
         response = self._fetch_with_retry(url)
-        if not response:
+        if response is None or response.status_code != 200:
             logging.warning(f"⚠️  Failed to expand project page: {url}")
             return []
         soup = BeautifulSoup(response.content, 'html.parser')
@@ -372,28 +344,17 @@ class WillhabenScraper:
         for attempt in range(max_retries):
             try:
                 response = self.session.get(url, headers=self.headers, timeout=30)
+                # Search pagination needs the terminal status. Detail and project
+                # callers require HTTP 200 before inspecting any page content.
+                if response.status_code in (404, 410):
+                    return response
                 _check_for_block(response)
-
-                # Handle 429 Too Many Requests with exponential backoff
-                if response.status_code == 429:
-                    if attempt < max_retries - 1:
-                        delay = base_delay * (2 ** attempt)  # Exponential backoff: 2s, 4s, 8s
-                        retry_after = response.headers.get('Retry-After')
-                        if retry_after:
-                            try:
-                                delay = float(retry_after)
-                            except (ValueError, TypeError):
-                                pass
-                        logging.warning(f"⏱️  Rate limited (429) for {url}, retrying in {delay:.1f}s (attempt {attempt + 1}/{max_retries})...")
-                        smart_sleep(delay)
-                        continue
-                    else:
-                        logging.error(f"❌ Rate limited (429) for {url} after {max_retries} attempts")
-                        return None
-                
                 response.raise_for_status()
                 return response
                 
+            except RuntimeError:
+                self.source_available = False
+                raise
             except requests.exceptions.Timeout:
                 if attempt < max_retries - 1:
                     delay = base_delay * (2 ** attempt)
@@ -420,7 +381,7 @@ class WillhabenScraper:
         """Scrape a single listing and return a Listing object"""
         try:
             response = self._fetch_with_retry(url)
-            if not response:
+            if response is None or response.status_code != 200:
                 return None
 
             # Skip Neubauprojekt aggregate pages — these show project-level data, not unit data
@@ -433,11 +394,14 @@ class WillhabenScraper:
             # Extract data from JSON-LD first
             json_data = self.extract_from_json_data(soup)
 
-            # Create a Listing object
+            advert = self._get_advert_details(soup)
+            if advert.get('disposed') or (advert.get('advertStatus') or {}).get('id') not in (None, 'active'):
+                return None
+            heading = soup.find('h1')
             listing = Listing(
                 url=url,
                 source=Source.WILLHABEN,
-                title=json_data.get('name'),
+                title=(heading.get_text(' ', strip=True) if heading else None) or json_data.get('name'),
                 bezirk=self.extract_bezirk(soup) or json_data.get('address', {}).get('addressLocality'),
                 address=self.extract_address(soup) or json_data.get('address', {}).get('streetAddress'),
                 price_total=self.extract_price(soup) or json_data.get('offers', {}).get('price'),
@@ -483,6 +447,8 @@ class WillhabenScraper:
 
             listing.validated_url = validated_detail_url(
                 url, soup, final_url=response.url, status_code=response.status_code)
+            if not listing.validated_url:
+                return None
             set_advertised_walk(listing, f"{listing.title or ''} {self.extract_listing_description(soup)}")
             if listing.bezirk:
                 _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
@@ -926,53 +892,24 @@ class WillhabenScraper:
             print(f"Error extracting area: {e}")
             return None
 
-    def extract_rooms(self, soup: BeautifulSoup) -> Optional[int]:
-        """Extract number of rooms"""
-        try:
-            # Try multiple selectors that actually work on Willhaben
-            room_selectors = [
-                '[data-testid*="attribute"]',
-                '.teaser-attribute',
-                '.attribute-item',
-                '.property-detail'
-            ]
-            
-            for selector in room_selectors:
-                elements = soup.select(selector)
-                if elements:
-                    for element in elements:
-                        text = element.get_text(strip=True)
-                        # Look for room patterns in the text
-                        room_match = re.search(r'(\d+)\s*Zimmer', text)
-                        if room_match:
-                            try:
-                                rooms = int(room_match.group(1))
-                                if 1 <= rooms <= 20:  # Reasonable range
-                                    return rooms
-                            except ValueError:
-                                continue
-            
-            # Fallback: search for any text containing room pattern
-            room_texts = soup.find_all(string=re.compile(r'\d+\s*Zimmer'))
-            for text in room_texts:
-                room_match = re.search(r'(\d+)\s*Zimmer', text)
-                if room_match:
-                    try:
-                        rooms = int(room_match.group(1))
-                        if 1 <= rooms <= 20:  # Reasonable range
-                            return rooms
-                    except ValueError:
-                        continue
-                        
-            return None
-        except Exception as e:
-            print(f"Error extracting rooms: {e}")
-            return None
+    def extract_rooms(self, soup: BeautifulSoup) -> Optional[float]:
+        """Use the advertised fractional room count before parsing visible text."""
+        attrs = self.extract_attributes_dict(soup)
+        raw = (attrs.get('NO_OF_ROOMS') or attrs.get('NUMBER_OF_ROOMS') or [''])[0]
+        if re.fullmatch(r'\d+(?:[.,]\d+)?', str(raw)):
+            return float(str(raw).replace(',', '.'))
+        for el in soup.select('[data-testid*="attribute"], .teaser-attribute, .attribute-item, .property-detail, h1'):
+            match = re.search(r'(\d+(?:[.,]\d+)?)\s*[- ]?Zimmer', el.get_text(' ', strip=True), re.I)
+            if match:
+                return float(match[1].replace(',', '.'))
+        return None
 
     def extract_year_built(self, soup: BeautifulSoup) -> Optional[int]:
         """Extract construction year with enhanced patterns and validation"""
         try:
-            # Try selectors first
+            year = (self.extract_attributes_dict(soup).get('CONSTRUCTION_YEAR') or [''])[0]
+            if re.fullmatch(r'\d{4}', str(year)):
+                return int(year)
             selectors = [
                 '[data-testid="attribute-year-built"]',
                 '.year-built',
@@ -1875,35 +1812,23 @@ class WillhabenScraper:
     def scrape_search_agent_page(self, alert_url: str, max_pages: int = 3) -> List[Listing]:
         """Scrape listings from a Willhaben search agent page."""
         all_listings: List[Listing] = []
-        telegram_sent_count = 0  # Counter for Telegram messages
-        max_telegram_messages = 5  # Limit Telegram messages to avoid spam
-        
-        for page in range(1, max_pages + 1):
-            _parsed = urlparse(alert_url)
-            _qs = parse_qs(_parsed.query, keep_blank_values=True)
-            _qs['page'] = [str(page)]
-            url = urlunparse(_parsed._replace(
-                query=urlencode({k: v[0] for k, v in _qs.items()})
-            ))
-            print(f"📄 Scraping page {page}: {url}")
+        def fetch(page):
+            parsed = urlparse(alert_url)
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            query['page'] = [str(page)]
+            url = urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
+            if page > 1:
+                smart_sleep(2.0)
+            response = self._fetch_with_retry(url)
+            if response is None:
+                raise RuntimeError("Search page unavailable")
+            response.raise_for_status()
+            soup = BeautifulSoup(response.content, 'html.parser')
+            return [link for link in self.extract_listing_urls(soup)
+                    if '/d/eigentumswohnung/wien/' in link or '/d/neubauprojekt/wien/' in link]
 
+        for page, listing_urls in search_pages(self, 'willhaben', max_pages, fetch):
             try:
-                # Add delay between pages to avoid rate limiting
-                if page > 1:
-                    smart_sleep(2.0)  # 2 second delay between pages
-                
-                response = self._fetch_with_retry(url)
-                if not response:
-                    logging.warning(f"⚠️  Failed to fetch page {page}, skipping...")
-                    break
-                    
-                soup = BeautifulSoup(response.content, 'html.parser')
-
-                listing_urls = self.extract_listing_urls(soup)
-                if not listing_urls:
-                    print("No more listings found on this page.")
-                    break
-
                 # Expand neubauprojekt project pages into individual unit URLs
                 expanded_urls: List[str] = []
                 for listing_url in listing_urls:
@@ -1914,8 +1839,12 @@ class WillhabenScraper:
                     else:
                         expanded_urls.append(listing_url)
 
-                for listing_url in expanded_urls:
-                    if self.mongo.recently_scraped(listing_url):
+                for listing_url in dict.fromkeys(expanded_urls):
+                    if not self.source_available:
+                        break
+                    if '/d/eigentumswohnung/wien/' not in listing_url:
+                        continue
+                    if self.detail_checks.on_cooldown(self.mongo, listing_url):
                         print(f"⏭️  Skipping recently processed: {listing_url}")
                         continue
                     
@@ -1946,13 +1875,11 @@ class WillhabenScraper:
                     else:
                         print(f"❌ Does not match criteria: {listing_url}")
 
-            except requests.exceptions.RequestException as e:
-                print(f"Error fetching page {url}: {e}")
+            except Exception as exc:
+                self.source_available = False
+                logging.error("Willhaben page %s failed (%s)", page, type(exc).__name__)
                 break
-            except Exception as e:
-                print(f"An error occurred on page {page}: {e}")
-                break
-        
+
         print(f"\n🎯 SUMMARY:")
         print(f"✅ Matching listings found: {len(all_listings)}")
         return all_listings

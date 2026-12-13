@@ -7,6 +7,7 @@ import requests
 import pymongo
 import glob
 import threading
+from itertools import chain
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
@@ -24,7 +25,6 @@ from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
     format_currency,
     format_walking_time,
-    ViennaDistrictHelper,
     load_config,
     get_walking_times,
     smart_sleep,
@@ -407,8 +407,6 @@ def print_listing_summary(listing):
     if hasattr(source, 'value'):
         source = source.value
 
-    district = listing.get('bezirk', 'Unknown')
-    district_name = ViennaDistrictHelper.get_district_name(district)
     price = format_currency(listing.get('price_total'))
     area = listing.get('area_m2', 'N/A')
     price_per_m2 = format_currency(listing.get('price_per_m2'))
@@ -423,8 +421,7 @@ def print_listing_summary(listing):
     condition = listing.get('condition', 'N/A')
     energy_class = listing.get('energy_class', 'N/A')
     
-    print(f"\n🏠 [{source}] {district} ({district_name}) - {price}")
-    print(f"   📍 {listing.get('address', 'N/A')}")
+    print(f"\n🏠 [{source}] {price}")
     print(f"   📐 {area}m² - {price_per_m2}/m²")
     print(f"   🚇 U-Bahn: {ubahn_time}")
     print(f"   🏫 School: {school_time}")
@@ -462,9 +459,20 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
     """Revisit saved detail URLs even if they have left the source's search results."""
     try:
         seen = [ad.url for ad in listings]
-        for url in scraper.mongo.claim_partial_purchases(source, seen):
+        checks = getattr(scraper, 'detail_checks', None)
+        if checks:
+            seen.extend(checks.attempted)
+        pending = scraper.mongo.claim_partial_purchases(source, seen)
+        attempted = set(seen)
+        stale = scraper.mongo.stale_purchase_urls(source, attempted) if getattr(scraper, "rotate_pages", False) is True else ()
+        for url in chain(pending, stale):
+            if getattr(scraper, 'source_available', True) is False:
+                break
             if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
                 continue
+            if url in attempted:
+                continue
+            attempted.add(url)
             smart_sleep(1)
             try:
                 ad = scraper.scrape_single_listing(url)
@@ -478,59 +486,44 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
                 listings.append(ad)
     except Exception as exc:
         # An optional retry must not lose the results of a successful search.
-        logging.warning("Partial purchase retry failed for %s (%s)", source, type(exc).__name__)
+        logging.warning("Purchase detail refresh failed for %s (%s)", source, type(exc).__name__)
 
 
-def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
-    """Scrape Willhaben listings"""
-    try:
-        logging.info("🔍 Starting Willhaben scraping...")
-        scraper = WillhabenScraper(config=config)
-        
-        # Get max_pages from config or use default
-        willhaben_config = config.get('willhaben', {})
-        max_pages = willhaben_config.get('max_pages', max_pages)
-        
-        alert_url = config.get('alert_url', "https://www.willhaben.at/iad/searchagent/alert?verticalId=2&searchId=101&alertId=59840387")
-        all_listings = scraper.scrape_search_agent_page(alert_url, max_pages=max_pages)
+def _finish_search(scraper, source, listings):
+    # A successful network call alone does not mean search discovery is healthy.
+    # Record the outcome before appending any known URLs from the backlog.
+    reachable = getattr(scraper, 'source_available', True)
+    checks = getattr(scraper, 'detail_checks', None)
+    available = reachable and bool(listings or (checks and checks.fully_cached is True))
+    if reachable:
+        retry_partial_purchases(scraper, source, listings)
+    return listings, source, bool(available and getattr(scraper, 'source_available', True))
 
-        default_extra = ['https://www.willhaben.at/iad/immobilien/neubauprojekt/wien']
-        for extra_url in willhaben_config.get('search_url_extra', default_extra):
-            logging.info(f"🏗️  Scraping extra URL: {extra_url}")
-            extra_listings = scraper.scrape_search_agent_page(extra_url, max_pages=max_pages)
-            all_listings.extend(extra_listings)
 
-        retry_partial_purchases(scraper, "willhaben", all_listings)
-        logging.info(f"✅ Willhaben scraping complete: {len(all_listings)} matching listings found")
-        return all_listings, "willhaben"
-    except Exception as e:
-        logging.error(f"❌ Willhaben scraping failed: {e}")
-        return [], "willhaben"
+def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool]:
+    scraper = WillhabenScraper(config=config)
+    scraper.rotate_pages = config.get('rotate_pages', False)
+    settings = config.get('willhaben', {})
+    url = settings.get('search_url', 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien')
+    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', max_pages))
+    return _finish_search(scraper, 'willhaben', listings)
 
-def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str]:
-    """Scrape Immo Kurier listings"""
-    try:
-        logging.info("🔍 Starting Immo Kurier scraping...")
-        scraper = ImmoKurierScraper(config=config)
-        immo_kurier_config = config.get('immo_kurier', {})
-        
-        # Get max_pages from config or use default
-        max_pages = immo_kurier_config.get('max_pages', max_pages)
-        search_url = immo_kurier_config.get('search_url', DEFAULT_IMMO_KURIER_SEARCH_URL)
-        
-        listings = scraper.scrape_search_results(search_url, max_pages=max_pages)
-        retry_partial_purchases(scraper, "immo_kurier", listings)
-        logging.info(f"✅ Immo Kurier scraping complete: {len(listings)} matching listings found")
-        return listings, "immo_kurier"
-    except Exception as e:
-        logging.error(f"❌ Immo Kurier scraping failed: {e}")
-        return [], "immo_kurier"
+
+def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool]:
+    scraper = ImmoKurierScraper(config=config)
+    scraper.rotate_pages = config.get('rotate_pages', False)
+    settings = config.get('immo_kurier', {})
+    url = settings.get('search_url', DEFAULT_IMMO_KURIER_SEARCH_URL)
+    listings = scraper.scrape_search_results(url, max_pages=settings.get('max_pages', max_pages))
+    return _finish_search(scraper, 'immo_kurier', listings)
+
 
 def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool]:
     """Scrape derStandard listings"""
     logging.info("🔍 Starting derStandard scraping...")
     try:
         scraper = DerStandardScraper(config=config, use_selenium=True)
+        scraper.rotate_pages = config.get('rotate_pages', False)
         
         # Get max_pages from config or use default
         derstandard_config = config.get('derstandard', {})
@@ -542,12 +535,10 @@ def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         if not source_available:
             reason = getattr(scraper, 'source_unavailable_reason', 'unknown error')
             logging.warning(f"⚠️ derStandard source unavailable ({reason})")
-        else:
-            retry_partial_purchases(scraper, "derstandard", listings)
 
         if source_available or listings:
             logging.info(f"✅ derStandard: {len(listings)} listings found")
-        return listings, "derstandard", source_available
+        return _finish_search(scraper, "derstandard", listings)
     except Exception as e:
         logging.error(f"❌ derStandard scraping failed: {e}")
         return [], "derstandard", False
@@ -828,6 +819,27 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         return 0
 
 
+def check_purchase_coverage(mongo, results, started):
+    """Report partial outages even when another portal saved fresh homes."""
+    missing = []
+    for source, result in results.items():
+        if source not in _DETAIL_PREFIXES:
+            continue
+        urls = [ad.url for ad in result['listings'] if not ad.is_genossenschaft
+                and not auction_ad(ad.url, ad.title)
+                and is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]]
+        # An entirely cached search is healthy only during the daily detail cooldown.
+        healthy = result['source_available'] and (bool(urls) or not result['listings'])
+        if healthy:
+            healthy = mongo.has_purchase_observation(
+                started if urls else started - 86400, urls or None, source=source)
+        logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
+        if not healthy:
+            missing.append(source)
+    if missing:
+        raise RuntimeError("Incomplete purchase coverage: " + ", ".join(sorted(missing)))
+
+
 def main():
     """Main function to run the integrated property scraper"""
     logging.info("🚀 Starting Integrated Immo-Scouter Main Job")
@@ -844,6 +856,10 @@ def main():
         logging.error("❌ Cannot proceed without configuration")
         return
     
+    if recovery or require_inventory:
+        # Buyer preferences belong to the view, not the shared market inventory.
+        config = {**config, 'criteria': {}, 'rotate_pages': True}
+
     # Simplified Telegram error logging setup
     telegram_config = config.get('telegram', {})
     dev_config = telegram_config.get('telegram_dev', {})
@@ -941,7 +957,7 @@ def main():
             except ValueError:
                 logging.warning(f"⚠️ Invalid --max-pages value: {arg}")
 
-    max_pages = cli_max_pages or config.get('max_pages', 10)
+    max_pages = cli_max_pages or config.get('max_pages', 24)
 
     scan_depth_config = config.get('scan_depth', {})
     if quick_scan:
@@ -953,6 +969,9 @@ def main():
         if deep_pages > max_pages:
             max_pages = deep_pages
         logging.info(f"🔎 Deep scan enabled: crawling up to {max_pages} pages per source")
+    if cli_max_pages or quick_scan or deep_scan:
+        for source in _DETAIL_PREFIXES:
+            config[source] = {**config.get(source, {}), 'max_pages': max_pages}
     logging.info(f"📋 Max pages per source: {max_pages}")
     
     # Log scraping configuration
@@ -1014,7 +1033,9 @@ def main():
                     )
                 # Lightweight revalidation of source's active listings
                 try:
-                    if not recovery:
+                    # Scheduled runs rotate detailed refreshes. The daily job handles
+                    # withdrawals separately, without delaying every purchase save.
+                    if not recovery and not require_inventory:
                         revalidate_scraped_source(mongo, source, source_available)
                 except Exception as rev_e:
                     logging.warning(f"   ⚠️ Revalidation failed for {source}: {rev_e}")
@@ -1138,13 +1159,11 @@ def main():
         logging.info(f"💾 {saved_count} listings saved to MongoDB")
         logging.info(f"📱 {len(high_score_listings)} listings with score > {score_threshold}")
         
-        logging.info("\n📋 INTEGRATED LISTINGS SUMMARY:")
-        logging.info("=" * 60)
-        
-        for i, listing in enumerate(all_listings, 1):
-            logging.info(f"\n[{i}/{len(all_listings)}]")
-            print_listing_summary(asdict(listing))
-        
+        # Scheduled logs only need the aggregate counts above.
+        if not recovery and not require_inventory:
+            for listing in all_listings:
+                print_listing_summary(asdict(listing))
+
         # Overall statistics
         if not skip_images:
             if download_images_for_listings() > 0:
@@ -1167,6 +1186,9 @@ def main():
     if recovery and not mongo.has_purchase_observation(refresh_started, [ad.url for ad in all_listings]):
         raise RuntimeError("No current purchase observations after refresh")
 
+    if recovery or require_inventory:
+        check_purchase_coverage(mongo, scraping_results, refresh_started)
+
     logging.info("\n✅ Integrated Immo-Scouter Main Job Completed")
     logging.info("=" * 60)
 
@@ -1188,7 +1210,7 @@ if __name__ == "__main__":
     parser.add_argument("--skip-images", action="store_true", help="Skip image downloading and optimization")
     parser.add_argument("--download-only", action="store_true", help="Only download images (skip scraping)")
     parser.add_argument("--optimize-only", action="store_true", help="Only optimize existing images (skip scraping)")
-    parser.add_argument("--max-pages", type=int, default=5, help="Maximum pages to scrape per source (default: 5)")
+    parser.add_argument("--max-pages", type=int, help="Override the search page budget for every purchase source")
     parser.add_argument("--willhaben-only", action="store_true", help="Only scrape Willhaben")
     parser.add_argument("--immo-kurier-only", action="store_true", help="Only scrape Immo Kurier")
     parser.add_argument("--derstandard-only", action="store_true", help="Only scrape derStandard")

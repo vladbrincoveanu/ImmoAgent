@@ -587,12 +587,39 @@ class MongoDBHandler:
             logging.error(f"❌ upsert_listing_with_history error: {e}")
             return False
 
-    def mark_listing_taken(self, url: str) -> bool:
+    def active_listing_snapshots(self, source_filter=None) -> List[Dict]:
+        query = {"listing_status": {"$ne": "taken"}}
+        if source_filter:
+            query["source_enum"] = {"$in": source_filter}
+        return list(self.collection.find(query, {
+            "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
+        }))
+
+    def invalidate_bad_prices(self) -> int:
+        """Validate purchases and rentals with the same context used on insert."""
+        candidates = self.collection.find(
+            {"url": {"$exists": True, "$nin": [None, ""]}},
+            {"price_total": 1, "area_m2": 1, "coop_source": 1, "coop_kind": 1,
+             "buyable": 1, "processed_at": 1},
+        ).limit(1000)
+        changed = 0
+        for row in candidates:
+            if not is_valid_listing_data(row)[0]:
+                changed += self.collection.update_one(
+                    {"_id": row["_id"], "processed_at": row.get("processed_at"), "url_is_valid": {"$ne": False}},
+                    {"$set": {"url_is_valid": False, "invalidated_at": datetime.now(timezone.utc)}}
+                ).modified_count
+        return changed
+
+    def mark_listing_taken(self, url: str, *, processed_at=...) -> bool:
         """Mark a listing as taken (offline/404)."""
         try:
             from datetime import datetime
+            query = {"url": url, "listing_status": {"$ne": "taken"}}
+            if processed_at is not ...:
+                query['processed_at'] = processed_at
             result = self.collection.update_one(
-                {"url": url, "listing_status": {"$ne": "taken"}},
+                query,
                 {"$set": {
                     "listing_status": "taken",
                     "taken_at": datetime.utcnow(),
@@ -664,15 +691,50 @@ class MongoDBHandler:
             elif row['url'] not in seen:
                 yield row['url']
 
-    def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None) -> bool:
-        """Recovery checks its own URLs. Regular runs allow a 24h scraper cooldown."""
+    @staticmethod
+    def _observation_windows(since: float) -> List[Dict]:
+        # MongoDB compares BSON dates separately from numeric epochs.
         until = time.time() + CLOCK_SKEW_SECONDS
-        # Keep processed_at indexable. MongoDB compares BSON dates separately
-        # from numeric epochs, which may have different units in older documents.
         windows = [{'processed_at': {'$gte': since * scale, '$lte': until * scale}}
                    for scale in EPOCH_SCALES]
         windows.append({'processed_at': {'$gte': datetime.fromtimestamp(since, timezone.utc),
                                          '$lte': datetime.fromtimestamp(until, timezone.utc)}})
+        return windows
+
+    def purchase_page(self, source: str) -> int:
+        state = self.source_meta_collection.find_one({'_id': 'purchase-pages:' + source}) or {}
+        return state.get('next_page', 3)
+
+    def set_purchase_page(self, source: str, next_page: int) -> None:
+        self.source_meta_collection.update_one(
+            {'_id': 'purchase-pages:' + source}, {'$set': {'next_page': next_page}}, upsert=True)
+
+    def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
+        """Revisit older ads before the seven-day cutoff. Attempts never renew a price."""
+        now = datetime.now(timezone.utc)
+        criteria = {
+            'source_enum': source, 'url': {'$type': 'string', '$nin': list(seen)},
+            'listing_status': {'$ne': 'taken'}, 'url_is_valid': {'$ne': False},
+            'is_genossenschaft': {'$ne': True}, 'coop_kind': {'$ne': 'private_transfer'},
+            '$nor': [{'url': AUCTION_URL}, {'title': AUCTION_TITLE},
+                     {'detail_attempt_at': {'$gt': now - timedelta(days=1)}},
+                     *self._observation_windows(now.timestamp() - 5 * 86400)],
+        }
+        # The scrape workflow is serialized. Guard each claim against a concurrent
+        # withdrawal or refresh and put failed attempts behind untried URLs.
+        order = [('detail_attempt_at', 1), ('processed_at', 1), ('_id', 1)]
+        rows = list(self.collection.find(criteria, {'url': 1}).sort(order).limit(limit))
+        for row in rows:
+            claimed = self.collection.update_one(
+                {**criteria, '_id': row['_id'], 'url': row['url']},
+                {'$set': {'detail_attempt_at': now}})
+            if claimed.modified_count:
+                yield row['url']
+
+    def has_purchase_observation(self, since: float, urls: Optional[List[str]] = None,
+                                 source: Optional[str] = None) -> bool:
+        """Check for persisted observations, optionally for a specific source or URL set."""
+        windows = self._observation_windows(since)
         query = {
             "$or": windows,
             "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
@@ -680,6 +742,8 @@ class MongoDBHandler:
             "price_total": {"$type": "number"}, "area_m2": {"$type": "number"},
             "$nor": [{"url": AUCTION_URL}, {"title": AUCTION_TITLE}],
         }
+        if source is not None:
+            query["source_enum"] = source
         if urls is not None:
             query["url"] = {"$in": urls}
         # Stop on the first valid price without duplicating GLOBAL_VALIDATION in MongoDB.

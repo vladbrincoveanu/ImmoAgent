@@ -35,7 +35,8 @@ export function FilterDrawer({ onClose }: { onClose: () => void }) {
           <button type="button" onClick={onClose}>Close</button>
         </div>
         <ProfileSelector value={draft.profile} onChange={profile => change({ profile })} />
-        <FilterBar {...draft} onMinScoreChange={minScore => change({ minScore })}
+        <FilterBar {...draft} requirements={{ minArea: draft.minArea, minRooms: draft.minRooms, minYear: draft.minYear }}
+          onRequirementsChange={change} onMinScoreChange={minScore => change({ minScore })}
           onDistrictChange={district => change({ district })} onSortChange={sortBy => change({ sortBy })}
           onMaxPriceChange={maxPrice => change({ maxPrice })}
           onShowUnfinanceableChange={showUnfinanceable => change({ showUnfinanceable })}

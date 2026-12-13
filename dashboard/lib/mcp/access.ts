@@ -24,8 +24,12 @@ export function sameOrigin(req: Request) {
 export function adminAllowed(req: Request) {
   const password = process.env.ADMIN_PASSWORD;
   if (!password) return false;
-  return timingSafeEqual(Buffer.from(hash(req.headers.get('authorization') ?? '')),
-    Buffer.from(hash(`Bearer ${password}`)));
+  const expected = Buffer.from(`Bearer ${password}`);
+  const supplied = Buffer.from(req.headers.get('authorization') ?? '');
+  // Always compare the full expected width, including for a short or missing header.
+  const candidate = Buffer.alloc(expected.length);
+  supplied.copy(candidate);
+  return timingSafeEqual(candidate, expected) && supplied.length === expected.length;
 }
 
 export type Seat = {

@@ -115,6 +115,12 @@ def test_validate_scraped_detail_without_refetching():
     with patch('requests.sessions.Session.request') as fetch:
         assert validated_detail_url(url, page) == url
         assert validated_detail_url(url, page, status_code=202) is None
+        assert validated_detail_url(url, page, final_url=url + '/?utm_source=news') == url
+        assert validated_detail_url(url, page, final_url=url.replace('https:', 'http:')) is None
+        original = url.replace('https:', 'http:')
+        assert validated_detail_url(original, page, final_url=url) == original
+        assert validated_detail_url(url, page, final_url=url + '4') is None
+        assert validated_detail_url(url, page, final_url='https://other.invalid/expose/123') is None
         assert validated_detail_url(url, page, final_url='https://www.dibeo.at/a/seller?entityRemoved=1') is None
         notice = BeautifulSoup('<title>3-Zimmer-Wohnung</title><p>Diese Anzeige wurde entfernt</p>', 'html.parser')
         assert validated_detail_url(url, notice) is None
@@ -246,14 +252,14 @@ def test_ordinary_auction_title_and_removed_dibeo_redirect():
     assert not auction_ad('https://www.dibeo.at/expose/123', 'Altbau')
     assert not removed_redirect('https://example.org/?entityRemoved=1')
     mongo = MagicMock()
-    mongo.collection.find.return_value = [{'url': 'https://www.dibeo.at/expose/123'}]
+    mongo.active_listing_snapshots.return_value = [{'url': 'https://www.dibeo.at/expose/123'}]
     with patch('Application.cleanup.requests.head', side_effect=[
         requests.Timeout(), MagicMock(status_code=503),
         MagicMock(status_code=200, url='https://www.dibeo.at/a/seller/a?entityRemoved=1'),
     ]):
         for expected in [0, 0, 1]:
             assert mark_taken_listings(mongo)['newly_taken'] == expected
-    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123')
+    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123', processed_at=None)
 
 
 def test_missed_schedule_guard():
@@ -464,7 +470,7 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
                 assert main.scrape_willhaben(config, 1)[0] == []  # Still reserved.
                 scraper.scrape_single_listing.assert_called_once_with(url)
                 partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
-                recovered, _ = main.scrape_willhaben(config, 1)
+                recovered, _, _ = main.scrape_willhaben(config, 1)
                 assert recovered == [updated]
                 assert main.scrape_willhaben(config, 1)[0] == []
                 assert scraper.scrape_single_listing.call_count == 2
@@ -544,3 +550,299 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert refreshed['processed_at'] == ad.processed_at.replace(tzinfo=timezone.utc).timestamp()
         finally:
             listings.delete_one({'url': url})
+
+
+def test_scheduled_search_rotates_beyond_first_pages_without_losing_a_failed_page():
+    from Application.scraping.purchase_scan import search_pages
+
+    scraper = MagicMock(rotate_pages=True)
+    state = {}
+    scraper.mongo = object.__new__(MongoDBHandler)
+    meta = scraper.mongo.source_meta_collection = MagicMock()
+    meta.find_one.side_effect = lambda key: state.get(key['_id'])
+    meta.update_one.side_effect = lambda key, update, upsert: state.update({key['_id']: update['$set']})
+
+    def scan(source='willhaben', fetch=lambda page: [str(page), str(page)]):
+        return [page for page, _ in search_pages(scraper, source, 4, fetch)]
+
+    assert scan() == [1, 2, 3, 4]
+    assert scan() == [1, 2, 5, 6]
+    assert scan('derstandard') == [1, 2, 3, 4]
+    assert scan(fetch=MagicMock(side_effect=[['1'], ['2'], requests.Timeout()])) == [1, 2]
+    assert scraper.source_available is False
+    assert scan(fetch=MagicMock(side_effect=[['1'], ['2'], ['7'], ['1']])) == [1, 2, 7]
+    assert scraper.source_available and scan() == [1, 2, 3, 4]
+    gone = requests.Response()
+    gone.status_code = 404
+    assert scan(fetch=MagicMock(side_effect=[['1'], ['2'], requests.HTTPError(response=gone)])) == [1, 2]
+    assert scraper.source_available and scraper.mongo.purchase_page('willhaben') == 3
+    assert not scan(fetch=lambda page: [])
+    assert not scraper.source_available
+
+
+def test_willhaben_public_results_include_embedded_ads_and_skip_only_real_blocks():
+    import json
+    from Application.scraping.willhaben_scraper import WillhabenScraper, _check_for_block
+
+    scraper = object.__new__(WillhabenScraper)
+    path = 'immobilien/d/eigentumswohnung/wien/wohnung-1'
+    ad = {'attributes': {'attribute': [{'name': 'SEO_URL', 'values': [path]}]}}
+    result = {'advertSummaryList': {'advertSummary': [ad]}}
+    data = json.dumps({'props': {'pageProps': {'searchResult': result}}})
+    html = (f'<script id="__NEXT_DATA__">{data}</script><script src="https://developers.cloudflare.com"></script>'
+            f'<a href="/iad/{path}"></a><a href="/iad/{path}2"></a><a href="https://other.invalid/iad/{path}"></a>')
+    _check_for_block(MagicMock(status_code=200, text=html))
+    url = 'https://www.willhaben.at/iad/' + path
+    assert scraper.extract_listing_urls(BeautifulSoup(html, 'html.parser')) == [url, url + '2']
+    assert scraper.extract_rooms(BeautifulSoup('<h1>Schöne 2,5-Zimmer-Wohnung</h1>', 'html.parser')) == 2.5
+    for status, body in [(200, '<form id="challenge-form"></form>'), (200, 'Verify you are human'), (429, html)]:
+        with pytest.raises(RuntimeError):
+            _check_for_block(MagicMock(status_code=status, text=body))
+
+
+def test_derstandard_reads_apartment_sale_and_rejects_promoted_unrelated_ads():
+    import json
+    from Application.scraping.derstandard_scraper import DerStandardScraper
+
+    url = 'https://immobilien.derstandard.at/detail/123'
+    home = {'@type': 'Apartment', 'address': {'postalCode': '1160'},
+            'floorSize': {'value': '58,4'}, 'numberOfRooms': '2.5'}
+    sale = {'@type': 'RealEstateListing', 'url': url, 'name': 'Altbau', 'mainEntity': home,
+            'offers': {'priceCurrency': 'EUR', 'price': '350000', 'businessFunction': {'@id': 'gr#Sell'}}}
+
+    def parse():
+        html = (f'<script type="application/ld+json">{json.dumps(sale)}</script>'
+                '<div class="sc-metadata-item"><span class="sc-metadata-label">Baujahr</span>'
+                '<span class="sc-metadata-value">1912</span></div>')
+        return DerStandardScraper.structured_sale(BeautifulSoup(html, 'html.parser'), url)
+
+    data = parse()
+    assert (data['price_total'], data['area_m2'], data['rooms'], data['year_built']) == (350000, 58.4, 2.5, 1912)
+    for target, key, wrong in [(home, '@type', 'House'), (home['address'], 'postalCode', 2232),
+                               (sale, 'url', url + '4'), (sale['offers'], 'businessFunction', {'@id': 'gr#LeaseOut'})]:
+        original = target[key]
+        target[key] = wrong
+        with pytest.raises(ValueError):
+            parse()
+        target[key] = original
+
+
+def test_source_outage_or_failed_save_cannot_be_masked_by_other_sources():
+    mongo = MagicMock()
+    ad = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER, price_total=230000, area_m2=59)
+    results = {'immo_kurier': {'source_available': True, 'listings': [ad]},
+               'willhaben': {'source_available': False, 'listings': []}}
+    started = time.time()
+    with pytest.raises(RuntimeError, match='willhaben'):
+        main.check_purchase_coverage(mongo, results, started)
+    mongo.has_purchase_observation.assert_called_once_with(started, [ad.url], source='immo_kurier')
+    results['willhaben']['source_available'] = True
+    mongo.has_purchase_observation.side_effect = [False, True]
+    with pytest.raises(RuntimeError, match='immo_kurier'):
+        main.check_purchase_coverage(mongo, results, started)
+    mongo.has_purchase_observation.assert_called_with(started - 86400, None, source='willhaben')
+
+
+def test_derstandard_cleanup_requires_visible_removal_evidence_and_checks_snapshot():
+    mongo = MagicMock()
+    url = 'https://immobilien.derstandard.at/detail/4041'
+    mongo.active_listing_snapshots.return_value = [dict(url=url, processed_at=123, source_enum='derstandard')]
+    with patch('Application.cleanup.requests.head', return_value=MagicMock(status_code=200, url=url)), \
+         patch('Application.cleanup.requests.get') as fetch:
+        fetch.return_value.status_code = 200
+        fetch.return_value.iter_content.return_value = [b'<script>404</script><h1>Wohnung 4041</h1>']
+        assert mark_taken_listings(mongo)['newly_taken'] == 0
+        fetch.return_value.iter_content.return_value = [b'<h1>Diese Anzeige wurde entfernt</h1>']
+        assert mark_taken_listings(mongo)['newly_taken'] == 1
+        mongo.mark_listing_taken.assert_called_once_with(url, processed_at=123)
+
+
+@pytest.mark.integration
+def test_old_purchases_rotate_without_renewing_failed_observations_or_overwriting_newer_data():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client['immo_ci']['stale_' + uuid4().hex]
+        now = int(time.time())
+        old = now - 10 * 86400
+        base = dict(source_enum='willhaben', price_total=300000, area_m2=60, processed_at=old)
+        try:
+            rows.insert_many([dict(base, url=name, **fields) for name, fields in [
+                ('first', {}), ('second', {}), ('seen', {}), ('coop', {'is_genossenschaft': True}),
+                ('other', {'source_enum': 'derstandard'}), ('taken', {'listing_status': 'taken'}),
+                ('auction', {'title': 'Bieterverfahren'}), ('invalid', {'url_is_valid': False}),
+                ('date', {'processed_at': datetime.now(timezone.utc)}),
+                *[(str(scale), {'processed_at': now * scale}) for scale in [1, 1000, 10**6, 10**9]],
+            ]])
+            assert list(handler.stale_purchase_urls('willhaben', {'seen'}, limit=1)) == ['first']
+            assert list(handler.stale_purchase_urls('willhaben', {'seen'})) == ['second']
+            assert not list(handler.stale_purchase_urls('willhaben', {'seen'}))
+            first = rows.find_one({'url': 'first'})
+            assert first['processed_at'] == old and first['price_total'] == 300000
+            rows.update_one({'url': 'first'}, {'$set': {'processed_at': now}})
+            assert not handler.mark_listing_taken('first', processed_at=old)
+            assert handler.mark_listing_taken('second', processed_at=old)
+            assert handler.has_purchase_observation(now - 1, source='willhaben')
+            assert not handler.has_purchase_observation(now - 1, source='derstandard')
+        finally:
+            rows.drop()
+
+
+def test_cooldown_does_not_hide_failed_discovery_or_repeat_the_failed_detail():
+    from Application.scraping.purchase_scan import DetailChecks
+
+    scraper = MagicMock(source_available=True, rotate_pages=True, detail_checks=DetailChecks())
+    scraper.mongo.recently_scraped.side_effect = [True, False]
+    scraper.mongo.claim_partial_purchases.return_value = []
+    scraper.mongo.stale_purchase_urls.return_value = []
+    assert scraper.detail_checks.on_cooldown(scraper.mongo, 'cached')
+    assert main._finish_search(scraper, 'derstandard', [])[2]
+    assert not scraper.detail_checks.on_cooldown(scraper.mongo, 'failed')
+    assert not main._finish_search(scraper, 'derstandard', [])[2]
+    scraper.mongo.stale_purchase_urls.assert_called_with('derstandard', {'failed'})
+
+
+@pytest.mark.parametrize('redirected', [False, True])
+def test_derstandard_verifies_actual_page_before_using_surviving_metadata(redirected):
+    from Application.scraping.derstandard_scraper import DerStandardScraper
+
+    scraper = object.__new__(DerStandardScraper)
+    scraper.driver = None
+    scraper.use_selenium = False
+    scraper.session = MagicMock()
+    scraper.timeout = 1
+    url = 'https://immobilien.derstandard.at/detail/15300000'
+    page = scraper.session.get.return_value
+    page.status_code = 200
+    page.url = url + '1' if redirected else url
+    page.text = '<title>Wohnung in Wien</title>' + ('' if redirected else 'Diese Anzeige wurde entfernt')
+    with patch.object(scraper, 'structured_sale') as parse:
+        assert scraper.scrape_single_listing(url) is None
+        parse.assert_not_called()
+
+
+@pytest.mark.integration
+def test_cleanup_preserves_rentals_and_history_during_source_outages():
+    from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client['immo_ci']['cleanup_' + uuid4().hex]
+        base = dict(area_m2=70, price_total=900, score=43, processed_at=time.time())
+        try:
+            rows.insert_many([dict(base, url='direct', coop_source='bautraeger_direct'),
+                              dict(base, url='private', coop_kind='private_transfer'),
+                              dict(base, url='bad'),
+                              dict(base, url='sale', source='derstandard', source_enum='derstandard', price_total=300000)])
+            with patch('Application.cleanup.requests.head') as head:
+                deep_cleanup_database(handler)
+                comprehensive_cleanup_all_listings(handler, verify_urls=False)
+                head.assert_not_called()
+                for response in [requests.Timeout(), MagicMock(status_code=403), MagicMock(status_code=429)]:
+                    head.side_effect = [response]
+                    clean_stale_or_broken_listings(handler, aggressive=True, verify_urls=True)
+                assert rows.count_documents({}) == 4
+                assert [row['url'] for row in rows.find({'url_is_valid': False})] == ['bad']
+                head.side_effect = [MagicMock(status_code=410)]
+                clean_stale_or_broken_listings(handler, aggressive=True, verify_urls=True)
+                assert rows.find_one({'url': 'sale'})['listing_status'] == 'taken'
+                assert not handler.active_listing_snapshots(['derstandard'])
+        finally:
+            rows.drop()
+
+
+def test_derstandard_cyclic_scan_wraps_after_last_advertised_page():
+    scraper = object.__new__(main.DerStandardScraper)
+    scraper.driver = None
+    scraper.use_selenium = True
+    scraper.base_url = 'https://immobilien.derstandard.at'
+    scraper.mongo = MagicMock()
+    scraper.rotate_pages = True
+    scraper.mongo.purchase_page.return_value = 501
+    scraper.get_page_with_selenium = MagicMock(side_effect=[
+        '<nav class="pagination"><button>1</button><button>…</button><button>500</button></nav>'
+        '<a href="/detail/1234">Home</a>',
+        '<a href="/detail/1235">Home</a>',
+    ])
+    assert len(scraper.extract_listing_urls(scraper.base_url + '/suche', 24)) == 2
+    assert scraper.get_page_with_selenium.call_count == 2
+    assert scraper.source_available
+    scraper.mongo.set_purchase_page.assert_called_once_with('derstandard', 3)
+
+
+def test_derstandard_keeps_location_in_the_listing_out_of_diagnostics(caplog, capsys):
+    import logging
+    from Application.scraping import derstandard_scraper as portal
+    from Application.scraping.purchase_scan import DetailChecks
+
+    scraper = object.__new__(portal.DerStandardScraper)
+    scraper.driver = None
+    scraper.config = {}
+    scraper.criteria = {}
+    scraper.mongo = MagicMock()
+    scraper.mongo.recently_scraped.return_value = False
+    scraper.detail_checks = DetailChecks()
+    scraper.search_url = 'https://immobilien.derstandard.at/suche/wien/kaufen-wohnung'
+    url = 'https://immobilien.derstandard.at/detail/123456'
+    home = Listing(url, Source.DERSTANDARD, title='Private fixture title', address='Testgasse 123',
+                   bezirk='1170', price_total=300000, area_m2=70, rooms=3, processed_at=time.time())
+    scraper.iter_listing_urls = MagicMock(return_value=iter([url]))
+    scraper.scrape_single_listing = MagicMock(return_value=home)
+    with patch.object(portal, 'DerStandardScraper', return_value=scraper), patch.object(portal, 'smart_sleep'), \
+         caplog.at_level(logging.INFO):
+        portal.test_derstandard_scraper()
+    written = scraper.mongo.insert_listing.call_args.args[0]
+    assert written['bezirk'] == '1170' and written['address'] == 'Testgasse 123'
+    main.print_listing_summary(written)
+    output = caplog.text + capsys.readouterr().out
+    assert 'Scraped and processed 1 listings' in output
+    for private_field in ('Testgasse 123', 'Private fixture title', '1170'):
+        assert private_field not in output
+
+
+@pytest.mark.parametrize('status', [404, 410])
+def test_willhaben_never_parses_removed_detail_or_project(status):
+    from Application.scraping import willhaben_scraper as portal
+
+    scraper = object.__new__(portal.WillhabenScraper)
+    scraper.session = MagicMock()
+    scraper.headers = {}
+    # Use a truthy response even on 404/410 to prove the explicit status check.
+    response = scraper.session.get.return_value
+    response.status_code = status
+    response.content = b'<h1>Stale listing title</h1>'
+    with patch.object(portal, 'BeautifulSoup') as parse, patch.object(portal, 'smart_sleep'):
+        assert scraper.scrape_single_listing('https://www.willhaben.at/iad/immobilien/d/flat') is None
+        assert scraper.expand_project_to_units('https://www.willhaben.at/iad/immobilien/d/neubauprojekt/1') == []
+        parse.assert_not_called()
+        assert scraper.session.get.call_count == 2
+
+
+def test_recovery_saves_healthy_portals_before_reporting_missing_source(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images'])
+    sample = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER,
+                     price_total=300000, area_m2=70, rooms=3, processed_at=time.time())
+    mongo = MagicMock()
+    mongo.has_purchase_observation.return_value = True
+    with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
+         patch.object(main, 'MongoDBHandler', return_value=mongo), \
+         patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben', False)), \
+         patch.object(main, 'scrape_immo_kurier', return_value=([sample], 'immo_kurier', True)), \
+         patch.object(main, 'scrape_derstandard', return_value=([], 'derstandard', True)), \
+         patch.object(main, 'calculate_listing_score', return_value=50), \
+         patch.object(main, 'print_listing_summary') as details, \
+         patch.object(main, 'save_listings_to_mongodb', return_value=1) as save:
+        with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
+            main.main()
+        save.assert_called_once_with([sample])
+        details.assert_not_called()

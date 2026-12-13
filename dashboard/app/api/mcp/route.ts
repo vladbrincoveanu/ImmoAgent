@@ -1,5 +1,6 @@
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
+import { feedbackInput, sendFeedback } from '@/lib/mcp/feedback';
 import { getDb } from '@/lib/mongodb';
 import { authorize, bearer, error, sameOrigin } from '@/lib/mcp/access';
 import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, rentFilters, saleFilters } from '@/lib/mcp/market';
@@ -19,7 +20,7 @@ async function report(result: Promise<object>) {
   }
 }
 
-function createServer(db: Db) {
+function createServer(db: Db, keyHash: string) {
   const server = new McpServer({ name: 'immo-scouter-vienna', version: '1.0.0' });
   server.registerTool('compare_districts', {
     description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and U-Bahn walks by postcode. Quartiles include sample sizes.',
@@ -41,10 +42,15 @@ function createServer(db: Db) {
     description: 'Monthly counts, time on market and final asking prices for ads marked taken in a Vienna district. Removal does not confirm a sale.',
     inputSchema: historyFilter, annotations,
   }, input => report(marketHistory(db, input)));
+  server.registerTool('send_feedback', {
+    description: 'Send a private message to ImmoScouter about a listing, bug or feature. Only call when the user explicitly asks to send feedback. Never include chat history or API keys.',
+    inputSchema: feedbackInput,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, input => sendFeedback(db, keyHash, input));
   return server;
 }
 
-// Stateless HTTP. Check the read credential on every request.
+// Stateless HTTP. Check the MCP credential on every request.
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const key = bearer(req);
@@ -54,7 +60,7 @@ export async function POST(req: Request) {
   try {
     const status = await authorize(db, key);
     if (status !== 200) return error(status, status === 429 ? 'Retry next minute' : 'Invalid or expired key');
-    const handler = createMcpHandler(() => createServer(db), { maxRequestBodySize: 16384 });
+    const handler = createMcpHandler(() => createServer(db, key.key_hash), { maxRequestBodySize: 16384 });
     const response = await handler.fetch(req);
     response.headers.set('Cache-Control', 'no-store');
     return response;

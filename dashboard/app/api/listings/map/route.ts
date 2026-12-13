@@ -8,7 +8,7 @@ import { validateDistrict, validateSort, validateMinScore, validateLimit } from 
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { resolveCoordinates } from '@/lib/district-centroids';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const config = require('../../../../config.json');
 
@@ -75,6 +75,7 @@ export async function GET(request: NextRequest) {
             { price_total: { $gt: 0 } },
             { area_m2: { $gt: 0 } },
             ...purchasePricePerSqmConditions(),
+            ...purchasePreferences(searchParams),
             { title: { $nin: [null, ""] } },
           ],
         };

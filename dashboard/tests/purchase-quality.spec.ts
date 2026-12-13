@@ -29,7 +29,7 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     const { insertedIds: ids } = await homes.insertMany([
       row('original', { processed_at: now - 60, score: 99 }),
       row('repost', { first_scraped_at: now - 18 * 86400, price_history: [{ price_total: 350000 }] }),
-      row('different', { address: 'Other street 1', price_total: 320000, ubahn_walk_minutes: 4, ubahn_walk_source: 'listing' }),
+      row('different', { year_built: 2020, rooms: 4, area_m2: 80, address: 'Other street 1', price_total: 320000, ubahn_walk_minutes: 4, ubahn_walk_source: 'listing' }),
       row('auction', { url: 'https://www.dibeo.at/expose/123zwangsversteigerung/' + run, price_total: 185000 }),
       row('bid', { title: 'Zwangsversteigerung Wohnung', price_total: 110000 }),
       row('stale', { processed_at: now - 25 * 86400, price_total: 165000 }),
@@ -55,6 +55,20 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
       expect(result.comparables.map((l: { _id: string }) => l._id)).not.toContain(String(ids[0]));
       expect(result.comparables.map((l: { _id: string }) => l._id)).not.toContain(String(ids[1]));
     }
+    const choices = { ...filter, min_year_built: 2000, min_rooms: 3.5, min_area_m2: 76 };
+    expect((await call('compare_districts', choices)).listings).toBe(1);
+    for (const endpoint of ['top', 'map']) {
+      const path = '/api/listings/' + endpoint + '?district=1010&limit=1&sort=price_asc&';
+      for (const query of ['min_rooms=3.5', 'min_area=76', 'min_year=2000']) {
+        const result = await (await request.get(path + query)).json();
+        expect(result.listings.map((row: { _id: string }) => row._id)).toEqual([String(ids[2])]);
+      }
+    }
+    const page = '/api/listings/top?district=1010&max_price=400000&limit=1&sort=price_asc';
+    const first = await (await request.get(page)).json();
+    expect(first).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ _id: String(ids[1]) }] });
+    const last = await (await request.get(page + '&offset=' + first.nextOffset)).json();
+    expect(last).toMatchObject({ inventoryTotal: 2, nextOffset: null, listings: [{ _id: String(ids[2]) }] });
     const detail = await (await request.get('/api/listings/' + ids[1])).json();
     expect(detail).toMatchObject({ first_scraped_at: now - 18 * 86400, ubahn_walk_minutes: null });
     for (const id of [ids[3], ids[5], ids[6]]) {
@@ -64,6 +78,8 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     }
     const insight = await (await request.get('/api/insights?district=1010&max_price=400000')).json();
     expect(insight).toMatchObject({ total: 2, avg_price: 310000, good_transit_count: 1, reported_walk_count: 1 });
+    const filtered = await (await request.get('/api/insights?district=1010&max_price=400000&min_year=2000&min_area=76&min_rooms=3.5')).json();
+    expect(filtered).toMatchObject({ total: 1, avg_price: 320000 });
     const unknown = await (await request.get('/api/insights?district=1010&max_price=305000')).json();
     expect(unknown).toMatchObject({ total: 1, good_transit_count: null, reported_walk_count: 0 });
     const sitemap = await (await request.get('/sitemap.xml')).text();

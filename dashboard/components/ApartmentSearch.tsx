@@ -48,7 +48,8 @@ export function ApartmentSearch() {
         ) : (
           <>
             <span>Max price</span>
-            <select key="price" name="max_price" defaultValue="500000">
+            <select key="price" name="max_price" defaultValue="">
+              <option value="">Any price</option>
               {prices.map(price => <option key={price} value={price}>€{price.toLocaleString('en-GB')}</option>)}
             </select>
           </>

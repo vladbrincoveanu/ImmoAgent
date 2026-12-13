@@ -65,3 +65,22 @@ test('mobile co-op filters stay usable alongside the feed switch', async ({ page
   await page.getByTestId('coop-tab-private').click();
   await expect(page.getByTestId('coop-private-page')).toBeVisible();
 });
+
+test('load more keeps the first page and resets when the query changes', async ({ page }) => {
+  const extra = { ...listings[3], _id: 'next', title: 'Flat on page two' };
+  await page.route(/\/api\/listings\/top\?/, route => {
+    const params = new URL(route.request().url()).searchParams;
+    const next = params.get('offset') === '1';
+    return route.fulfill({ json: { listings: next ? [listings[3], extra] : [listings[3]],
+      nextOffset: next ? null : 1, inventoryTotal: 2 } });
+  });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('status')).toContainText('1 of 2 ads loaded');
+  await page.getByRole('button', { name: 'Load more listings' }).click();
+  await expect(page.locator('.listing-card')).toHaveCount(2);
+  await expect(page.getByText('Flat on page two')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load more listings' })).toHaveCount(0);
+  await page.getByLabel('Max price (€)').fill('400000');
+  await expect(page.locator('.listing-card')).toHaveCount(1);
+  await expect(page.getByRole('status')).toContainText('1 of 2 ads loaded');
+});

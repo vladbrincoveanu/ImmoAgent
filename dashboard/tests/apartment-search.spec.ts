@@ -96,3 +96,38 @@ test('browser history restores the selected filters', async ({ page }) => {
   await page.goForward();
   await expect(page.getByLabel('Buyer profile')).toHaveValue('budget_buyer');
 });
+
+test('buyer preferences persist across the map, mobile drawer and unlimited price search', async ({ page }) => {
+  await page.goto('/dashboard?max_price=500000');
+  await page.getByLabel('Max price (€)').clear();
+  await page.getByText('More filters', { exact: true }).click();
+  await page.getByLabel('Min rooms').fill('2.5');
+  await page.getByLabel('Min area (m²)').fill('55');
+  await page.getByLabel('Built from').fill('1964');
+  await expect(page).toHaveURL(/min_rooms=2.5&min_area=55&min_year=1964$/);
+  await page.getByTestId('open-map').click();
+  await page.getByTestId('filters-btn').click();
+  await expect(page.getByLabel('Min rooms')).toHaveValue('2.5');
+  await expect(page.getByLabel('Max price (€)')).toHaveValue('');
+  await page.getByLabel('Min rooms').fill('3');
+  await page.getByTestId('filter-apply').click();
+  await expect(page).toHaveURL(/min_rooms=3&min_area=55&min_year=1964$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard' + new URL(page.url()).search);
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/More filters/).click();
+  await expect(dialog.getByLabel('Built from')).toHaveValue('1964');
+  await dialog.getByLabel('Min area (m²)').clear();
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page).toHaveURL(/\/dashboard\?min_rooms=3&min_year=1964$/);
+});
+
+test('the default purchase search has no price ceiling', async ({ page }) => {
+  await page.goto('/');
+  const search = page.getByRole('search');
+  await expect(search.getByLabel('Max price')).toHaveValue('');
+  await search.getByRole('button', { name: 'Search listings' }).click();
+  await expect(page.getByLabel('Max price (€)')).toHaveValue('');
+  expect(new URL(page.url()).searchParams.get('max_price')).toBeFalsy();
+});
