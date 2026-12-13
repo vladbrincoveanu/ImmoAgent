@@ -263,7 +263,7 @@ class DataLoader:
     def get_data_path(filename: str) -> str:
         """Get the full path to a data file"""
         project_root = get_project_root()
-        return os.path.join(project_root, 'data', filename)
+        return os.path.join(project_root, 'Project', 'data', filename)
     
     @staticmethod
     def load_ubahn_stations() -> Dict[str, List[UBahnStation]]:

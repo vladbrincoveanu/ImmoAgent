@@ -109,7 +109,10 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     const last = await (await request.get(pageUrl + '&offset=' + first.nextOffset)).json();
     expect(last).toMatchObject({ inventoryTotal: 2, nextOffset: null, listings: [{ _id: String(ids[2]) }] });
     const detail = await (await request.get('/api/listings/' + ids[1])).json();
-    expect(detail).toMatchObject({ coordinate_source: 'district', coordinate_precision_m: null, first_scraped_at: now - 18 * 86400, ubahn_walk_minutes: null });
+    expect(detail).toMatchObject({ coordinate_source: 'district', coordinate_precision_m: null, coordinate_precision_basis: null,
+      first_scraped_at: now - 18 * 86400, ubahn_walk_minutes: null });
+    const entrance = await (await request.get('/api/listings/' + ids[2])).json();
+    expect(entrance).toMatchObject({ coordinate_source: 'exact', coordinate_precision_m: 10, coordinate_precision_basis: 'source_estimate' });
     for (const id of [ids[3], ids[5], ids[6]]) {
       expect((await request.get('/api/listings/' + id)).status()).toBe(404);
       const html = await (await request.get('/dashboard/listings/' + id)).text();

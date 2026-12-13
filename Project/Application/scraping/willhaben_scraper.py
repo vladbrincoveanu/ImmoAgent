@@ -767,10 +767,31 @@ class WillhabenScraper:
         # A standalone .address-line may be the agent's office. Keep the
         # fallback scoped to the property, even if an earlier node is empty.
         for selector in ('[data-testid="object-location-address"]', '.object-location .address-line',
-                         '.location-address', '.object-location'):
+                         '.location-address', '.property-address', '[data-testid="property-address"]',
+                         '.object-location'):
             for node in soup.select(selector):
                 if text := node.get_text(" ", strip=True):
                     yield text
+
+    # Text can span adjacent HTML nodes. Accept an explicit property label,
+    # not an unqualified address in the agent's footer or nearby amenities.
+    _PROPERTY_ADDRESS = re.compile(
+        r'\b(?:Objektadresse|Liegenschaftsadresse|Adresse der Immobilie|Adresse des Objekts) *:? *'
+        r'([A-Za-zÄÖÜäöüß .-]{2,90} \d{1,3}[a-z]?(?:[-–]\d{1,3}[a-z]?)?)'
+        r'(?:, *| )(1\d{3}) Wien\b', re.IGNORECASE)
+
+    def _labelled_property_address(self, soup: BeautifulSoup) -> Optional[Tuple[str, str]]:
+        from Application.helpers.vienna_addresses import match_address
+
+        text = ' '.join(soup.get_text(' ', strip=True).split())
+        addresses = set(self._PROPERTY_ADDRESS.findall(text))
+        if len(addresses) != 1:
+            return None
+        street, code = addresses.pop()
+        match = match_address(street, code)
+        if match and match[0] == 'exact':
+            return street, code
+        return None
 
     def extract_bezirk(self, soup: BeautifulSoup) -> Optional[str]:
         """Recover the postcode even when the location block is not rendered."""
@@ -782,6 +803,8 @@ class WillhabenScraper:
                 codes.update(re.findall(r'\b(1\d{3})(?=\s+Wien\b|$)', str(value).strip(), re.I))
         for text in self._advertised_locations(soup):
             codes.update(re.findall(r'\b(1\d{3})\s+Wien\b', text, re.I))
+        if not codes and (address := self._labelled_property_address(soup)):
+            return address[1]
         return codes.pop() if len(codes) == 1 else None
 
     @staticmethod
@@ -1094,7 +1117,13 @@ class WillhabenScraper:
         street = (attrs.get('LOCATION/ADDRESS_2') or [None])[0]
         if isinstance(street, str) and street.strip():
             return street.strip()
-        return next(self._advertised_locations(soup), None)
+        scoped = next(self._advertised_locations(soup), None)
+        if scoped and not re.fullmatch(r'1\d{3}\s+Wien', scoped, re.I):
+            return scoped
+        if address := self._labelled_property_address(soup):
+            street, code = address
+            return f'{street}, {code} Wien'
+        return scoped
 
     def extract_special_comment(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract special comments or conditions"""

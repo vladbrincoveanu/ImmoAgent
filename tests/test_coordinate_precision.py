@@ -7,12 +7,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'Project'))
 from Application.helpers.geocoding import geocode_listing
 
 
-@pytest.mark.parametrize('address, tier', [
-    ('Schottengasse 1', 'exact'),
-    ('Schottengasse', 'street'),
-    ('1010 Wien', 'none'),
+@pytest.mark.parametrize('address, tier, estimate', [
+    ('Schottengasse 1', 'exact', 10),
+    ('Schottengasse', 'street', None),
+    ('1010 Wien', 'none', None),
 ])
-def test_location_tier_is_not_a_measured_accuracy_radius(address, tier):
-    result = geocode_listing(dict(address=address, bezirk='1010', coordinate_precision_m=10))
+def test_location_tier_is_not_a_measured_accuracy_radius(address, tier, estimate):
+    result = geocode_listing(dict(address=address, bezirk='1010', coordinate_precision_m=200))
     assert result['coordinate_source'] == tier
-    assert result['coordinate_precision_m'] is None
+    assert result['coordinate_precision_m'] == estimate
+    assert result['coordinate_precision_basis'] == ('source_estimate' if estimate else None)

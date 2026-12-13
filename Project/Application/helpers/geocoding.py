@@ -2,6 +2,8 @@ import requests
 import math
 import time
 import threading
+import logging
+from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -522,6 +524,37 @@ class ViennaGeocoder:
             return walking_minutes
 
 
+def compute_coordinate_precision_m(coordinate_source: Optional[str]) -> Optional[int]:
+    """Compatibility estimates for consumers that rank pins by source."""
+    return {'exact': 10, 'landmark': 200}.get(coordinate_source)
+
+
+@lru_cache(maxsize=1)
+def _stations_by_district():
+    return DataLoader.load_ubahn_stations()
+
+
+def _station_landmark(listing: Dict):
+    """Only an explicitly named U-Bahn stop in the advertised district qualifies."""
+    title = listing.get('title')
+    if not isinstance(title, str) or not listing.get('bezirk'):
+        return None
+    hint = extract_landmark_hint(title[:300])
+    if not hint or not hint.endswith(' U-Bahn, Wien, Austria'):
+        return None
+    name = hint.removesuffix(' U-Bahn, Wien, Austria')
+    for stop in _stations_by_district().get(str(listing['bezirk']), []):
+        if stop.name.casefold() == name.casefold():
+            return stop
+    return None
+
+
+def _valid_vienna_pin(coords) -> bool:
+    return (isinstance(coords, dict)
+            and all(isinstance(coords.get(k), (float, int)) for k in ('lat', 'lon'))
+            and 48.11 < coords['lat'] < 48.33 and 16.17 < coords['lon'] < 16.59)
+
+
 def geocode_listing(listing: Dict) -> Dict:
     """Resolve the current ad before persistence, including on repeat scrapes.
 
@@ -536,12 +569,20 @@ def geocode_listing(listing: Dict) -> Dict:
     if match:
         source, (lat, lon) = match
         coords = {'lat': lat, 'lon': lon}
-    elif not (source in ('publisher', 'landmark') and isinstance(coords, dict)
-              and all(isinstance(coords.get(k), (float, int)) for k in ('lat', 'lon'))
-              and 48.11 < coords['lat'] < 48.33 and 16.17 < coords['lon'] < 16.59):
-        source, coords = 'none', None
+    elif source not in ('publisher', 'landmark') or not _valid_vienna_pin(coords):
+        if source in ('publisher', 'landmark'):
+            logging.warning("Invalid or out-of-area %s pin. Checking for a local station instead.", source)
+        station = _station_landmark(listing)
+        if station:
+            source = 'landmark'
+            coords = {'lat': station.coordinates.lat, 'lon': station.coordinates.lon}
+            listing['landmark_hint'] = station.name + ' U-Bahn'
+        else:
+            source, coords = 'none', None
 
-    listing.update(coordinate_source=source, coordinates=coords, coordinate_precision_m=None)
+    estimate = compute_coordinate_precision_m(source)
+    listing.update(coordinate_source=source, coordinates=coords, coordinate_precision_m=estimate,
+                   coordinate_precision_basis='source_estimate' if estimate is not None else None)
     if source != 'landmark':
         listing['landmark_hint'] = None
     return listing

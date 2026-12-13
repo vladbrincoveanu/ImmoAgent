@@ -644,6 +644,7 @@ class MongoDBHandler:
                     "coordinates": geocoded_listing.get('coordinates'),
                     "coordinate_source": geocoded_listing.get('coordinate_source'),
                     "coordinate_precision_m": geocoded_listing.get('coordinate_precision_m'),
+                    "coordinate_precision_basis": geocoded_listing.get('coordinate_precision_basis'),
                     "landmark_hint": geocoded_listing.get('landmark_hint'),
                 }}
             )

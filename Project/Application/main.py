@@ -31,7 +31,7 @@ from Application.helpers.utils import (
 )
 from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
-from Application.helpers.geocoding import geocode_listing
+from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.feasibility import derive_profile_fields
 from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
@@ -755,7 +755,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                                               or listing_dict['processed_at'])
                         for field in ('processed_at', 'ubahn_walk_minutes', 'ubahn_walk_source',
                                       'address', 'bezirk', 'coordinates', 'coordinate_source',
-                                      'coordinate_precision_m', 'landmark_hint'):
+                                      'coordinate_precision_m', 'coordinate_precision_basis', 'landmark_hint'):
                             update_payload[field] = listing_dict.get(field)
                         # A repost may be the only working link to the same property.
                         update_payload.update(url=listing.url, url_is_valid=True)

@@ -20,10 +20,11 @@ from Application.helpers.geocoding import geocode_listing
 ])
 def test_refresh_rechecks_the_ad_instead_of_trusting_old_exact_pins(address, expected):
     listing = dict(address=address, bezirk='1220', coordinate_source='exact',
-                   coordinates={'lat': 48.21, 'lon': 16.37}, coordinate_precision_m=10)
+                   coordinates={'lat': 48.21, 'lon': 16.37}, coordinate_precision_m=777)
     result = geocode_listing(listing)
     assert result['coordinate_source'] == expected
-    assert result['coordinate_precision_m'] is None
+    assert result['coordinate_precision_m'] == (10 if expected == 'exact' else None)
+    assert result['coordinate_precision_basis'] == ('source_estimate' if expected == 'exact' else None)
     assert result['coordinates'] != {'lat': 48.21, 'lon': 16.37}
     assert (result['coordinates'] is None) == (expected == 'none')
 
@@ -89,6 +90,32 @@ def test_willhaben_recovers_advertised_address_without_using_agent_or_nearby_pla
                          '<div class="object-location">Lobaugasse 25, 1220 Wien</div>', 'html.parser')
     assert scraper.extract_address(soup) == 'Lobaugasse 25, 1220 Wien'
     assert scraper.extract_bezirk(soup) == '1220'
+
+
+@pytest.mark.parametrize('content', [
+    '<div class="property-address">Lobaugasse 25, 1220 Wien</div>',
+    '<p><b>Objektadresse:</b> Lobaugasse 25, 1220 Wien</p>',
+    '<p>Adresse der Immobilie: Lobaugasse 25, 1220 Wien</p>',
+])
+def test_willhaben_recovers_property_address_from_page_text(content):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('<p>Kontakt: Schottengasse 1, 1010 Wien</p>' + content, 'html.parser')
+    assert scraper.extract_address(soup) == 'Lobaugasse 25, 1220 Wien'
+    assert scraper.extract_bezirk(soup) == '1220'
+
+
+def test_willhaben_does_not_guess_between_two_advertised_entrances():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('<p>Objektadresse: Schottengasse 1, 1010 Wien</p>'
+                         '<p>Objektadresse: Lobaugasse 25, 1220 Wien</p>', 'html.parser')
+    assert scraper.extract_address(soup) is None
+    assert scraper.extract_bezirk(soup) is None
 
 
 def test_willhaben_structured_address_without_html_postcode(monkeypatch):
