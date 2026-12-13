@@ -872,7 +872,7 @@ class DerStandardScraper:
                     listing.estimated_down_pct_kimv = _bank.estimated_down_pct_kimv
                     listing.estimated_equity_eur    = _bank.estimated_equity_eur
                     listing.bank_score_confidence   = _bank.bank_score_confidence
-                    logging.info(f"✅ Successfully scraped listing: {listing.title}")
+                    logging.info("Successfully scraped DerStandard listing")
                     return listing
                 else:
                     logging.warning(f"⚠️ Listing data incomplete: {listing_url}")
@@ -1909,8 +1909,6 @@ class DerStandardScraper:
         valid_count = 0
         invalid_count = 0
         saved_count = 0
-        telegram_sent_count = 0  # Counter for Telegram messages
-        max_telegram_messages = 5  # Limit Telegram messages to avoid spam
         
         for i, url in enumerate(listing_urls, 1):
             logging.info(f"🔍 Scraping listing {i}: {url}")
@@ -1934,27 +1932,10 @@ class DerStandardScraper:
                         score = score_apartment_simple(listing.__dict__)
                         listing.score = score
                         
-                        # Check if score is above threshold for Telegram
-                        score_threshold = 40  # Default threshold
-                        if self.config and 'telegram' in self.config:
-                            score_threshold = self.config['telegram'].get('min_score_threshold', 40)
-                        
-                        score_above_threshold = score > score_threshold
-                        telegram_status = "📱 Will be sent to Telegram" if score_above_threshold else f"⏭️  Score too low for Telegram (threshold: {score_threshold})"
-                        
-                        logging.info(f"✅ MATCHES CRITERIA: {listing.title}")
-                        logging.info(f"   📊 Score: {score:.1f}/100 - {telegram_status}")
-                        logging.info(f"   💰 Price: €{listing.price_total:,}" if listing.price_total else "   💰 Price: N/A")
-                        logging.info(f"   📐 Area: {listing.area_m2}m²" if listing.area_m2 else "   📐 Area: N/A")
-                        logging.info(f"   🏠 Rooms: {listing.rooms}" if listing.rooms else "   🏠 Rooms: N/A")
-                        logging.info(f"   📍 District: {listing.bezirk}" if listing.bezirk else "   📍 District: N/A")
-                        
-                    except Exception as e:
-                        logging.warning(f"⚠️  Could not calculate score: {e}")
-                        score = 0
-                        score_above_40 = False
-                        telegram_status = "❌ Score calculation failed"
-                    
+                    except Exception as exc:
+                        logging.warning("Could not calculate DerStandard score (%s)", type(exc).__name__)
+                        listing.score = 0
+
                     all_listings.append(listing)
                     
                     # Normalize the listing schema to match Willhaben format
@@ -2050,20 +2031,6 @@ def test_derstandard_scraper():
         print("🔍 Running full scrape and saving to MongoDB...")
         listings = scraper.scrape_search_results(scraper.search_url, max_pages=1)
         print(f"✅ Scraped and processed {len(listings)} listings.")
-        if listings:
-            # Print a sample listing with score and monthly rate
-            from Application.scoring import score_apartment_simple
-            sample = listings[0]
-            score = score_apartment_simple(sample.__dict__ if hasattr(sample, '__dict__') else sample)
-            monat = getattr(sample, 'calculated_monatsrate', None) or (sample.get('calculated_monatsrate') if isinstance(sample, dict) else None)
-            print("--- Sample Listing ---")
-            print(f"Title: {getattr(sample, 'title', None) or sample.get('title')}")
-            print(f"Score: {score}")
-            print(f"Monthly Rate: {monat}")
-            print(f"Address: {getattr(sample, 'address', None) or sample.get('address')}")
-            print(f"URL: {getattr(sample, 'url', None) or sample.get('url')}")
-        else:
-            print("No listings found.")
     except Exception as e:
         print(f"❌ Test failed: {e}")
     finally:

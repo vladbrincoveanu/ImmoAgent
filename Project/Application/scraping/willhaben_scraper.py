@@ -163,7 +163,7 @@ class WillhabenScraper:
         """Fetch a Neubauprojekt page and return individual unit listing URLs."""
         smart_sleep(1.0)
         response = self._fetch_with_retry(url)
-        if not response:
+        if response is None or response.status_code != 200:
             logging.warning(f"⚠️  Failed to expand project page: {url}")
             return []
         soup = BeautifulSoup(response.content, 'html.parser')
@@ -344,9 +344,11 @@ class WillhabenScraper:
         for attempt in range(max_retries):
             try:
                 response = self.session.get(url, headers=self.headers, timeout=30)
-                _check_for_block(response)
+                # Search pagination needs the terminal status. Detail and project
+                # callers require HTTP 200 before inspecting any page content.
                 if response.status_code in (404, 410):
                     return response
+                _check_for_block(response)
                 response.raise_for_status()
                 return response
                 
@@ -379,7 +381,7 @@ class WillhabenScraper:
         """Scrape a single listing and return a Listing object"""
         try:
             response = self._fetch_with_retry(url)
-            if not response:
+            if response is None or response.status_code != 200:
                 return None
 
             # Skip Neubauprojekt aggregate pages — these show project-level data, not unit data

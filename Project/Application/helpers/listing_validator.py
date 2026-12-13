@@ -27,7 +27,8 @@ SOFT_404_PATTERNS = [
 
 def same_detail_page(url: str, final_url: str) -> bool:
     requested, target = urlsplit(url), urlsplit(final_url)
-    return (target.hostname == requested.hostname
+    return (target.scheme in (requested.scheme, 'https')
+            and target.hostname == requested.hostname
             and target.path.rstrip('/') == requested.path.rstrip('/')
             and not removed_redirect(final_url))
 

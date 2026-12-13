@@ -25,7 +25,6 @@ from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
     format_currency,
     format_walking_time,
-    ViennaDistrictHelper,
     load_config,
     get_walking_times,
     smart_sleep,
@@ -408,8 +407,6 @@ def print_listing_summary(listing):
     if hasattr(source, 'value'):
         source = source.value
 
-    district = listing.get('bezirk', 'Unknown')
-    district_name = ViennaDistrictHelper.get_district_name(district)
     price = format_currency(listing.get('price_total'))
     area = listing.get('area_m2', 'N/A')
     price_per_m2 = format_currency(listing.get('price_per_m2'))
@@ -424,8 +421,7 @@ def print_listing_summary(listing):
     condition = listing.get('condition', 'N/A')
     energy_class = listing.get('energy_class', 'N/A')
     
-    print(f"\n🏠 [{source}] {district} ({district_name}) - {price}")
-    print(f"   📍 {listing.get('address', 'N/A')}")
+    print(f"\n🏠 [{source}] {price}")
     print(f"   📐 {area}m² - {price_per_m2}/m²")
     print(f"   🚇 U-Bahn: {ubahn_time}")
     print(f"   🏫 School: {school_time}")
@@ -1163,13 +1159,11 @@ def main():
         logging.info(f"💾 {saved_count} listings saved to MongoDB")
         logging.info(f"📱 {len(high_score_listings)} listings with score > {score_threshold}")
         
-        logging.info("\n📋 INTEGRATED LISTINGS SUMMARY:")
-        logging.info("=" * 60)
-        
-        for i, listing in enumerate(all_listings, 1):
-            logging.info(f"\n[{i}/{len(all_listings)}]")
-            print_listing_summary(asdict(listing))
-        
+        # Scheduled logs only need the aggregate counts above.
+        if not recovery and not require_inventory:
+            for listing in all_listings:
+                print_listing_summary(asdict(listing))
+
         # Overall statistics
         if not skip_images:
             if download_images_for_listings() > 0:
