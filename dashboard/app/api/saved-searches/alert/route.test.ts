@@ -2,10 +2,17 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 
 const mockInsertOne = jest.fn();
-const mockDeleteOne = jest.fn();
-const mockReservation = jest.fn<() => Promise<string | null>>();
-const mockCollection = { insertOne: mockInsertOne, deleteOne: mockDeleteOne };
-const mockDb = { collection: jest.fn(() => mockCollection) };
+const mockSeatUpdate = jest.fn<(...args: unknown[]) => Promise<{ matchedCount: number }>>();
+const mockSession = {
+  abortTransaction: jest.fn(),
+  withTransaction: jest.fn((run: () => Promise<boolean>) => run()),
+};
+const mockDb = {
+  client: { withSession: (run: (session: typeof mockSession) => Promise<boolean>) => run(mockSession) },
+  collection: (name: string) => name === 'mcp_seats'
+    ? { findOne: async () => ({ reservation: 'paid-reservation' }), updateOne: mockSeatUpdate }
+    : { insertOne: mockInsertOne },
+};
 const mockGetDb = jest.fn();
 const mockSendMail = jest.fn<
   (_options: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>
@@ -25,10 +32,6 @@ jest.mock('@/lib/mongodb', () => ({
   ObjectId: MockObjectId,
 }), { virtual: true });
 
-jest.mock('@/lib/mcp/alert-access', () => ({
-  alertReservation: () => mockReservation(),
-}));
-
 jest.mock('@/lib/mailer', () => ({
   sendMail: mockSendMail,
   confirmationEmail: mockConfirmationEmail,
@@ -37,12 +40,15 @@ jest.mock('@/lib/mailer', () => ({
 import { POST } from './route';
 
 function request(body: Record<string, unknown>): NextRequest {
-  return { json: async () => body } as unknown as NextRequest;
+  return {
+    headers: new Headers(), cookies: { get: () => ({ value: 'test-device' }) },
+    json: async () => body,
+  } as unknown as NextRequest;
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockReservation.mockReset().mockResolvedValue('paid-reservation');
+  mockSeatUpdate.mockResolvedValue({ matchedCount: 1 });
   mockGetDb.mockReturnValue(mockDb);
   mockSendMail.mockResolvedValue({ ok: false, error: 'SMTP unavailable' });
   delete process.env.NEXT_PUBLIC_APP_URL;
@@ -50,13 +56,23 @@ beforeEach(() => {
 });
 
 describe('POST /api/saved-searches/alert kinds', () => {
-  it('withdraws just the new alert before contacting the user if membership changed during creation', async () => {
-    mockReservation.mockResolvedValueOnce('paid-reservation').mockResolvedValueOnce(null);
+  it('aborts the alert and its queued work if membership changes during creation', async () => {
+    mockSeatUpdate.mockResolvedValueOnce({ matchedCount: 0 });
     const res = await POST(request({ email: 'tenant@example.org' }));
     expect(res.status).toBe(402);
-    expect(mockDeleteOne).toHaveBeenCalledWith({
-      _id: (mockInsertOne.mock.calls[0][0] as { _id: MockObjectId })._id, pro_reservation: 'paid-reservation',
-    });
+    expect(mockInsertOne).toHaveBeenCalledWith(expect.anything(), { session: mockSession });
+    expect(mockSeatUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      reservation: 'paid-reservation', state: 'active', paid_until: { $gt: expect.any(Date) },
+      alert_sessions: { $elemMatch: { digest: expect.any(String), expires: { $gt: expect.any(Date) } } },
+    }), expect.anything(), { session: mockSession });
+    expect(mockSession.abortTransaction).toHaveBeenCalledTimes(1);
+    expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
+  it('fails closed without sending confirmation if the transaction fails', async () => {
+    mockSeatUpdate.mockRejectedValueOnce(new Error('database unavailable'));
+    const res = await POST(request({ email: 'tenant@example.org' }));
+    expect(res.status).toBe(503);
     expect(mockSendMail).not.toHaveBeenCalled();
   });
 
@@ -92,7 +108,7 @@ describe('POST /api/saved-searches/alert kinds', () => {
     expect(body.confirmed).toBe(false);
     expect(body.message).toBe('Subscription active — alerts will arrive on Telegram.');
     expect(mockInsertOne).toHaveBeenCalledWith(
-      expect.objectContaining({ confirmed: false }));
+      expect.objectContaining({ confirmed: false }), { session: mockSession });
   });
 
   it('accepts an all-MyGEWO alert kind', async () => {
@@ -105,7 +121,7 @@ describe('POST /api/saved-searches/alert kinds', () => {
     expect(response.status).toBe(201);
     expect(body.kind).toBe('mygewo');
     expect(mockInsertOne).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'mygewo' }));
+      expect.objectContaining({ kind: 'mygewo' }), { session: mockSession });
   });
 
   it('rejects an unknown alert kind before storing it', async () => {
@@ -129,7 +145,7 @@ describe('POST /api/saved-searches/alert kinds', () => {
       expect(mockInsertOne).toHaveBeenCalledWith(expect.objectContaining({
         pro_reservation: 'paid-reservation', filters: { district: '1010', max_contribution: 0 },
         mail: { confirmation: { status: 'pending', attempts: 0, due: expect.any(Date) } },
-      }));
+      }), { session: mockSession });
       expect(mockSendMail).not.toHaveBeenCalled();
     } finally { process.env = env; }
   });

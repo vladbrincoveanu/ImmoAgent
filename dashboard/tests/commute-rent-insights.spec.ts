@@ -118,13 +118,13 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('map page header has ProfileSelector', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('header [data-testid="profile-selector"]')).toBeVisible();
   });
 
   test('MapLayersPopover shows U-Bahn and School layer rows with counts', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1000);
 
     // Open the layers popover from the map top bar
@@ -156,7 +156,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('U-Bahn dots render with a permanent name label on the map (the literal complaint: "dots do not say anything")', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1500);
 
     // First enable the U-Bahn layer via the popover (default is off in T7)
@@ -181,7 +181,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
 
   test('School dots render on the map when Schools layer is enabled', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1500);
 
     // Enable Schools layer first (default is off)

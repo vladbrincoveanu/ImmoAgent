@@ -36,16 +36,25 @@ test.describe('SSE listings stream', () => {
     ).toBeLessThanOrEqual(2);
   });
 
-  test('stream endpoint responds as SSE and terminates cleanly', async ({ request }) => {
-    const res = await request.get('/api/listings/stream', { timeout: 20000 });
-    expect(res.status()).toBe(200);
-    expect(res.headers()['content-type']).toContain('text/event-stream');
-
-    // On a deployment without change streams the body carries the terminal
-    // notice and the response completes instead of hanging open.
-    const body = await res.text();
-    if (body.length > 0) {
-      expect(body).toMatch(/unsupported|heartbeat|new_listing/);
+  test('stream delivers a live event or a terminal unsupported notice', async ({ baseURL }) => {
+    // A replica set keeps the connection open with 30-second heartbeats.
+    // Read one frame directly instead of buffering the entire response.
+    test.setTimeout(50000);
+    const res = await fetch(new URL('/api/listings/stream', baseURL), { signal: AbortSignal.timeout(45000) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      let frame = '';
+      while (!frame.includes('\n\n')) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        frame += value;
+      }
+      expect(frame).toMatch(/unsupported|heartbeat|new_listing/);
+      if (frame.includes('"type":"unsupported"')) expect((await reader.read()).done).toBe(true);
+    } finally {
+      await reader.cancel();
     }
   });
 

@@ -4,7 +4,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
   test('map page fits MacBook viewport (1440x900) with all sections visible without page scroll', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
 
     // The body should not overflow vertically
     const bodyOverflow = await page.evaluate(() => ({
@@ -30,7 +30,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
 
   test('/dashboard/map has ProfileSelector in header that syncs to URL', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     const headerSelector = page.locator('header [data-testid="profile-selector"]');
     await expect(headerSelector).toBeVisible();
     await headerSelector.selectOption('budget_buyer');
@@ -80,7 +80,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
 
   test('MapLayersPopover shows U-Bahn and School layer rows (replaces MapLegend)', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(1000);
 
     // Open the layers popover from the map top bar

@@ -3,8 +3,8 @@ import { getDb, ObjectId } from '@/lib/mongodb';
 import crypto from 'crypto';
 import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
 import { sendMail, confirmationEmail } from '@/lib/mailer';
-import { alertReservation } from '@/lib/mcp/alert-access';
-import { error, privateHeaders } from '@/lib/mcp/access';
+import { activeDevice, alertReservation } from '@/lib/mcp/alert-access';
+import { error, privateHeaders, seats } from '@/lib/mcp/access';
 import { site } from '@/lib/site';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { isValidAlertEmail } from './email-validation';
@@ -155,16 +155,30 @@ export async function POST(req: NextRequest) {
     confirm_token: confirmToken,
     created_at: new Date(),
   };
-  const alerts = db.collection('alert_subscriptions');
-  await alerts.insertOne(doc);
-  // Sessions can expire while the request body is being read or written.
-  // Recheck the same paid reservation before sending mail or reporting success.
-  // The poller and queue independently check membership before delivery.
-  if (await alertReservation(db, req) !== pro_reservation) {
-    await alerts.deleteOne({ _id: doc._id, pro_reservation });
-    return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  try {
+    const created = await db.client.withSession(session => session.withTransaction(async () => {
+      // Neither the alert nor its mail job is visible until commit. A conditional
+      // write on the seat conflicts with concurrent revocation, so MongoDB retries
+      // with fresh membership and device expiry checks instead of a stale read.
+      await db.collection('alert_subscriptions').insertOne(doc, { session });
+      const device = activeDevice(req.cookies);
+      const seat = device && await seats(db).updateOne(
+        { ...device, reservation: pro_reservation },
+        { $inc: { alerts_created: 1 } },
+        { session },
+      );
+      if (!seat?.matchedCount) {
+        await session.abortTransaction();
+        return false;
+      }
+      return true;
+    }, { timeoutMS: 8000 }));
+    if (!created) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  } catch {
+    return error(503, 'Could not confirm the save. Check your alerts before trying again.');
   }
 
+  // Keep external sends outside the retryable transaction.
   const appUrl = process.env.VERCEL_ENV === 'production' ? site : process.env.NEXT_PUBLIC_APP_URL
     ?? (process.env.VERCEL_URL
       ? `https://${process.env.VERCEL_URL}`

@@ -121,7 +121,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
 
   test('MapLayersPopover lets user toggle U-Bahn / Schools layers on the map', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(2000);
 
     // Open the layers popover from the map top bar

@@ -48,9 +48,13 @@ GitHub Actions as `coop-fast-poll`.
 
 ## 3. Configure alert channels
 
+Creating alerts requires a transaction-capable MongoDB deployment (Atlas, a replica set, or a sharded cluster). For local browser tests, use a single-node replica set on port 27017. The new alert and its queued confirmation become visible only when the membership check commits. If transactions are unavailable, creation returns 503 and sends no mail.
+
 Personal co-op alerts require an active [ImmoScouter Pro subscription](mcp-launch.md). The web app and poller must use the same MongoDB database. After checkout, claim the keys at `/mcp/account`. Open `/alerts` on that device, or use the management key to sign in on another device. Only hashes of the last five device sessions are kept. Sessions expire after 30 days. Signing out ends the current device session and leaves notifications running.
 
 Each alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
+
+The beta has 50 seats. The poller refreshes the active list before each delivery query so that a suspension during a long poll takes effect on the next query. The mail worker shares one lookup between confirmations and tests in each batch and refreshes it for the next batch.
 
 Choose developer offers or private transfers. District, rent, upfront contribution, room and area limits are separate from keywords. Any keyword can match. The upfront limit accepts €0 to €1,000,000, the same range as MCP search. At least one destination is required.
 
