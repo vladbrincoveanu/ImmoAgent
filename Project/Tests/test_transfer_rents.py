@@ -92,13 +92,14 @@ def test_preview_is_read_only_and_block_stops_the_pass():
     handler.record_transfer_check.assert_not_called()
 
 
-def test_refresh_reports_conflict_without_overwriting_newer_data():
+def test_refresh_reports_conflict_without_overwriting_newer_data(capsys):
     from refresh_transfer_rents import refresh
     handler = Mock()
     handler.transfer_snapshots.return_value = [{'url': URL}]
     handler.record_transfer_check.return_value = False
     result = refresh(handler, session_for(detail()), apply=True, update_availability=True)
     assert result['changed_since_read'] == 1 and not result.get('updated')
+    assert '::warning::1 transfer' in capsys.readouterr().out
     handler.record_transfer_check.assert_called_once()
 
 
@@ -108,6 +109,7 @@ def test_refresh_reports_conflict_without_overwriting_newer_data():
     ([503, 503] + [200] * 18, 20, 18, False),
     ([503, 503] + [200] * 17, 19, 17, True),
     ([503], 1, 0, True),
+    ([200, 403, 200], 2, 1, True),
     ([200, 429, 200], 2, 1, True),
     ([200] + [503] * 5 + [200], 6, 1, True),
 ])

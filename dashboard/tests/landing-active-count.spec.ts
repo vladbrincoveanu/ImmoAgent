@@ -87,7 +87,7 @@ test('landing page shows non-zero active listings for producer-shaped rows', asy
   const expectedActive = await client!.db('immo').collection('listings').countDocuments({
     url_is_valid: { $ne: false },
     listing_status: { $ne: 'taken' },
-    transfer_status: { $ne: 'reserved' },
+    $nor: [{ coop_kind: 'private_transfer', transfer_status: 'reserved' }],
     image_url: { $regex: /\S/ },
   });
 

@@ -80,6 +80,11 @@ def refresh(handler, session, *, apply=False, update_availability=False):
         if apply:
             updated = handler.record_transfer_check(row, status, rent, update_availability=update_availability)
             stats['updated' if updated else 'changed_since_read'] += 1
+    # Do not replay an observation over a concurrent update. The next pass
+    # reads both the saved record and the publisher's page again.
+    if conflicts := stats['changed_since_read']:
+        print(f"::warning::{conflicts} transfer {'update' if conflicts == 1 else 'updates'} skipped "
+              "because the saved data changed. Eligible ads will be checked again next run.", flush=True)
     return dict(stats)
 
 

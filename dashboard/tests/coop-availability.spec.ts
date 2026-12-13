@@ -10,6 +10,7 @@ const FIXTURE_URLS = [
   'developer-taken',
   'private-active',
   'private-taken',
+  'private-reserved',
 ].map((suffix) => FIXTURE_PREFIX + suffix);
 
 function doc(suffix: string, extra: Record<string, unknown> = {}) {
@@ -47,7 +48,8 @@ test.beforeAll(async () => {
     const listings = nextClient.db('immo').collection('listings');
     await listings.deleteMany({ url: { $in: FIXTURE_URLS } });
     await listings.insertMany([
-      doc('developer-active'),
+      // Only a private transfer can carry a meaningful reservation.
+      doc('developer-active', { transfer_status: 'reserved', processed_at: Date.now() - 1 }),
       doc('developer-taken', { listing_status: 'taken' }),
       doc('private-active', {
         coop_kind: 'private_transfer',
@@ -56,9 +58,15 @@ test.beforeAll(async () => {
       }),
       doc('private-taken', {
         coop_kind: 'private_transfer',
+        transfer_status: 'reserved',
         coop_source: 'willhaben',
         description: `${FIXTURE_LABEL} taken private transfer`,
         listing_status: 'taken',
+      }),
+      // Older records may lack the source. Never present a transfer fee as a builder rent.
+      doc('private-reserved', {
+        coop_kind: 'private_transfer', transfer_status: 'reserved', coop_source: null,
+        monthly_rent_eur: 890, price_total: 19000, processed_at: Date.now(),
       }),
     ]);
   } catch (error) {
@@ -102,6 +110,21 @@ test('/coop/private hides taken private transfers but keeps active transfers', a
   await expect(page.getByTestId('private-item')).toHaveCount(1);
   await expect(page.getByTestId('private-title')).toContainText('private-active');
   await expect(page.locator('body')).not.toContainText('private-taken');
+  await expect(page.locator('body')).not.toContainText('private-reserved');
+});
+
+test('a reservation only hides private transfers on shared listing routes', async ({ request }) => {
+  const rows = client!.db('immo').collection('listings');
+  for (const [suffix, status] of [['developer-active', 200], ['private-active', 200], ['private-reserved', 404]] as const) {
+    const row = await rows.findOne({ url: FIXTURE_PREFIX + suffix });
+    expect((await request.get('/api/listings/' + row!._id)).status()).toBe(status);
+  }
+});
+
+test('the Pro example never presents a private transfer fee as rent', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.pro-example')).toContainText('€900/month');
+  await expect(page.locator('.pro-example')).not.toContainText('€19,000');
 });
 
 test('taken co-op rows remain included in availability statistics', async ({ page }) => {
