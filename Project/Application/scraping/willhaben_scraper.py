@@ -383,7 +383,7 @@ class WillhabenScraper:
 
             soup = BeautifulSoup(response.content, 'html.parser')
 
-            # Extract data from JSON-LD first
+            # Willhaben embeds property attributes in __NEXT_DATA__.
             json_data = self.extract_from_json_data(soup)
 
             advert = self._get_advert_details(soup)
@@ -394,7 +394,7 @@ class WillhabenScraper:
                 url=url,
                 source=Source.WILLHABEN,
                 title=(heading.get_text(' ', strip=True) if heading else None) or json_data.get('name'),
-                bezirk=self.extract_bezirk(soup) or json_data.get('address', {}).get('addressLocality'),
+                bezirk=self.extract_bezirk(soup),
                 address=self.extract_address(soup),
                 price_total=self.extract_price(soup) or json_data.get('offers', {}).get('price'),
                 area_m2=self.extract_area(soup) or json_data.get('floorSize', {}).get('value'),
@@ -762,34 +762,38 @@ class WillhabenScraper:
             print(f"Error calculating total monthly cost: {e}")
             return None
 
+    @staticmethod
+    def _advertised_locations(soup: BeautifulSoup):
+        # A standalone .address-line may be the agent's office. Keep the
+        # fallback scoped to the property, even if an earlier node is empty.
+        for selector in ('[data-testid="object-location-address"]', '.object-location .address-line',
+                         '.location-address', '.object-location'):
+            for node in soup.select(selector):
+                if text := node.get_text(" ", strip=True):
+                    yield text
+
     def extract_bezirk(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract Vienna district code"""
-        selectors = [
-            '[data-testid="object-location-address"]',
-            '.address-line',
-            '.location-address',
-            '.object-location'
-        ]
-        
-        for selector in selectors:
-            elem = soup.select_one(selector)
-            if elem:
-                text = elem.get_text()
-                # Look for Vienna district pattern
-                match = re.search(r'(\d{4})\s+Wien', text)
-                if match:
-                    return match.group(1)
-        
-        return None
+        """Recover the postcode even when the location block is not rendered."""
+        attrs = self.extract_attributes_dict(soup)
+        codes = set()
+        for name in ('LOCATION/POSTCODE', 'LOCATION/ZIP', 'LOCATION/ADDRESS_1', 'LOCATION/ADDRESS_2'):
+            for value in attrs.get(name) or []:
+                # ADDRESS_2 is normally a street string, not an address object.
+                codes.update(re.findall(r'\b(1\d{3})(?=\s+Wien\b|$)', str(value).strip(), re.I))
+        for text in self._advertised_locations(soup):
+            codes.update(re.findall(r'\b(1\d{3})\s+Wien\b', text, re.I))
+        return codes.pop() if len(codes) == 1 else None
 
     @staticmethod
     def _advertised_amount(text: str) -> Optional[float]:
         """Parse one standalone price, including Austrian thousands separators."""
-        m = re.fullmatch(r'€?\s*([0-9][0-9.,]{0,20})\s*([kKmM]?)\s*€?', text.strip())
+        m = re.fullmatch(r'€?\s*([0-9][0-9., \xa0\u202f]{0,20})\s*([kKmM]?)\s*€?', text.strip())
         if not m:
             return None
-        raw, suffix = m.groups()
-        if re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?', raw):
+        raw, suffix = m[1].strip(), m[2]
+        if re.fullmatch(r'[0-9]{1,3}(?:[ \xa0\u202f][0-9]{3})+(?:[,.][0-9]{1,2})?', raw):
+            raw = ''.join(raw.split())
+        elif re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?', raw):
             raw = raw.replace('.', '')
         elif re.fullmatch(r'[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?', raw):
             raw = raw.replace(',', '')
@@ -797,6 +801,8 @@ class WillhabenScraper:
             return None
         price = float(raw.replace(',', '.')) * {'': 1, 'k': 1000, 'm': 1000000}[suffix.lower()]
         return price if price > 1000 else None
+
+    _EURO_AMOUNT = re.compile(r'€\s*([\d.,]+(?:[ \xa0\u202f]\d{3}\b)*(?:[.,]\d{1,2})?)')
 
     def extract_price(self, soup: BeautifulSoup | str) -> Optional[float]:
         """Read the purchase price from the ad or its standalone price field."""
@@ -818,14 +824,14 @@ class WillhabenScraper:
                         text = element.get_text(strip=True)
                         if '€' in text and (price := self._advertised_amount(text)):
                             return price
-                        price_match = re.search(r'€\s*([\d.,]+)', text)
+                        price_match = self._EURO_AMOUNT.search(text)
                         if price_match and (price := self._advertised_amount(price_match[1].rstrip('.,'))):
                             return price
 
             # Fallback: search for any text containing price pattern
-            price_texts = soup.find_all(string=re.compile(r'€\s*[\d.,]+'))
+            price_texts = soup.find_all(string=self._EURO_AMOUNT)
             for text in price_texts:
-                price_match = re.search(r'€\s*([\d.,]+)', text)
+                price_match = self._EURO_AMOUNT.search(text)
                 if price_match and (price := self._advertised_amount(price_match[1].rstrip('.,'))):
                     return price
 
@@ -1088,8 +1094,7 @@ class WillhabenScraper:
         street = (attrs.get('LOCATION/ADDRESS_2') or [None])[0]
         if isinstance(street, str) and street.strip():
             return street.strip()
-        node = soup.select_one('[data-testid="object-location-address"], .object-location .address-line, .location-address')
-        return node.get_text(" ", strip=True) if node else None
+        return next(self._advertised_locations(soup), None)
 
     def extract_special_comment(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract special comments or conditions"""

@@ -54,8 +54,18 @@ export function CommuteFilter({
           <input type="number" min="5" max="120" step="any" placeholder="45"
             value={maxCommute} onChange={e => onMaxChange?.(e.target.value)}
             data-testid="commute-max" title="Estimated walking time in minutes" />
+          <span className="text-xs text-neutral-600">A limit hides approximate locations.</span>
         </label>
       )}
+    </div>
+  );
+}
+
+export function WalkLimitNotice({ minutes, clear }: { minutes: number; clear: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 bg-neutral-50 text-sm text-neutral-700">
+      <span>Only verified entrances within an estimated {minutes}-minute walk are shown.</span>
+      <button type="button" className="underline underline-offset-2" onClick={clear}>Clear commute filter</button>
     </div>
   );
 }

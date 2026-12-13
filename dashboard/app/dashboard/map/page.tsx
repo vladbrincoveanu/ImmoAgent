@@ -20,6 +20,8 @@ import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
+import { WalkLimitNotice } from '@/components/CommuteFilter';
+import { walkLimit } from '@/lib/walk-limit';
 import { useFilters } from '@/lib/useFilters';
 import './map.css';
 
@@ -136,23 +138,11 @@ function MapPage() {
   }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, ltv, fees, rate, showUnfinanceable,
       belowAvgPct, genossenschaft, newListings, retry]);
 
+  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon), [maxCommute, destLat, destLon]);
   const scenario = financingParams(searchParams);
   const matches = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
     const maxEquityNum = maxEquity ? Number(maxEquity) : null;
-    const maxCommuteNum = maxCommute ? Number(maxCommute) : null;
-    const destLatNum = destLat ? Number(destLat) : null;
-    const destLonNum = destLon ? Number(destLon) : null;
-    const WALK_KMH = 4.8;
-    function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-      const R = 6371;
-      const dLat = (b.lat - a.lat) * Math.PI / 180;
-      const dLon = (b.lon - a.lon) * Math.PI / 180;
-      const lat1 = a.lat * Math.PI / 180;
-      const lat2 = b.lat * Math.PI / 180;
-      const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-      return 2 * R * Math.asin(Math.sqrt(x));
-    }
     return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total ? l : {
       ...l, financing: financing(l.price_total, scenario.ltv, scenario.fees, scenario.rate),
     }).filter((l) => {
@@ -169,14 +159,9 @@ function MapPage() {
         const threshold = Number(belowAvgPct);
         if (Number.isFinite(threshold) && l.price_vs_avg_pct != null && l.price_vs_avg_pct > -threshold) return false;
       }
-      if (maxCommuteNum != null && Number.isFinite(maxCommuteNum) && destLatNum != null && destLonNum != null) {
-        if (l.coordinate_source !== 'exact' || !l.coordinates) return false;
-        const km = haversineKm(l.coordinates, { lat: destLatNum, lon: destLonNum });
-        if (Math.round((km / WALK_KMH) * 60) > maxCommuteNum) return false;
-      }
-      return true;
+      return !walk || walk.matches(l);
     });
-  }, [listings, scenario.ltv, scenario.fees, scenario.rate, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, maxCommute, destLat, destLon]);
+  }, [listings, scenario.ltv, scenario.fees, scenario.rate, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, walk]);
 
   const verified = useMemo(() => matches.filter(l => l.coordinate_source === 'exact'), [matches]);
   const filteredListings = verifiedOnly ? verified : matches;
@@ -310,6 +295,9 @@ function MapPage() {
           />
         }
       />
+
+      {walk && <WalkLimitNotice minutes={walk.minutes}
+        clear={() => update({ maxCommute: '', destName: '', destLat: '', destLon: '' })} />}
 
       <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
         {!mobile && (

@@ -60,3 +60,57 @@ def test_willhaben_prefers_advertised_street_over_contact_fields():
     assert scraper.extract_address(soup) == 'Lange Allee'
     assert scraper.extract_price(soup) == 450000
     assert scraper._ensure_serializable(Coordinates(48.2, 16.4)) == {'lat': 48.2, 'lon': 16.4}
+
+
+@pytest.mark.parametrize('amount, expected', [
+    ('999.000', 999000), ('1.234,56', 1234.56), ('1,234.56', 1234.56),
+    ('450\u202f000,00', 450000), ('1 290 000', 1290000), ('1.2.3', None),
+])
+def test_willhaben_money_formats(amount, expected):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    assert scraper.extract_price(amount) == expected
+    soup = BeautifulSoup(f'<div class="price-box">Kaufpreis € {amount}</div>', 'html.parser')
+    assert scraper.extract_price(soup) == expected
+
+
+def test_willhaben_recovers_advertised_address_without_using_agent_or_nearby_places():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    contact = '<div class="address-line">Schottengasse 1, 1010 Wien</div><p>Near Lange Allee 6A</p>'
+    soup = BeautifulSoup(contact, 'html.parser')
+    assert scraper.extract_address(soup) is None
+    assert scraper.extract_bezirk(soup) is None
+    soup = BeautifulSoup(contact + '<div data-testid="object-location-address"></div>'
+                         '<div class="object-location">Lobaugasse 25, 1220 Wien</div>', 'html.parser')
+    assert scraper.extract_address(soup) == 'Lobaugasse 25, 1220 Wien'
+    assert scraper.extract_bezirk(soup) == '1220'
+
+
+def test_willhaben_structured_address_without_html_postcode(monkeypatch):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+    from types import SimpleNamespace
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('''<script id="__NEXT_DATA__" type="application/json">
+    {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
+      {"name":"LOCATION/ADDRESS_2","values":["Lobaugasse 25"]},
+      {"name":"LOCATION/ADDRESS_1","values":["1220 Wien, Donaustadt"]},
+      {"name":"CONTACT/POSTCODE","values":["1010"]}
+    ]}}}}}</script><h1>Wohnung in Wien</h1><div class="price-box">€ 300.000</div>''', 'html.parser')
+    assert scraper.extract_bezirk(soup) == '1220'
+    assert scraper.extract_address(soup) == 'Lobaugasse 25'
+
+    # Exercise the actual scrape. A string ADDRESS_2 used to be read as a
+    # nested object when the visible postcode was missing, dropping the ad.
+    url = 'https://www.willhaben.at/iad/immobilien/d/flat'
+    response = SimpleNamespace(status_code=200, url=url, content=str(soup).encode())
+    monkeypatch.setattr(scraper, '_fetch_with_retry', lambda _: response)
+    listing = scraper.scrape_single_listing(url)
+    assert listing is not None
+    assert (listing.bezirk, listing.address) == ('1220', 'Lobaugasse 25')

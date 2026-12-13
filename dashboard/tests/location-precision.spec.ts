@@ -50,3 +50,22 @@ test('coincident listings use one marker and stay individually reachable', async
   await pin.click();
   await expect(page.getByTestId('selected-card')).toContainText(other.title);
 });
+
+for (const view of ['list', 'map']) {
+  test(view + ' explains the walk limit and restores approximate listings when cleared', async ({ page }) => {
+    const isMap = view === 'map';
+    await page.route('**/api/listings/' + (isMap ? 'map' : 'top') + '**', route => route.fulfill({
+      json: { listings: [home, street], total: 2, nextOffset: null },
+    }));
+    await page.goto('/dashboard' + (isMap ? '/map' : '') +
+      '?dest_name=Stephansplatz&dest_lat=48.2082&dest_lon=16.3738&max_commute=30&ltv=100');
+    const cards = isMap ? page.getByTestId('slim-listing-card') : page.getByTestId('listing-financing');
+    await expect(cards).toHaveCount(1);
+    await expect(page.getByText('Street flat', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Only verified entrances/)).toBeVisible();
+    await page.getByRole('button', { name: 'Clear commute filter' }).click();
+    await expect(page).not.toHaveURL(/max_commute|dest_lat|dest_lon|dest_name/);
+    await expect(page).toHaveURL(/ltv=100/);
+    await expect(cards).toHaveCount(2);
+  });
+}

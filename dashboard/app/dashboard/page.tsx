@@ -15,6 +15,8 @@ import { EmailAlertsModal } from '@/components/EmailAlertsModal';
 import { ListingBase } from '@/lib/types';
 import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
+import { WalkLimitNotice } from '@/components/CommuteFilter';
+import { walkLimit } from '@/lib/walk-limit';
 import { useFilters } from '@/lib/useFilters';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
@@ -94,6 +96,7 @@ function DashboardContent() {
     return () => pendingRequest.current?.abort();
   }, [fetchListings]);
 
+  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon), [maxCommute, destLat, destLon]);
   const scenario = financingParams(searchParams);
   const enrichedListings = useMemo(() => listings.map(l => {
     if (!l.price_total) return l;
@@ -105,19 +108,6 @@ function DashboardContent() {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
     const maxEquityNum = maxEquity ? Number(maxEquity) : null;
     const belowAvgNum = belowAvgPct ? Number(belowAvgPct) : null;
-    const maxCommuteNum = maxCommute ? Number(maxCommute) : null;
-    const destLatNum = destLat ? Number(destLat) : null;
-    const destLonNum = destLon ? Number(destLon) : null;
-    const WALK_KMH = 4.8;
-    function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-      const R = 6371;
-      const dLat = (b.lat - a.lat) * Math.PI / 180;
-      const dLon = (b.lon - a.lon) * Math.PI / 180;
-      const lat1 = a.lat * Math.PI / 180;
-      const lat2 = b.lat * Math.PI / 180;
-      const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-      return 2 * R * Math.asin(Math.sqrt(x));
-    }
     return enrichedListings.filter((l) => {
       if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && l.price_total > maxPriceNum) return false;
       const cash = ltv ? l.financing?.cash_needed_eur : l.estimated_equity_eur;
@@ -132,14 +122,9 @@ function DashboardContent() {
         const lAvg = (l as ListingBase & { price_vs_avg_pct?: number | null }).price_vs_avg_pct;
         if (lAvg == null || lAvg > -belowAvgNum) return false;
       }
-      if (maxCommuteNum != null && Number.isFinite(maxCommuteNum) && destLatNum != null && destLonNum != null) {
-        if (l.coordinate_source !== 'exact' || !l.coordinates) return false;
-        const km = haversineKm(l.coordinates, { lat: destLatNum, lon: destLonNum });
-        if (Math.round((km / WALK_KMH) * 60) > maxCommuteNum) return false;
-      }
-      return true;
+      return !walk || walk.matches(l);
     });
-  }, [enrichedListings, maxPrice, ltv, showUnfinanceable, maxEquity, belowAvgPct, maxCommute, destLat, destLon]);
+  }, [enrichedListings, maxPrice, ltv, showUnfinanceable, maxEquity, belowAvgPct, walk]);
 
   return (
     <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-white pt-8 pb-24">
@@ -207,6 +192,9 @@ function DashboardContent() {
             onMaxCommuteChange={(v) => update({ maxCommute: v })}
           />
         </div>
+
+        {walk && <WalkLimitNotice minutes={walk.minutes}
+          clear={() => update({ maxCommute: '', destName: '', destLat: '', destLon: '' })} />}
 
         <SmartInsightsPanel listings={filteredListings} />
 

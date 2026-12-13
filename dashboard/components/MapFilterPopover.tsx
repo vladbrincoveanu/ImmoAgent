@@ -121,7 +121,7 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
       </select>
       {commuteTo && (
         <>
-          <label htmlFor="map-max-commute" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Max commute (min)</label>
+          <label htmlFor="map-max-commute" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Max walk (min)</label>
           <input
             id="map-max-commute"
             data-testid="filter-max-commute"
@@ -130,9 +130,11 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
             max={120}
             step={5}
             value={maxCommute}
+            aria-describedby="map-walk-help"
             onChange={(e) => setMaxCommute(Number(e.target.value))}
             className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
           />
+          <p id="map-walk-help" className="text-xs text-neutral-600 mt-1">A limit hides approximate locations.</p>
         </>
       )}
       <button
