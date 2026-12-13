@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { locationLabel } from '@/lib/location-label';
 import { CoordinateSource, Coordinates } from '@/lib/types';
 
 interface AddressBlockProps {
@@ -19,14 +20,12 @@ export function AddressBlock({
   destLat, destLon, destName, variant = 'card',
 }: AddressBlockProps) {
   const isExact = coordinateSource === 'exact';
-  const isLandmark = coordinateSource === 'landmark';
-  const displayAddress = isExact
-    ? address
-    : (isLandmark ? address : null);
-
-  const mapsHref = coordinates && (destLat != null && destLon != null)
-    ? `https://www.google.com/maps/dir/${coordinates.lat},${coordinates.lon}/${destLat},${destLon}/data=!3m1!4b1!4m2!4m1!3e3`
-    : (coordinates ? `https://www.google.com/maps/dir/?api=1&destination=${destLat ?? 48.2082},${destLon ?? 16.3738}&origin=${coordinates.lat},${coordinates.lon}&travelmode=transit` : null);
+  const displayAddress = address || (bezirk ? `${bezirk} Wien` : null);
+  const externalLink = isExact && coordinates
+    ? destLat != null && destLon != null
+      ? `https://www.google.com/maps/dir/?api=1&origin=${coordinates.lat},${coordinates.lon}&destination=${destLat},${destLon}&travelmode=transit`
+      : `https://www.google.com/maps/search/?api=1&query=${coordinates.lat},${coordinates.lon}`
+    : null;
 
   if (variant === 'card') {
     if (!isExact) return null;
@@ -45,13 +44,13 @@ export function AddressBlock({
         <svg className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-gray-800 break-words">
-            {displayAddress || (isLandmark ? `Approximate: near ${bezirk ? `${bezirk} Wien` : 'this area'}` : bezirk ? `${bezirk} Wien (district centroid)` : 'Location not yet geocoded')}
+            {displayAddress}
           </p>
-          <p className="text-[10px] uppercase tracking-wide text-muted font-semibold mt-0.5">
-            {isExact && <span className="text-emerald-700">✓ Exact address geocoded</span>}
-            {isLandmark && <span className="text-orange-700">◉ Landmark vicinity</span>}
-            {!isExact && !isLandmark && <span className="text-blue-700">◆ District centroid</span>}
-            {coordinates && (
+          <p className="text-xs text-muted mt-0.5">
+            <span className={isExact ? 'text-emerald-700' : 'text-neutral-600'}>
+              {locationLabel[coordinateSource ?? 'none']}
+            </span>
+            {isExact && coordinates && (
               <span className="text-gray-500 ml-2 font-mono">
                 {coordinates.lat.toFixed(4)}, {coordinates.lon.toFixed(4)}
               </span>
@@ -59,17 +58,21 @@ export function AddressBlock({
           </p>
         </div>
       </div>
-      {mapsHref && (
+      {(isExact || coordinateSource === 'street') && (
+        <a className="block mt-1 text-[11px] text-neutral-500 hover:underline" href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">
+          Datenquelle: Stadt Wien – data.wien.gv.at · CC BY 4.0
+        </a>
+      )}
+      {externalLink && (
         <a
-          href={mapsHref}
+          href={externalLink}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:underline"
           data-testid="directions-link"
         >
           <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-7-7m0 0l7-7m-7 7h18"/></svg>
-          Get directions
-          {destName ? ` to ${destName}` : ' on Google Maps'}
+          {destLat != null && destLon != null ? `Get directions${destName ? ' to ' + destName : ''}` : 'View entrance on Google Maps'}
         </a>
       )}
     </div>

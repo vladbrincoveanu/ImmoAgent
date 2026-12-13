@@ -53,7 +53,7 @@ export function CommuteAndRentPanel({ listing }: CommuteAndRentPanelProps) {
 
     const fetches: Array<Promise<void>> = [];
 
-    if (lat != null && lon != null && destLatNum != null && destLonNum != null) {
+    if (listing.coordinate_source === 'exact' && lat != null && lon != null && destLatNum != null && destLonNum != null) {
       fetches.push(
         fetch(`/api/commute?lat=${lat}&lon=${lon}&dest_lat=${destLatNum}&dest_lon=${destLonNum}&dest_name=${encodeURIComponent(destName)}`)
           .then((r) => r.json())

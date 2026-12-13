@@ -3,7 +3,7 @@ import type { Db } from 'mongodb';
 import { feedbackInput, sendFeedback } from '@/lib/mcp/feedback';
 import { getDb } from '@/lib/mongodb';
 import { authorize, bearer, error, sameOrigin } from '@/lib/mcp/access';
-import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, rentFilters, saleFilters } from '@/lib/mcp/market';
+import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, rentFilters, saleFilters, searchFilters, searchListings } from '@/lib/mcp/market';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,8 +22,12 @@ async function report(result: Promise<object>) {
 
 function createServer(db: Db, keyHash: string) {
   const server = new McpServer({ name: 'immo-scouter-vienna', version: '1.0.0' });
+  server.registerTool('search_listings', {
+    description: 'Find current Vienna apartments for sale with photos and links, or check a listing ID. Verified entrances first, then street matches, then other approximations. Use verified_only for coordinates. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates.',
+    inputSchema: searchFilters, annotations,
+  }, input => report(searchListings(db, input)));
   server.registerTool('compare_districts', {
-    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and U-Bahn walks by postcode. Quartiles include sample sizes.',
+    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and U-Bahn walks by postcode. Quartiles include sample sizes. Optional financing assumes the asking price as value and cash-paid charges.',
     inputSchema: saleFilters, annotations,
   }, input => report(compare(db, input)));
   server.registerTool('benchmark_apartment', {

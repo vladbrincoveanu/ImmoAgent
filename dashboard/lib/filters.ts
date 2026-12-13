@@ -1,3 +1,4 @@
+import { percent } from './financing';
 import { DEFAULT_PROFILE, isValidProfile } from './profile';
 
 export type SortOption = 'score_desc' | 'price_asc' | 'price_desc' | 'date_desc' | 'area_desc';
@@ -17,7 +18,8 @@ export type FilterState = {
   minArea: string;
   minYear: string;
   showUnfinanceable: boolean;
-  equity: string;
+  ltv: string;
+  fees: string;
   rate: string;
   maxEquity: string;
   profile: string;
@@ -40,7 +42,8 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
     minArea: searchParams.get('min_area') ?? '',
     minYear: searchParams.get('min_year') ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
-    equity: searchParams.get('equity') ?? '100000',
+    ltv: percent(searchParams.get('ltv'))?.toString() ?? '',
+    fees: percent(searchParams.get('fees_pct')) != null ? searchParams.get('fees_pct')! : '',
     rate: searchParams.get('rate') ?? '3.8',
     maxEquity: searchParams.get('max_equity') ?? '',
     profile: isValidProfile(rawProfile) ? (rawProfile as string) : DEFAULT_PROFILE,
@@ -61,6 +64,12 @@ export function setHomeRequirements(params: URLSearchParams, filters: Requiremen
   if (filters.minYear) params.set('min_year', filters.minYear);
 }
 
+export function setFinancingParams(params: URLSearchParams, filters: Pick<FilterState, 'ltv' | 'fees' | 'maxEquity'>) {
+  if (filters.ltv) params.set('ltv', filters.ltv);
+  if (filters.fees) params.set('fees_pct', filters.fees);
+  if (filters.maxEquity) params.set('max_equity', filters.maxEquity);
+}
+
 export function paramsFromFilters(filters: FilterState): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.minScore && filters.minScore !== '0') params.set('min_score', filters.minScore);
@@ -69,9 +78,8 @@ export function paramsFromFilters(filters: FilterState): URLSearchParams {
   if (filters.maxPrice) params.set('max_price', filters.maxPrice);
   setHomeRequirements(params, filters);
   if (filters.showUnfinanceable) params.set('unfinanceable', 'true');
-  if (filters.equity && filters.equity !== '100000') params.set('equity', filters.equity);
+  setFinancingParams(params, filters);
   if (filters.rate && filters.rate !== '3.8') params.set('rate', filters.rate);
-  if (filters.maxEquity) params.set('max_equity', filters.maxEquity);
   if (filters.belowAvgPct) params.set('below_avg_pct', filters.belowAvgPct);
   if (filters.destName) {
     params.set('dest_name', filters.destName);

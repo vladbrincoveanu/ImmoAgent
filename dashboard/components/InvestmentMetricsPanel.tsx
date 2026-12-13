@@ -1,12 +1,13 @@
 'use client';
 
+import type { Financing } from '@/lib/financing';
 import React, { useMemo } from 'react';
 
 interface InvestmentMetricsPanelProps {
   priceTotal: number | null | undefined;
   areaM2: number | null | undefined;
   bezirk: string | null | undefined;
-  downPaymentPct?: number;
+  plan: Financing;
   monthlyRentOverride?: number;
 }
 
@@ -21,14 +22,12 @@ const VACANCY_RATE = 0.08; // 8% Vienna avg
 const MAINT_PCT_OF_REVENUE = 0.15;
 const MGMT_PCT_OF_REVENUE = 0.07;
 const INSURANCE_TAX_PCT_OF_REVENUE = 0.04;
-const INTEREST_RATE = 3.4; // weighted avg, indicative
-const APPRECIATION_PCT = 0.025; // Vienna long-term avg
 
 export function InvestmentMetricsPanel({
   priceTotal,
   areaM2,
   bezirk,
-  downPaymentPct = 20,
+  plan,
   monthlyRentOverride,
 }: InvestmentMetricsPanelProps) {
   const metrics = useMemo(() => {
@@ -47,22 +46,20 @@ export function InvestmentMetricsPanel({
     const insuranceTax = effectiveRent * INSURANCE_TAX_PCT_OF_REVENUE;
     const noi = effectiveRent - maintenance - management - insuranceTax;
 
-    const downPayment = priceTotal * (downPaymentPct / 100);
-    const loan = priceTotal - downPayment;
-    const annualDebtService = loan > 0 ? calcAnnualDebtService(loan, INTEREST_RATE, 25) : 0;
+    const cash = plan.cash_needed_eur;
+    const annualDebtService = plan.monthly_payment_eur * 12;
     const cashFlow = noi - annualDebtService;
     const capRate = (noi / priceTotal) * 100;
-    const cashOnCash = downPayment > 0 ? (cashFlow / downPayment) * 100 : null;
+    const cashOnCash = cash > 0 ? (cashFlow / cash) * 100 : null;
     const grossYield = (annualRent / priceTotal) * 100;
     const paybackYears = noi > 0 ? priceTotal / noi : Infinity;
-    const leverageReturn = (noi / downPayment) * 100;
 
     // Sensitivity table: -20% rent → -10% → baseline → +10% → +20%
     const sensitivities = [-20, -10, 0, 10, 20].map((pct) => {
       const adjRent = (annualRent * (1 + pct / 100)) * (1 - VACANCY_RATE);
       const adjNoi = adjRent - (adjRent * (MAINT_PCT_OF_REVENUE + MGMT_PCT_OF_REVENUE + INSURANCE_TAX_PCT_OF_REVENUE));
       const adjCash = adjNoi - annualDebtService;
-      return { rentPct: pct, cashFlow: Math.round(adjCash), cashOnCash: downPayment > 0 ? ((adjCash / downPayment) * 100).toFixed(1) : null };
+      return { rentPct: pct, cashFlow: Math.round(adjCash), cashOnCash: cash > 0 ? ((adjCash / cash) * 100).toFixed(1) : null };
     });
 
     return {
@@ -73,31 +70,30 @@ export function InvestmentMetricsPanel({
       annualDebtService: Math.round(annualDebtService),
       cashFlow: Math.round(cashFlow),
       capRate: capRate.toFixed(1),
-      cashOnCash: cashOnCash?.toFixed(1) ?? '0',
+      cashOnCash: cashOnCash?.toFixed(1),
       grossYield: grossYield.toFixed(1),
       paybackYears: paybackYears === Infinity ? '∞' : paybackYears.toFixed(1),
-      leverageReturn: leverageReturn.toFixed(1),
-      downPayment: Math.round(downPayment),
+      cash: Math.round(cash),
       sensitivities,
       isPositiveCashFlow: cashFlow > 0,
     };
-  }, [priceTotal, areaM2, bezirk, downPaymentPct, monthlyRentOverride]);
+  }, [priceTotal, areaM2, bezirk, plan, monthlyRentOverride]);
 
   if (!metrics) return null;
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-4" data-testid="investment-metrics-panel">
       <h4 className="text-sm font-semibold text-gray-800 mb-2">
-        Investment metrics · {metrics.downPayment.toLocaleString('de-AT')} € down
+        Investment metrics · {metrics.cash.toLocaleString('de-AT')} € upfront
       </h4>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <Metric label="Monthly rent" value={`${metrics.monthlyRent.toLocaleString('de-AT')} €`} tone="neutral" />
         <Metric label="Cap rate" value={`${metrics.capRate}%`} tone={Number(metrics.capRate) >= 4 ? 'good' : 'warn'} />
         <Metric label="Cash flow / yr" value={`${metrics.cashFlow.toLocaleString('de-AT')} €`} tone={metrics.isPositiveCashFlow ? 'good' : 'warn'} />
-        <Metric label="Cash-on-cash" value={`${metrics.cashOnCash}%`} tone={Number(metrics.cashOnCash) >= 5 ? 'good' : 'warn'} />
+        <Metric label="Cash-on-cash" value={metrics.cashOnCash == null ? '—' : `${metrics.cashOnCash}%`} tone={Number(metrics.cashOnCash) >= 5 ? 'good' : 'warn'} />
         <Metric label="NOI / yr" value={`${metrics.noi.toLocaleString('de-AT')} €`} tone="neutral" />
         <Metric label="Payback" value={`${metrics.paybackYears} yr`} tone="neutral" />
         <Metric label="Gross yield" value={`${metrics.grossYield}%`} tone="neutral" />
-        <Metric label="Leveraged ROI" value={`${metrics.leverageReturn}%`} tone="good" />
+        <Metric label="Loan payments / yr" value={`${metrics.annualDebtService.toLocaleString('de-AT')} €`} tone="neutral" />
       </div>
       <div className="mt-3 pt-3 border-t border-gray-100">
         <p className="text-[10px] uppercase tracking-wide text-muted font-semibold mb-1">Sensitivity to rent changes</p>
@@ -111,7 +107,7 @@ export function InvestmentMetricsPanel({
               data-testid={`sensitivity-${s.rentPct}`}
             >
               <div className="font-semibold">{s.rentPct > 0 ? '+' : ''}{s.rentPct}%</div>
-              <div className="text-[9px] text-muted">{s.cashOnCash ?? '0'}%</div>
+              <div className="text-[9px] text-muted">{s.cashOnCash == null ? '—' : s.cashOnCash + '%'}</div>
             </div>
           ))}
         </div>
@@ -128,12 +124,4 @@ function Metric({ label, value, tone }: { label: string; value: string; tone: 'g
       <p className={`text-sm font-semibold ${cls}`}>{value}</p>
     </div>
   );
-}
-
-function calcAnnualDebtService(loan: number, ratePct: number, years: number): number {
-  if (loan <= 0) return 0;
-  const r = ratePct / 100 / 12;
-  const n = years * 12;
-  const monthly = (loan * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
-  return monthly * 12;
 }

@@ -1,4 +1,5 @@
-export type CoordinateSource = 'exact' | 'landmark' | 'district' | 'none';
+import type { Financing } from './financing';
+export type CoordinateSource = 'exact' | 'street' | 'publisher' | 'landmark' | 'district' | 'none';
 
 export type BankScoreConfidence = 'low' | 'medium' | 'high';
 
@@ -22,12 +23,13 @@ export interface ListingBase {
   image_url: string | null;
   url_is_valid: boolean;
   price_is_estimated?: boolean;
-  monatsrate?: number;
-  cashNeeded?: number;
+  financing?: Financing;
+  customLtv?: boolean;
   estimated_down_pct?: number;
   estimated_down_pct_kimv?: number;
   estimated_equity_eur?: number;
   bank_score_confidence?: BankScoreConfidence;
+  entrance_label?: string;
   coordinate_source?: CoordinateSource;
   price_vs_avg_pct?: number | null;
   ubahn_walk_minutes?: number | null;
@@ -38,6 +40,7 @@ export interface ListingBase {
 }
 
 export interface MapListing {
+  financing?: Financing;
   _id: string;
   title: string | null;
   url: string;
@@ -49,6 +52,7 @@ export interface MapListing {
   score: number | null;
   image_url: string | null;
   coordinates: Coordinates | null;
+  entrance_label?: string;
   coordinate_source: CoordinateSource;
   landmark_hint: string | null;
   price_is_estimated?: boolean;
@@ -90,6 +94,7 @@ export interface InvestmentProfile {
 }
 
 export interface ListingDetail {
+  is_genossenschaft?: boolean;
   _id: string;
   url: string;
   title: string | null;
@@ -122,6 +127,7 @@ export interface ListingDetail {
   first_scraped_at?: number | string | null;
   local_image_path: string | null;
   coordinates: Coordinates | null;
+  entrance_label?: string;
   coordinate_source: CoordinateSource;
   landmark_hint: string | null;
   potential_growth_rating: number | null;

@@ -230,7 +230,7 @@ html { scroll-padding-top: var(--nav); }
   .purchase-page .insights { grid-template-columns: repeat(7, minmax(0,1fr)); }
 }
 @media (min-width: 1100px) {
-  .purchase-page .purchase-filters { grid-template-columns: 1fr 1.15fr .85fr 1.15fr 2.45fr 1.4fr; }
+  .purchase-page .purchase-filters { grid-template-columns: .9fr 1.15fr .85fr 1.05fr 1.15fr 2fr 1.35fr; }
 }
 @media (max-width: 767px) {
   .purchase-page header > div:last-child { min-width: 0; }

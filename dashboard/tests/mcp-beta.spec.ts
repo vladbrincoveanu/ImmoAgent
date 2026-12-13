@@ -153,7 +153,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect((await call(managementKey, 'tools/list')).status()).toBe(401);
     expect((await invoke(key, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name).toBe('immo-scouter-vienna');
     const { tools } = await invoke(key, 'tools/list');
-    expect(tools).toHaveLength(6);
+    expect(tools).toHaveLength(7);
     expect(tools.find((t: { name: string }) => t.name === 'send_feedback')?.annotations)
       .toMatchObject({ readOnlyHint: false, destructiveHint: false });
     for (const tool of tools) {

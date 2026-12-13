@@ -8,6 +8,8 @@ import { ListingDetail as ListingDetailType } from '@/lib/types';
 import { ScoreBadge } from './ScoreBadge';
 import { CommuteAndRentPanel } from './CommuteAndRentPanel';
 import { AddressBlock } from './AddressBlock';
+import { financing, financingParams } from '@/lib/financing';
+import { FinancingEstimate } from './FinancingEstimate';
 import { BankFinancingPanel } from './BankFinancingPanel';
 import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { DistrictTrendChart } from './DistrictTrendChart';
@@ -44,6 +46,10 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
   const destLon = searchParams.get('dest_lon');
   const destName = searchParams.get('dest_name') ?? '';
   const [listing, setListing] = useState<ListingDetailType | null>(null);
+  const scenario = financingParams(searchParams);
+  const plan = listing?.price_total && !listing.is_genossenschaft
+    ? financing(listing.price_total, scenario.ltv ?? 100 - (listing.estimated_down_pct ?? 20), scenario.fees, scenario.rate)
+    : null;
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [urlValid, setUrlValid] = useState<boolean | null>(null);
@@ -168,7 +174,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
               </div>
 
               <AddressBlock
-                address={listing.address}
+                address={listing.entrance_label ?? listing.address}
                 bezirk={listing.bezirk}
                 coordinateSource={listing.coordinate_source}
                 coordinates={listing.coordinates ?? null}
@@ -178,17 +184,17 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
                 variant="detail"
               />
 
-              <BankFinancingPanel priceTotal={listing.price_total} />
-
-              <InvestmentMetricsPanel
-                priceTotal={listing.price_total}
-                areaM2={listing.area_m2}
-                bezirk={listing.bezirk}
-              />
+              {plan && <>
+                <FinancingEstimate plan={plan} />
+                {plan.loan_eur > 0 && <BankFinancingPanel priceTotal={listing.price_total}
+                  downPaymentPct={Number((100 - plan.ltv_pct).toFixed(2))} years={plan.years} />}
+                <InvestmentMetricsPanel priceTotal={listing.price_total} areaM2={listing.area_m2}
+                  bezirk={listing.bezirk} plan={plan} />
+              </>}
 
               {listing.bezirk && <DistrictTrendChart bezirk={listing.bezirk} />}
 
-              {listing.estimated_down_pct != null && (
+              {plan && scenario.ltv == null && listing.estimated_down_pct != null && (
                 <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
                   <h3 className="font-semibold text-gray-800 mb-3">Financing (estimated)</h3>
                   <div className="grid grid-cols-2 gap-2 text-sm">

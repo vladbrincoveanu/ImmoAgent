@@ -13,23 +13,16 @@ import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { EmailAlertsModal } from '@/components/EmailAlertsModal';
 import { ListingBase } from '@/lib/types';
-import { setHomeRequirements } from '@/lib/filters';
+import { financing, financingParams } from '@/lib/financing';
+import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
 import { DEFAULT_PROFILE } from '@/lib/profile';
-
-function calcMonatsrate(loanAmount: number, rate: number): number {
-  if (loanAmount <= 0 || rate <= 0) return 0;
-  const r = rate / 100 / 12;
-  const n = 30 * 12;
-  if (r === 0) return loanAmount / n;
-  return loanAmount * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
-}
 
 function DashboardContent() {
   const searchParams = useSearchParams();
   const {
     minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
-    equity, rate, maxEquity, profile, belowAvgPct,
+    ltv, fees, rate, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute,
     update,
   } = useFilters();
@@ -64,7 +57,7 @@ function DashboardContent() {
       if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
       if (maxPrice) params.set('max_price', maxPrice);
       setHomeRequirements(params, { minRooms, minArea, minYear });
-      if (maxEquity) params.set('max_equity', maxEquity);
+      setFinancingParams(params, { maxEquity, ltv, fees });
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
 
       const res = await fetch(`/api/listings/top?${params.toString()}`, { signal: controller.signal });
@@ -94,30 +87,19 @@ function DashboardContent() {
         setLoadingMore(false);
       }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, belowAvgPct]);
+  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, ltv, fees, belowAvgPct]);
 
   useEffect(() => {
     fetchListings();
     return () => pendingRequest.current?.abort();
   }, [fetchListings]);
 
-  const rateNum = Number(rate) || 3.8;
-
-  const enrichedListings = useMemo(() => {
-    return listings.map((l) => {
-      if (l.price_total == null || l.price_total <= 0) return l;
-      const downPct = l.estimated_down_pct ?? 20;
-      const bankLtv = 1 - downPct / 100;
-      const loanAmount = l.price_total * bankLtv;
-      const monatsrate = Math.round(calcMonatsrate(loanAmount, rateNum));
-      const cashNeeded = Math.round(l.price_total * (downPct / 100 + 0.11));
-      return {
-        ...l,
-        monatsrate,
-        cashNeeded,
-      };
-    });
-  }, [listings, rateNum]);
+  const scenario = financingParams(searchParams);
+  const enrichedListings = useMemo(() => listings.map(l => {
+    if (!l.price_total) return l;
+    const percent = scenario.ltv ?? 100 - (l.estimated_down_pct ?? 20);
+    return { ...l, customLtv: scenario.ltv != null, financing: financing(l.price_total, percent, scenario.fees, scenario.rate) };
+  }), [listings, scenario.ltv, scenario.fees, scenario.rate]);
 
   const filteredListings = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
@@ -138,9 +120,10 @@ function DashboardContent() {
     }
     return enrichedListings.filter((l) => {
       if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && l.price_total > maxPriceNum) return false;
-      if (maxEquityNum != null && Number.isFinite(maxEquityNum) && l.estimated_equity_eur != null && l.estimated_equity_eur > maxEquityNum) return false;
+      const cash = ltv ? l.financing?.cash_needed_eur : l.estimated_equity_eur;
+      if (maxEquityNum != null && Number.isFinite(maxEquityNum) && cash != null && cash > maxEquityNum) return false;
       if (
-        !showUnfinanceable &&
+        !ltv && !showUnfinanceable &&
         l.estimated_down_pct != null &&
         l.estimated_down_pct > 30 &&
         l.bank_score_confidence !== 'low'
@@ -150,16 +133,13 @@ function DashboardContent() {
         if (lAvg == null || lAvg > -belowAvgNum) return false;
       }
       if (maxCommuteNum != null && Number.isFinite(maxCommuteNum) && destLatNum != null && destLonNum != null) {
-        const lcoords = (l as ListingBase & { coordinates?: { lat: number; lon: number } | null }).coordinates;
-        if (lcoords) {
-          const km = haversineKm(lcoords, { lat: destLatNum, lon: destLonNum });
-          const walkMin = Math.round((km / WALK_KMH) * 60);
-          if (walkMin > maxCommuteNum) return false;
-        }
+        if (l.coordinate_source !== 'exact' || !l.coordinates) return false;
+        const km = haversineKm(l.coordinates, { lat: destLatNum, lon: destLonNum });
+        if (Math.round((km / WALK_KMH) * 60) > maxCommuteNum) return false;
       }
       return true;
     });
-  }, [enrichedListings, maxPrice, showUnfinanceable, maxEquity, belowAvgPct, maxCommute, destLat, destLon]);
+  }, [enrichedListings, maxPrice, ltv, showUnfinanceable, maxEquity, belowAvgPct, maxCommute, destLat, destLon]);
 
   return (
     <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-white pt-8 pb-24">
@@ -213,8 +193,8 @@ function DashboardContent() {
             onMaxPriceChange={(v) => update({ maxPrice: v })}
             showUnfinanceable={showUnfinanceable}
             onShowUnfinanceableChange={(v) => update({ showUnfinanceable: v })}
-            equity={equity}
-            onEquityChange={(v) => update({ equity: v })}
+            ltv={ltv} onLtvChange={value => update({ ltv: value })}
+            fees={fees} onFeesChange={value => update({ fees: value })}
             rate={rate}
             onRateChange={(v) => update({ rate: v })}
             maxEquity={maxEquity}

@@ -189,7 +189,7 @@ test.describe('Sidebar interactions', () => {
     await waitForMapReady(page);
 
     await page.getByTestId('filters-btn').click();
-    const districtInput = page.getByLabel('District');
+    const districtInput = page.getByTestId('filter-popover').getByLabel('District', { exact: true });
     await expect(districtInput).toBeVisible({ timeout: 10000 });
     await districtInput.fill('02');
     await expect(districtInput).toHaveValue('02');

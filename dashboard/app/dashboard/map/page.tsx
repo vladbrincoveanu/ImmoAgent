@@ -18,7 +18,8 @@ import { ProfileSelector } from '@/components/ProfileSelector';
 import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { setHomeRequirements } from '@/lib/filters';
+import { financing, financingParams } from '@/lib/financing';
+import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
 import './map.css';
 
@@ -39,7 +40,7 @@ function MapPage() {
   const searchParams = useSearchParams();
   const {
     minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
-    equity, rate, maxEquity, profile, belowAvgPct,
+    ltv, fees, rate, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute, genossenschaft,
     update,
   } = useFilters();
@@ -55,6 +56,7 @@ function MapPage() {
   const [mobile, setMobile] = useState(false);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [layers, setLayers] = useState<LayerState>({
     listings: true,
@@ -109,8 +111,7 @@ function MapPage() {
         if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
         if (maxPrice) params.set('max_price', maxPrice);
         setHomeRequirements(params, { minRooms, minArea, minYear });
-        if (maxEquity) params.set('max_equity', maxEquity);
-        if (equity) params.set('equity', equity);
+        setFinancingParams(params, { maxEquity, ltv, fees });
         if (rate) params.set('rate', rate);
         if (showUnfinanceable) params.set('unfinanceable', 'true');
         if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
@@ -132,10 +133,11 @@ function MapPage() {
     // Requery when a listing arrives so the server applies the current search and sort order.
     fetchListings();
     return () => controller.abort();
-  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, equity, rate, showUnfinanceable,
+  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, ltv, fees, rate, showUnfinanceable,
       belowAvgPct, genossenschaft, newListings, retry]);
 
-  const filteredListings = useMemo(() => {
+  const scenario = financingParams(searchParams);
+  const matches = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
     const maxEquityNum = maxEquity ? Number(maxEquity) : null;
     const maxCommuteNum = maxCommute ? Number(maxCommute) : null;
@@ -151,11 +153,14 @@ function MapPage() {
       const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
       return 2 * R * Math.asin(Math.sqrt(x));
     }
-    return listings.filter((l) => {
+    return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total ? l : {
+      ...l, financing: financing(l.price_total, scenario.ltv, scenario.fees, scenario.rate),
+    }).filter((l) => {
       if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && l.price_total > maxPriceNum) return false;
-      if (maxEquityNum != null && Number.isFinite(maxEquityNum) && l.estimated_equity_eur != null && l.estimated_equity_eur > maxEquityNum) return false;
+      const cash = l.is_genossenschaft ? null : ltv ? l.financing?.cash_needed_eur : l.estimated_equity_eur;
+      if (maxEquityNum != null && Number.isFinite(maxEquityNum) && cash != null && cash > maxEquityNum) return false;
       if (
-        !showUnfinanceable &&
+        !l.is_genossenschaft && !ltv && !showUnfinanceable &&
         l.estimated_down_pct != null &&
         l.estimated_down_pct > 30 &&
         l.bank_score_confidence !== 'low'
@@ -165,15 +170,16 @@ function MapPage() {
         if (Number.isFinite(threshold) && l.price_vs_avg_pct != null && l.price_vs_avg_pct > -threshold) return false;
       }
       if (maxCommuteNum != null && Number.isFinite(maxCommuteNum) && destLatNum != null && destLonNum != null) {
-        if (l.coordinates) {
-          const km = haversineKm(l.coordinates, { lat: destLatNum, lon: destLonNum });
-          const walkMin = Math.round((km / WALK_KMH) * 60);
-          if (walkMin > maxCommuteNum) return false;
-        }
+        if (l.coordinate_source !== 'exact' || !l.coordinates) return false;
+        const km = haversineKm(l.coordinates, { lat: destLatNum, lon: destLonNum });
+        if (Math.round((km / WALK_KMH) * 60) > maxCommuteNum) return false;
       }
       return true;
     });
-  }, [listings, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, maxCommute, destLat, destLon]);
+  }, [listings, scenario.ltv, scenario.fees, scenario.rate, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, maxCommute, destLat, destLon]);
+
+  const verified = useMemo(() => matches.filter(l => l.coordinate_source === 'exact'), [matches]);
+  const filteredListings = verifiedOnly ? verified : matches;
 
   const viewportListings = useMemo(() => {
     if (!bounds) return filteredListings;
@@ -198,15 +204,15 @@ function MapPage() {
   const mapFilterState: MapFilterState = useMemo(() => ({
     district,
     minScore: Number(minScore) || 0,
-    maxPrice, minRooms, minArea, minYear,
+    maxPrice, minRooms, minArea, minYear, ltv, fees, maxEquity, genossenschaft,
     commuteTo: destName,
     maxCommute: Number(maxCommute) || 45,
-  }), [district, minScore, maxPrice, minRooms, minArea, minYear, destName, maxCommute]);
+  }), [district, minScore, maxPrice, minRooms, minArea, minYear, ltv, fees, maxEquity, genossenschaft, destName, maxCommute]);
 
   const applyMapFilters = useCallback((next: MapFilterState) => {
     const coords = COMMUTE_COORDS[next.commuteTo] ?? null;
     update({
-      district: next.district,
+      district: next.district, ltv: next.ltv, fees: next.fees, maxEquity: next.maxEquity,
       minScore: String(next.minScore),
       maxPrice: next.maxPrice, minRooms: next.minRooms, minArea: next.minArea, minYear: next.minYear,
       destName: next.commuteTo,
@@ -227,8 +233,9 @@ function MapPage() {
     if (belowAvgPct) n += 1;
     if (profile !== DEFAULT_PROFILE) n += 1;
     if (genossenschaft) n += 1;
+    else n += [ltv, maxEquity].filter(Boolean).length;
     return n;
-  }, [minScore, district, maxPrice, minArea, minRooms, minYear, destName, showUnfinanceable, belowAvgPct, profile, genossenschaft]);
+  }, [minScore, district, maxPrice, minArea, minRooms, minYear, destName, showUnfinanceable, belowAvgPct, profile, genossenschaft, ltv, maxEquity]);
 
   // Layer counts
   const layerCounts = useMemo(() => ({
@@ -289,6 +296,9 @@ function MapPage() {
             layers={layers}
             onToggle={(k) => setLayers((s) => ({ ...s, [k]: !s[k] }))}
             counts={layerCounts}
+            verifiedCount={verified.length}
+            verifiedOnly={verifiedOnly}
+            onVerifiedChange={(checked) => { handleCloseDetail(); setVerifiedOnly(checked); }}
           />
         }
         filterPopover={
@@ -321,7 +331,10 @@ function MapPage() {
               <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
             </div>
           ) : filteredListings.length === 0 ? (
-            <p className="h-full grid place-items-center text-neutral-600">No listings match your filters.</p>
+            <div className="h-full grid place-content-center gap-2 text-center text-neutral-600">
+              {verifiedOnly ? 'No verified entrances match your filters.' : 'No listings match your filters.'}
+              {verifiedOnly && <button className="underline" onClick={() => setVerifiedOnly(false)}>Include approximate locations</button>}
+            </div>
           ) : (
             <MapViewDynamic
               listings={filteredListings}

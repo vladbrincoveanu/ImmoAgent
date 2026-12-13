@@ -2,6 +2,8 @@
 
 import React from 'react';
 import type { Requirements } from '@/lib/filters';
+import { defaultFees } from '@/lib/financing';
+import { LtvFilter, FeesFilter } from './LtvFilter';
 import { HomeRequirements } from './HomeRequirements';
 import { CommuteFilter } from './CommuteFilter';
 import { type SortOption } from '@/lib/filters';
@@ -30,8 +32,10 @@ interface FilterBarProps {
   onMaxPriceChange?: (v: string) => void;
   showUnfinanceable?: boolean;
   onShowUnfinanceableChange?: (v: boolean) => void;
-  equity?: string;
-  onEquityChange?: (v: string) => void;
+  ltv?: string;
+  onLtvChange?: (v: string) => void;
+  fees?: string;
+  onFeesChange?: (v: string) => void;
   rate?: string;
   onRateChange?: (v: string) => void;
   maxEquity?: string;
@@ -51,7 +55,7 @@ export function FilterBar({
   onRefresh, sortBy, onSortChange,
   maxPrice, onMaxPriceChange,
   showUnfinanceable, onShowUnfinanceableChange,
-  equity, onEquityChange,
+  ltv, onLtvChange, fees, onFeesChange,
   rate, onRateChange,
   maxEquity, onMaxEquityChange,
   belowAvgPct, onBelowAvgPctChange,
@@ -76,8 +80,9 @@ export function FilterBar({
         <input type="number" min="0" max="100" step="any" value={minScore}
           onChange={e => onMinScoreChange(e.target.value)} />
       </label>
+      {ltv != null && onLtvChange && <LtvFilter value={ltv} change={onLtvChange} />}
       {maxEquity != null && onMaxEquityChange && (
-        <label data-testid="max-equity-filter">Max equity (€)
+        <label data-testid="max-equity-filter">{ltv ? 'Max cash (€)' : 'Max equity (€)'}
           <input type="number" min="0" step="any" placeholder="e.g. 200000" value={maxEquity}
             onChange={e => onMaxEquityChange(e.target.value)} />
         </label>
@@ -91,6 +96,10 @@ export function FilterBar({
           {SORT_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
       </label>
+      {ltv && <p className="col-span-full text-sm text-neutral-600" data-testid="ltv-summary">
+        {ltv}% loan-to-value · {ltv === '100' ? 'No down payment' : `${Number((100 - Number(ltv)).toFixed(2))}% down`} · {fees || defaultFees}% estimated fees paid in cash.
+        {' '}Adjust fees and interest in More filters.
+      </p>}
       <div className="filter-actions">
         {onRefresh && <button type="button" onClick={onRefresh}>Refresh</button>}
         {showUnfinanceable != null && onShowUnfinanceableChange && (
@@ -98,12 +107,7 @@ export function FilterBar({
             <summary>More filters{requirementCount > 0 && ` · ${requirementCount} active`}</summary>
             <div className="extra-filters">
               {requirements && onRequirementsChange && <HomeRequirements value={requirements} change={onRequirementsChange} />}
-              {equity != null && onEquityChange && (
-                <label>Equity (€)
-                  <input type="number" min="0" step="any" value={equity}
-                    onChange={e => onEquityChange(e.target.value)} />
-                </label>
-              )}
+              {fees != null && onFeesChange && <FeesFilter value={fees} change={onFeesChange} />}
               {rate != null && onRateChange && (
                 <label>Interest rate (%)
                   <input type="number" min="0" step="any" value={rate}
@@ -116,11 +120,11 @@ export function FilterBar({
                     onChange={e => onBelowAvgPctChange(e.target.value)} />
                 </label>
               )}
-              <label className="flex items-center gap-2">
+              {!ltv && <label className="flex items-center gap-2">
                 <input type="checkbox" checked={showUnfinanceable}
                   onChange={e => onShowUnfinanceableChange(e.target.checked)} />
                 Show unfinanceable listings
-              </label>
+              </label>}
             </div>
           </details>
         )}

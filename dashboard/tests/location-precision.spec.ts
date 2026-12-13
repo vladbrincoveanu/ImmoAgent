@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test';
+
+const home = {
+  _id: '000000000000000000000001', title: 'Vienna flat', image_url: '/vienna-small.webp',
+  source_enum: 'willhaben', url: 'https://fixture.invalid/home', bezirk: '1010', price_total: 290000,
+  area_m2: 65, rooms: 2, score: 79, coordinate_source: 'exact',
+  coordinates: { lat: 48.21225, lon: 16.363872 }, address: 'Schottengasse 1',
+};
+const street = {
+  ...home, _id: '000000000000000000000002', title: 'Street flat', coordinate_source: 'street',
+  address: 'Schottengasse', coordinates: { lat: 48.213, lon: 16.363 },
+};
+
+test('map distinguishes approximate pins and can show verified entrances alone', async ({ page }) => {
+  await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, street] } }));
+  await page.goto('/dashboard/map');
+  const markers = page.locator('.price-marker');
+  await expect(markers).toHaveCount(2);
+  await expect(markers.filter({ hasText: 'Street' })).toHaveCount(1);
+  await expect(page.getByTestId('slim-listing-card').filter({ hasText: 'Street only' })).toHaveCount(1);
+  await page.getByTestId('layers-btn').click();
+  await page.getByLabel('Verified entrances only').check();
+  await expect(markers).toHaveCount(1);
+  await expect(page.getByTestId('slim-listing-card')).toContainText('Verified entrance');
+});
+
+test('street-only ads cannot produce directions or a door-to-door commute', async ({ page }) => {
+  await page.route('**/api/listings/top**', route => route.fulfill({ json: { listings: [street], total: 1, nextOffset: null } }));
+  await page.route('**/api/listings/' + street._id + '**', route => route.fulfill({ json: street }));
+  const requests: string[] = [];
+  page.on('request', req => { if (req.url().includes('/api/commute?')) requests.push(req.url()); });
+  await page.goto('/dashboard?dest_lat=48.2&dest_lon=16.37&dest_name=Stephansplatz');
+  await page.getByText('Street flat').first().click();
+  await expect(page.getByTestId('address-detail')).toContainText('Street only');
+  await expect(page.getByTestId('directions-link')).toHaveCount(0);
+  await expect(page.getByTestId('commute-panel')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test('coincident listings use one marker and stay individually reachable', async ({ page }) => {
+  const other = { ...home, _id: street._id, title: 'Second flat' };
+  await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, other] } }));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/dashboard/map');
+  const pin = page.locator('.price-marker');
+  await expect(pin).toHaveCount(1);
+  await expect(pin).toContainText('2 listings');
+  await pin.click();
+  await expect(page.getByTestId('selected-card')).toContainText(home.title);
+  await pin.click();
+  await expect(page.getByTestId('selected-card')).toContainText(other.title);
+});

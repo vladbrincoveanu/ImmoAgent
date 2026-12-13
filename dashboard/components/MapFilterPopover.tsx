@@ -1,5 +1,6 @@
 'use client';
 
+import { LtvFilter, FeesFilter } from './LtvFilter';
 import type { Requirements } from '@/lib/filters';
 import { HomeRequirements } from './HomeRequirements';
 import { useState, useEffect } from 'react';
@@ -8,6 +9,10 @@ export interface MapFilterState extends Requirements {
   district: string;
   minScore: number;
   maxPrice: string;
+  ltv: string;
+  fees: string;
+  maxEquity: string;
+  genossenschaft: boolean;
   commuteTo: string;
   maxCommute: number;
 }
@@ -33,7 +38,7 @@ export const COMMUTE_COORDS: Record<string, { lat: string; lon: string }> = Obje
 export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterPopoverProps) {
   const [district, setDistrict] = useState(initial.district);
   const [minScore, setMinScore] = useState(initial.minScore);
-  const [requirements, setRequirements] = useState<Requirements>(initial);
+  const [requirements, setRequirements] = useState(initial);
   const [maxPrice, setMaxPrice] = useState(initial.maxPrice);
   const [commuteTo, setCommuteTo] = useState(initial.commuteTo);
   const [maxCommute, setMaxCommute] = useState(initial.maxCommute || 45);
@@ -90,6 +95,14 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
         className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
       />
       <div className="purchase-filters !grid-cols-1">
+        {!initial.genossenschaft && <>
+          <LtvFilter value={requirements.ltv} change={ltv => setRequirements(current => ({ ...current, ltv }))} />
+          <label>{requirements.ltv ? 'Max cash (€)' : 'Max equity (€)'}
+            <input type="number" min={0} step="any" placeholder="No limit" value={requirements.maxEquity}
+              onChange={event => setRequirements({ ...requirements, maxEquity: event.target.value })} />
+          </label>
+          {requirements.ltv && <FeesFilter value={requirements.fees} change={fees => setRequirements(current => ({ ...current, fees }))} />}
+        </>}
         <HomeRequirements value={requirements} change={patch => setRequirements(current => ({ ...current, ...patch }))} />
       </div>
       <label htmlFor="map-commute" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Commute to</label>

@@ -4,6 +4,7 @@ import { MapContainer, TileLayer, CircleMarker, Popup, Tooltip, GeoJSON, useMap,
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Feature, GeoJsonObject } from 'geojson';
+import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
 import { priceToColor } from '@/lib/heatmap-color';
 import { useEffect, useRef, useState, memo, useCallback } from 'react';
@@ -24,10 +25,12 @@ function formatPrice(price: number): string {
   return String(price);
 }
 
-function createPriceIcon(price: number, selected: boolean, isCoop: boolean): L.DivIcon {
+function createPriceIcon(price: number, selected: boolean, isCoop: boolean, source: MapListing['coordinate_source'], count: number): L.DivIcon {
   // A co-op pin's price is a MONTHLY RENT, not a purchase price — "/mo" keeps
   // €700 from reading as a €700 apartment next to a €450k one.
-  const label = isCoop ? `€${price.toLocaleString('en-GB')}/mo` : `€${formatPrice(price)}`;
+  const amount = isCoop ? `€${price.toLocaleString('en-GB')}/mo` : `€${formatPrice(price)}`;
+  const value = count > 1 ? `${count} listings` : amount;
+  const label = source === 'exact' ? value : `${value} · ${source === 'district' ? 'District' : source === 'street' ? 'Street' : 'Area'}`;
   const width = Math.max(50, label.length * 7 + 16);
   return L.divIcon({
     html: `<div class="map-pin${selected ? ' is-selected' : ''}">${label}</div>`,
@@ -125,11 +128,12 @@ function SelectionAnimator({
     if (!target || !target.coordinates) return;
     const size = map.getSize();
     if (size.x === 0 || size.y === 0) return;
+    const zoom = target.coordinate_source === 'exact' ? 16 : target.coordinate_source === 'district' ? 12 : 14;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      map.setView([target.coordinates.lat, target.coordinates.lon], 16, { animate: false });
+      map.setView([target.coordinates.lat, target.coordinates.lon], zoom, { animate: false });
       return;
     }
-    map.flyTo([target.coordinates.lat, target.coordinates.lon], 16, {
+    map.flyTo([target.coordinates.lat, target.coordinates.lon], zoom, {
       duration: 1.2,
       easeLinearity: 0.25,
     });
@@ -170,39 +174,48 @@ function MarkerLayer({
     }
     const layer = layerGroupRef.current;
 
-    const toRemove: string[] = [];
-    markerInstances.current.forEach((_, id) => {
-      if (!listings.find((l) => l._id === id)) {
-        toRemove.push(id);
-      }
+    // Several adverts often share a development entrance or street median.
+    // Keep one marker at the real point. Repeated clicks cycle the listings.
+    const groups = new Map<string, MapListing[]>();
+    for (const listing of listings) {
+      if (!listing.coordinates) continue;
+      const key = `${listing.coordinates.lat},${listing.coordinates.lon}`;
+      const group = groups.get(key);
+      if (group) group.push(listing);
+      else groups.set(key, [listing]);
+    }
+    markerInstances.current.forEach((marker, key) => {
+      if (groups.has(key)) return;
+      layer.removeLayer(marker);
+      markerInstances.current.delete(key);
     });
-    toRemove.forEach((id) => {
-      const marker = markerInstances.current.get(id);
-      if (marker) {
-        layer.removeLayer(marker);
-        markerInstances.current.delete(id);
-      }
-    });
 
-    listings.forEach((listing) => {
-      if (!listing.coordinates) return;
-
-      const selected = listing._id === selectedListingId;
-      const icon = createPriceIcon(listing.price_total ?? 0, selected, listing.is_genossenschaft === true);
-
-      let marker = markerInstances.current.get(listing._id);
-      if (marker) {
-        marker.setLatLng([listing.coordinates.lat, listing.coordinates.lon]);
-        marker.setIcon(icon);
-      } else {
-        marker = L.marker([listing.coordinates.lat, listing.coordinates.lon], { icon, title: listing.title ?? undefined });
-        marker.on('click', () => onPinClick(listing));
-        marker.on('mouseover', () => onHover?.(listing._id));
-        marker.on('mouseout', () => onHoverEnd?.());
+    groups.forEach((group, key) => {
+      const current = group.findIndex(l => l._id === selectedListingId);
+      const selected = current >= 0;
+      const listing = group[selected ? current : 0];
+      const { lat, lon } = listing.coordinates!;
+      const source = listing.coordinate_source;
+      const icon = createPriceIcon(listing.price_total ?? 0, selected, listing.is_genossenschaft === true, source, group.length);
+      const title = group.length > 1
+        ? `${locationLabel[source]} · ${group.length} listings · Click to cycle`
+        : listing.title ?? locationLabel[source];
+      let marker = markerInstances.current.get(key);
+      if (!marker) {
+        marker = L.marker([lat, lon], { icon, title });
         layer.addLayer(marker);
-        markerInstances.current.set(listing._id, marker);
+        markerInstances.current.set(key, marker);
+      } else {
+        marker.options.title = title;
+        marker.setIcon(icon);
       }
-      marker.setZIndexOffset(selected ? 1000 : 0);
+      marker.getElement()?.setAttribute('title', title);
+      marker.getElement()?.setAttribute('aria-label', group.length > 1 ? title : `${locationLabel[source]} · ${title}`);
+      marker.off('click mouseover mouseout');
+      marker.on('click', () => onPinClick(group[(current + 1) % group.length]));
+      marker.on('mouseover', () => onHover?.(listing._id));
+      marker.on('mouseout', () => onHoverEnd?.());
+      marker.setZIndexOffset(selected ? 3000 : source === 'exact' ? 2000 : source === 'street' ? 1000 : 0);
     });
   }, [map, listings, selectedListingId, onPinClick, onHover, onHoverEnd, showPins]);
 
@@ -368,7 +381,7 @@ export const MapView = memo(function MapView({
         ref={mapRef}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">Datenquelle: Stadt Wien – data.wien.gv.at</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 

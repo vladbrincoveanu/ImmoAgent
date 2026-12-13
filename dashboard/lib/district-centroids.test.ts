@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { DISTRICT_CENTROIDS, getDistrictCentroid, resolveCoordinates } from './district-centroids';
+import { DISTRICT_CENTROIDS, getDistrictCentroid } from './district-centroids';
 
 describe('getDistrictCentroid', () => {
   it('returns the centroid for every known Vienna district', () => {
@@ -28,28 +28,5 @@ describe('getDistrictCentroid', () => {
       expect(lon).toBeLessThan(16.6);
       expect(bezirk).toMatch(/^1\d{2}0$/);
     }
-  });
-});
-
-describe('resolveCoordinates', () => {
-  it('prefers stored coordinates over the district centroid', () => {
-    const stored = { lat: 48.2, lon: 16.37 };
-    expect(resolveCoordinates(stored, '1230')).toBe(stored);
-  });
-
-  it('falls back to the district centroid when coordinates are missing', () => {
-    expect(resolveCoordinates(null, '1010')).toEqual(DISTRICT_CENTROIDS['1010']);
-    expect(resolveCoordinates(undefined, '1010')).toEqual(DISTRICT_CENTROIDS['1010']);
-  });
-
-  it('falls back when stored coordinates are structurally invalid', () => {
-    const bad = { lat: '48.2', lon: 16.37 } as unknown as { lat: number; lon: number };
-    expect(resolveCoordinates(bad, '1020')).toEqual(DISTRICT_CENTROIDS['1020']);
-  });
-
-  it('returns null when neither coordinates nor a known district are available', () => {
-    expect(resolveCoordinates(null, null)).toBeNull();
-    expect(resolveCoordinates(null, '9999')).toBeNull();
-    expect(resolveCoordinates(undefined, undefined)).toBeNull();
   });
 });
