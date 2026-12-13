@@ -9,8 +9,10 @@ https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41
 # ///
 import csv
 import gzip
+import hashlib
 import io
 import json
+import math
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -52,8 +54,10 @@ def build(load=fetch):
             if not street or not number or not row["ZUG_X"] or not row["ZUG_Y"]:
                 continue
             lon, lat = transform.transform(float(row["ZUG_X"]), float(row["ZUG_Y"]))
-            if 48.11 < lat < 48.33 and 16.17 < lon < 16.59:
-                streets[row["PLZ"] + street][number].add((round(lat, 6), round(lon, 6)))
+            # Catch broken projections without cropping new city boundary addresses.
+            if not (48 < lat < 48.5 and 16 < lon < 17):
+                raise ValueError(f"Unexpected access point in district {district}")
+            streets[row["PLZ"] + street][number].add((round(lat, 6), round(lon, 6)))
 
     index = {}
     for street, houses in streets.items():
@@ -65,7 +69,20 @@ def build(load=fetch):
     if {key[:4] for key in index} != codes:
         raise ValueError("Missing postcode")
     payload = json.dumps(index, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    # Published pins can be intentionally offset. Pad the register's extent by
+    # about 4 km on each side. This envelope never establishes an exact match.
+    latitudes, longitudes = zip(*(point for houses in streets.values() for points in houses.values() for point in points))
+    manifest = {
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "pinBounds": {
+            "south": (math.floor(min(latitudes) * 100) - 4) / 100,
+            "north": (math.ceil(max(latitudes) * 100) + 4) / 100,
+            "west": (math.floor(min(longitudes) * 100) - 6) / 100,
+            "east": (math.ceil(max(longitudes) * 100) + 6) / 100,
+        },
+    }
     TARGET.write_bytes(gzip.compress(payload, mtime=0))
+    TARGET.with_name("vienna-index.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"{len(index)} streets by postcode, {sum(len(s) - 1 for s in index.values())} entrances")
 
 

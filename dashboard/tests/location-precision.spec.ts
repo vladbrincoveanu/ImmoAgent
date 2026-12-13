@@ -12,10 +12,16 @@ const street = {
 };
 
 test('map distinguishes approximate pins and can show verified entrances alone', async ({ page }) => {
-  await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, street] } }));
+  const edge = {
+    ...home, _id: '000000000000000000000003', title: 'Outer district flat', bezirk: '1220',
+    address: '1220 Wien', coordinates: { lat: 48.21, lon: 16.61 }, coordinate_source: 'publisher',
+  };
+  await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, street, edge] } }));
   await page.goto('/dashboard/map');
   const markers = page.locator('.price-marker');
-  await expect(markers).toHaveCount(2);
+  await expect(markers).toHaveCount(3);
+  // The border pin is outside the initial viewport, so it has no sidebar card yet.
+  await expect(page.locator('.price-marker[aria-label="Approximate pin · Outer district flat"]')).toHaveCount(1);
   await expect(markers.filter({ hasText: 'Street' })).toHaveCount(1);
   await expect(page.getByTestId('slim-listing-card').filter({ hasText: 'Street only' })).toHaveCount(1);
   await page.getByTestId('layers-btn').click();

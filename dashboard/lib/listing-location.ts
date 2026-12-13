@@ -1,25 +1,28 @@
 // Server only. Re-evaluate the advertised address on reads so old centre pins
 // marked "exact" cannot bypass verification and old listings need no migration.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import manifest from '../data/vienna-index.json';
+import { readAddressIndex } from './vienna-index';
 import { getDistrictCentroid } from './district-centroids';
 import type { CoordinateSource, Coordinates } from './types';
 
 type Index = Record<string, Record<string, [number, number]>>;
+const { pinBounds } = manifest;
 let streets: Index | undefined;
+let retryAfter = 0;
 
 function index(): Index {
-  if (!streets) {
-    try {
-      const data = readFileSync(join(process.cwd(), 'data/vienna-addresses.json.gz'));
-      streets = JSON.parse(gunzipSync(data).toString('utf8')) as Index;
-    } catch {
-      console.error('Vienna entrance index unavailable. Using approximate locations.');
-      streets = {};
-    }
+  if (streets) return streets;
+  if (Date.now() < retryAfter) return {};
+  try {
+    streets = readAddressIndex() as Index;
+    return streets;
+  } catch (error) {
+    // Keep serving approximate pins during a transient read failure, without
+    // repeating disk access for every home in the response.
+    retryAfter = Date.now() + 60_000;
+    console.error('Vienna entrance index unavailable. Retrying in one minute.', error);
+    return {};
   }
-  return streets;
 }
 
 export const locationCredit = 'Datenquelle: Stadt Wien – data.wien.gv.at · CC BY 4.0 · adapted entrance points and street medians';
@@ -72,7 +75,8 @@ export function listingLocation(ad: Ad): Location {
   const source = ad.coordinate_source;
   if ((source === 'publisher' || source === 'landmark') && ad.coordinates && typeof ad.coordinates === 'object') {
     const { lat, lon } = ad.coordinates as Partial<Coordinates>;
-    if (typeof lat === 'number' && typeof lon === 'number' && lat > 48.11 && lat < 48.33 && lon > 16.17 && lon < 16.59) {
+    if (typeof lat === 'number' && typeof lon === 'number' &&
+        lat >= pinBounds.south && lat <= pinBounds.north && lon >= pinBounds.west && lon <= pinBounds.east) {
       return { coordinates: { lat, lon }, coordinate_source: source };
     }
   }

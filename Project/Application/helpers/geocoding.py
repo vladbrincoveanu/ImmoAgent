@@ -10,6 +10,7 @@ from urllib3.util.retry import Retry
 from Domain.location import Coordinates, Amenity
 from .utils import get_project_root, DataLoader, smart_sleep
 from .landmark_extractor import extract_landmark_hint
+from .vienna_addresses import PIN_BOUNDS, match_address
 
 _nominatim_lock = threading.Semaphore(1)
 
@@ -552,7 +553,8 @@ def _station_landmark(listing: Dict):
 def _valid_vienna_pin(coords) -> bool:
     return (isinstance(coords, dict)
             and all(isinstance(coords.get(k), (float, int)) for k in ('lat', 'lon'))
-            and 48.11 < coords['lat'] < 48.33 and 16.17 < coords['lon'] < 16.59)
+            and PIN_BOUNDS['south'] <= coords['lat'] <= PIN_BOUNDS['north']
+            and PIN_BOUNDS['west'] <= coords['lon'] <= PIN_BOUNDS['east'])
 
 
 def geocode_listing(listing: Dict) -> Dict:
@@ -561,8 +563,6 @@ def geocode_listing(listing: Dict) -> Dict:
     An entrance is not a GPS fix for the flat. No radius is guaranteed.
     Legacy 'exact' values may be street/district centroids. Recheck the text.
     """
-    from .vienna_addresses import match_address
-
     match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'))
     source = listing.get('coordinate_source')
     coords = listing.get('coordinates')

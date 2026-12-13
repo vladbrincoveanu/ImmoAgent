@@ -1,22 +1,28 @@
 """Offline lookups of advertised Vienna addresses. See scripts/build_vienna_addresses.py."""
 import gzip
+import hashlib
 import json
-import logging
 import re
+import zlib
 from functools import lru_cache
 from pathlib import Path
 
 INDEX = Path(__file__).resolve().parents[3] / 'dashboard/data/vienna-addresses.json.gz'
+MANIFEST = json.loads(INDEX.with_name('vienna-index.json').read_text(encoding='utf8'))
+PIN_BOUNDS = MANIFEST['pinBounds']
 
 
 @lru_cache(maxsize=1)
-def _streets():
+def load_address_index():
+    """Cache only a verified snapshot. A failed read must be retriable."""
     try:
-        with gzip.open(INDEX, 'rt', encoding='utf8') as stream:
-            return json.load(stream)
-    except (OSError, ValueError, EOFError):
-        logging.exception("Vienna address index unavailable")
-        return {}
+        payload = gzip.decompress(INDEX.read_bytes())
+        if hashlib.sha256(payload).hexdigest() != MANIFEST['sha256']:
+            raise ValueError("Address index checksum mismatch")
+        return json.loads(payload)
+    except (OSError, ValueError, EOFError, zlib.error) as exc:
+        raise RuntimeError(f"Vienna address index missing or corrupt at {INDEX}. "
+                           "Restore both files or run uv run scripts/build_vienna_addresses.py") from exc
 
 
 def _street_key(street):
@@ -58,7 +64,7 @@ def match_address(address, bezirk, title=None):
     match = re.fullmatch(r'([^,;/]+?)\s+([0-9]+[a-z]?(?:\s*-\s*[0-9]+[a-z]?)?)(?:/[0-9a-z/-]+)?', line)
     street = match[1] if match else line
     key = _street_key(street)
-    houses = _streets().get(code + key)
+    houses = load_address_index().get(code + key)
     if not houses:
         return None
     number = re.sub(r'\s', '', match[2]) if match else ''

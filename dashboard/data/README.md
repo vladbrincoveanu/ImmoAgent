@@ -4,7 +4,9 @@ Datenquelle: Stadt Wien – data.wien.gv.at. [Adressen Standorte Wien](https://w
 
 The 2026-12-13 snapshot in `vienna-addresses.json.gz` contains existing and under-construction sites. The build converts the city’s property access points (`ZUG_X`, `ZUG_Y`) from EPSG:31256 to WGS84. It groups by postcode and normalized street and keeps a number only when it maps to one entrance. Each street also has a rounded median point for approximate display.
 
-From the repository root run `uv run scripts/build_vienna_addresses.py` to refresh the snapshot. Commit the regenerated file with any fixture changes. Python and the dashboard use the same local file. No visitor queries are sent to a geocoder. Rechecking on read corrects historic map pins without changing observation times in MongoDB.
+From the repository root run `uv run scripts/build_vienna_addresses.py` to refresh the snapshot. Commit the compressed index and its generated `vienna-index.json` manifest together. Imports and production builds check the SHA-256 of the uncompressed data. If a running server cannot read the index it logs the failure, serves approximate locations and retries on the first lookup after one minute.
+
+The manifest includes the extent of the city access points with roughly 4 km of padding for approximate publisher and landmark pins. Both Python and the dashboard use these bounds to reject implausible coordinates. A pin inside these bounds still needs a matching advertised address to qualify as a verified entrance. No visitor queries are sent to a geocoder. Rechecking on read corrects historic map pins without changing observation times in MongoDB.
 
 A matched entrance locates the advertised property access point. It gives no guarantee of a particular unit, GPS accuracy or walking route. Unmatched listings use a clearly labelled approximate location or no pin.
 

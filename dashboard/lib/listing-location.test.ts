@@ -1,8 +1,43 @@
-import { expect, test } from '@jest/globals';
+import { expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { PHASE_PRODUCTION_BUILD } from 'next/constants';
+import nextConfig from '../next.config';
 import { listingLocation } from './listing-location';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 
 const legacy = { bezirk: '1220', coordinates: { lat: 48.21, lon: 16.37 }, coordinate_source: 'exact' };
+
+test('build rejects incomplete data and live reads recover after a transient index failure', () => {
+  jest.isolateModules(() => {
+    const { listingLocation: locate } = require('./listing-location') as typeof import('./listing-location');
+    const ad = { ...legacy, address: 'Hausfeldstraße 116' };
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.useFakeTimers();
+    try {
+      const read = jest.spyOn(fs, 'readFileSync');
+      read.mockReturnValueOnce(gzipSync('{}'));
+      expect(() => nextConfig(PHASE_PRODUCTION_BUILD)).toThrow('checksum mismatch');
+      read.mockImplementationOnce(() => { throw new Error('unavailable'); });
+      expect(locate(ad).coordinate_source).toBe('district');
+      expect(locate(ad).coordinate_source).toBe('district');
+      expect(log).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(60_000);
+      expect(locate(ad).coordinate_source).toBe('exact');
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    }
+  });
+});
+
+test('edge pins keep their original approximate source without becoming verified', () => {
+  for (const coordinate_source of ['publisher', 'landmark']) {
+    for (const coordinates of [{ lat: 48.21, lon: 16.61 }, { lat: 48.1, lon: 16.26 }]) {
+      expect(listingLocation({ ...legacy, coordinate_source, coordinates })).toEqual({ coordinate_source, coordinates });
+    }
+  }
+});
 
 test('only an unambiguous advertised entrance qualifies, including postcode-first listings', () => {
   for (const address of ['1220 Wien,\u00a0Hausfeldstraße 116/1/5', 'Hausfeldstrasse 116, 1220 Wien', 'Hausfeldstr. 116']) {

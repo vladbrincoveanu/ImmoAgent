@@ -32,6 +32,7 @@ from Application.helpers.utils import (
 from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
+from Application.helpers.vienna_addresses import load_address_index
 from Application.feasibility import derive_profile_fields
 from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
@@ -635,6 +636,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     if not listings:
         return 0
 
+    load_address_index()  # Direct callers must also fail before the first write.
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
@@ -806,6 +808,7 @@ def check_purchase_coverage(mongo, results, started):
 
 def main():
     """Main function to run the integrated property scraper"""
+    load_address_index()
     logging.info("🚀 Starting Integrated Immo-Scouter Main Job")
     logging.info("=" * 60)
     
