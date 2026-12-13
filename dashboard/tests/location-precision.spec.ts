@@ -30,6 +30,7 @@ test('street-only ads cannot produce directions or a door-to-door commute', asyn
   const requests: string[] = [];
   page.on('request', req => { if (req.url().includes('/api/commute?')) requests.push(req.url()); });
   await page.goto('/dashboard?dest_lat=48.2&dest_lon=16.37&dest_name=Stephansplatz');
+  await expect(page.getByText('Walk time unknown · No verified entrance')).toBeVisible();
   await page.getByText('Street flat').first().click();
   await expect(page.getByTestId('address-detail')).toContainText('Street only');
   await expect(page.getByTestId('directions-link')).toHaveCount(0);
@@ -52,6 +53,29 @@ test('coincident listings use one marker and stay individually reachable', async
 });
 
 for (const view of ['list', 'map']) {
+  test(view + ' can include unknown walks without admitting verified homes over the limit', async ({ page }) => {
+    const isMap = view === 'map';
+    const far = { ...home, title: 'Too far', coordinates: { lat: 48.21, lon: 16.42 } };
+    await page.route('**/api/listings/' + (isMap ? 'map' : 'top') + '**', route => route.fulfill({
+      json: { listings: [far, street], total: 2, nextOffset: null },
+    }));
+    await page.goto('/dashboard' + (isMap ? '/map' : '') +
+      '?dest_name=Stephansplatz&dest_lat=48.2082&dest_lon=16.3738&max_commute=15&ltv=100');
+    const include = page.getByLabel('Include homes with unknown walk times');
+    await expect(include).not.toBeChecked();
+    await include.check();
+    await expect(page.getByText('Street flat', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Too far', { exact: true })).toHaveCount(0);
+    await expect(page).toHaveURL(/include_unknown_walk=true/);
+    await page.reload();
+    await expect(include).toBeChecked();
+    await expect(page.getByText('Street flat', { exact: true }).first()).toBeVisible();
+    await include.uncheck();
+    await expect(page.getByText('Street flat', { exact: true })).toHaveCount(0);
+    await expect(page).toHaveURL(/max_commute=15/);
+    await expect(page).toHaveURL(/ltv=100/);
+  });
+
   test(view + ' explains the walk limit and restores approximate listings when cleared', async ({ page }) => {
     const isMap = view === 'map';
     await page.route('**/api/listings/' + (isMap ? 'map' : 'top') + '**', route => route.fulfill({

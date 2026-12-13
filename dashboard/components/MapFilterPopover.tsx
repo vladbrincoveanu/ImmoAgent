@@ -134,7 +134,7 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
             onChange={(e) => setMaxCommute(Number(e.target.value))}
             className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
           />
-          <p id="map-walk-help" className="text-xs text-neutral-600 mt-1">A limit hides approximate locations.</p>
+          <p id="map-walk-help" className="text-xs text-neutral-600 mt-1">Walk times require a verified entrance.</p>
         </>
       )}
       <button

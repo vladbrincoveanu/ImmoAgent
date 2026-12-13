@@ -137,8 +137,10 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
           <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />
-          {listing.coordinate_source === 'exact' && destLat && destLon && destName && (
-            <CommuteBadge lat={listing.coordinates?.lat} lon={listing.coordinates?.lon} destLat={destLat} destLon={destLon} destName={destName} />
+          {destLat != null && destLon != null && destName && (
+            listing.coordinate_source === 'exact' && listing.coordinates
+              ? <CommuteBadge lat={listing.coordinates.lat} lon={listing.coordinates.lon} destLat={destLat} destLon={destLon} destName={destName} />
+              : <span className="text-xs text-neutral-600">Walk time unknown · No verified entrance</span>
           )}
         </div>
       </div>

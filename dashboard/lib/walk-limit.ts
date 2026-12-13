@@ -2,7 +2,7 @@ import type { Coordinates } from './types';
 
 // A street midpoint can put the same property on the wrong side of a time limit.
 // Use the same rule for the map, the list and the active-filter notice.
-export function walkLimit(maxCommute: string, destLat: string, destLon: string) {
+export function walkLimit(maxCommute: string, destLat: string, destLon: string, includeUnknown: boolean) {
   const minutes = Number(maxCommute);
   const lat = Number(destLat);
   const lon = Number(destLon);
@@ -10,7 +10,7 @@ export function walkLimit(maxCommute: string, destLat: string, destLon: string) 
 
   function matches(listing: { coordinate_source?: string | null; coordinates?: Coordinates | null }) {
     const point = listing.coordinates;
-    if (listing.coordinate_source !== 'exact' || !point) return false;
+    if (listing.coordinate_source !== 'exact' || !point) return includeUnknown;
     const radians = Math.PI / 180;
     const dLat = (lat - point.lat) * radians;
     const dLon = (lon - point.lon) * radians;
@@ -19,5 +19,5 @@ export function walkLimit(maxCommute: string, destLat: string, destLon: string) 
     return Math.round(km / 4.8 * 60) <= minutes;
   }
 
-  return { minutes, matches };
+  return { minutes, matches, includeUnknown };
 }

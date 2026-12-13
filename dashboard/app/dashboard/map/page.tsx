@@ -43,7 +43,7 @@ function MapPage() {
   const {
     minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
-    destName, destLat, destLon, maxCommute, genossenschaft,
+    destName, destLat, destLon, maxCommute, includeUnknownWalk, genossenschaft,
     update,
   } = useFilters();
 
@@ -138,7 +138,8 @@ function MapPage() {
   }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, ltv, fees, rate, showUnfinanceable,
       belowAvgPct, genossenschaft, newListings, retry]);
 
-  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon), [maxCommute, destLat, destLon]);
+  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
+    [maxCommute, destLat, destLon, includeUnknownWalk]);
   const scenario = financingParams(searchParams);
   const matches = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
@@ -296,8 +297,7 @@ function MapPage() {
         }
       />
 
-      {walk && <WalkLimitNotice minutes={walk.minutes}
-        clear={() => update({ maxCommute: '', destName: '', destLat: '', destLon: '' })} />}
+      {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} verifiedOnly={verifiedOnly} />}
 
       <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
         {!mobile && (

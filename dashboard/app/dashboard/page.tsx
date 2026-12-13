@@ -25,7 +25,7 @@ function DashboardContent() {
   const {
     minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
-    destName, destLat, destLon, maxCommute,
+    destName, destLat, destLon, maxCommute, includeUnknownWalk,
     update,
   } = useFilters();
 
@@ -96,7 +96,8 @@ function DashboardContent() {
     return () => pendingRequest.current?.abort();
   }, [fetchListings]);
 
-  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon), [maxCommute, destLat, destLon]);
+  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
+    [maxCommute, destLat, destLon, includeUnknownWalk]);
   const scenario = financingParams(searchParams);
   const enrichedListings = useMemo(() => listings.map(l => {
     if (!l.price_total) return l;
@@ -193,8 +194,7 @@ function DashboardContent() {
           />
         </div>
 
-        {walk && <WalkLimitNotice minutes={walk.minutes}
-          clear={() => update({ maxCommute: '', destName: '', destLat: '', destLon: '' })} />}
+        {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} />}
 
         <SmartInsightsPanel listings={filteredListings} />
 
