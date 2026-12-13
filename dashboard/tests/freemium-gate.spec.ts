@@ -2,6 +2,19 @@ import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 
 test.describe('free web features', () => {
+  test('a late initial read cannot overwrite the first saved search cookie', async ({ request }) => {
+    for (const path of ['/api/saved-searches', '/api/me']) {
+      const read = await request.get(path);
+      expect(read.status()).toBe(200);
+      expect(read.headers()['set-cookie'] ?? '').not.toContain('immo_user=');
+    }
+    const saved = await request.post('/api/saved-searches', { data: { name: 'First save', params: {} } });
+    expect(saved.status()).toBe(201);
+    expect(saved.headers()['set-cookie']).toContain('immo_user=');
+    const list = await request.get('/api/saved-searches');
+    expect((await list.json()).items).toMatchObject([{ name: 'First save' }]);
+  });
+
   test('saved searches have no plan limit', async ({ page }) => {
     await page.goto('/dashboard');
     for (let i = 1; i <= 3; i++) {
