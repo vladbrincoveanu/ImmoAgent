@@ -109,6 +109,7 @@ def deliver_one(requests, channel, now, reservations=None):
     projection = {"email": 1, field: 1}
     if channel in ("confirmation", "probe"):
         match = {"pro_reservation": {"$in": reservations or []}, "confirmed": channel == "probe"}
+        projection["pro_reservation"] = 1
         if channel == "confirmation":
             match["confirm_token"] = {"$regex": "^[a-f0-9]{48}$"}
             projection["confirm_token"] = 1
@@ -123,6 +124,22 @@ def deliver_one(requests, channel, now, reservations=None):
     )
     if signup is None:
         return False
+
+    claim = {"_id": signup["_id"], f"{field}.lease": lease}
+    if channel in ("confirmation", "probe"):
+        # A seat can expire or be reassigned while earlier messages are sent.
+        # Verify only the claimed recipient and release without spending a retry.
+        active = requests.database["mcp_seats"].find_one({
+            "reservation": signup["pro_reservation"], "state": "active",
+            "paid_until": {"$gt": datetime.now(timezone.utc)},
+        }, {"_id": 1})
+        if not active:
+            requests.update_one(claim, {
+                "$set": {f"{field}.status": "pending"},
+                "$inc": {f"{field}.attempts": -1},
+                "$unset": {f"{field}.lease": ""},
+            })
+            return True
 
     attempt = signup["mail"][channel]["attempts"]
     try:
@@ -139,13 +156,18 @@ def deliver_one(requests, channel, now, reservations=None):
         result = {"status": "sent", "sent_at": now}
         logger.info("Mail %s accepted by mail server", channel)
     result["attempts"] = attempt
-    requests.update_one({"_id": signup["_id"], f"{field}.lease": lease}, {"$set": {field: result}})
+    requests.update_one(claim, {"$set": {field: result}})
     return True
 
 
 def drain(requests, alerts=None):
     # Bound the runtime so a mail backlog cannot stall the property poll.
     end = time.monotonic() + 35
+    # Candidate list for this run only. A claim still needs a live membership.
+    reservations = [] if alerts is None else alerts.database["mcp_seats"].distinct("reservation", {
+        "state": "active", "paid_until": {"$gt": datetime.now(timezone.utc)},
+        "reservation": {"$type": "string", "$ne": ""},
+    })
     for _ in range(10):
         worked = False
         for channel in ("receipt", "owner"):
@@ -153,18 +175,16 @@ def drain(requests, alerts=None):
                 return
             if deliver_one(requests, channel, datetime.now(timezone.utc)):
                 worked = True
-        if alerts is not None and time.monotonic() < end:
-            # Only current paid reservations can receive confirmation or test mail.
-            reservations = alerts.database["mcp_seats"].distinct("reservation", {
-                "state": "active", "paid_until": {"$gt": datetime.now(timezone.utc)},
-                "reservation": {"$type": "string", "$ne": ""},
-            })
-            if reservations:
-                for channel in ("confirmation", "probe"):
-                    if time.monotonic() >= end:
-                        return
-                    if deliver_one(alerts, channel, datetime.now(timezone.utc), reservations):
-                        worked = True
+        if reservations:
+            alert_work = False
+            for channel in ("confirmation", "probe"):
+                if time.monotonic() >= end:
+                    return
+                if deliver_one(alerts, channel, datetime.now(timezone.utc), reservations):
+                    alert_work = True
+            if not alert_work:
+                reservations = []
+            worked = worked or alert_work
         if not worked:
             return
 

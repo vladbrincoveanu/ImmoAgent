@@ -26,6 +26,23 @@ test.afterEach(async ({ baseURL }, info) => {
 
 const ALERT_API = '**/api/saved-searches/alert';
 
+test('only one concurrent create can take the last slot and deleting a rule frees it', async ({ page }, info) => {
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const alerts = client.db().collection('alert_subscriptions');
+  const scope = { pro_reservation: info.testId };
+  const url = '/api/saved-searches/alert';
+  const create = () => page.request.post(url, { data: { telegram_chat_id: '-100123456' } });
+  try {
+    const seed = await alerts.insertMany(Array.from({ length: 49 }, () => ({ ...scope, kind: 'mygewo' })));
+    const responses = await Promise.all([create(), create()]);
+    expect(responses.map(r => r.status()).sort()).toEqual([201, 409]);
+    expect(await alerts.countDocuments(scope)).toBe(50);
+    expect((await page.request.delete(url + '?id=' + seed.insertedIds[0])).status()).toBe(200);
+    expect((await create()).status()).toBe(201);
+    expect(await alerts.countDocuments(scope)).toBe(50);
+  } finally { await client.close(); }
+});
+
 test('pages only this member’s alerts and reports confirmation progress without exposing mail secrets', async ({ page }, info) => {
   const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
   try {

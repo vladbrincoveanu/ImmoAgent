@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { BetaOffer } from '@/components/BetaOffer';
 import { MarketExample } from '@/components/MarketExample';
 import { getDb } from '@/lib/mongodb';
+import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { cookies } from 'next/headers';
 import { memberReservation } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
@@ -45,7 +46,7 @@ export default async function MCPPage() {
         <h2>Using Pro</h2>
         <details>
           <summary>How do I set up alerts?</summary>
-          <p>After checkout, claim your keys on this device. Open <a className="beta-link" href="/alerts">My alerts</a> and choose a feed and delivery channel. Confirm your email if you use it. Use your management key to sign in on another device.</p>
+          <p>Claim your keys after checkout. In <a className="beta-link" href="/alerts">My alerts</a>, choose a feed and delivery channel. Confirm your email if you use it. You can keep up to {MAX_SAVED_ALERTS} alerts and sign in on another device with your management key.</p>
         </details>
         <details id="connect" open={Boolean(member)}>
           <summary>Connect your assistant via MCP</summary>

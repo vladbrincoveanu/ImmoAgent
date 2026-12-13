@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
-import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
-import { alertReservation } from '@/lib/mcp/alert-access';
+import { queueAlertMail } from '@/lib/alert-mail';
+import { paidAlerts } from '@/lib/mcp/alert-access';
 import { error } from '@/lib/mcp/access';
 import { alertTestEmail, sendMail, SMTP_TIMEOUT_MS } from '@/lib/mailer';
 import {
@@ -152,8 +152,8 @@ async function sendEmailProbe(email: string, keys: string[]): Promise<ChannelAtt
 export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const pro_reservation = await alertReservation(db, req);
-  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  const alerts = await paidAlerts(db, req);
+  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
 
   let body: { id?: string } = {};
   try { body = await req.json(); } catch { body = {}; }
@@ -162,12 +162,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
 
-  // Scoped to the caller: this endpoint sends a message, so an unscoped lookup
-  // would let anyone with an id push text into someone else's Telegram chat.
-  const alert = await db.collection('alert_subscriptions').findOne({
-    _id: new ObjectId(id),
-    pro_reservation,
-  });
+  const alert = await alerts.get(new ObjectId(id));
   if (!alert) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const keys = normalizeAlertKeywords(alert as AlertKeywordRecord);
@@ -189,12 +184,7 @@ export async function POST(req: NextRequest) {
   }
 
   const queued = channels.email && queueAlertMail();
-  if (queued) {
-    // One outstanding test per alert. Do not reset a worker's claim or retries.
-    await db.collection('alert_subscriptions').updateOne({
-      _id: alert._id, pro_reservation, confirmed: true, 'mail.probe.status': { $nin: ['pending', 'retrying', 'sending'] },
-    }, { $set: { 'mail.probe': pendingAlertMail() } });
-  }
+  if (queued) await alerts.queueProbe(alert._id);
   const attempts: Array<{
     channel: AlertTestChannel;
     promise: Promise<ChannelAttempt>;

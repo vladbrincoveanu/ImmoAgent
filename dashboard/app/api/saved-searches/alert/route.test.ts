@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 
 const mockInsertOne = jest.fn();
+const mockCount = jest.fn<(...args: unknown[]) => Promise<number>>();
+const mockSeatLookup = jest.fn<(...args: unknown[]) => Promise<{ reservation: string } | null>>();
 const mockSeatUpdate = jest.fn<(...args: unknown[]) => Promise<{ matchedCount: number }>>();
 const mockSession = {
   abortTransaction: jest.fn(),
@@ -10,8 +12,8 @@ const mockSession = {
 const mockDb = {
   client: { withSession: (run: (session: typeof mockSession) => Promise<boolean>) => run(mockSession) },
   collection: (name: string) => name === 'mcp_seats'
-    ? { findOne: async () => ({ reservation: 'paid-reservation' }), updateOne: mockSeatUpdate }
-    : { insertOne: mockInsertOne },
+    ? { findOne: mockSeatLookup, updateOne: mockSeatUpdate }
+    : { insertOne: mockInsertOne, countDocuments: mockCount },
 };
 const mockGetDb = jest.fn();
 const mockSendMail = jest.fn<
@@ -48,6 +50,8 @@ function request(body: Record<string, unknown>): NextRequest {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSeatLookup.mockResolvedValue({ reservation: 'paid-reservation' });
+  mockCount.mockResolvedValue(0);
   mockSeatUpdate.mockResolvedValue({ matchedCount: 1 });
   mockGetDb.mockReturnValue(mockDb);
   mockSendMail.mockResolvedValue({ ok: false, error: 'SMTP unavailable' });
@@ -56,6 +60,27 @@ beforeEach(() => {
 });
 
 describe('POST /api/saved-searches/alert kinds', () => {
+  it('only accepts a matching active paid device, never a caller-provided reservation', async () => {
+    mockSeatLookup.mockResolvedValueOnce(null);
+    const res = await POST(request({ email: 'tenant@example.org', pro_reservation: 'paid-reservation' }));
+    expect(res.status).toBe(402);
+    expect(mockSeatLookup).toHaveBeenCalledWith({
+      state: 'active', paid_until: { $gt: expect.any(Date) },
+      alert_sessions: { $elemMatch: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expires: { $gt: expect.any(Date) } } },
+    }, { projection: { reservation: 1 } });
+    expect(mockInsertOne).not.toHaveBeenCalled();
+    expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
+  it('checks saved alerts in the transaction before creating a new mail job', async () => {
+    mockCount.mockResolvedValueOnce(50);
+    const res = await POST(request({ email: 'tenant@example.org' }));
+    expect(res.status).toBe(409);
+    expect(mockCount).toHaveBeenCalledWith({ pro_reservation: 'paid-reservation' }, { limit: 50, session: mockSession });
+    expect(mockInsertOne).not.toHaveBeenCalled();
+    expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
   it('aborts the alert and its queued work if membership changes during creation', async () => {
     mockSeatUpdate.mockResolvedValueOnce({ matchedCount: 0 });
     const res = await POST(request({ email: 'tenant@example.org' }));

@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { GET } from './route';
 
 jest.mock('@/lib/mongodb', () => ({ getDb: () => ({}) }));
-jest.mock('@/lib/mcp/alert-access', () => ({ alertReservation: async () => 'paid-reservation' }));
+jest.mock('@/lib/mcp/alert-access', () => ({ paidAlerts: async () => ({}) }));
 
 const originalFetch = global.fetch;
 const env = process.env;

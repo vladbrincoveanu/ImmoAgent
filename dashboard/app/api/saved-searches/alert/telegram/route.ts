@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { alertReservation } from '@/lib/mcp/alert-access';
+import { paidAlerts } from '@/lib/mcp/alert-access';
 import { error, privateHeaders } from '@/lib/mcp/access';
 
 // Resolve the sender on demand. Only the public username leaves this route.
 export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return error(503, 'Database unavailable');
-  if (!await alertReservation(db, req)) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  if (!await paidAlerts(db, req)) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   const token = process.env.TELEGRAM_MAIN_BOT_TOKEN;
   if (token) {
     try {

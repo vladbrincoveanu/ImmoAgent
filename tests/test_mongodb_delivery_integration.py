@@ -169,6 +169,15 @@ def test_queued_alert_mail_obeys_confirmation_and_paid_status():
             assert (alert["_id"], channel) == ("paid", "probe")
             assert "confirm_token" not in alert
             assert "token=" not in waitlist_mail.build_message(alert, channel, "sender@example.org").get_content()
+
+            # A suspension after candidate selection must not deliver or use a retry.
+            db.alert_subscriptions.update_one({"_id": "paid"}, {"$set": {"mail.probe": job}})
+            db.mcp_seats.update_one({"reservation": "paid"}, {"$set": {"state": "suspended"}})
+            assert waitlist_mail.deliver_one(db.alert_subscriptions, "probe", now, ["paid"])
+            assert send.call_count == 2
+            pending = db.alert_subscriptions.find_one({"_id": "paid"})["mail"]["probe"]
+            assert pending["attempts"] == 0 and pending["status"] == "pending"
+            assert "lease" not in pending
     finally:
         handler.client.drop_database(database)
         handler.close()

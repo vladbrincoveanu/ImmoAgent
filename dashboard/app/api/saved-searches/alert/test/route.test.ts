@@ -15,7 +15,8 @@ const mockFindOne = jest.fn<
   (filter: Record<string, unknown>) => Promise<Record<string, unknown> | null>
 >();
 const mockCollection = { findOne: mockFindOne, updateOne: jest.fn() };
-const mockDb = { collection: jest.fn((_name: string) => mockCollection) };
+const mockDb = { collection: jest.fn((name: string) => name === 'mcp_seats'
+  ? { findOne: async () => ({ reservation: 'paid-reservation' }) } : mockCollection) };
 const mockGetDb = jest.fn<() => typeof mockDb>();
 const mockSendMail = jest.fn<
   (opts: { to: string; subject: string; html: string }) => Promise<{ ok: boolean; error?: string }>
@@ -41,10 +42,6 @@ jest.mock('@/lib/mongodb', () => ({
   ObjectId: MockObjectId,
 }), { virtual: true });
 
-jest.mock('@/lib/mcp/alert-access', () => ({
-  alertReservation: async () => 'paid-reservation',
-}));
-
 jest.mock('@/lib/mailer', () => ({
   alertTestEmail: mockAlertTestEmail,
   SMTP_TIMEOUT_MS: 5_000,
@@ -58,7 +55,10 @@ jest.mock('@/lib/alert-test', () => (
 import { POST } from './route';
 
 function request(id = ALERT_ID): NextRequest {
-  return { json: async () => ({ id }) } as unknown as NextRequest;
+  return {
+    headers: new Headers(), cookies: { get: () => ({ value: 'test-device' }) },
+    json: async () => ({ id }),
+  } as unknown as NextRequest;
 }
 
 function baseAlert(overrides: Record<string, unknown> = {}) {
@@ -78,10 +78,10 @@ async function bodyOf(res: Response): Promise<Record<string, unknown>> {
   return res.json() as Promise<Record<string, unknown>>;
 }
 
-async function flushMicrotasks() {
-  await Promise.resolve();
-  await Promise.resolve();
-}
+// Allow the real membership and alert lookups to settle without advancing
+// the fake clock used to test the provider deadlines.
+const nextTurn = setImmediate;
+const flushMicrotasks = () => new Promise<void>(resolve => nextTurn(resolve));
 
 beforeEach(() => {
   jest.clearAllMocks();

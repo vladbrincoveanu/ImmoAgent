@@ -3,10 +3,10 @@ import { getDb, ObjectId } from '@/lib/mongodb';
 import crypto from 'crypto';
 import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
 import { sendMail, confirmationEmail } from '@/lib/mailer';
-import { activeDevice, alertReservation } from '@/lib/mcp/alert-access';
-import { error, privateHeaders, seats } from '@/lib/mcp/access';
+import { paidAlerts } from '@/lib/mcp/alert-access';
+import { error, privateHeaders } from '@/lib/mcp/access';
 import { site } from '@/lib/site';
-import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
+import { MAX_CONTRIBUTION_EUR, MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { isValidAlertEmail } from './email-validation';
 
 export const dynamic = 'force-dynamic';
@@ -87,8 +87,8 @@ function isValidChatId(s: string): boolean {
 export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const pro_reservation = await alertReservation(db, req);
-  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  const alerts = await paidAlerts(db, req);
+  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   let body: SubscribeBody = {};
   try { body = await req.json(); } catch { body = {}; }
   if (!body || typeof body !== 'object' ||
@@ -136,7 +136,6 @@ export async function POST(req: NextRequest) {
   const doc = {
     ...(queued && { mail: { confirmation: pendingAlertMail() } }),
     _id: new ObjectId(),
-    pro_reservation,
     email: hasEmail ? email : null,
     telegram_chat_id: hasTelegram ? telegramChatId : null,
     kind,
@@ -156,24 +155,9 @@ export async function POST(req: NextRequest) {
     created_at: new Date(),
   };
   try {
-    const created = await db.client.withSession(session => session.withTransaction(async () => {
-      // Neither the alert nor its mail job is visible until commit. A conditional
-      // write on the seat conflicts with concurrent revocation, so MongoDB retries
-      // with fresh membership and device expiry checks instead of a stale read.
-      await db.collection('alert_subscriptions').insertOne(doc, { session });
-      const device = activeDevice(req.cookies);
-      const seat = device && await seats(db).updateOne(
-        { ...device, reservation: pro_reservation },
-        { $inc: { alerts_created: 1 } },
-        { session },
-      );
-      if (!seat?.matchedCount) {
-        await session.abortTransaction();
-        return false;
-      }
-      return true;
-    }, { timeoutMS: 8000 }));
-    if (!created) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+    const result = await alerts.create(doc);
+    if (result === 'inactive') return error(402, 'Co-op alerts require ImmoScouter Pro.');
+    if (result === 'full') return error(409, `You have ${MAX_SAVED_ALERTS} alerts. Delete one to add another.`);
   } catch {
     return error(503, 'Could not confirm the save. Check your alerts before trying again.');
   }
@@ -216,15 +200,11 @@ const PAGE_SIZE = 20;
 export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return error(503, 'Database unavailable');
-  const pro_reservation = await alertReservation(db, req);
-  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  const alerts = await paidAlerts(db, req);
+  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   const cursor = req.nextUrl.searchParams.get('cursor');
   if (cursor !== null && !ObjectId.isValid(cursor)) return error(400, 'Invalid alert cursor.');
-  const items = await db.collection('alert_subscriptions')
-    .find({ pro_reservation, ...(cursor && { _id: { $lt: new ObjectId(cursor) } }) })
-    .sort({ _id: -1 })
-    .limit(PAGE_SIZE + 1)
-    .toArray();
+  const items = await alerts.list(cursor ? new ObjectId(cursor) : null, PAGE_SIZE + 1);
   const page = items.slice(0, PAGE_SIZE);
   const next_cursor = items.length > PAGE_SIZE ? page[PAGE_SIZE - 1]._id.toString() : null;
   return NextResponse.json({ next_cursor, items: page.map((s) => ({
@@ -250,16 +230,13 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const pro_reservation = await alertReservation(db, req);
-  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  const alerts = await paidAlerts(db, req);
+  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   const id = req.nextUrl.searchParams.get('id') ?? '';
   if (!ObjectId.isValid(id)) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
-  const result = await db.collection('alert_subscriptions').deleteOne({
-    _id: new ObjectId(id),
-    pro_reservation,
-  });
+  const result = await alerts.remove(new ObjectId(id));
   if (result.deletedCount === 0) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }

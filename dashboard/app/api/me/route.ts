@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { COOKIE_NAME } from '@/lib/user';
-import { alertReservation } from '@/lib/mcp/alert-access';
+import { paidAlerts } from '@/lib/mcp/alert-access';
 import { privateHeaders } from '@/lib/mcp/access';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   const userId = req.cookies.get(COOKIE_NAME)?.value;
   try {
     const [pro, count] = await Promise.all([
-      alertReservation(db, req),
+      paidAlerts(db, req),
       userId ? db.collection('saved_searches').countDocuments({ user_id: userId }) : 0,
     ]);
     return NextResponse.json({
