@@ -19,6 +19,7 @@ Every dependency is injected, so the tests below run without touching the networ
 """
 import logging
 import os
+import time
 from typing import Callable, List, Optional
 
 from bs4 import BeautifulSoup
@@ -35,6 +36,8 @@ WILLHABEN_PRIVATE_COOP_URL = os.environ.get(
     "https://www.willhaben.at/iad/immobilien/mietwohnungen/wien"
     "?sfId=&rows=90&sort=1",
 )
+TRANSFER_SEARCH = ('https://www.willhaben.at/iad/immobilien/mietwohnungen/wien'
+                   '?keyword=Genossenschaftswohnung&rows=90&sort=1')
 
 # Detail fetches per poll. With the minutely external trigger this is at most ~25
 # requests per minute in the worst case, and in the steady state far fewer,
@@ -136,3 +139,18 @@ def crawl_private_coop(
     """Private co-op transfers only — `crawl_newest` with the original filter."""
     return crawl_newest(scraper, is_new, is_private_transfer,
                         search_url=search_url, max_details=max_details)
+
+
+def missed_transfers(scraper, already_seen, is_new):
+    """Supplement the busy general rental feed with a bounded co-op search."""
+    seen = {row.url for row in already_seen}
+
+    def eligible(url):
+        if (url in seen or '/d/mietwohnungen/wien/' not in url
+                or not getattr(scraper, 'source_available', True) or not is_new(url)):
+            return False
+        time.sleep(1)
+        return True
+
+    return crawl_newest(scraper, eligible, is_private_transfer, search_url=TRANSFER_SEARCH,
+                        max_feed_urls=MAX_DETAIL_FETCHES_PER_POLL)

@@ -13,4 +13,5 @@ export const COLLECTIONS = {
 export const ACTIVE_LISTING_QUERY: Document = {
   url_is_valid: { $ne: false },
   listing_status: { $ne: 'taken' },
+  transfer_status: { $ne: 'reserved' },
 };

@@ -1,26 +1,41 @@
 import { purchaseStages } from '@/lib/purchase-quality';
 import { ProPreview } from '@/components/ProPreview';
-import { capacity, contact, monthlyEuro, pageInfo, site } from '@/lib/site';
+import { cookies } from 'next/headers';
+import { BetaOffer } from '@/components/BetaOffer';
+import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
+import { PHOTO_QUERY } from '@/lib/listing-photo';
+import { memberReservation } from '@/lib/mcp/alert-access';
+import { offer } from '@/lib/mcp/billing';
+import { contact, monthlyEuro, pageInfo, site } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
-import { COLLECTIONS, ACTIVE_LISTING_QUERY } from '@/lib/listing-queries';
+import { COLLECTIONS } from '@/lib/listing-queries';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
+import './mcp/mcp.css';
 import './home.css';
 
-export const metadata = pageInfo('/', 'Apartments for sale and co-op flats in Vienna',
-  'Browse Vienna apartments for free. Get email or Telegram alerts for new co-op rentals and private transfers, and search with your AI assistant via MCP on Pro.');
+export const metadata = pageInfo('/', 'Vienna co-op alerts and apartments for sale',
+  'Find a Genossenschaftswohnung in Vienna. Browse co-ops and private transfers for free. Pro sends new matches by email or Telegram and gives your AI assistant MCP access.');
 
-async function activeListingCount() {
+async function inventoryPreview() {
   try {
     const db = getDb();
     if (!db) return null;
     const listings = db.collection(COLLECTIONS.LISTINGS);
-    const [purchases, coops] = await Promise.all([
-      listings.aggregate([...purchaseStages({}), { $count: 'total' }], { timeoutMS: 2000 }).next(),
-      listings.countDocuments({ ...ACTIVE_LISTING_QUERY,
-        $or: [{ is_genossenschaft: true }, { coop_kind: 'private_transfer' }] }, { timeoutMS: 2000 }),
+    const [purchases, coops, flat] = await Promise.all([
+      listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 }).next(),
+      listings.countDocuments({ $and: [PHOTO_QUERY, { $or: [coopBaseQuery(), privateCoopQuery()] }] }, { timeoutMS: 2000 }),
+      listings.findOne({ ...coopBaseQuery(), $and: [PHOTO_QUERY], price_total: { $gt: 0 },
+        own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } }, {
+        sort: { processed_at: -1, _id: -1 }, timeoutMS: 2000,
+        projection: { bezirk: 1, price_total: 1, own_funds: 1, rooms: 1, area_m2: 1 },
+      }),
     ]);
-    return (purchases?.total ?? 0) + coops;
+    const example = flat && /^1(0[1-9]|1\d|2[0-3])0$/.test(flat.bezirk)
+      && [flat.price_total, flat.own_funds, flat.rooms, flat.area_m2].every(Number.isFinite)
+      ? { postcode: flat.bezirk, rent: flat.price_total, funds: flat.own_funds,
+          rooms: flat.rooms, area: flat.area_m2, id: String(flat._id) } : null;
+    return { total: (purchases?.total ?? 0) + coops, example };
   } catch {
     // Search remains usable even if the optional count times out.
     return null;
@@ -32,7 +47,12 @@ export default async function LandingPage({
 }: {
   searchParams: Promise<{ confirmed?: string; utm_source?: string }>;
 }) {
-  const [{ confirmed, utm_source }, total] = await Promise.all([searchParams, activeListingCount()]);
+  const db = getDb();
+  const [{ confirmed, utm_source }, preview, member] = await Promise.all([
+    searchParams, inventoryPreview(), db && memberReservation(db, await cookies()).catch(() => null),
+  ]);
+  const availability = !member && await offer(db);
+  const total = preview?.total;
 
   const mcpLink = typeof utm_source === 'string' && /^[a-z0-9_-]{1,48}$/i.test(utm_source)
     ? '/mcp?utm_source=' + utm_source : '/mcp';
@@ -54,18 +74,15 @@ export default async function LandingPage({
             <div className="pro-hero">
               <div className="hero-text">
                 <p className="pro-label">ImmoScouter Pro</p>
-                <h1>Find your next<br />Vienna co-op<span>.</span></h1>
+                <h1>Get Vienna<br />co-op alerts<span>.</span></h1>
                 <p className="hero__lead">
-                  Get new rentals and private transfers by email or Telegram.
-                  Connect your AI assistant via MCP to compare rent and upfront costs.
+                  Pick your districts and budget. Get new co-op rentals and private transfers
+                  by email or Telegram. Compare rent and upfront costs with your AI assistant via MCP.
                 </p>
-                <div className="hero-price"><strong>€{monthlyEuro}</strong> / month <span>{capacity} beta spots</span></div>
+                {availability ? <BetaOffer {...availability} compact /> :
+                  <a className="beta-button" href="/alerts">Manage my alerts</a>}
                 <div className="hero-links">
-                  <a className="pro-cta" href={mcpLink}>Explore Pro
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <path d="M3 12h17m-7-7 7 7-7 7"/>
-                    </svg>
-                  </a>
+                  <a href={mcpLink}>{member ? 'Connect MCP' : 'Explore Pro'}</a>
                   <a href="/coop">Browse co-ops free</a>
                 </div>
               </div>
@@ -76,13 +93,13 @@ export default async function LandingPage({
                   <img src="/vienna.webp" width="1680" height="817" fetchPriority="high"
                     alt="A row of red, ochre and white apartment buildings in Vienna" />
                 </picture>
-                <ProPreview />
+                <ProPreview flat={preview?.example} />
               </div>
             </div>
             <div className="free-search" id="search">
               <div>
                 <h2>Search Vienna for free</h2>
-                <p>{total !== null && total > 0 && <>
+                <p>{total != null && total > 0 && <>
                   <span data-testid="active-count">{total.toLocaleString('en-GB')}</span> active {total === 1 ? 'listing' : 'listings'} · </>
                 }23 districts</p>
               </div>

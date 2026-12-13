@@ -1,0 +1,110 @@
+import os
+import sys
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from bs4 import BeautifulSoup
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from Application.scraping.willhaben_scraper import WillhabenScraper
+
+URL = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1110-simmering/wohnung-12345/'
+
+
+def detail(status='active', advert_id='12345', rent='873', display='€ 873'):
+    advert = {
+        'id': advert_id, 'advertStatus': {'id': status}, 'disposed': 5 if status == 'reserved' else 0,
+        'attributes': {'attribute': [
+            {'name': 'RENTAL_PRICE/PER_MONTH', 'values': [rent]},
+            {'name': 'RENTAL_PRICE/PER_MONTH_FOR_DISPLAY', 'values': [display]},
+            {'name': 'RENTAL_PRICE/FURNITURE_COST', 'values': ['19000']},
+            {'name': 'RENTAL_PRICE/TOTAL_ENCUMBRANCE', 'values': ['1373']},
+        ]},
+    }
+    data = json.dumps({'props': {'pageProps': {'advertDetails': advert}}})
+    return (f'<meta charset="utf-8"><h1>Genossenschaftswohnung</h1><script id="__NEXT_DATA__">{data}</script>'
+            '<div data-testid="contact-box-price-box">€ 873 € 9,33/m² € 1.373 Gesamtbelastung 2 BMM Kaution</div>')
+
+
+@pytest.mark.parametrize('rent, display, expected', [
+    ('873', '€ 873', 873), ('731,71', '€ 731,71', 731.71), ('1025', '€ 1.025', 1025),
+    ('0', '€ 0', None), ('873', '€ 1.373', None), ('on request', '€ 873', None),
+])
+def test_monthly_amount_in_mixed_price_box(rent, display, expected):
+    soup = BeautifulSoup(detail(rent=rent, display=display), 'html.parser')
+    assert WillhabenScraper.extract_monthly_rent(soup) == expected
+
+
+def session_for(body='', code=200, location=''):
+    session = Mock()
+    session.get.return_value = SimpleNamespace(
+        status_code=code, content=body.encode(), url=URL, headers={'Location': location})
+    return session
+
+
+@pytest.mark.parametrize('status', ['active', 'reserved', 'sold'])
+def test_only_same_ad_may_supply_a_rent(status):
+    from refresh_transfer_rents import inspect_transfer
+    session = session_for(detail(status))
+    assert inspect_transfer(session, URL) == (status, 873)
+    session.get.assert_called_once_with(URL, allow_redirects=False, timeout=15)
+    assert inspect_transfer(session_for(detail(status, '999')), URL) == ('unrecognized', None)
+
+
+def test_require_matching_expiry_and_never_follow_redirects():
+    from refresh_transfer_rents import inspect_transfer
+    target = 'https://www.willhaben.at/iad/immobilien/mietwohnungen/wien/?fromExpiredAdId=12345'
+    assert inspect_transfer(session_for(code=308, location=target), URL) == ('expired', None)
+    for bad in (target + '6', target.split('?')[0], target.replace('www.willhaben.at', 'other.test')):
+        assert inspect_transfer(session_for(code=308, location=bad), URL) == ('redirect', None)
+    session = session_for()
+    for bad in (URL.replace('.at/', '.at.other.test/'), URL.replace('mietwohnungen', 'eigentumswohnung')):
+        assert inspect_transfer(session, bad) == ('unsupported', None)
+    session.get.assert_not_called()
+
+
+def test_preview_is_read_only_and_block_stops_the_pass():
+    from refresh_transfer_rents import refresh
+    handler = Mock()
+    handler.transfer_snapshots.return_value = [{'url': URL}]
+    assert refresh(handler, session_for(detail()))['active_with_rent'] == 1
+    handler.record_transfer_check.assert_not_called()
+    handler.transfer_snapshots.return_value *= 3
+    stats = refresh(handler, session_for(code=429), apply=True)
+    assert stats['checked'] == stats['blocked'] == 1
+    handler.record_transfer_check.assert_not_called()
+
+
+def test_guarded_update_preserves_ledger_and_never_turns_a_fee_into_rent():
+    from Integration.mongodb_handler import MongoDBHandler
+    handler = MongoDBHandler.__new__(MongoDBHandler)
+    handler.collection = Mock()
+    handler.collection.update_one.return_value.modified_count = 1
+    row = {'_id': 42, 'url': URL, 'processed_at': 123, 'price_total': 19000}
+    assert handler.record_transfer_check(row, 'active', 873)
+    query, change = handler.collection.update_one.call_args.args
+    assert query['processed_at'] == 123 and query['monthly_rent_eur'] is None
+    assert query['coop_kind'] == 'private_transfer' and query['listing_status'] == {'$ne': 'taken'}
+    assert set(change['$set']) == {'transfer_checked_at', 'monthly_rent_eur', 'rent_verified_at'}
+    assert change['$set']['monthly_rent_eur'] == 873
+    assert handler.record_transfer_check(row, 'sold', 873)
+    assert set(handler.collection.update_one.call_args.args[1]['$set']) == {'transfer_checked_at'}
+    assert handler.record_transfer_check(row, 'expired', None, update_availability=True)
+    fields = handler.collection.update_one.call_args.args[1]['$set']
+    assert fields['listing_status'] == 'taken' and 'monthly_rent_eur' not in fields
+
+
+def test_sweep_finds_only_unseen_transfers(monkeypatch):
+    from Application.scraping import willhaben_private_coop as feed
+    monkeypatch.setattr(feed.time, 'sleep', lambda _: None)
+    scraper = Mock(source_available=True)
+    scraper._fetch_with_retry.return_value.text = '<html/>'
+    seen, stored, ordinary, transfer = [URL.replace('12345', str(i)) for i in range(4)]
+    scraper.extract_listing_urls.return_value = [seen, stored, ordinary, transfer]
+    scraper.scrape_single_listing.side_effect = lambda url: SimpleNamespace(
+        url=url, coop_kind='private_transfer' if url == transfer else None)
+    result = feed.missed_transfers(scraper, [SimpleNamespace(url=seen)], lambda url: url != stored)
+    assert [r.url for r in result] == [transfer]
+    assert [c.args[0] for c in scraper.scrape_single_listing.call_args_list] == [ordinary, transfer]

@@ -203,7 +203,8 @@ def pick_canonical_doc(docs: List[Dict]) -> Dict:
 
 
 class MongoDBHandler:
-    def __init__(self, uri: str = None, db_name: str = "immo", collection_name: str = "listings"):
+    def __init__(self, uri: str = None, db_name: str = "immo", collection_name: str = "listings",
+                 *, maintain_indexes: bool = True):
         config = load_config()
         self.uri = uri or config.get("mongodb_uri") or os.environ.get("MONGODB_URI", "mongodb://localhost:27017/")
         
@@ -246,6 +247,9 @@ class MongoDBHandler:
             self.db = None
             self.collection = None
         
+        if not maintain_indexes:
+            return
+
         # Try to create index, but don't fail if authentication is required
         try:
             self.collection.create_index("url", unique=True)
@@ -598,6 +602,37 @@ class MongoDBHandler:
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
         }))
+
+    def transfer_snapshots(self) -> List[Dict]:
+        """Oldest checks first. A reservation can lapse, so revisit it too."""
+        return list(self.collection.find({
+            "coop_kind": "private_transfer", "listing_status": {"$ne": "taken"},
+            "url_is_valid": {"$ne": False}, "url": {"$type": "string"},
+        }, {"url": 1, "processed_at": 1, "transfer_checked_at": 1, "monthly_rent_eur": 1})
+            .sort([("transfer_checked_at", 1), ("_id", 1)]).limit(250))
+
+    def record_transfer_check(self, row: Dict, status: str, rent: Optional[float],
+                              *, update_availability: bool = False) -> bool:
+        """Only change the observed version. Never replace a listing or its delivery ledger."""
+        if status not in ("active", "sold", "expired", "reserved"):
+            raise ValueError("Unconfirmed transfer status")
+        now = datetime.now(timezone.utc)
+        fields = {"transfer_checked_at": now}
+        if update_availability:
+            fields["transfer_status"] = status
+        if update_availability and status in ("sold", "expired"):
+            fields.update(listing_status="taken", url_is_valid=False, taken_at=now)
+        # Do not publish an unavailable ad's historical rent as a current offer.
+        if rent is not None and (status == "active" or update_availability):
+            if isinstance(rent, bool) or not math.isfinite(rent) or rent <= 0:
+                raise ValueError("Invalid monthly rent")
+            fields.update(monthly_rent_eur=rent, rent_verified_at=now)
+        return self.collection.update_one({
+            "_id": row["_id"], "url": row["url"], "coop_kind": "private_transfer",
+            "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
+            "processed_at": row.get("processed_at"), "transfer_checked_at": row.get("transfer_checked_at"),
+            "monthly_rent_eur": row.get("monthly_rent_eur"),
+        }, {"$set": fields}).modified_count == 1
 
     def invalidate_bad_prices(self) -> int:
         """Validate purchases and rentals with the same context used on insert."""
