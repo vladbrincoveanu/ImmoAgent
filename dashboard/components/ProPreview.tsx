@@ -1,9 +1,17 @@
 'use client';
 
 import { useState } from 'react';
+import { districts } from '@/lib/district-names';
 
-export function ProPreview() {
+type Example = { postcode: string; rent: number; funds: number; rooms: number; area: number; id: string };
+const example = { postcode: '1020', rent: 845, funds: 7600, rooms: 3, area: 74 };
+const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
+
+export function ProPreview({ flat }: { flat?: Example | null }) {
   const [ask, setAsk] = useState(false);
+  const { postcode, rent, funds, rooms, area } = flat ?? example;
+  const district = districts[Number(postcode.slice(1, 3)) - 1];
+  const budget = number.format((Math.floor(rent / 100) + 1) * 100);
   return (
     <div className="pro-example" aria-label="Pro examples" role="group">
       <div className="example-modes">
@@ -22,14 +30,15 @@ export function ProPreview() {
       </div>
       <div className="example-body" aria-live="polite">
         {ask ? <>
-          <p>“Find me a co-op in 1020 under €900 a month.”</p>
-          <span>One match at €845/month with €7,600 upfront.</span>
+          <p>“What’s the upfront cost for a co-op under €{budget} in {postcode}?”</p>
+          <span>One match at €{number.format(rent)}/month lists a €{number.format(funds)} contribution.</span>
         </> : <>
-          <p>New co-op in Leopoldstadt</p>
-          <span>3 rooms · 74 m² · €845/month</span>
+          <p>Co-op in {district}</p>
+          <span>{rooms} {rooms === 1 ? 'room' : 'rooms'} · {number.format(area)} m² · €{number.format(rent)}/month</span>
+          <span>Upfront contribution · €{number.format(funds)}</span>
         </>}
       </div>
-      <small>Illustrative example</small>
+      <small>{flat ? <>Sample {ask ? 'answer' : 'alert'} · <a href={'/dashboard/listings/' + flat.id}>View this flat</a></> : 'Illustrative example'}</small>
     </div>
   );
 }

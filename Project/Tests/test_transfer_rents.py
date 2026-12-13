@@ -1,0 +1,228 @@
+import os
+import sys
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from bs4 import BeautifulSoup
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from Application.scraping.willhaben_scraper import WillhabenScraper
+
+URL = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1110-simmering/wohnung-12345/'
+
+
+def detail(status='active', advert_id='12345', rent='873', display='€ 873'):
+    advert = {
+        'id': advert_id, 'advertStatus': {'id': status}, 'disposed': 5 if status == 'reserved' else 0,
+        'attributes': {'attribute': [
+            {'name': 'RENTAL_PRICE/PER_MONTH', 'values': [rent]},
+            {'name': 'RENTAL_PRICE/PER_MONTH_FOR_DISPLAY', 'values': [display]},
+            {'name': 'RENTAL_PRICE/FURNITURE_COST', 'values': ['19000']},
+            {'name': 'RENTAL_PRICE/TOTAL_ENCUMBRANCE', 'values': ['1373']},
+        ]},
+    }
+    data = json.dumps({'props': {'pageProps': {'advertDetails': advert}}})
+    return (f'<meta charset="utf-8"><h1>Genossenschaftswohnung</h1><script id="__NEXT_DATA__">{data}</script>'
+            '<div data-testid="contact-box-price-box">€ 873 € 9,33/m² € 1.373 Gesamtbelastung 2 BMM Kaution</div>')
+
+
+@pytest.mark.parametrize('rent, display, expected', [
+    ('873', '€ 873', 873), ('731,71', '€ 731,71', 731.71), ('1025', '€ 1.025', 1025),
+    ('0', '€ 0', None), ('873', '€ 1.373', None), ('on request', '€ 873', None),
+    ('873', '', 873), ('873', '   ', 873), ('873', 'auf Anfrage', None),
+])
+def test_monthly_amount_in_mixed_price_box(rent, display, expected):
+    soup = BeautifulSoup(detail(rent=rent, display=display), 'html.parser')
+    assert WillhabenScraper.extract_monthly_rent(soup) == expected
+
+
+def test_price_disagreement_warns_without_picking_a_rent(caplog):
+    soup = BeautifulSoup(detail(display='€ 1.373'), 'html.parser')
+    assert WillhabenScraper.extract_monthly_rent(soup) is None
+    assert 'Conflicting monthly rents' in caplog.text and '12345' in caplog.text
+
+
+def session_for(body='', code=200, location=''):
+    session = Mock()
+    session.get.return_value = SimpleNamespace(
+        status_code=code, content=body.encode(), url=URL, headers={'Location': location})
+    return session
+
+
+@pytest.mark.parametrize('status', ['active', 'reserved', 'sold'])
+def test_only_same_ad_may_supply_a_rent(status):
+    from refresh_transfer_rents import inspect_transfer
+    session = session_for(detail(status))
+    assert inspect_transfer(session, URL) == (status, 873)
+    session.get.assert_called_once_with(URL, allow_redirects=False, timeout=15)
+    assert inspect_transfer(session_for(detail(status, '999')), URL) == ('unrecognized', None)
+
+
+def test_require_matching_expiry_and_reject_unrelated_redirects():
+    from refresh_transfer_rents import inspect_transfer
+    target = 'https://www.willhaben.at/iad/immobilien/mietwohnungen/wien/?fromExpiredAdId=12345'
+    assert inspect_transfer(session_for(code=308, location=target), URL) == ('expired', None)
+    generic = 'https://www.willhaben.at/iad/kaufen-und-verkaufen/?fromExpiredAdId=12345'
+    assert inspect_transfer(session_for(code=308, location=generic), URL) == ('expired', None)
+    assert inspect_transfer(session_for(code=308, location=generic + '6'), URL) == ('redirect', None)
+    assert inspect_transfer(session_for(code=308, location='/iad/immobilien/?fromExpiredAdId=12345'), URL) == ('expired', None)
+    for bad in (target + '6', target.split('?')[0], target.replace('www.willhaben.at', 'other.test')):
+        assert inspect_transfer(session_for(code=308, location=bad), URL) == ('redirect', None)
+    session = session_for()
+    for bad in (URL.replace('.at/', '.at.other.test/'), URL.replace('mietwohnungen', 'eigentumswohnung')):
+        assert inspect_transfer(session, bad) == ('unsupported', None)
+    session.get.assert_not_called()
+
+
+def test_one_canonical_redirect_requires_the_same_id_in_path_and_page():
+    from refresh_transfer_rents import inspect_transfer
+    canonical = URL.replace('wohnung-', 'renamed-')
+    for location in (canonical, canonical.removeprefix('https://www.willhaben.at')):
+        first = session_for(code=301, location=location).get.return_value
+        for code, advert_id, expected in [(200, '12345', 'active'), (200, '999', 'unrecognized'),
+                                           (404, '12345', 'redirect'), (302, '12345', 'redirect')]:
+            second = session_for(detail(advert_id=advert_id), code).get.return_value
+            second.url = canonical
+            session = Mock()
+            session.get.side_effect = [first, second]
+            assert inspect_transfer(session, URL)[0] == expected
+            assert session.get.call_args.args[0] == canonical
+            assert session.get.call_count == 2
+    for location in (canonical.replace('12345', '999'), canonical.replace('www.willhaben.at', 'other.test'),
+                     canonical.replace('https:', 'http:'), URL):
+        session = session_for(code=302, location=location)
+        assert inspect_transfer(session, URL) == ('redirect', None)
+        session.get.assert_called_once()
+
+
+def test_rate_limit_retries_once_per_run_at_the_requested_time(monkeypatch):
+    import refresh_transfer_rents as verifier
+    clock = Mock()
+    monkeypatch.setattr(verifier, 'time', clock)
+    handler = Mock()
+    handler.transfer_snapshots.return_value = [{'url': URL}] * 3
+    limited = session_for(code=429).get.return_value
+    limited.headers['Retry-After'] = '12'
+    ok = session_for(detail()).get.return_value
+    session = Mock()
+    session.get.side_effect = [limited, ok, ok, limited]
+    stats = verifier.refresh(handler, session, apply=True)
+    assert stats['updated'] == 2 and stats['blocked'] == 1
+    assert [c.args[0] for c in clock.sleep.call_args_list] == [12, 1, 1]
+    for wait in ('1200', 'invalid'):
+        limited.headers['Retry-After'] = wait
+        session.get.side_effect = [limited]
+        assert verifier.refresh(handler, session)['blocked'] == 1
+
+
+@pytest.mark.parametrize('code, expected', [(404, 'expired'), (410, 'expired'), (503, 'unavailable')])
+def test_direct_removal_vs_temporary_failure(code, expected):
+    from refresh_transfer_rents import inspect_transfer
+    assert inspect_transfer(session_for(code=code), URL) == (expected, None)
+
+
+def test_preview_is_read_only_and_block_stops_the_pass():
+    from refresh_transfer_rents import refresh
+    handler = Mock()
+    handler.transfer_snapshots.return_value = [{'url': URL}]
+    assert refresh(handler, session_for(detail()))['active_with_rent'] == 1
+    handler.record_transfer_check.assert_not_called()
+    handler.transfer_snapshots.return_value *= 3
+    stats = refresh(handler, session_for(code=429), apply=True)
+    assert stats['checked'] == stats['blocked'] == 1
+    handler.record_transfer_check.assert_not_called()
+
+
+def test_refresh_reports_conflict_without_overwriting_newer_data(capsys):
+    from refresh_transfer_rents import refresh
+    handler = Mock()
+    handler.transfer_snapshots.return_value = [{'url': URL}]
+    handler.record_transfer_check.return_value = False
+    result = refresh(handler, session_for(detail()), apply=True)
+    assert result['changed_since_read'] == 1 and not result.get('updated')
+    assert '::warning::1 transfer' in capsys.readouterr().out
+    handler.record_transfer_check.assert_called_once()
+
+
+@pytest.mark.parametrize('codes, checked, saved, fails', [
+    ([], 0, 0, False),
+    ([200, 503, 200], 3, 2, False),
+    ([503, 503] + [200] * 18, 20, 18, False),
+    ([503, 503] + [200] * 17, 19, 17, True),
+    ([503], 1, 0, True),
+    ([200, 403, 200], 2, 1, True),
+    ([200, 429, 200], 2, 1, True),
+    ([200] + [503] * 5 + [200], 6, 1, True),
+])
+def test_daily_refresh_exit_status(monkeypatch, capsys, codes, checked, saved, fails):
+    import runpy
+    from pathlib import Path
+    from unittest.mock import patch
+    monkeypatch.setenv('MONGODB_URI', 'mongodb://localhost:27017/immo_ci')
+    monkeypatch.setattr(sys, 'argv', ['refresh_transfer_rents.py', '--apply'])
+    script = Path(__file__).resolve().parents[1] / 'refresh_transfer_rents.py'
+    with patch('Integration.mongodb_handler.MongoDBHandler') as handler, \
+            patch('requests.Session') as requests_session, patch('time.sleep'):
+        db = handler.return_value
+        db.transfer_snapshots.return_value = [{'url': URL, '_id': i} for i in range(len(codes))]
+        get = requests_session.return_value.__enter__.return_value.get
+        get.side_effect = [session_for(detail(), code).get.return_value for code in codes]
+        if fails:
+            with pytest.raises(SystemExit, match='source checks failed'):
+                runpy.run_path(str(script), run_name='__main__')
+        else:
+            runpy.run_path(str(script), run_name='__main__')
+        assert get.call_count == checked
+        assert db.record_transfer_check.call_count == saved
+        assert [c.args[0]['_id'] for c in db.record_transfer_check.call_args_list] == [
+            i for i, code in enumerate(codes[:checked]) if code == 200]
+        db.close.assert_called_once()
+        if saved < checked and not fails:
+            assert '::warning::' in capsys.readouterr().out
+
+
+def test_guarded_update_preserves_ledger_and_never_turns_a_fee_into_rent():
+    from Integration.mongodb_handler import MongoDBHandler
+    handler = MongoDBHandler.__new__(MongoDBHandler)
+    handler.collection = Mock()
+    handler.collection.update_one.return_value.modified_count = 1
+    row = {'_id': 42, 'url': URL, 'processed_at': 123, 'price_total': 19000}
+    assert handler.record_transfer_check(row, 'active', 873)
+    query, change = handler.collection.update_one.call_args.args
+    assert query['processed_at'] == 123 and query['monthly_rent_eur'] is None
+    assert query['coop_kind'] == 'private_transfer' and query['listing_status'] == {'$ne': 'taken'}
+    assert set(change['$set']) == {'transfer_checked_at', 'transfer_status', 'monthly_rent_eur', 'rent_verified_at'}
+    assert change['$set']['monthly_rent_eur'] == 873
+    assert handler.record_transfer_check(row, 'sold', 873)
+    assert handler.collection.update_one.call_args.args[1]['$set']['listing_status'] == 'taken'
+    assert handler.record_transfer_check(row, 'expired', None)
+    fields = handler.collection.update_one.call_args.args[1]['$set']
+    assert fields['listing_status'] == 'taken' and 'monthly_rent_eur' not in fields
+
+
+def test_sweep_finds_only_unseen_transfers(monkeypatch):
+    from Application.scraping import willhaben_private_coop as feed
+    clock = Mock()
+    clock.monotonic.return_value = 10
+    monkeypatch.setattr(feed, 'time', clock)
+    scraper = Mock(source_available=True)
+    scraper._fetch_with_retry.return_value.text = '<html/>'
+    seen, stored, ordinary, transfer = [URL.replace('12345', str(i)) for i in range(4)]
+    scraper.extract_listing_urls.return_value = [seen, stored, ordinary, transfer]
+    scraper.scrape_single_listing.side_effect = lambda url: SimpleNamespace(
+        url=url, coop_kind='private_transfer' if url == transfer else None)
+    result = feed.missed_transfers(scraper, [SimpleNamespace(url=seen)], lambda url: url != stored)
+    assert [r.url for r in result] == [transfer]
+    assert [c.args[0] for c in scraper.scrape_single_listing.call_args_list] == [ordinary, transfer]
+    clock.sleep.assert_called_once_with(1)
+
+    # A slow request already spaced the calls apart.
+    clock.sleep.reset_mock()
+    def slow_detail(url):
+        clock.monotonic.return_value += 2
+        return None
+    scraper.scrape_single_listing.side_effect = slow_detail
+    feed.missed_transfers(scraper, [], lambda u: True)
+    clock.sleep.assert_not_called()

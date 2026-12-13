@@ -2,6 +2,7 @@ import type { Document, ObjectId } from 'mongodb';
 import { coerceDateExpr } from './mongo-date';
 import { purchasePricePerSqmConditions } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY } from './listing-queries';
+import { EXCLUDE_RESERVED_TRANSFERS } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
 // Only a fresh scrape qualifies. Older documents remain available for history.
@@ -39,8 +40,11 @@ export function sourceAvailable(response: Pick<Response, 'url' | 'status'>): boo
 
 // Keep existing co-op detail views available through the shared ID routes.
 export function currentListing() {
-  return { $or: [currentPurchase(), { ...ACTIVE_LISTING_QUERY, is_genossenschaft: true },
-    { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] };
+  return {
+    ...EXCLUDE_RESERVED_TRANSFERS,
+    $or: [currentPurchase(), { ...ACTIVE_LISTING_QUERY, is_genossenschaft: true },
+      { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }],
+  };
 }
 
 export function sourcedWalk(max = 120) {

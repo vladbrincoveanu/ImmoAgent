@@ -26,7 +26,7 @@ from Application.alert_dispatcher import dispatch, retry_pending
 from Application.alert_matcher import gate_result, keyword_hit, match, rubric_hit
 from Application.coop_alert_router import missing_channels, route
 from Application.scraping.willhaben_private_coop import (
-    crawl_newest, is_private_transfer)
+    crawl_newest, is_private_transfer, missed_transfers)
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Application.coop_format import format_coop_message
 from Application.helpers.listing_validator import (
@@ -423,14 +423,21 @@ def run(no_send: bool = False) -> int:
     new_from_willhaben: List[Listing] = []
     if os.environ.get("WILLHABEN_PRIVATE_COOP", "1") != "0":
         try:
+            scraper = WillhabenScraper(config=load_config() or {})
             new_from_willhaben = crawl_newest(
-                WillhabenScraper(config=load_config() or {}),
+                scraper,
                 is_new=lambda u: handler.get_listing(u) is None,
                 # Everything new: keyword alerts do their own matching, and the
                 # transfer rubric is re-applied per listing just below. Narrowing
                 # here would make an alert for "Balkon" silently unmatchable.
                 keep=lambda listing: True,
             )
+            if os.environ.get('WILLHABEN_TRANSFER_SWEEP') == 'true' and getattr(scraper, 'source_available', True):
+                try:
+                    new_from_willhaben.extend(missed_transfers(
+                        scraper, new_from_willhaben, lambda u: handler.get_listing(u) is None))
+                except Exception:
+                    logger.exception("Extra Willhaben search failed, keeping the general feed")
             # Per listing, not blanket. Every ad this returned used to be a
             # transfer by construction; with the widened feed, tagging them all
             # would route ordinary rentals into the private-Ablöse channel and

@@ -44,6 +44,7 @@ test.beforeAll(async () => {
       first_seen_at: '2026-07-30T09:00:00Z',
     }),
     doc('missing-image', { coop_kind: 'private_transfer', image_url: '  ' }),
+    doc('reserved', { coop_kind: 'private_transfer', transfer_status: 'reserved', monthly_rent_eur: 890 }),
     doc('transfer-b', {
       coop_kind: 'private_transfer',
       price_total: 19000,
@@ -80,6 +81,7 @@ test('/coop/private lists only private transfers', async ({ page }) => {
   const joined = titles.join(' | ');
   expect(joined).toContain('transfer-a');
   expect(joined).toContain('transfer-b');
+  expect(joined).not.toContain('reserved');
   await expect(page.getByTestId('private-item').filter({ hasText: 'transfer-a' }).getByTestId('private-rent')).toContainText('€890');
   await expect(page.getByTestId('private-item').filter({ hasText: 'transfer-b' }).getByTestId('private-rent')).toHaveText('Rent on request');
   // The two that must never appear.

@@ -65,6 +65,7 @@ jobs:
             Project/Tests/test_purchase_quality.py \
             tests/test_taken_listings.py \
             Project/Tests/test_geocode_precision.py \
+            Project/Tests/test_transfer_rents.py \
             tests/test_geocode_listing.py \
             Project/Tests/test_immo_kurier_scraper.py \
             Project/Tests/test_waitlist_mail.py \

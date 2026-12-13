@@ -8,7 +8,9 @@ function source() {
   return /^[a-z0-9_-]{1,48}$/i.test(value) ? value.toLowerCase() : 'direct';
 }
 
-export function BetaOffer({ checkout, remaining }: { checkout: boolean; remaining: number | null }) {
+export function BetaOffer({ checkout, remaining, compact = false }: {
+  checkout: boolean; remaining: number | null; compact?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [wait, setWait] = useState(!checkout || remaining === 0);
   const [done, setDone] = useState(false);
@@ -29,7 +31,7 @@ export function BetaOffer({ checkout, remaining }: { checkout: boolean; remainin
 
   return <div id="access" ref={ref}>
     <p className="beta-rate"><strong>€{monthlyEuro}</strong> / month <span>·</span> {remaining === null ? `${capacity} paid beta spots` : `${remaining} of ${capacity} spots available`}</p>
-    {done ? <p className="beta-thanks" role="status">You’re on the waitlist. We’ll send one confirmation per email address, then let you know when a spot opens. You haven’t been charged.</p>
+    {done ? <p className="beta-thanks" role="status">You’re on the waitlist. We’ll email you when a spot opens. You haven’t been charged.</p>
       : <form className="beta-form" onSubmit={async e => {
         e.preventDefault();
         if (busy) return;
@@ -51,16 +53,16 @@ export function BetaOffer({ checkout, remaining }: { checkout: boolean; remainin
         setBusy(false);
       }}>
         {wait && <>
-          <label>Email address<input name="email" type="email" required autoComplete="email" placeholder="you@example.com" maxLength={254} /></label>
-          <details>
+          <label><span className={compact ? 'sr-only' : undefined}>Email address</span><input name="email" type="email" required autoComplete="email" placeholder="you@example.com" maxLength={254} /></label>
+          {!compact && <details>
             <summary>What would you like to analyze? (optional)</summary>
             <textarea name="interest" maxLength={320} aria-label="What would you like to analyze?" rows={2} placeholder="Compare co-op costs near the U3" />
-          </details>
+          </details>}
         </>}
-        <button className="beta-button" disabled={busy}>{busy ? 'One moment…' : wait ? 'Join the beta waitlist' : 'Get a beta spot'}</button>
+        <button className="beta-button" disabled={busy}>{busy ? 'One moment…' : wait ? (compact ? 'Join waitlist' : 'Join the beta waitlist') : 'Get a beta spot'}</button>
         {message && <p role="alert">{message}</p>}
         <p className="fine">{wait
-          ? 'No charge or reservation today. We’ll use your email for beta access updates only.'
+          ? 'No charge or reservation. We’ll only email you about beta access.'
           : 'Pay now for beta access. Renews monthly via Stripe. Cancel in your account.'}</p>
       </form>}
   </div>;

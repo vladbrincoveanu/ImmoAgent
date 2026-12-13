@@ -1,11 +1,18 @@
 import { Document } from 'mongodb';
+import { ACTIVE_LISTING_QUERY } from './listing-queries';
 
 // Parking spots / storage units occasionally slip through a builder's own site
 // tagged as "Wohnung" (e.g. a 12,5 m² Stellplatz) — below this, it isn't housing.
 export const MIN_LIVABLE_AREA_M2 = 15;
 
+// Only private transfers have a publisher reservation status. The verifier
+// controls writes. Once recorded, a reservation pauses the offer until release.
+export const EXCLUDE_RESERVED_TRANSFERS = {
+  $nor: [{ coop_kind: 'private_transfer', transfer_status: 'reserved' }],
+};
+
 // Older Willhaben records can contain the tenant's one-time fee in price_total.
-// Only the rental parser writes this field from the advertised rent box.
+// Only verified monthly fields or the advertised rent box can supply this amount.
 export function privateTransferRent(row: Document): number | null {
   const rent = row.monthly_rent_eur;
   return typeof rent === 'number' && Number.isFinite(rent) && rent > 0 ? rent : null;
@@ -47,8 +54,8 @@ export function privateTransferRent(row: Document): number | null {
 export function privateCoopQuery(): Document {
   return {
     coop_kind: 'private_transfer',
-    url_is_valid: { $ne: false },
-    listing_status: { $ne: 'taken' },
+    ...ACTIVE_LISTING_QUERY,
+    ...EXCLUDE_RESERVED_TRANSFERS,
     bezirk: { $regex: '^1\\d{3}$' },
     $or: [{ area_m2: null }, { area_m2: { $gte: MIN_LIVABLE_AREA_M2 } }],
   };
@@ -57,8 +64,9 @@ export function privateCoopQuery(): Document {
 export function coopBaseQuery(): Document {
   return {
     is_genossenschaft: true,
-    url_is_valid: { $ne: false },
-    listing_status: { $ne: 'taken' },
+    ...ACTIVE_LISTING_QUERY,
+    // Older transfers may lack coop_source and store a one-time fee in price_total.
+    coop_kind: { $ne: 'private_transfer' },
     coop_source: { $ne: 'willhaben' },
     buyable: false,
     bezirk: { $regex: '^1\\d{3}$' },

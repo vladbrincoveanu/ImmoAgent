@@ -83,12 +83,12 @@ test.afterAll(async () => {
 });
 
 test('landing page shows non-zero active listings for producer-shaped rows', async ({ page }) => {
-  // The canonical "active" definition used across /coop, the map and
-  // /api/stats/taken: url_is_valid is present-but-not-false AND not marked
-  // taken. Rows where the field is absent (normal scrape) count as active.
+  // The offer should count searchable homes, excluding the blank-photo fixture.
   const expectedActive = await client!.db('immo').collection('listings').countDocuments({
     url_is_valid: { $ne: false },
     listing_status: { $ne: 'taken' },
+    $nor: [{ coop_kind: 'private_transfer', transfer_status: 'reserved' }],
+    image_url: { $regex: /\S/ },
   });
 
   await page.goto('/');

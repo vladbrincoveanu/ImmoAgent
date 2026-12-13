@@ -6,11 +6,33 @@ Browsing, maps and saved searches stay free. A €19 monthly subscription covers
 
 Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [Pro alerts and MCP](https://immo-agent-vienna.vercel.app/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
 
-Suggested launch post
+### Vienna housing groups
 
-> Looking for a Vienna co-op? Get new developer offers and private transfers by email or Telegram. Connect your AI assistant through MCP to compare rent and upfront costs. The €19/month Pro beta has 50 spots. [Join the waitlist](https://immo-agent-vienna.vercel.app/mcp?utm_source=launch). No payment today.
+Use where the group permits commercial posts. The site is in English.
 
-Use distinct links for each audience. For instance, share `/mcp?utm_source=buyers` with buyers and `/mcp?utm_source=developers` with developers. Use letters, digits, underscores or hyphens. Keep names and emails out of campaign URLs.
+> Ich habe ImmoScouter für die Wohnungssuche in Wien gebaut. Du kannst Genossenschaftswohnungen und private Weitergaben kostenlos durchsuchen. Bei den Angeboten siehst du die Monatsmiete und den Finanzierungsbeitrag getrennt, sofern die Beträge angegeben sind.
+>
+> Mit Pro bekommst du neue Treffer für deine Bezirke und dein Budget per E-Mail oder Telegram. Die Beta kostet 19 € im Monat und ist auf 50 Plätze begrenzt. Der Eintrag auf der Warteliste ist kostenlos und reserviert keinen Platz.
+>
+> [Wohnungen ansehen und auf die Warteliste setzen](https://immo-agent-vienna.vercel.app/?utm_source=wien_wohnen)
+
+### People moving to Vienna
+
+> A Vienna co-op can fit your monthly budget and still need a large upfront contribution. I built ImmoScouter so you can check both figures when the provider lists them. Browse developer offers and private transfers for free.
+>
+> Pro sends new matches by email or Telegram. You can also ask your AI assistant to compare costs through MCP. The beta has 50 paid spots at €19/month. [See a sample alert and join the waitlist](https://immo-agent-vienna.vercel.app/?utm_source=vienna_moving). Joining is free and doesn’t reserve a spot.
+
+### AI assistant users
+
+> “Find a Vienna co-op under €900 a month with a contribution below €10,000. Show me the listing links.”
+>
+> I built ImmoScouter Pro to answer searches like this through MCP. You can search developer offers and private transfers separately. A budget filter skips listings where that amount is unknown. The same plan includes email and Telegram alerts.
+>
+> [Try the preview and check client requirements](https://immo-agent-vienna.vercel.app/mcp?utm_source=mcp_vienna). The beta has 50 paid spots at €19/month. Joining the waitlist is free.
+
+### Measure interest
+
+Keep the campaign links distinct. Use letters, digits, underscores or hyphens in `utm_source`. Keep names and emails out of URLs. Switch the waitlist wording to subscription terms when checkout opens.
 
 Open the [private demand report](https://immo-agent-vienna.vercel.app/admin/demand) using the admin password. Counts are cumulative. Compare weekly changes by source.
 
@@ -19,6 +41,8 @@ Open the [private demand report](https://immo-agent-vienna.vercel.app/admin/dema
 - Checkout starts count new Stripe sessions. Some visitors will abandon payment.
 - Paid spots count active subscriptions within their paid period. Connected members have made at least one authenticated MCP request. Use Stripe for receipts, refunds and revenue.
 - To gauge intent, compare requests per 100 views across campaigns with similar traffic. Follow up with people who requested beta updates when checkout opens. Then check which campaigns produce paying members who connect and renew.
+
+Record a baseline before sharing each link. Compare the next seven days with that baseline. A person visiting both the homepage and pricing page can generate two offer views. Treat signups per 100 views as a directional measure. Once billing opens, use paid subscriptions and renewals to judge willingness to pay.
 
 ## Waitlist mail
 
@@ -96,3 +120,13 @@ To inspect the decision without dispatching jobs, use an authenticated GitHub CL
 ```sh
 DRY_RUN=1 GITHUB_REPOSITORY=vladbrincoveanu/ImmoAgent python3 .github/scripts/refresh-guard.py
 ```
+
+## Private transfer rents
+
+Willhaben publishes the monthly amount separately from furniture payments, deposits and the total financial commitment. The scraper reads the per-month fields on the individual ad and checks agreement when both numeric and display values exist. Older generic prices can include transfer fees, so they never fill a missing monthly rent. A rent cap excludes unknown amounts.
+
+The **Verify private co-op rents** workflow checks up to 250 saved transfers each morning, starting with the oldest checks. A scheduled run saves confirmed rents and availability together. Manual runs preview the counts by default. Select **Save verified rents and availability** to apply changes. The check never creates alerts or replaces saved listings.
+
+Confirmed changes survive individual request failures. A completed pass warns if at least one ad was confirmed and failures total at most one ad or 10% of checks, whichever is greater. Larger failures and total outages fail the job. A 429 with a short Retry-After interval of up to 60 seconds permits one delayed retry per run. A continuing block, access denial or five consecutive failures stop requests and fail the job. The next run revisits unconfirmed records with their previous check dates.
+
+Only available flats appear in live results. Rented ads, direct 404 or 410 responses and Willhaben expiry redirects with the original ad ID are archived. Reserved flats stay in history and return to search only after the publisher confirms availability. A renamed rental page is checked once if its URL and page both identify the original ad. Unrecognized pages and temporary failures leave listings unchanged. The co-op poll also searches for Genossenschaftswohnung ads outside the newest ten general rentals every 60th dispatch, on scheduled fallback polls and on single manual polls.

@@ -178,7 +178,9 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     const fixtures = await flats.insertMany([{ ...sample, own_funds: 0 }, { ...sample, own_funds: null },
       { ...sample, area_m2: 12, own_funds: 0 }, transfer, { ...transfer, image_url: null },
       { ...transfer, listing_status: 'taken' }, { ...transfer, title: null },
-      { ...transfer, title: null, monthly_rent_eur: null, price_total: 19000 }]);
+      { ...transfer, title: null, monthly_rent_eur: null, price_total: 19000 },
+      { ...transfer, transfer_status: 'reserved' },
+    ].map((row, i) => ({ ...row, url: `https://fixture.invalid/mcp/${reservation}/${i}` })));
     const search = async (source: string, cap: number, rent: number | null = 890) => (await invoke(key, 'tools/call', { name: 'search_coops',
       arguments: { source, districts: ['1010'], max_contribution_eur: cap, max_monthly_rent_eur: rent ?? undefined } })).structuredContent;
     const direct = await search('builder', 0);
@@ -190,7 +192,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
       expect(transfers.listings).toContainEqual(expect.objectContaining({ contribution_eur: 7000,
         listing: expect.stringContaining(String(fixtures.insertedIds[i])) }));
     }
-    for (const i of [4, 5, 7]) expect(JSON.stringify(transfers)).not.toContain(String(fixtures.insertedIds[i]));
+    for (const i of [4, 5, 7, 8]) expect(JSON.stringify(transfers)).not.toContain(String(fixtures.insertedIds[i]));
     expect(JSON.stringify(transfers)).not.toContain('Wien');
     const uncapped = await search('private_transfer', 7000, null);
     const legacy = String(fixtures.insertedIds[7]);
@@ -239,6 +241,38 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     await client.db().collection('listings').deleteMany({ test: reservation });
     await client.db().collection('mcp_feedback').deleteMany({ email });
     await seats.deleteOne({ reservation });
+    await client.close();
+  }
+});
+
+test('the homepage accepts a campaign signup and previews an actual co-op when available', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'local waitlist mode');
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const db = client.db();
+  const email = unique() + '@example.org';
+  const source = 'launch-' + unique();
+  const url = 'https://fixture.invalid/landing/' + unique();
+  try {
+    const { insertedId } = await db.collection('listings').insertOne({
+      url, is_genossenschaft: true, buyable: false, coop_source: 'bautraeger_direct', bezirk: '1030',
+      image_url: '/vienna-small.webp', processed_at: Date.now() / 1000, area_m2: 66.5,
+      rooms: 2, price_total: 765.25, own_funds: 13000,
+    });
+    await page.goto('/?utm_source=' + source);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('co-op alerts');
+    await expect(page.getByRole('group', { name: 'Pro examples' })).toContainText('€765.25/month');
+    await expect(page.getByRole('link', { name: 'View this flat' })).toHaveAttribute('href', '/dashboard/listings/' + insertedId);
+    await page.getByRole('button', { name: 'Ask via MCP' }).click();
+    await expect(page.getByText(/One match at/)).toContainText('€13,000');
+    await page.getByLabel('Email address').fill(email);
+    await page.getByRole('button', { name: 'Join waitlist' }).click();
+    await expect(page.getByRole('status')).toContainText('on the waitlist');
+    expect(await db.collection('upgrade_requests').findOne({ email })).toMatchObject({ source, monthlyEuro: 19 });
+    expect(await db.collection<{ _id: string }>('mcp_funnel').findOne({ _id: source })).toMatchObject({ views: 1 });
+  } finally {
+    await db.collection('listings').deleteOne({ url });
+    await db.collection('upgrade_requests').deleteOne({ email });
+    await db.collection<{ _id: string }>('mcp_funnel').deleteOne({ _id: source });
     await client.close();
   }
 });

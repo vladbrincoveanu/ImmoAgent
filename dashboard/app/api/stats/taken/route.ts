@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { coerceDateExpr } from '@/lib/mongo-date';
+import { EXCLUDE_RESERVED_TRANSFERS } from '@/lib/coop-query';
 
 export async function GET(request: NextRequest) {
   const db = getDb();
@@ -13,9 +14,11 @@ export async function GET(request: NextRequest) {
     const now = Date.now();
     const cutoff = now - days * 86400 * 1000;
 
-    const totalActive = await db.collection('listings').countDocuments({
-      $or: [{ listing_status: { $ne: 'taken' } }, { listing_status: null }]
-    });
+    // A pending reservation is neither available nor a completed withdrawal.
+    // Keep every taken record, even if it still carries an old reservation flag.
+    const active = { ...EXCLUDE_RESERVED_TRANSFERS, listing_status: { $ne: 'taken' } };
+    const counted = { $or: [active, { listing_status: 'taken' }] };
+    const totalActive = await db.collection('listings').countDocuments(active);
     const totalTaken = await db.collection('listings').countDocuments({
       listing_status: 'taken'
     });
@@ -23,6 +26,7 @@ export async function GET(request: NextRequest) {
     const takenRate = total > 0 ? (totalTaken / total * 100) : 0;
 
     const bySource = await db.collection('listings').aggregate([
+      { $match: counted },
       {
         $group: {
           _id: '$source_enum',
@@ -35,6 +39,7 @@ export async function GET(request: NextRequest) {
     ]).toArray();
 
     const byDistrict = await db.collection('listings').aggregate([
+      { $match: counted },
       {
         $group: {
           _id: '$bezirk',
@@ -74,7 +79,7 @@ export async function GET(request: NextRequest) {
     const timing = await db.collection('listings').aggregate(timingPipeline).toArray();
 
     const pricePipeline = [
-      { $match: { $or: [{ listing_status: 'taken' }, { listing_status: null }] } },
+      { $match: { $or: [{ listing_status: 'taken' }, { ...EXCLUDE_RESERVED_TRANSFERS, listing_status: null }] } },
       { $group: {
         _id: '$listing_status',
         avg_price: { $avg: '$price_total' }

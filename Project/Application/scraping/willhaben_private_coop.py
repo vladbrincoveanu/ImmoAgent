@@ -19,6 +19,7 @@ Every dependency is injected, so the tests below run without touching the networ
 """
 import logging
 import os
+import time
 from typing import Callable, List, Optional
 
 from bs4 import BeautifulSoup
@@ -35,6 +36,8 @@ WILLHABEN_PRIVATE_COOP_URL = os.environ.get(
     "https://www.willhaben.at/iad/immobilien/mietwohnungen/wien"
     "?sfId=&rows=90&sort=1",
 )
+TRANSFER_SEARCH = ('https://www.willhaben.at/iad/immobilien/mietwohnungen/wien'
+                   '?keyword=Genossenschaftswohnung&rows=90&sort=1')
 
 # Detail fetches per poll. With the minutely external trigger this is at most ~25
 # requests per minute in the worst case, and in the steady state far fewer,
@@ -60,6 +63,7 @@ def crawl_newest(
     search_url: Optional[str] = None,
     max_details: int = MAX_DETAIL_FETCHES_PER_POLL,
     max_feed_urls: Optional[int] = MAX_FEED_URLS_PER_POLL,
+    min_detail_interval: float = 0,
 ) -> List[Listing]:
     """One poll of the newest-first Willhaben feed → the new ads `keep` wants.
 
@@ -95,12 +99,20 @@ def crawl_newest(
     out: List[Listing] = []
     fetched = 0
     skipped_for_cap = 0
+    next_fetch_at = 0.0
     for listing_url in urls:
         if not is_new(listing_url):
             continue
         if fetched >= max_details:
             skipped_for_cap += 1
             continue
+        # Pace actual requests. Time spent fetching and checking for duplicates
+        # counts towards the interval between consecutive request starts.
+        if min_detail_interval > 0:
+            delay = next_fetch_at - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            next_fetch_at = time.monotonic() + min_detail_interval
         fetched += 1
         try:
             listing = scraper.scrape_single_listing(listing_url)
@@ -136,3 +148,15 @@ def crawl_private_coop(
     """Private co-op transfers only — `crawl_newest` with the original filter."""
     return crawl_newest(scraper, is_new, is_private_transfer,
                         search_url=search_url, max_details=max_details)
+
+
+def missed_transfers(scraper, already_seen, is_new):
+    """Supplement the busy general rental feed with a bounded co-op search."""
+    seen = {row.url for row in already_seen}
+
+    def eligible(url):
+        return (url not in seen and '/d/mietwohnungen/wien/' in url
+                and getattr(scraper, 'source_available', True) and is_new(url))
+
+    return crawl_newest(scraper, eligible, is_private_transfer, search_url=TRANSFER_SEARCH,
+                        max_feed_urls=MAX_DETAIL_FETCHES_PER_POLL, min_detail_interval=1)

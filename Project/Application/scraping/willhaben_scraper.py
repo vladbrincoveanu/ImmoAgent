@@ -170,7 +170,8 @@ class WillhabenScraper:
         all_urls = self.extract_listing_urls(soup)
         return [u for u in all_urls if '/d/neubauprojekt/' not in u]
 
-    def _get_advert_details(self, soup: BeautifulSoup) -> Dict:
+    @staticmethod
+    def _get_advert_details(soup: BeautifulSoup) -> Dict:
         """Parse __NEXT_DATA__ and return the advertDetails dict, or {} on failure."""
         try:
             script_tag = soup.find('script', {'id': '__NEXT_DATA__'})
@@ -179,7 +180,7 @@ class WillhabenScraper:
             json_data = json.loads(str(script_tag.string))
             return (json_data.get('props', {})
                              .get('pageProps', {})
-                             .get('advertDetails', {}))
+                             .get('advertDetails') or {})
         except Exception:
             return {}
 
@@ -397,7 +398,7 @@ class WillhabenScraper:
                 title=(heading.get_text(' ', strip=True) if heading else None) or json_data.get('name'),
                 bezirk=self.extract_bezirk(soup),
                 address=self.extract_address(soup),
-                price_total=(self.extract_monthly_rent(soup) if rental else
+                price_total=(self.extract_monthly_rent(soup, advert) if rental else
                              self.extract_price(soup) or json_data.get('offers', {}).get('price')),
                 area_m2=self.extract_area(soup) or json_data.get('floorSize', {}).get('value'),
                 rooms=self.extract_rooms(soup) or json_data.get('numberOfRooms'),
@@ -831,8 +832,46 @@ class WillhabenScraper:
         return price if price > (0 if rental else 1000) else None
 
     @classmethod
-    def extract_monthly_rent(cls, soup: BeautifulSoup) -> Optional[float]:
+    def extract_monthly_rent(cls, soup: BeautifulSoup, advert: Optional[Dict] = None) -> Optional[float]:
         """Only accept the advertised rent. Other amounts may be deposits or Ablöse."""
+        # A typical box mixes monthly rent, €/m², Gesamtbelastung and Kaution.
+        # Only read this ad's two explicit monthly fields. Never search the full
+        # page JSON, which also includes other properties.
+        if advert is None:
+            advert = cls._get_advert_details(soup)
+        ad_id = str(advert.get('id', ''))
+        if not ad_id.isdecimal():
+            ad_id = 'unknown'
+        amounts = set()
+        has_monthly_field = False
+        for field in advert.get('attributes', {}).get('attribute', []):
+            if field.get('name') not in ('RENTAL_PRICE/PER_MONTH', 'RENTAL_PRICE/PER_MONTH_FOR_DISPLAY'):
+                continue
+            has_monthly_field = True
+            values = field.get('values')
+            if values is None:
+                continue
+            if not isinstance(values, list):
+                logger.warning("Unexpected monthly rent format on Willhaben ad %s", ad_id)
+                return None
+            for value in values:
+                # The optional companion field can be blank. An explicit
+                # 'auf Anfrage' or a conflicting price still vetoes publication.
+                if value is None or not str(value).strip():
+                    continue
+                amount = cls._advertised_amount(str(value), rental=True)
+                if amount is None:
+                    logger.warning("Invalid monthly rent field on Willhaben ad %s", ad_id)
+                    return None
+                amounts.add(amount)
+        if len(amounts) > 1:
+            logger.warning("Conflicting monthly rents on Willhaben ad %s", ad_id)
+            return None
+        if amounts:
+            return amounts.pop()
+        if has_monthly_field:
+            return None
+
         box = soup.select_one('[data-testid="contact-box-price-box"]')
         primary = box is not None
         if not primary:

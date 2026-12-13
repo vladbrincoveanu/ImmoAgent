@@ -74,6 +74,13 @@ jobs:
           if (( GITHUB_RUN_NUMBER % 15 == 0 )) || [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             echo "check=true" >> "$GITHUB_OUTPUT"
           fi
+          # Catch transfers outside the newest ten general rentals. Avoid
+          # repeating the sweep on every tick of a manual polling window.
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] ||
+             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$POLL_WINDOW_MINUTES" == 0 ]] ||
+             { [[ "$GITHUB_EVENT_NAME" == repository_dispatch ]] && (( GITHUB_RUN_NUMBER % 60 == 0 )); }; then
+            echo "sweep=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Warn if TELEGRAM_COOP_CHANNEL_ID secret is missing
         env:
           COOP_ID: ${{ secrets.TELEGRAM_COOP_CHANNEL_ID }}
@@ -144,6 +151,7 @@ jobs:
           # Keep the fast Willhaben detail pass bounded. Empty/unset uses the
           # adapter default of the ten newest feed URLs.
           WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS: ${{ vars.WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS }}
+          WILLHABEN_TRANSFER_SWEEP: ${{ steps.cadence.outputs.sweep }}
         # The loop lives in a script so it can be unit-tested off CI — see
         # tests/tests/test_coop_poll_window.py, run by `cd tests && python run_tests.py`.
         # (The repo tracks that directory lower-case; macOS only makes "Tests" work.)
