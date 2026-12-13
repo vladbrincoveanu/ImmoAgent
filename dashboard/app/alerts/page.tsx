@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { districts } from '@/lib/district-names';
+import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { AlertAccess } from '@/components/AlertAccess';
 import '../mcp/mcp.css';
 import { normalizeAlertKeywords } from '@/lib/alert-test';
@@ -28,8 +29,21 @@ type Alert = {
   email: string | null;
   telegram_chat_id: string | null;
   confirmed: boolean;
+  confirmation_status?: string | null;
   created_at: string | null;
 };
+
+function emailLabel(alert: Alert) {
+  if (alert.confirmed) return 'Email';
+  switch (alert.confirmation_status) {
+    case 'pending': return 'Email (confirmation queued)';
+    case 'sending': return 'Email (sending confirmation)';
+    case 'retrying': return 'Email (retrying confirmation)';
+    case 'sent': return 'Email (check your inbox)';
+    case 'failed': return 'Email (confirmation failed — check the address and recreate this alert)';
+    default: return 'Email (unconfirmed)';
+  }
+}
 
 const inputCls =
   'block w-full mt-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base font-normal text-neutral-900';
@@ -84,6 +98,9 @@ function describeFilters(f: Alert['filters']): string {
 
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const latestLoad = useRef(0);
   const [keyword, setKeyword] = useState('');
   // The default source is already scoped to builder-direct MyGEWO rentals. The
   // checkbox opts into the separate private-tenant handover rubric.
@@ -101,18 +118,33 @@ export default function AlertsPage() {
   const [busy, setBusy] = useState(false);
   const [access, setAccess] = useState<'loading' | 'member' | 'locked' | 'error'>('loading');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cursor?: string) => {
+    const request = ++latestLoad.current;
+    setLoadingMore(Boolean(cursor));
     try {
-      const session = await fetch('/api/me', { cache: 'no-store' });
-      if (!session.ok) throw new Error();
-      if (!(await session.json()).is_pro) return setAccess('locked');
-      const res = await fetch('/api/saved-searches/alert', { cache: 'no-store' });
+      if (!cursor) {
+        const session = await fetch('/api/me', { cache: 'no-store' });
+        if (!session.ok) throw new Error();
+        const member = (await session.json()).is_pro;
+        if (request !== latestLoad.current) return;
+        if (!member) return setAccess('locked');
+      }
+      const query = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+      const res = await fetch('/api/saved-searches/alert' + query, { cache: 'no-store' });
+      if (request !== latestLoad.current) return;
       if (res.status === 402) return setAccess('locked');
       if (!res.ok) throw new Error();
       const json = await res.json();
-      setAlerts(Array.isArray(json.items) ? json.items : []);
+      if (request !== latestLoad.current) return;
+      if (!Array.isArray(json.items)) throw new Error();
+      setAlerts(previous => cursor ? [...previous, ...json.items] : json.items);
+      setNextCursor(json.next_cursor ?? null);
       setAccess('member');
-    } catch { setAccess('error'); }
+    } catch {
+      if (request === latestLoad.current) setAccess('error');
+    } finally {
+      if (request === latestLoad.current) setLoadingMore(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -238,7 +270,7 @@ export default function AlertsPage() {
   if (access !== 'member') return <main id="top" className="wrap py-12" role="main">
     {access === 'loading' ? <p role="status">Checking membership…</p> : <>
       <p role="alert">Could not load your alerts.</p>
-      <button type="button" className="underline" onClick={load}>Try again</button>
+      <button type="button" className="underline" onClick={() => void load()}>Try again</button>
     </>}
   </main>;
 
@@ -278,15 +310,15 @@ export default function AlertsPage() {
         <div className="grid grid-cols-2 gap-3">
           {[
             { id: 'max-price', label: 'Max rent (€/month)', value: maxPrice, set: setMaxPrice },
-            { id: 'max-contribution', label: 'Max upfront (€)', value: maxContribution, set: setMaxContribution },
+            { id: 'max-contribution', label: 'Max upfront (€)', value: maxContribution, set: setMaxContribution, max: MAX_CONTRIBUTION_EUR },
             { id: 'min-area', label: 'Size from (m²)', value: minArea, set: setMinArea },
             { id: 'max-area', label: 'Size to (m²)', value: maxArea, set: setMaxArea },
             { id: 'min-rooms', label: 'Rooms from', value: minRooms, set: setMinRooms, step: 0.5 },
             { id: 'max-rooms', label: 'Rooms to', value: maxRooms, set: setMaxRooms, step: 0.5 },
-          ].map(({ id, label, value, set, step }) => (
+          ].map(({ id, label, value, set, step, max }) => (
             <label key={id}>
               {label}
-              <input type="number" min="0" step={step} placeholder="Any" value={value}
+              <input type="number" min="0" max={max} step={step} placeholder="Any" value={value}
                 onChange={(e) => set(e.target.value)}
                 data-testid={`alert-${id}`} className={inputCls} />
             </label>
@@ -354,7 +386,7 @@ export default function AlertsPage() {
                 {' · '}
                 {a.telegram_chat_id ? 'Telegram' : null}
                 {a.telegram_chat_id && a.email ? ' + ' : null}
-                {a.email ? `Email${a.confirmed ? '' : ' (unconfirmed)'}` : null}
+                {a.email ? emailLabel(a) : null}
               </span>
               <span className="ml-2 inline-flex gap-2">
                 <button
@@ -377,6 +409,12 @@ export default function AlertsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {nextCursor && (
+        <button type="button" className="mt-3 py-2 text-sm underline" disabled={loadingMore}
+          onClick={() => void load(nextCursor)}>
+          {loadingMore ? 'Loading…' : 'Load more alerts'}
+        </button>
       )}
     </main>
   );

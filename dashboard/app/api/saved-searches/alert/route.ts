@@ -6,6 +6,7 @@ import { sendMail, confirmationEmail } from '@/lib/mailer';
 import { alertReservation } from '@/lib/mcp/alert-access';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { site } from '@/lib/site';
+import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { isValidAlertEmail } from './email-validation';
 
 export const dynamic = 'force-dynamic';
@@ -46,18 +47,20 @@ const FILTER_KEYS = [
   'min_area', 'max_area', 'min_rooms', 'max_rooms', 'max_price', 'max_contribution',
 ] as const;
 
-/** Keep only finite, non-negative numbers. A NaN from a blank form field would
- * otherwise be stored and then compare false against everything, silently
- * disabling the alert it was supposed to narrow. */
+/** Ignore blank fields, but never silently widen a search on invalid input. */
 function cleanFilters(raw: Record<string, unknown> | undefined) {
+  if (raw != null && (typeof raw !== 'object' || Array.isArray(raw))) return null;
   const out: Record<string, number | string> = {};
   if (typeof raw?.district === 'string' && /^1(0[1-9]|1[0-9]|2[0-3])0$/.test(raw.district)) {
     out.district = raw.district;
   }
   for (const key of FILTER_KEYS) {
     if (raw?.[key] == null || raw[key] === '') continue;
-    const v = Number(raw[key]);
-    if (Number.isFinite(v) && v >= 0) out[key] = v;
+    const value = raw[key];
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+    const v = Number(value);
+    if (!Number.isFinite(v) || v < 0 || (key === 'max_contribution' && v > MAX_CONTRIBUTION_EUR)) return null;
+    out[key] = v;
   }
   return out;
 }
@@ -116,6 +119,7 @@ export async function POST(req: NextRequest) {
   }
   const keywords = cleanKeywords(body);
   const filters = cleanFilters(body.filters as Record<string, unknown> | undefined);
+  if (!filters) return error(400, 'Check your filter values. The maximum upfront contribution is €1,000,000.');
   if (body.filters?.district && !filters.district) return error(400, 'Choose a Vienna district.');
   if ((filters.min_area != null && filters.max_area != null && filters.min_area > filters.max_area) ||
       (filters.min_rooms != null && filters.max_rooms != null && filters.min_rooms > filters.max_rooms)) {
@@ -151,7 +155,15 @@ export async function POST(req: NextRequest) {
     confirm_token: confirmToken,
     created_at: new Date(),
   };
-  await db.collection('alert_subscriptions').insertOne(doc);
+  const alerts = db.collection('alert_subscriptions');
+  await alerts.insertOne(doc);
+  // Sessions can expire while the request body is being read or written.
+  // Recheck the same paid reservation before sending mail or reporting success.
+  // The poller and queue independently check membership before delivery.
+  if (await alertReservation(db, req) !== pro_reservation) {
+    await alerts.deleteOne({ _id: doc._id, pro_reservation });
+    return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  }
 
   const appUrl = process.env.VERCEL_ENV === 'production' ? site : process.env.NEXT_PUBLIC_APP_URL
     ?? (process.env.VERCEL_URL
@@ -185,16 +197,23 @@ export async function POST(req: NextRequest) {
   }, { status: 201, headers: privateHeaders });
 }
 
+const PAGE_SIZE = 20;
+
 export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return error(503, 'Database unavailable');
   const pro_reservation = await alertReservation(db, req);
   if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  const cursor = req.nextUrl.searchParams.get('cursor');
+  if (cursor !== null && !ObjectId.isValid(cursor)) return error(400, 'Invalid alert cursor.');
   const items = await db.collection('alert_subscriptions')
-    .find({ pro_reservation })
-    .sort({ created_at: -1 })
+    .find({ pro_reservation, ...(cursor && { _id: { $lt: new ObjectId(cursor) } }) })
+    .sort({ _id: -1 })
+    .limit(PAGE_SIZE + 1)
     .toArray();
-  return NextResponse.json({ items: items.map((s) => ({
+  const page = items.slice(0, PAGE_SIZE);
+  const next_cursor = items.length > PAGE_SIZE ? page[PAGE_SIZE - 1]._id.toString() : null;
+  return NextResponse.json({ next_cursor, items: page.map((s) => ({
     _id: s._id.toString(),
     email: s.email ?? null,
     telegram_chat_id: s.telegram_chat_id ?? null,
@@ -207,6 +226,7 @@ export async function GET(req: NextRequest) {
     keyword: s.keyword ?? null,
     filters: s.filters ?? null,
     confirmed: !!s.confirmed,
+    confirmation_status: s.confirmed ? null : s.mail?.confirmation?.status ?? null,
     frequency: s.frequency,
     params: s.params,
     created_at: s.created_at,

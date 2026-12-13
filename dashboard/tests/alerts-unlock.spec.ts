@@ -28,6 +28,30 @@ test('entitlement failure shows retry without exposing the create form', async (
   await expect(page.getByTestId('alerts-locked')).toBeVisible();
 });
 
+test('one live device cannot extend another device’s expired session', async ({ context, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated local seats');
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const seats = client.db().collection('mcp_seats');
+  const reservation = randomBytes(32).toString('base64url');
+  const token = randomBytes(32).toString('base64url');
+  const expires = new Date(Date.now() + 120000);
+  const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+  try {
+    await seats.insertOne({ reservation, state: 'active', paid_until: expires, alert_sessions: [
+      { digest: digest(token), expires: new Date(0) }, { digest: digest('other-device'), expires },
+    ] });
+    await context.addCookies([{ name: 'immo_alerts', value: token, url: baseURL! }]);
+    expect((await context.request.get(alerts)).status()).toBe(402);
+    expect((await context.request.post(alerts, { data: { pro_reservation: reservation, telegram_chat_id: '-100123456' } })).status()).toBe(402);
+    await seats.updateOne({ reservation }, { $set: { 'alert_sessions.0.expires': expires } });
+    expect((await context.request.get(alerts)).status()).toBe(200);
+    expect((await context.request.get(alerts, { headers: { origin: 'https://other.invalid' } })).status()).toBe(402);
+  } finally {
+    await seats.deleteOne({ reservation });
+    await client.close();
+  }
+});
+
 test('paid members restore access, see only their own alerts and lose access on suspension', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local seats');
   const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');

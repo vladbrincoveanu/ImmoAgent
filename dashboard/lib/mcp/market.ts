@@ -6,6 +6,7 @@ import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { coerceDateExpr } from '@/lib/mongo-date';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
 import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
+import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
@@ -38,7 +39,7 @@ export const rentFilters = z.strictObject({
   source: z.enum(['builder', 'private_transfer']).default('builder'),
 });
 export const coopSearchFilters = rentFilters.extend({
-  max_contribution_eur: z.number().min(0).max(1_000_000).optional()
+  max_contribution_eur: z.number().min(0).max(MAX_CONTRIBUTION_EUR).optional()
     .describe('Require a disclosed upfront contribution at or below this amount.'),
   limit: z.number().int().min(1).max(25).default(10),
 });

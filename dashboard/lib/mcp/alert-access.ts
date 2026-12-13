@@ -27,11 +27,13 @@ export function alertReservation(db: Db, req: NextRequest) {
 export async function memberReservation(db: Db, cookies: Pick<NextRequest['cookies'], 'get'>) {
   const token = cookies.get(cookie)?.value;
   if (!token) return null;
+  // Match digest and expiry on the same device, even if another device is
+  // still signed in. Never take a reservation or seat ID from the caller.
   const seat = await seats(db).findOne({
     ...activeSeat(), alert_sessions: { $elemMatch: { digest: hash(token), expires: { $gt: new Date() } } },
   }, { projection: { reservation: 1 } });
   // Reservation is unique across reuse of the same numbered beta spot.
-  return seat?.reservation || null;
+  return typeof seat?.reservation === 'string' && seat.reservation.length > 0 ? seat.reservation : null;
 }
 
 export async function endAlertSession(db: Db, req: NextRequest, res: NextResponse) {

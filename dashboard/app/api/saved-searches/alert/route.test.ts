@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 
 const mockInsertOne = jest.fn();
-const mockCollection = { insertOne: mockInsertOne };
+const mockDeleteOne = jest.fn();
+const mockReservation = jest.fn<() => Promise<string | null>>();
+const mockCollection = { insertOne: mockInsertOne, deleteOne: mockDeleteOne };
 const mockDb = { collection: jest.fn(() => mockCollection) };
 const mockGetDb = jest.fn();
 const mockSendMail = jest.fn<
@@ -24,7 +26,7 @@ jest.mock('@/lib/mongodb', () => ({
 }), { virtual: true });
 
 jest.mock('@/lib/mcp/alert-access', () => ({
-  alertReservation: async () => 'paid-reservation',
+  alertReservation: () => mockReservation(),
 }));
 
 jest.mock('@/lib/mailer', () => ({
@@ -40,6 +42,7 @@ function request(body: Record<string, unknown>): NextRequest {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockReservation.mockReset().mockResolvedValue('paid-reservation');
   mockGetDb.mockReturnValue(mockDb);
   mockSendMail.mockResolvedValue({ ok: false, error: 'SMTP unavailable' });
   delete process.env.NEXT_PUBLIC_APP_URL;
@@ -47,6 +50,37 @@ beforeEach(() => {
 });
 
 describe('POST /api/saved-searches/alert kinds', () => {
+  it('withdraws just the new alert before contacting the user if membership changed during creation', async () => {
+    mockReservation.mockResolvedValueOnce('paid-reservation').mockResolvedValueOnce(null);
+    const res = await POST(request({ email: 'tenant@example.org' }));
+    expect(res.status).toBe(402);
+    expect(mockDeleteOne).toHaveBeenCalledWith({
+      _id: (mockInsertOne.mock.calls[0][0] as { _id: MockObjectId })._id, pro_reservation: 'paid-reservation',
+    });
+    expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
+  it('uses the same upfront ceiling as MCP without silently discarding an invalid filter', async () => {
+    for (const max_contribution of [-1, 1000001, '1e500', true]) {
+      const res = await POST(request({ telegram_chat_id: '-100123456', filters: { max_contribution } }));
+      expect(res.status).toBe(400);
+    }
+    expect(mockInsertOne).not.toHaveBeenCalled();
+    const res = await POST(request({ telegram_chat_id: '-100123456', filters: { max_contribution: 1000000 } }));
+    expect(res.status).toBe(201);
+  });
+
+  it('sends confirmation immediately with SMTP credentials in production', async () => {
+    const env = process.env;
+    try {
+      process.env = { ...env, VERCEL_ENV: 'production', SMTP_USER: 'test', SMTP_PASSWORD: 'fixture' };
+      mockSendMail.mockResolvedValue({ ok: true });
+      const res = await POST(request({ email: 'tenant@example.org' }));
+      expect(await res.json()).toMatchObject({ email_queued: false, email_sent: true });
+      expect(mockSendMail).toHaveBeenCalledTimes(1);
+    } finally { process.env = env; }
+  });
+
   it('does not self-confirm a Telegram-only subscription', async () => {
     const response = await POST(request({
       kind: 'mygewo',

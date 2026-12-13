@@ -26,6 +26,33 @@ test.afterEach(async ({ baseURL }, info) => {
 
 const ALERT_API = '**/api/saved-searches/alert';
 
+test('pages only this member’s alerts and reports confirmation progress without exposing mail secrets', async ({ page }, info) => {
+  const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  try {
+    await db.db().collection('alert_subscriptions').insertMany(Array.from({ length: 21 }, (_, i) => ({
+      pro_reservation: info.testId, kind: 'mygewo', email: 'tenant@example.org', confirmed: false,
+      keywords: ['Unit ' + i], confirm_token: 'hidden-token', created_at: new Date(1700000000000 + i),
+      mail: { confirmation: { status: i === 0 ? 'failed' : 'retrying', lease: 'hidden-lease' } },
+    })));
+  } finally { await db.close(); }
+  const url = '/api/saved-searches/alert';
+  const first = await (await page.request.get(url)).json();
+  expect(first.items).toHaveLength(20);
+  expect(JSON.stringify(first)).not.toMatch(/hidden-token|hidden-lease|pro_reservation/);
+  expect((await page.request.get(url + '?cursor=bad')).status()).toBe(400);
+  await page.goto('/alerts');
+  const items = page.getByTestId('alert-item');
+  await expect(items).toHaveCount(20);
+  await expect(items.first()).toContainText('Unit 20');
+  await expect(items.first()).toContainText('retrying');
+  const more = page.getByRole('button', { name: 'Load more alerts' });
+  await more.click();
+  await expect(items).toHaveCount(21);
+  await expect(items.last()).toContainText('Unit 0');
+  await expect(items.last()).toContainText('confirmation failed');
+  await expect(more).toHaveCount(0);
+});
+
 /** One stored alert, in the shape GET returns. */
 const STORED = {
   _id: '507f1f77bcf86cd799439011',

@@ -52,7 +52,9 @@ Personal co-op alerts require an active [ImmoScouter Pro subscription](mcp-launc
 
 Each alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
 
-Choose developer offers or private transfers. District, rent, upfront contribution, room and area limits are separate from keywords. Any keyword can match. Unknown details are flagged for private delivery and excluded from shared channels. At least one destination is required.
+Choose developer offers or private transfers. District, rent, upfront contribution, room and area limits are separate from keywords. Any keyword can match. The upfront limit accepts €0 to €1,000,000, the same range as MCP search. At least one destination is required.
+
+A known postcode outside your chosen district rules out the listing. If the provider omits the postcode or another filtered detail, personal alerts mark a potential match as unverified. Shared channels exclude these matches. This keeps incomplete listings visible to subscribers who can check the missing details themselves.
 
 - **Email-only:** enter a valid email address and leave Telegram empty. Click
   the confirmation link sent to that address. An unconfirmed email is not an
@@ -187,14 +189,15 @@ Telegram chat ID or email, matching keywords/filters, and a newly seen listing.
 
 ### Email or SMTP failures
 
-Use the dashboard **Test notification** button first. In Actions, verify
-`SMTP_USER` and `SMTP_PASSWORD` are set and valid; for Gmail, use an app
-password. The poll logs either `SMTP_USER/SMTP_PASSWORD unset — alert email NOT
-sent to ...` or `alert email to ... failed: ...`. A failed email remains pending
-and is retried on a later poll. If confirmation mail never arrives, fix the
-dashboard deployment's SMTP configuration and resend/create the alert; the
-poller delivers confirmed email-only subscriptions and Telegram-enabled
-subscriptions; it never sends an email until that email is confirmed.
+Refresh **Your alerts** to see whether a queued confirmation is waiting, sending,
+retrying, accepted by the mail server or failed. Check the scheduled mail worker
+and its `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` secrets if a queued
+confirmation stalls. For direct delivery check Vercel's SMTP configuration.
+After a final failure, check the address and recreate the alert.
+
+Once confirmed, use **Test notification**. For listing delivery, verify the
+poller's `SMTP_USER` and `SMTP_PASSWORD` in Actions. The poll retries pending
+listing emails on a later run while the alert and paid membership remain active.
 
 Never include PATs, SMTP passwords, bot tokens, MongoDB URIs, or other secrets
 in this guide, issue reports, or chat.
