@@ -11,25 +11,80 @@ from Application.helpers import vienna_addresses
 from Application.helpers.geocoding import geocode_listing
 
 
-def test_missing_corrupt_or_partial_index_aborts_import_and_can_be_repaired(tmp_path, monkeypatch):
-    from Application.main import save_listings_to_mongodb
-
+@pytest.fixture
+def temporary_index(tmp_path, monkeypatch):
     original = vienna_addresses.INDEX
     snapshot = tmp_path / original.name
     monkeypatch.setattr(vienna_addresses, 'INDEX', snapshot)
     vienna_addresses.load_address_index.cache_clear()
     try:
-        with patch('Application.main.pymongo.MongoClient') as client:
-            for content in [None, b'not-gzip', original.read_bytes()[:-10], gzip.compress(b'{}')]:
-                if content is not None:
-                    snapshot.write_bytes(content)
-                with pytest.raises(RuntimeError, match='Vienna address index'):
-                    save_listings_to_mongodb([object()])
-            client.assert_not_called()
-        snapshot.write_bytes(original.read_bytes())
-        assert geocode_listing({'address': 'Schottengasse 1, 1010 Wien'})['coordinate_source'] == 'exact'
+        yield snapshot, original.read_bytes(), original.with_name('vienna-index.json').read_bytes()
     finally:
         vienna_addresses.load_address_index.cache_clear()
+
+
+def test_index_retries_both_files_then_caches_the_verified_pair(temporary_index):
+    snapshot, payload, manifest = temporary_index
+
+    def restore(delay):
+        if delay == 1:
+            snapshot.with_name('vienna-index.json').write_bytes(manifest)
+            snapshot.write_bytes(gzip.compress(b'{}'))
+        else:
+            snapshot.write_bytes(payload)
+
+    with patch('time.sleep', side_effect=restore) as sleep:
+        ad = {'address': 'Schottengasse 1, 1010 Wien'}
+        assert geocode_listing(ad)['coordinate_source'] == 'exact'
+        snapshot.unlink()
+        assert geocode_listing(ad)['coordinate_source'] == 'exact'
+        assert [c.args for c in sleep.call_args_list] == [(1,), (2,)]
+
+
+def test_scheduled_jobs_stop_before_polling_if_the_manifest_stays_invalid(temporary_index):
+    from Application.main import main
+    from run_coop import run
+
+    snapshot, payload, _ = temporary_index
+    snapshot.write_bytes(payload)
+    snapshot.with_name('vienna-index.json').write_text('{}')
+    for start, next_step in [(main, 'Application.main.load_config'), (run, 'run_coop.missing_channels')]:
+        with patch(next_step, side_effect=AssertionError('Started without index')), patch('time.sleep') as sleep:
+            with pytest.raises(RuntimeError, match='after 3 attempts'):
+                start()
+            assert sleep.call_count == 2
+
+
+def test_missing_corrupt_or_partial_index_aborts_import_and_can_be_repaired(temporary_index):
+    from Application.main import save_listings_to_mongodb
+
+    snapshot, payload, manifest = temporary_index
+    snapshot.with_name('vienna-index.json').write_bytes(manifest)
+    with patch('Application.main.pymongo.MongoClient') as client, patch('time.sleep') as sleep:
+        for content in [None, b'not-gzip', payload[:-10], gzip.compress(b'{}')]:
+            if content is not None:
+                snapshot.write_bytes(content)
+            with pytest.raises(RuntimeError, match='Vienna address index'):
+                save_listings_to_mongodb([object()])
+            assert sleep.call_count == 2
+            sleep.reset_mock()
+        client.assert_not_called()
+    snapshot.write_bytes(payload)
+    assert geocode_listing({'address': 'Schottengasse 1, 1010 Wien'})['coordinate_source'] == 'exact'
+
+
+def test_street_match_preserves_a_valid_publisher_pin_until_an_entrance_matches():
+    coords = {'lat': 48.2271, 'lon': 16.4424}
+    ad = dict(bezirk='1220', address='Lange Allee', coordinate_source='publisher', coordinates=coords)
+    location = geocode_listing(ad.copy())
+    assert location['coordinates'] == coords and location['coordinate_source'] == 'publisher'
+    assert location['coordinate_precision_m'] is None
+    assert geocode_listing(location.copy()) == location
+    exact = geocode_listing(dict(ad, address='Lange Allee 6A'))
+    assert exact['coordinate_source'] == 'exact'
+    assert exact['coordinates'] == {'lat': 48.227042, 'lon': 16.442549}
+    for fallback in [dict(ad, coordinates={'lat': 49, 'lon': 16.4}), dict(ad, coordinate_source='landmark')]:
+        assert geocode_listing(fallback)['coordinate_source'] == 'street'
 
 
 @pytest.mark.parametrize('lat, lon', [(48.1, 16.3), (48.34, 16.4), (48.2, 16.14), (48.21, 16.61)])

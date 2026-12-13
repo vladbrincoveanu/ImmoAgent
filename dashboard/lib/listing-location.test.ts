@@ -56,6 +56,18 @@ test('street medians never inherit a house number from a legacy exact pin', () =
   expect(listingLocation({ ...legacy, address: 'Lange Allee 987' })).toEqual(match);
 });
 
+test('a valid publisher pin beats a street midpoint, but only a verified entrance is exact', () => {
+  const ad = { ...legacy, address: 'Lange Allee', coordinate_source: 'publisher',
+    coordinates: { lat: 48.2271, lon: 16.4424 } };
+  expect(listingLocation(ad)).toEqual({ coordinate_source: 'publisher', coordinates: ad.coordinates });
+  expect(listingLocation({ ...ad, address: 'Lange Allee 6A' })).toMatchObject({
+    coordinate_source: 'exact', coordinates: { lat: 48.227042, lon: 16.442549 },
+  });
+  const street = listingLocation({ ...legacy, address: ad.address });
+  expect(listingLocation({ ...ad, coordinates: { lat: 49, lon: 16.4 } })).toEqual(street);
+  expect(listingLocation({ ...ad, coordinate_source: 'landmark' })).toEqual(street);
+});
+
 test('district-only, conflicting, ambiguous, or corrupt evidence cannot yield a property pin', () => {
   for (const address of ['1220 Wien', null, 'Lobaugasse 25, 1210 Wien', 'Lobaugasse 25, Hausfeldstraße 116', {}]) {
     expect(listingLocation({ ...legacy, address })).toEqual({

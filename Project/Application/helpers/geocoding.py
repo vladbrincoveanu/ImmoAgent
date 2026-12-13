@@ -10,7 +10,7 @@ from urllib3.util.retry import Retry
 from Domain.location import Coordinates, Amenity
 from .utils import get_project_root, DataLoader, smart_sleep
 from .landmark_extractor import extract_landmark_hint
-from .vienna_addresses import PIN_BOUNDS, match_address
+from .vienna_addresses import load_address_index, match_address
 
 _nominatim_lock = threading.Semaphore(1)
 
@@ -551,10 +551,11 @@ def _station_landmark(listing: Dict):
 
 
 def _valid_vienna_pin(coords) -> bool:
+    bounds = load_address_index().pin_bounds
     return (isinstance(coords, dict)
             and all(isinstance(coords.get(k), (float, int)) for k in ('lat', 'lon'))
-            and PIN_BOUNDS['south'] <= coords['lat'] <= PIN_BOUNDS['north']
-            and PIN_BOUNDS['west'] <= coords['lon'] <= PIN_BOUNDS['east'])
+            and bounds['south'] <= coords['lat'] <= bounds['north']
+            and bounds['west'] <= coords['lon'] <= bounds['east'])
 
 
 def geocode_listing(listing: Dict) -> Dict:
@@ -566,10 +567,13 @@ def geocode_listing(listing: Dict) -> Dict:
     match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'))
     source = listing.get('coordinate_source')
     coords = listing.get('coordinates')
-    if match:
+    valid_pin = source in ('publisher', 'landmark') and _valid_vienna_pin(coords)
+    # Mirror listingLocation on the dashboard. A street midpoint should only
+    # replace a missing or unusable publisher pin, or a nearby landmark.
+    if match and (match[0] == 'exact' or source != 'publisher' or not valid_pin):
         source, (lat, lon) = match
         coords = {'lat': lat, 'lon': lon}
-    elif source not in ('publisher', 'landmark') or not _valid_vienna_pin(coords):
+    elif not valid_pin:
         if source in ('publisher', 'landmark'):
             logging.warning("Invalid or out-of-area %s pin. Checking for a local station instead.", source)
         station = _station_landmark(listing)

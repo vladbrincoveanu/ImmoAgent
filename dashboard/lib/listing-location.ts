@@ -70,9 +70,11 @@ export function listingLocation(ad: Ad): Location {
   const district = getDistrictCentroid(zip);
   if (!district) return { coordinates: null, coordinate_source: 'none' };
   const match = matchAddress(ad.address, zip, ad.title);
-  if (match) return match;
-
   const source = ad.coordinate_source;
+  // Only an entrance can override a valid publisher pin. A known street
+  // still provides better evidence than a nearby station.
+  if (match && (match.coordinate_source === 'exact' || source !== 'publisher')) return match;
+
   if ((source === 'publisher' || source === 'landmark') && ad.coordinates && typeof ad.coordinates === 'object') {
     const { lat, lon } = ad.coordinates as Partial<Coordinates>;
     if (typeof lat === 'number' && typeof lon === 'number' &&
@@ -80,5 +82,5 @@ export function listingLocation(ad: Ad): Location {
       return { coordinates: { lat, lon }, coordinate_source: source };
     }
   }
-  return { coordinates: district, coordinate_source: 'district' };
+  return match ?? { coordinates: district, coordinate_source: 'district' };
 }

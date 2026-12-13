@@ -2,27 +2,45 @@
 import gzip
 import hashlib
 import json
+import logging
 import re
+import time
 import zlib
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 INDEX = Path(__file__).resolve().parents[3] / 'dashboard/data/vienna-addresses.json.gz'
-MANIFEST = json.loads(INDEX.with_name('vienna-index.json').read_text(encoding='utf8'))
-PIN_BOUNDS = MANIFEST['pinBounds']
+
+
+class AddressIndex(NamedTuple):
+    streets: dict
+    pin_bounds: dict
+
+
+def _read_address_index() -> AddressIndex:
+    manifest = json.loads(INDEX.with_name('vienna-index.json').read_text(encoding='utf8'))
+    payload = gzip.decompress(INDEX.read_bytes())
+    if hashlib.sha256(payload).hexdigest() != manifest['sha256']:
+        raise ValueError("Address index checksum mismatch")
+    bounds = manifest['pinBounds']
+    if not (48 <= bounds['south'] < bounds['north'] <= 48.5 and 16 <= bounds['west'] < bounds['east'] <= 17):
+        raise ValueError("Invalid Vienna pin bounds")
+    return AddressIndex(json.loads(payload), bounds)
 
 
 @lru_cache(maxsize=1)
-def load_address_index():
-    """Cache only a verified snapshot. A failed read must be retriable."""
-    try:
-        payload = gzip.decompress(INDEX.read_bytes())
-        if hashlib.sha256(payload).hexdigest() != MANIFEST['sha256']:
-            raise ValueError("Address index checksum mismatch")
-        return json.loads(payload)
-    except (OSError, ValueError, EOFError, zlib.error) as exc:
-        raise RuntimeError(f"Vienna address index missing or corrupt at {INDEX}. "
-                           "Restore both files or run uv run scripts/build_vienna_addresses.py") from exc
+def load_address_index() -> AddressIndex:
+    """Retry both local files together and cache only a verified snapshot."""
+    for attempt in range(1, 4):
+        try:
+            return _read_address_index()
+        except (OSError, ValueError, EOFError, zlib.error, KeyError, TypeError) as exc:
+            if attempt == 3:
+                raise RuntimeError(f"Vienna address index unavailable at {INDEX} after 3 attempts. "
+                                   "Restore both files or run uv run scripts/build_vienna_addresses.py") from exc
+            logging.warning("Vienna address index read %d/3 failed (%s). Retrying in %ds.", attempt, exc, attempt)
+            time.sleep(attempt)
 
 
 def _street_key(street):
@@ -64,7 +82,7 @@ def match_address(address, bezirk, title=None):
     match = re.fullmatch(r'([^,;/]+?)\s+([0-9]+[a-z]?(?:\s*-\s*[0-9]+[a-z]?)?)(?:/[0-9a-z/-]+)?', line)
     street = match[1] if match else line
     key = _street_key(street)
-    houses = load_address_index().get(code + key)
+    houses = load_address_index().streets.get(code + key)
     if not houses:
         return None
     number = re.sub(r'\s', '', match[2]) if match else ''

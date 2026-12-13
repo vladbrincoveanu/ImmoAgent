@@ -4,11 +4,17 @@ Datenquelle: Stadt Wien – data.wien.gv.at. [Adressen Standorte Wien](https://w
 
 The 2026-12-13 snapshot in `vienna-addresses.json.gz` contains existing and under-construction sites. The build converts the city’s property access points (`ZUG_X`, `ZUG_Y`) from EPSG:31256 to WGS84. It groups by postcode and normalized street and keeps a number only when it maps to one entrance. Each street also has a rounded median point for approximate display.
 
-From the repository root run `uv run scripts/build_vienna_addresses.py` to refresh the snapshot. Commit the compressed index and its generated `vienna-index.json` manifest together. Imports and production builds check the SHA-256 of the uncompressed data. If a running server cannot read the index it logs the failure, serves approximate locations and retries on the first lookup after one minute.
+From the repository root run `uv run scripts/build_vienna_addresses.py` to refresh the snapshot. Commit the compressed index and its generated `vienna-index.json` manifest together. Imports and production builds check the SHA-256 of the uncompressed data. On a read or validation failure, purchase and co-op jobs retry both files after one second and then two seconds. If all three attempts fail, the job stops before writing listings. If a running dashboard server cannot read the index it logs the failure, serves approximate locations and retries on the first lookup after one minute.
 
 The manifest includes the extent of the city access points with roughly 4 km of padding for approximate publisher and landmark pins. Both Python and the dashboard use these bounds to reject implausible coordinates. A pin inside these bounds still needs a matching advertised address to qualify as a verified entrance. No visitor queries are sent to a geocoder. Rechecking on read corrects historic map pins without changing observation times in MongoDB.
 
 A matched entrance locates the advertised property access point. It gives no guarantee of a particular unit, GPS accuracy or walking route. Unmatched listings use a clearly labelled approximate location or no pin.
+
+## Migrating location filters
+
+Willhaben and co-op map pins previously labelled `exact` now use `coordinate_source: "publisher"` unless the address matches a registered entrance. For an entrance-only filter keep using `exact`. For a map that also shows the advertiser’s approximate pin, include `publisher`. The detail API leaves its radius unset. MCP identifies these listings with `precision: "publisher"` and withholds their coordinates.
+
+The scraper and dashboard prefer a verified entrance, then a valid publisher pin, then a street midpoint, then a nearby station. The dashboard can fall back to a district centre. A street name alone never replaces a usable publisher pin.
 
 ## Walk times and search results
 

@@ -135,6 +135,21 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     ]);
     expect((await call('compare_districts', filter)).listings).toBe(4);
     expect((await call('compare_districts', { ...filter, max_price_eur: 295000 })).listings).toBe(0);
+
+    const publisher = { coordinate_source: 'publisher', coordinates: { lat: 48.21212, lon: 16.36333 } };
+    const { insertedId } = await homes.insertOne(row('publisher', {
+      ...publisher, address: 'Schottengasse', price_total: 250000, area_m2: 53,
+    }));
+    for (const endpoint of ['top', 'map']) {
+      const result = await (await request.get('/api/listings/' + endpoint + '?district=1010&max_price=260000')).json();
+      expect(result.listings).toMatchObject([{ ...publisher, _id: String(insertedId) }]);
+    }
+    expect(await (await request.get('/api/listings/' + insertedId)).json()).toMatchObject({
+      ...publisher, coordinate_precision_m: null, coordinate_precision_basis: null,
+    });
+    const single = { listing_id: String(insertedId) };
+    expect((await call('search_listings', single)).listings).toMatchObject([{ precision: 'publisher', coordinates: null }]);
+    expect((await call('search_listings', { ...single, verified_only: true })).listings).toEqual([]);
   } finally {
     await homes.deleteMany({ testRun: run });
     await seats.deleteOne({ reservation: run });
