@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.purchase_scan import search_pages
 from Application.scraping.purchase_quality import ad_text, set_advertised_walk, auction_ad, removed_redirect
 from Domain.sources import Source
 from Application.analyzer import StructuredAnalyzer
@@ -261,6 +262,9 @@ class ImmoKurierScraper:
             if auction_ad(url, None):
                 return None
             response = self.session.get(url, headers=self.headers, timeout=20)
+            if response.status_code in (403, 429):
+                self.source_available = False
+                return None
             response.raise_for_status()
             if removed_redirect(response.url):
                 return None
@@ -300,6 +304,8 @@ class ImmoKurierScraper:
                 return None
             listing.validated_url = validated_detail_url(
                 url, soup, final_url=response.url, status_code=response.status_code)
+            if not listing.validated_url:
+                return None
 
             # Calculate price per m2
             if listing.price_total and listing.area_m2:
@@ -1291,24 +1297,21 @@ class ImmoKurierScraper:
         
         logging.info(f"🔍 Starting Immo Kurier scraping: {search_url}")
         
-        for page in range(1, max_pages + 1):
-            url = f"{search_url}&page={page}"
+        def fetch(page):
+            separator = '&' if '?' in search_url else '?'
+            response = self.session.get(f"{search_url}{separator}page={page}", headers=self.headers, timeout=20)
+            response.raise_for_status()
+            return self.extract_listing_urls(BeautifulSoup(response.content, 'html.parser'))
+
+        for page, listing_urls in search_pages(self, 'immo_kurier', max_pages, fetch):
             try:
-                logging.info(f"🔍 Extracting URLs from page {page}: {url}")
-                response = self.session.get(url, headers=self.headers, timeout=20)
-                response.raise_for_status()
-                soup = BeautifulSoup(response.content, 'html.parser')
-                
-                listing_urls = self.extract_listing_urls(soup)
-                if not listing_urls:
-                    logging.info(f"⚠️ No URLs found on page {page}, stopping")
-                    break  # No more pages
-                
-                logging.info(f"✅ Found {len(listing_urls)} URLs on page {page}")
-                
                 for i, listing_url in enumerate(listing_urls, 1):
                     logging.info(f"🔍 Scraping listing {i}/{len(listing_urls)}: {listing_url}")
+                    if self.detail_checks.on_cooldown(self.mongo, listing_url):
+                        continue
                     listing = self.scrape_single_listing(listing_url)
+                    if not self.source_available:
+                        break
                     if listing:
                         # Check if listing meets criteria
                         if self.meets_criteria(listing):
@@ -1380,6 +1383,7 @@ class ImmoKurierScraper:
                     smart_sleep(0.5)  # Be nice to the server
                     
             except Exception as e:
+                self.source_available = False
                 logging.error(f"❌ Error scraping search results page {page}: {e}")
                 break
         

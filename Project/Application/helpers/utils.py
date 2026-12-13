@@ -188,7 +188,7 @@ def load_config() -> Dict:
         "openai_api_key": openai_api_key,
         "openai_model": openai_model,
         "source": "willhaben",
-        "max_pages": 12,
+        "max_pages": 24,
         "scraping": {
             "timeout": 30,
             "delay_between_requests": 1,
@@ -198,19 +198,16 @@ def load_config() -> Dict:
         "willhaben": {
             "base_url": "https://www.willhaben.at",
             "search_url": "https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien",
-            "max_pages": 12,
             "timeout": 30
         },
         "immo_kurier": {
             "base_url": "https://immo.kurier.at",
             "search_url": DEFAULT_IMMO_KURIER_SEARCH_URL,
-            "max_pages": 12,
             "timeout": 30
         },
         "derstandard": {
             "base_url": "https://immobilien.derstandard.at",
-            "search_url": "https://immobilien.derstandard.at/suche/wien/kaufen-wohnung?roomCountFrom=3",
-            "max_pages": 12,
+            "search_url": "https://immobilien.derstandard.at/suche/wien/kaufen-wohnung",
             "timeout": 30
         },
         "telegram": {
@@ -232,18 +229,7 @@ def load_config() -> Dict:
             "min_rooms": 3,
             "include_monthly_payment": True
         },
-        "criteria": {
-            "price_max": 1000000,
-            "price_per_m2_max": 20000,
-            "area_m2_min": 20,
-            "rooms_min": 3,
-            "year_built_min": 1970,
-            "districts": [
-                "1010", "1020", "1030", "1040", "1050", "1060", "1070", "1080", "1090", "1100",
-                "1110", "1120", "1130", "1140", "1150", "1160", "1170", "1180", "1190", "1200",
-                "1210", "1220", "1230"
-            ]
-        },
+        "criteria": {},
         "minio": {
             "endpoint": minio_endpoint,
             "access_key": minio_access_key,
@@ -253,7 +239,7 @@ def load_config() -> Dict:
         },
         "scan_depth": {
             "quick_max_pages": 4,
-            "deep_max_pages": 20
+            "deep_max_pages": 48
         },
         "api": {
             "host": "0.0.0.0",

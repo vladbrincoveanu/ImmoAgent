@@ -36,7 +36,9 @@ def test_ci_without_scraper_config_ignores_dashboard(checkout, monkeypatch):
     config = utils.load_config()
 
     assert "PRICE_PER_SQM" not in config
-    assert config["willhaben"]["search_url"].startswith("https://www.willhaben.at/")
+    assert config["willhaben"]["search_url"] == "https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien"
+    assert config["derstandard"]["search_url"] == "https://immobilien.derstandard.at/suche/wien/kaufen-wohnung"
+    assert config["max_pages"] == 24 and not config["criteria"]
     assert config["immo_kurier"]["search_url"].startswith("https://www.dibeo.at/obj/wie/b")
     assert config["mongodb_uri"] == "mongodb://localhost:27017/ci-test"
 

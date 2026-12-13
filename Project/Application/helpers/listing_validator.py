@@ -25,12 +25,19 @@ SOFT_404_PATTERNS = [
 ]
 
 
+def same_detail_page(url: str, final_url: str) -> bool:
+    requested, target = urlsplit(url), urlsplit(final_url)
+    return (target.hostname == requested.hostname
+            and target.path.rstrip('/') == requested.path.rstrip('/')
+            and not removed_redirect(final_url))
+
+
 def validated_detail_url(url: str, soup, *, final_url: Optional[str] = None, status_code: int = 200) -> Optional[str]:
     """Validate a detail page already loaded successfully by a scraper."""
     parsed = urlsplit(url)
     if status_code != 200 or parsed.scheme not in ('http', 'https') or not parsed.hostname:
         return None
-    if removed_redirect(final_url or url):
+    if not same_detail_page(url, final_url or url):
         return None
     # Broad soft-404 markers (notably "404") can also occur in scripts and asset hashes.
     headings = ' '.join(tag.get_text(' ', strip=True) for tag in soup.select('title, h1')).lower()

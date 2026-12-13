@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from typing import List, Dict, Optional
 import re
 import json
+import math
 import time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -18,7 +19,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.options import Options
 from selenium.common.exceptions import NoSuchElementException, WebDriverException
 import logging
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from Application.scraping.field_extractors import (
     extract_lift_present, extract_facade_renovated,
@@ -28,11 +29,12 @@ from Application.scraping.field_extractors import (
 )
 
 from Domain.listing import Listing
-from Application.helpers.listing_validator import validated_detail_url
+from Application.helpers.listing_validator import same_detail_page, validated_detail_url
+from Application.scraping.purchase_scan import search_pages
 from Application.scraping.purchase_quality import ad_text, set_advertised_walk
 from Domain.sources import Source
 from Integration.telegram_bot import TelegramBot
-from Integration.mongodb_handler import MongoDBHandler
+from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Application.analyzer import StructuredAnalyzer
 from Application.bank_scoring import compute_bank_score
 from Application.helpers.geocoding import ViennaGeocoder
@@ -82,7 +84,7 @@ class DerStandardScraper:
         derstandard_config = self.config.get('derstandard', {})
         
         self.base_url = derstandard_config.get('base_url', 'https://immobilien.derstandard.at')
-        self.search_url = derstandard_config.get('search_url', 'https://immobilien.derstandard.at/suche/wien/kaufen-wohnung?roomCountFrom=3')
+        self.search_url = derstandard_config.get('search_url', 'https://immobilien.derstandard.at/suche/wien/kaufen-wohnung')
         self.max_pages = derstandard_config.get('max_pages', 5)
         self.timeout = derstandard_config.get('timeout', 30)
         self.selenium_wait_time = derstandard_config.get('selenium_wait_time', 10)
@@ -180,7 +182,6 @@ class DerStandardScraper:
             chrome_options.add_argument("--disable-dev-shm-usage")
             chrome_options.add_argument("--disable-gpu")
             chrome_options.add_argument("--window-size=1920,1080")
-            chrome_options.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
             
             self.driver = webdriver.Chrome(options=chrome_options)
             logging.info("✅ Selenium WebDriver initialized")
@@ -190,7 +191,7 @@ class DerStandardScraper:
     
     def __del__(self):
         """Cleanup Selenium driver"""
-        if self.driver:
+        if getattr(self, 'driver', None):
             try:
                 self.driver.quit()
             except Exception:
@@ -201,38 +202,68 @@ class DerStandardScraper:
         soup = BeautifulSoup(html_content, 'html.parser')
         urls = []
 
-        # Find all <a> tags with hrefs that match the listing pattern
-        for a_tag in soup.find_all('a', href=True):
-            href = a_tag['href']
-            # Listings have URLs like /detail/123456 or /immobiliensuche/neubau/detail/123456
-            if href and ('/detail/' in href or '/immobiliendetail/' in href or '/projektdetail/' in href):
-                # Handle both relative and absolute URLs
-                if href.startswith('/'):
-                    full_url = urljoin(self.base_url, href)
-                elif href.startswith('http'):
-                    full_url = href
-                else:
-                    continue
-                
-                if full_url not in urls:
-                    urls.append(full_url)
-        
-        # Also look for listing cards that might have different URL patterns
-        listing_cards = soup.find_all('a', class_='sc-listing-card-gallery-link')
-        for card in listing_cards:
-            href = card.get('href')
-            if href and '/detail/' in href:
-                if href.startswith('/'):
-                    full_url = urljoin(self.base_url, href)
-                elif href.startswith('http'):
-                    full_url = href
-                else:
-                    continue
-                
-                if full_url not in urls:
-                    urls.append(full_url)
-        
-        return urls
+        for link in soup.select(LISTING_LINK_SELECTOR):
+            parsed = urlsplit(urljoin(self.base_url, link['href']))
+            if parsed.netloc != urlsplit(self.base_url).netloc or parsed.scheme != 'https':
+                continue
+            # The promoted carousel includes houses outside Vienna.
+            if link.find_parent(class_='sc-listing-card-highlight'):
+                continue
+            urls.append(parsed._replace(query='', fragment='').geturl())
+        return list(dict.fromkeys(urls))
+
+    @staticmethod
+    def structured_sale(soup, url):
+        """Read the advertised home, without related listings or monthly charges."""
+        for script in soup.select('script[type="application/ld+json"]'):
+            try:
+                data = json.loads(script.get_text())
+            except ValueError:
+                continue
+            if not isinstance(data, dict) or data.get('@type') != 'RealEstateListing':
+                continue
+            home = data.get('mainEntity') or {}
+            address = home.get('address') or {}
+            offer = data.get('offers') or {}
+            postcode = str(address.get('postalCode', ''))
+            kind = (offer.get('businessFunction') or {}).get('@id', '')
+            if (home.get('@type') != 'Apartment' or not kind.endswith('#Sell')
+                    or offer.get('priceCurrency') != 'EUR'
+                    or not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', postcode)
+                    or urlsplit(data.get('url') or url).path.rstrip('/') != urlsplit(url).path.rstrip('/')):
+                raise ValueError("Not a matching Vienna apartment sale")
+
+            def number(value):
+                try:
+                    parsed = float(str(value).replace(',', '.'))
+                    return parsed if math.isfinite(parsed) else None
+                except ValueError:
+                    return None
+
+            details = {}
+            for item in soup.select('.sc-metadata-item'):
+                label = item.select_one('.sc-metadata-label')
+                value = item.select_one('.sc-metadata-value')
+                if label and value:
+                    details[label.get_text(strip=True)] = value.get_text(strip=True)
+            year = details.get('Baujahr') or home.get('yearBuilt')
+            photos = data.get('image') or []
+            return {
+                'title': data.get('name'), 'bezirk': postcode,
+                'address': ', '.join(filter(None, [address.get('streetAddress'), postcode + ' Wien'])),
+                'price_total': number(offer.get('price')),
+                'area_m2': number((home.get('floorSize') or {}).get('value')),
+                'rooms': number(home.get('numberOfRooms')),
+                'floor': details.get('Stockwerk'), 'condition': details.get('Zustand'),
+                'heating_type': details.get('Heizungsart'), 'energy_carrier': details.get('Befeuerungsart'),
+                'available_from': details.get('Verfügbarkeit'),
+                'energy_class': details.get('Heizwärmebedarf (HWB) Klasse'),
+                'hwb_value': number(details.get('Heizwärmebedarf (HWB) kWh/m2 im Jahr')),
+                'fgee_value': number(details.get('Gesamtenergieeffizienz-Faktor (fGEE)')),
+                'year_built': int(year) if re.fullmatch(r'\d{4}', str(year)) else None,
+                'image_url': photos if isinstance(photos, str) else next(iter(photos), None),
+            }
+        return None
 
     def is_collection_listing(self, soup: BeautifulSoup) -> bool:
         """Check if this is a collection/project listing that contains multiple properties"""
@@ -524,59 +555,41 @@ class DerStandardScraper:
                 raise
 
     def extract_listing_urls(self, search_url: str, max_pages: int = 5) -> List[str]:
-        """Extract listing URLs from search results"""
+        """Return all discovered URLs for callers that only need the search results."""
+        return list(self.iter_listing_urls(search_url, max_pages))
+
+    def iter_listing_urls(self, search_url: str, max_pages: int):
+        """Finish a page's detail requests before advancing its saved cursor."""
         self.source_available = True
         self.source_unavailable_reason = None
-        all_urls = []
-        
-        for page in range(1, max_pages + 1):
+        last_page = None
+
+        def fetch(page):
+            nonlocal last_page
+            # The rendered paginator ends in a numbered button for the last page.
+            # Past the end, waiting for listing links would look like an outage.
+            if last_page and page > last_page:
+                return []
             page_url = search_url
             if page > 1:
-                if '?' in search_url:
-                    page_url += f"&page={page}"
-                else:
-                    page_url += f"?page={page}"
-            
-            logging.info(f"🔍 Extracting URLs from page {page}: {page_url}")
-            
-            try:
-                if self.use_selenium:
-                    try:
-                        html_content = self.get_page_with_selenium(
-                            page_url,
-                            wait_for_listing_links=True,
-                        )
-                    except (WebDriverException, RuntimeError):
-                        logging.warning(
-                            "⚠️ Selenium search extraction failed; retrying with HTTP"
-                        )
-                        html_content = self._get_page_with_requests(
-                            page_url, mark_source_unavailable=True
-                        )
-                else:
-                    html_content = self._get_page_with_requests(
-                        page_url, mark_source_unavailable=True
-                    )
+                page_url += ('&' if '?' in search_url else '?') + f"page={page}"
+            if self.use_selenium:
+                try:
+                    html = self.get_page_with_selenium(page_url, wait_for_listing_links=True)
+                except (WebDriverException, RuntimeError):
+                    logging.warning("Selenium search extraction failed; retrying with HTTP")
+                    html = self._get_page_with_requests(page_url, mark_source_unavailable=True)
+            else:
+                html = self._get_page_with_requests(page_url, mark_source_unavailable=True)
+            if page == 1:
+                buttons = BeautifulSoup(html, 'html.parser').select('nav.pagination button')
+                labels = [button.get_text(strip=True) for button in buttons]
+                if '…' in labels:
+                    last_page = max((int(label) for label in labels if label.isdecimal()), default=None)
+            return self.extract_listing_urls_from_page(html)
 
-                page_urls = self.extract_listing_urls_from_page(html_content)
-                logging.info(f"✅ Found {len(page_urls)} URLs on page {page}")
-
-                all_urls.extend(page_urls)
-
-                # If no URLs found, might be the last page
-                if not page_urls:
-                    logging.info(f"📭 No URLs found on page {page}, stopping")
-                    break
-
-            except Exception as e:
-                logging.error(f"❌ Error extracting URLs from page {page}: {e}")
-                break
-
-        # Remove duplicates while preserving order
-        unique_urls = list(dict.fromkeys(all_urls))
-        logging.info(f"🎯 Total unique URLs found: {len(unique_urls)}")
-
-        return unique_urls
+        for _, urls in search_pages(self, 'derstandard', max_pages, fetch):
+            yield from urls
 
     def _mark_source_unavailable(self, reason: str) -> None:
         self.source_available = False
@@ -642,6 +655,8 @@ class DerStandardScraper:
                     if mark_source_unavailable:
                         self._mark_source_unavailable(reason)
                     raise RuntimeError(reason)
+                if not mark_source_unavailable and not same_detail_page(url, getattr(response, 'url', url)):
+                    raise RuntimeError("DerStandard redirected to a different detail page")
                 return response.text
 
             if attempt == HTTP_RETRY_ATTEMPTS - 1:
@@ -706,6 +721,7 @@ class DerStandardScraper:
             if self.use_selenium:
                 try:
                     html_content = self.get_page_with_selenium(listing_url)
+                    final_url = self.driver.current_url
                 except RuntimeError:
                     # Selenium failed, fallback to requests
                     html_content = None
@@ -714,8 +730,12 @@ class DerStandardScraper:
                     html_content = None
             if html_content is None:
                 html_content = self._get_page_with_requests(listing_url)
-            
+                final_url = listing_url
+
             soup = BeautifulSoup(html_content, 'html.parser')
+            validated_url = validated_detail_url(listing_url, soup, final_url=final_url)
+            if not validated_url:
+                return None
             
             # Handle collection listings by extracting individual properties
             actual_url = listing_url  # Track the actual URL we're scraping
@@ -775,15 +795,20 @@ class DerStandardScraper:
                 score=0  # Will be calculated
             )
 
-            listing.validated_url = validated_detail_url(actual_url, soup)
+            listing.validated_url = validated_url
             # NEW APPROACH: Extract data from embedded JSON in script tags
-            property_data = self.extract_property_data_from_json(soup)
+            try:
+                property_data = self.structured_sale(soup, actual_url)
+            except ValueError:
+                return None
+            if property_data is None:
+                property_data = self.extract_property_data_from_json(soup)
             if property_data:
                 # Populate listing with extracted data
                 listing.title = property_data.get('title', '')
                 listing.price_total = property_data.get('price_total')
                 listing.area_m2 = property_data.get('area_m2')
-                listing.rooms = property_data.get('rooms')
+                listing.rooms = property_data.get('rooms') or self.extract_rooms(listing.title)
                 listing.address = property_data.get('address', '')
                 listing.bezirk = property_data.get('bezirk', '')
                 listing.year_built = property_data.get('year_built')
@@ -796,6 +821,10 @@ class DerStandardScraper:
                 listing.image_url = property_data.get('image_url', '')
                 listing.floor = property_data.get('floor', '')
                 listing.heating = property_data.get('heating', '')
+                valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)
+                if not valid:
+                    # Stage incomplete observations separately without scoring them.
+                    return listing if reason == 'missing price or area' else None
                 listing.parking = property_data.get('parking', '')
                 listing.fgee_value = property_data.get('fgee_value')
                 listing.special_features = property_data.get('special_features', [])
@@ -1454,7 +1483,7 @@ class DerStandardScraper:
             pass
         
         # Fallback to regex
-        match = re.search(r'(\d+(?:[\.,]\d+)?)\s*(Zimmer|Zi\.|room)', rooms_text, re.IGNORECASE)
+        match = re.search(r'(\d+(?:[\.,]\d+)?)\s*[- ]?(Zimmer|Zi\.|room)', rooms_text, re.IGNORECASE)
         if match:
             return float(match.group(1).replace(',', '.'))
         
@@ -1809,34 +1838,10 @@ class DerStandardScraper:
     
     def validate_listing_data(self, data) -> bool:
         """Validate that listing has essential data"""
-        required_fields = ['url', 'price_total', 'area_m2', 'rooms', 'bezirk', 'address']
-        
-        for field in required_fields:
-            if hasattr(data, field):
-                if not getattr(data, field):
-                    return False
-            elif isinstance(data, dict):
-                if not data.get(field):
-                    return False
-            else:
-                return False
-        
-        # Additional validation
-        price_total = getattr(data, 'price_total', None) if hasattr(data, 'price_total') else data.get('price_total')
-        area_m2 = getattr(data, 'area_m2', None) if hasattr(data, 'area_m2') else data.get('area_m2')
-        rooms = getattr(data, 'rooms', None) if hasattr(data, 'rooms') else data.get('rooms')
-        
-        if price_total is not None and price_total < 10000:  # Too cheap
-            return False
-        
-        if area_m2 is not None and area_m2 < 20:  # Too small
-            return False
-        
-        if rooms is not None and rooms < 1:  # Invalid rooms
-            return False
-        
-        return True
-    
+        row = data if isinstance(data, dict) else vars(data)
+        return (all(row.get(field) for field in ('url', 'title', 'bezirk'))
+                and is_valid_listing_data(row, require_purchase_fields=True)[0])
+
     def meets_criteria(self, listing: Listing) -> bool:
         """Check if a Listing object meets the defined criteria."""
         if not self.criteria:
@@ -1897,11 +1902,7 @@ class DerStandardScraper:
         logging.info(f"🔍 Starting derStandard scraping: {search_url}")
         
         # Get listing URLs
-        listing_urls = self.extract_listing_urls(search_url, max_pages)
-        
-        if not listing_urls:
-            logging.warning("⚠️ No listing URLs found")
-            return []
+        listing_urls = self.iter_listing_urls(search_url, max_pages)
         
         # Scrape individual listings
         all_listings: List[Listing] = []
@@ -1912,10 +1913,10 @@ class DerStandardScraper:
         max_telegram_messages = 5  # Limit Telegram messages to avoid spam
         
         for i, url in enumerate(listing_urls, 1):
-            logging.info(f"🔍 Scraping listing {i}/{len(listing_urls)}: {url}")
+            logging.info(f"🔍 Scraping listing {i}: {url}")
             
             # Check if already exists in MongoDB (check the input URL first)
-            if self.mongo.recently_scraped(url):
+            if self.detail_checks.on_cooldown(self.mongo, url):
                 logging.info(f"⏭️  Skipping recently processed: {url}")
                 continue
             

@@ -6,6 +6,7 @@ Contains all database cleanup and maintenance functions.
 import time
 import logging
 import requests
+from bs4 import BeautifulSoup
 from datetime import datetime
 from typing import Dict
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
@@ -20,7 +21,7 @@ DEFAULT_HEADERS = {
 
 
 def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
-    """One-time comprehensive cleanup: removes invalid data, broken URLs, very old listings, and recalculates scores."""
+    """One-time comprehensive cleanup: removes invalid and very old listings and recalculates scores."""
     if mongo_handler is None or mongo_handler.collection is None:
         return {"checked": 0, "removed": 0, "invalid_data": 0, "broken_urls": 0, "old_removed": 0, "scores_calculated": 0}
 
@@ -45,51 +46,9 @@ def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
     if stats["invalid_data"] > 0:
         logging.info(f"   ✅ Removed {stats['invalid_data']} listings with invalid data")
 
-    invalid_price_per_m2 = 0
-    all_listings = list(mongo_handler.collection.find(
-        {"url": {"$exists": True, "$ne": None, "$ne": ""}},
-        {"price_total": 1, "area_m2": 1, "_id": 1}
-    ).limit(1000))
-    for listing in all_listings:
-        is_valid, _ = is_valid_listing_data(listing)
-        if not is_valid:
-            try:
-                mongo_handler.collection.update_one(
-                    {"_id": listing["_id"]},
-                    {"$set": {"url_is_valid": False, "invalidated_at": datetime.utcnow()}}
-                )
-                invalid_price_per_m2 += 1
-            except Exception as e:
-                logging.debug(f"   ⚠️ Failed to update listing {listing.get('_id')}: {e}")
-    if invalid_price_per_m2 > 0:
-        logging.info(f"   ✅ Marked {invalid_price_per_m2} listings with invalid price_per_m2 as invalid")
-        stats["invalid_data"] += invalid_price_per_m2
-
-    derstandard_listings = list(mongo_handler.collection.find(
-        {"source": "derstandard"},
-        {"url": 1, "_id": 1}
-    ).limit(500))
-
-    if derstandard_listings:
-        logging.info(f"   🔍 Checking {len(derstandard_listings)} derstandard URLs for broken links...")
-        broken_count = 0
-        for listing in derstandard_listings:
-            url = listing.get("url")
-            if not url:
-                continue
-
-            try:
-                resp = requests.head(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=3)
-                if resp.status_code >= 400:
-                    mongo_handler.collection.delete_one({"_id": listing["_id"]})
-                    broken_count += 1
-            except Exception:
-                mongo_handler.collection.delete_one({"_id": listing["_id"]})
-                broken_count += 1
-
-        stats["broken_urls"] = broken_count
-        if broken_count > 0:
-            logging.info(f"   ✅ Removed {broken_count} broken derstandard URLs")
+    # Only the URL revalidation pass can classify a source removal.
+    # An unavailable portal must never erase the historical observation.
+    stats["invalid_data"] += mongo_handler.invalidate_bad_prices()
 
     cutoff_ts = time.time() - (365 * 86400)
     old_result = mongo_handler.collection.delete_many({"processed_at": {"$lt": cutoff_ts}})
@@ -132,7 +91,7 @@ def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
     logging.info(f"🧹 Deep cleanup complete: removed {total_removed} listings, calculated {stats['scores_calculated']} scores")
 
     return {
-        "checked": len(derstandard_listings) + len(listings_without_scores),
+        "checked": len(listings_without_scores),
         "removed": total_removed,
         "invalid_data": stats["invalid_data"],
         "broken_urls": stats["broken_urls"],
@@ -180,25 +139,9 @@ def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_da
     if stats["invalid_data"] > 0:
         logging.info(f"   ✅ Removed {stats['invalid_data']} listings with invalid data")
 
-    invalid_price_per_m2 = 0
-    all_listings = list(mongo_handler.collection.find(
-        {"url": {"$exists": True, "$ne": None, "$ne": ""}},
-        {"price_total": 1, "area_m2": 1, "_id": 1}
-    ).limit(1000))
-    for listing in all_listings:
-        is_valid, _ = is_valid_listing_data(listing)
-        if not is_valid:
-            try:
-                mongo_handler.collection.update_one(
-                    {"_id": listing["_id"]},
-                    {"$set": {"url_is_valid": False, "invalidated_at": datetime.utcnow()}}
-                )
-                invalid_price_per_m2 += 1
-            except Exception as e:
-                logging.debug(f"   ⚠️ Failed to update listing {listing.get('_id')}: {e}")
-    if invalid_price_per_m2 > 0:
-        logging.info(f"   ✅ Marked {invalid_price_per_m2} listings with invalid price_per_m2 as invalid")
-        stats["invalid_data"] += invalid_price_per_m2
+    # Only the URL revalidation pass can classify a source removal.
+    # An unavailable portal must never erase the historical observation.
+    stats["invalid_data"] += mongo_handler.invalidate_bad_prices()
 
     cutoff_ts = time.time() - (max_age_days * 86400)
     old_result = mongo_handler.collection.delete_many({"processed_at": {"$lt": cutoff_ts}})
@@ -297,7 +240,7 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
         query = {"processed_at": {"$lt": cutoff_ts}}
         logging.info(f"🧹 Running cleanup on listings older than {max_age_days} days...")
 
-    cursor = mongo_handler.collection.find(query, {"url": 1, "price_total": 1, "area_m2": 1, "source": 1})
+    cursor = mongo_handler.collection.find(query, {"url": 1, "price_total": 1, "area_m2": 1, "source": 1, "processed_at": 1})
     if batch_limit:
         cursor = cursor.limit(batch_limit)
 
@@ -322,21 +265,21 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
         if verify_urls and url:
             try:
                 resp = requests.head(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=3)
-                url_invalid = resp.status_code >= 400
+                url_invalid = resp.status_code in (404, 410) or removed_redirect(resp.url)
                 if url_invalid:
                     logging.debug(f"💀 Broken URL (HTTP {resp.status_code}): {url}")
             except Exception as e:
-                url_invalid = True
-                logging.debug(f"💀 Unreachable URL ({type(e).__name__}): {url}")
+                logging.debug("URL temporarily unreachable (%s)", type(e).__name__)
 
-        if data_invalid or url_invalid:
+        if url_invalid:
+            if mongo_handler.mark_listing_taken(url, processed_at=doc.get('processed_at')):
+                broken_urls += 1
+            continue
+        if data_invalid:
             try:
                 mongo_handler.collection.delete_one({"_id": doc_id})
                 removed += 1
-                if data_invalid:
-                    invalid_data += 1
-                if url_invalid:
-                    broken_urls += 1
+                invalid_data += 1
             except Exception as exc:
                 logging.warning(f"⚠️ Failed to delete listing {doc_id}: {exc}")
 
@@ -360,13 +303,12 @@ def check_and_alert_rejection_rate(mongodb: MongoDBHandler, telegram_bot, thresh
     mongodb.reset_validation_metrics()
 
 
-SOFT_404_PATTERNS = [
-    'verkauft', 'vergeben', 'inaktiv', 'nicht mehr verfügbar',
-    'reserviert', 'abgelaufen',
-    'nicht gefunden', 'seite nicht', '404',
-    'anzeige wurde entfernt', 'objekt nicht mehr', 'ist nicht mehr aktiv',
-    'listing not found', 'page not found',
-]
+# Generic words like "verkauft" and the digits 404 also occur in valid ads,
+# reference numbers and JavaScript. Only a removal notice is evidence.
+SOFT_404_PATTERNS = (
+    'anzeige wurde entfernt', 'inserat nicht mehr verfügbar', 'objekt nicht mehr verfügbar',
+    'inserat ist nicht mehr aktiv', 'seite nicht gefunden', 'listing not found', 'page not found',
+)
 
 DEFAULT_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (compatible; ImmoScouter/1.0; +https://github.com/vladbrincoveanu/immo-scouter)'
@@ -386,14 +328,7 @@ def mark_taken_listings(
     """
     stats = {"checked": 0, "newly_taken": 0, "already_taken": 0}
 
-    query = {"listing_status": {"$ne": "taken"}}
-    if source_filter:
-        query["source_enum"] = {"$in": source_filter}
-
-    cursor = mongo_handler.collection.find(
-        query, {"url": 1, "builder_url": 1, "source_enum": 1, "_id": 1}
-    )
-    listings = list(cursor)
+    listings = mongo_handler.active_listing_snapshots(source_filter)
 
     for idx, doc in enumerate(listings):
         url = doc.get('url')
@@ -413,12 +348,16 @@ def mark_taken_listings(
                 try:
                     get_resp = requests.get(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout, stream=True)
                     chunk = b''
-                    for c in get_resp.iter_content(8192):
-                        chunk += c
-                        if len(chunk) > 51200:
-                            break
-                    body = chunk.decode('utf-8', errors='ignore').lower()
-                    if any(p in body for p in SOFT_404_PATTERNS):
+                    try:
+                        for c in get_resp.iter_content(8192):
+                            chunk += c
+                            if len(chunk) > 51200:
+                                break
+                    finally:
+                        get_resp.close()
+                    body = BeautifulSoup(chunk.decode('utf-8', errors='ignore'), 'html.parser')
+                    text = body.get_text(' ', strip=True).lower()
+                    if get_resp.status_code == 200 and any(p in text for p in SOFT_404_PATTERNS):
                         url_invalid = True
                 except Exception:
                     pass
@@ -427,7 +366,8 @@ def mark_taken_listings(
             url_invalid = False
 
         if url_invalid:
-            was_updated = mongo_handler.mark_listing_taken(url)
+            # A long sweep must not invalidate an observation made after its snapshot.
+            was_updated = mongo_handler.mark_listing_taken(url, processed_at=doc.get('processed_at'))
             if was_updated:
                 stats["newly_taken"] += 1
             else:

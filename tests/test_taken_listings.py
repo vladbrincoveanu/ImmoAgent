@@ -8,7 +8,7 @@ def test_mark_taken_listings_head_404():
 
     mock_mongo = MagicMock()
     mock_mongo.collection = MagicMock()
-    mock_mongo.collection.find.return_value = [
+    mock_mongo.active_listing_snapshots.return_value = [
         {'_id': 1, 'url': 'https://example.com/404', 'source_enum': 'willhaben'}
     ]
     mock_mongo.mark_listing_taken = MagicMock(return_value=True)
@@ -18,7 +18,7 @@ def test_mark_taken_listings_head_404():
         result = mark_taken_listings(mock_mongo, source_filter=['willhaben'])
 
     assert result['newly_taken'] == 1
-    mock_mongo.mark_listing_taken.assert_called_once_with('https://example.com/404')
+    mock_mongo.mark_listing_taken.assert_called_once_with('https://example.com/404', processed_at=None)
 
 def test_mark_taken_listings_head_200_derstandard_soft404():
     """DerStandard 200 with soft 404 body marks listing as taken"""
@@ -27,7 +27,7 @@ def test_mark_taken_listings_head_200_derstandard_soft404():
 
     mock_mongo = MagicMock()
     mock_mongo.collection = MagicMock()
-    mock_mongo.collection.find.return_value = [
+    mock_mongo.active_listing_snapshots.return_value = [
         {'_id': 2, 'url': 'https://derstandard.at/listing', 'source_enum': 'derstandard'}
     ]
     mock_mongo.mark_listing_taken = MagicMock(return_value=True)
@@ -82,6 +82,8 @@ def test_mark_taken_listings_probes_builder_url_but_marks_canonical_url():
             'source_enum': 'genossenschaft',
         }]
 
+    from Integration.mongodb_handler import MongoDBHandler
+    mock_mongo.active_listing_snapshots.side_effect = lambda sources: MongoDBHandler.active_listing_snapshots(mock_mongo, sources)
     mock_mongo.collection.find.side_effect = find
     mock_mongo.mark_listing_taken = MagicMock(return_value=True)
 
@@ -95,7 +97,7 @@ def test_mark_taken_listings_probes_builder_url_but_marks_canonical_url():
     assert result['newly_taken'] == 1
     assert mock_head.call_count == 1
     assert [call.args[0] for call in mock_head.call_args_list] == [builder_url]
-    mock_mongo.mark_listing_taken.assert_called_once_with(canonical_url)
+    mock_mongo.mark_listing_taken.assert_called_once_with(canonical_url, processed_at=None)
 
 print("✅ Tests written")
 
