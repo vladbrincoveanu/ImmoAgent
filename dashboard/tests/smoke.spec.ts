@@ -27,7 +27,7 @@ test.describe('Dashboard Smoke Tests', () => {
     await page.goto('/dashboard');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('h1')).toContainText('Top Property Picks');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
     await expect(page.locator('input[type="number"]').first()).toBeVisible();
 
     expect(serverErrors.length).toBe(0);

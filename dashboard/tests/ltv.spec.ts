@@ -17,7 +17,9 @@ test.beforeEach(async ({ page }) => {
 test('fees-only financing overrides the generic equity gate across cards, detail and map', async ({ page }) => {
   await page.goto('/dashboard');
   await page.getByTestId('ltv-filter').selectOption('100');
+  await page.getByRole('button', { name: 'Open filters' }).click();
   await page.getByLabel('Max cash (€)').fill('44000');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page.getByTestId('listing-financing')).toContainText('€44,000 cash (fees only)');
   await page.getByText('Vienna flat').click();
   const panel = page.getByTestId('financing-estimate');
@@ -27,10 +29,11 @@ test('fees-only financing overrides the generic equity gate across cards, detail
   await expect(panel).toContainText('Cash needed€44,000');
   await expect(page.getByTestId('investment-metrics-panel')).not.toContainText(/Infinity|NaN/);
   await page.keyboard.press('Escape');
-  await page.getByText('More filters', { exact: true }).click();
+  await page.getByRole('button', { name: 'Open filters' }).click();
   await page.getByLabel('Fees & charges (%)').fill('8');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page.getByTestId('listing-financing')).toContainText('€32,000 cash');
-  await page.getByTestId('open-map').click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/ltv=100/);
   await expect(page.getByTestId('map-financing').first()).toContainText('€32,000 cash');
   await page.getByTestId('filters-btn').click();
@@ -46,7 +49,6 @@ test('mobile draft and reset preserve explicit zero fees without a division by z
   await page.getByRole('button', { name: 'Open filters' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByTestId('ltv-filter').selectOption('100');
-  await dialog.getByText('More filters', { exact: true }).click();
   await dialog.getByLabel('Fees & charges (%)').fill('0');
   await dialog.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page.getByTestId('listing-financing')).toContainText('€0 cash');

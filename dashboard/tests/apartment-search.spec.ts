@@ -10,7 +10,7 @@ test('purchase search opens the dashboard with the selected district and price',
   await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000$/);
   await expect(page.getByLabel('District', { exact: true })).toHaveValue('1020');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('350000');
-  await expect(page.getByTestId('open-map')).toHaveAttribute('href', '/dashboard/map?district=1020&max_price=350000');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true })).toHaveAttribute('href', '/dashboard/map?district=1020&max_price=350000');
   const nav = page.getByRole('navigation', { name: 'Main' });
   await nav.getByRole('link', { name: 'Map' }).click();
   await expect(page).toHaveURL(/\/dashboard\/map\?district=1020&max_price=350000$/);
@@ -56,7 +56,8 @@ test('landing fits small phones, tablets and desktops and preserves alert confir
   await expect(page.getByText(/Alert confirmed/)).toBeVisible();
   for (const width of [320, 390, 768, 820, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(page.getByRole('button', { name: 'Search listings' })).toBeInViewport();
+    await expect(page.getByRole('link', { name: 'Explore Pro' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Search listings' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
 });
@@ -88,24 +89,31 @@ test('listing, map, co-op and alert controls fit narrow screens', async ({ page 
 
 test('browser history restores the selected filters', async ({ page }) => {
   await page.goto('/dashboard?district=1090');
+  await page.getByRole('button', { name: 'Open filters' }).click();
   await page.getByLabel('Buyer profile').selectOption('budget_buyer');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/district=1090&profile=budget_buyer/);
   await page.goBack();
+  await page.getByRole('button', { name: 'Open filters' }).click();
   await expect(page.getByLabel('Buyer profile')).toHaveValue('default');
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('District', { exact: true })).toHaveValue('1090');
   await page.goForward();
+  await page.getByRole('button', { name: 'Open filters' }).click();
   await expect(page.getByLabel('Buyer profile')).toHaveValue('budget_buyer');
+  await page.keyboard.press('Escape');
 });
 
 test('buyer preferences persist across the map, mobile drawer and unlimited price search', async ({ page }) => {
   await page.goto('/dashboard?max_price=500000');
   await page.getByLabel('Max price (€)').clear();
-  await page.getByText('More filters', { exact: true }).click();
+  await page.getByRole('button', { name: 'Open filters' }).click();
   await page.getByLabel('Min rooms').fill('2.5');
   await page.getByLabel('Min area (m²)').fill('55');
   await page.getByLabel('Built from').fill('1964');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/min_rooms=2.5&min_area=55&min_year=1964$/);
-  await page.getByTestId('open-map').click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
   await page.getByTestId('filters-btn').click();
   await expect(page.getByLabel('Min rooms')).toHaveValue('2.5');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('');
@@ -116,7 +124,6 @@ test('buyer preferences persist across the map, mobile drawer and unlimited pric
   await page.goto('/dashboard' + new URL(page.url()).search);
   await page.getByRole('button', { name: 'Open filters' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByText(/More filters/).click();
   await expect(dialog.getByLabel('Built from')).toHaveValue('1964');
   await dialog.getByLabel('Min area (m²)').clear();
   await dialog.getByRole('button', { name: 'Apply filters' }).click();

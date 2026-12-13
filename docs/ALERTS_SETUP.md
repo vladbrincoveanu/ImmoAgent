@@ -48,7 +48,11 @@ GitHub Actions as `coop-fast-poll`.
 
 ## 3. Configure alert channels
 
-Create an alert at `/alerts`. At least one destination is required:
+Personal co-op alerts require an active [ImmoScouter Pro subscription](mcp-launch.md). The web app and poller must use the same MongoDB database. After checkout, claim the keys at `/mcp/account`. Open `/alerts` on that device, or use the management key to sign in on another device. Only hashes of the last five device sessions are kept. Sessions expire after 30 days. Signing out ends the current device session and leaves notifications running.
+
+Each alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
+
+Choose developer offers or private transfers. District, rent, upfront contribution, room and area limits are separate from keywords. Any keyword can match. Unknown details are flagged for private delivery and excluded from shared channels. At least one destination is required.
 
 - **Email-only:** enter a valid email address and leave Telegram empty. Click
   the confirmation link sent to that address. An unconfirmed email is not an
@@ -93,10 +97,7 @@ their values in this repository:
 
 The Python email sender defaults to `smtp.gmail.com:587`. A missing or failing
 SMTP configuration leaves the email channel pending so a later poll can retry
-it. The dashboard confirmation email also needs `SMTP_USER` and
-`SMTP_PASSWORD` in the Vercel project's Production environment. GitHub Actions
-secrets and Vercel environment variables are separate stores; setting SMTP in
-one does not configure the other.
+it. The production dashboard sends confirmation and test emails directly when both `SMTP_USER` and `SMTP_PASSWORD` are configured on Vercel. Otherwise, it queues them for the scheduled mail worker using the existing `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` GitHub secrets. This fallback only applies to missing configuration. A direct SMTP failure is reported without a second send. Local and preview deployments never enqueue these messages. The worker checks active reservations before claiming them. Only confirmed addresses can receive tests and listing notifications.
 
 ## 4. What each poll delivers
 

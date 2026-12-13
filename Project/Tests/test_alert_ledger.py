@@ -12,6 +12,7 @@ from Integration.mongodb_handler import MongoDBHandler  # noqa: E402
 def _handler():
     handler = MongoDBHandler.__new__(MongoDBHandler)
     handler.db = MagicMock()
+    handler._paid_alert_scope = MagicMock(return_value={"pro_reservation": {"$in": ["member"]}})
     return handler
 
 
@@ -54,6 +55,7 @@ def test_active_alerts_accepts_legacy_and_general_feed_kinds():
 
     query = handler.db["alert_subscriptions"].find.call_args.args[0]
     assert query == {
+        "pro_reservation": {"$in": ["member"]},
         "kind": {"$in": ["coop_private", "keyword"]},
         "$or": [
             {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
@@ -73,6 +75,7 @@ def test_active_alerts_keeps_telegram_channel_when_email_is_unconfirmed():
 
     query = handler.db["alert_subscriptions"].find.call_args.args[0]
     assert query == {
+        "pro_reservation": {"$in": ["member"]},
         "kind": {"$in": ["keyword"]},
         "$or": [
             {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},

@@ -37,6 +37,11 @@ export const rentFilters = z.strictObject({
   ...filters, max_monthly_rent_eur: z.number().positive().max(50_000).optional(),
   source: z.enum(['builder', 'private_transfer']).default('builder'),
 });
+export const coopSearchFilters = rentFilters.extend({
+  max_contribution_eur: z.number().min(0).max(1_000_000).optional()
+    .describe('Require a disclosed upfront contribution at or below this amount.'),
+  limit: z.number().int().min(1).max(25).default(10),
+});
 export const comparable = z.strictObject({
   district, area_m2: z.number().positive().max(2000),
   asking_price_eur: z.number().positive().max(100_000_000),
@@ -75,7 +80,7 @@ async function inventory(db: Db, f: Filter, publicPreview = false, includeLocati
     ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
   const match = {
-    ...base, ...(publicPreview && { ...PHOTO_QUERY, title: { $nin: [null, ''] } }),
+    ...base, ...(publicPreview && { $and: [PHOTO_QUERY], title: { $nin: [null, ''] } }),
     bezirk: { $in: f.districts ?? Object.keys(DISTRICT_CENTROIDS) },
     price_total: { $gt: 0, ...(max != null && Number.isFinite(max) && { $lte: max }) },
     area_m2: { $gte: f.min_area_m2 ?? 1 },
@@ -94,6 +99,24 @@ async function inventory(db: Db, f: Filter, publicPreview = false, includeLocati
   if (rows.length > 10000) throw new RangeError('Narrow the districts or budget.');
   return rows.filter(u => typeof u.bezirk === 'string' && positive(u.price_total) && positive(u.area_m2)
     && (rent || (rate(u) >= 1000 && rate(u) <= 20000)));
+}
+
+export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) {
+  const rows = await inventory(db, f, true);
+  const hits = rows.flatMap(row => {
+    const id = String(row._id);
+    const contribution = present(row.own_funds) ? row.own_funds : null;
+    if (!/^[a-f0-9]{24}$/.test(id) || (f.max_contribution_eur != null &&
+      (contribution == null || contribution > f.max_contribution_eur))) return [];
+    return [{
+      listing: site + '/dashboard/listings/' + id, district: row.bezirk,
+      monthly_rent_eur: row.price_total, contribution_eur: contribution,
+      area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
+      ubahn_walk_minutes: walkMinutes(row),
+    }];
+  }).sort((a, b) => a.monthly_rent_eur - b.monthly_rent_eur || a.listing.localeCompare(b.listing));
+  return { source: f.source, matched_listings: hits.length, listings: hits.slice(0, f.limit),
+    note: 'A null contribution means the upfront amount is unknown. Confirm costs and availability with the provider.' };
 }
 
 // Use the public inventory gates, including photos, and return a strict allowlist.

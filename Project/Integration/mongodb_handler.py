@@ -1115,6 +1115,15 @@ class MongoDBHandler:
             logger.error(f"MongoDB batch listing query error: {e}")
             return None
     
+    def _paid_alert_scope(self) -> Dict:
+        """Check the current subscription on every poll, including retries.
+        A numbered spot can be resold. Its reservation is never reused.
+        """
+        reservations = self.db["mcp_seats"].distinct("reservation", {
+            "state": "active", "paid_until": {"$gt": datetime.now(timezone.utc)},
+        })
+        return {"pro_reservation": {"$in": [r for r in reservations if isinstance(r, str) and r]}}
+
     def get_active_alerts(self, kind) -> List[Dict]:
         """Alert subscriptions with at least one usable delivery channel.
 
@@ -1133,7 +1142,7 @@ class MongoDBHandler:
         try:
             return list(self.db["alert_subscriptions"].find(
                 {
-                    "kind": {"$in": kinds},
+                    **self._paid_alert_scope(), "kind": {"$in": kinds},
                     "$or": [
                         {"telegram_chat_id": {
                             "$exists": True, "$nin": [None, ""]}},
@@ -1148,7 +1157,7 @@ class MongoDBHandler:
             return []
 
     def get_alert_subscriptions(self, kind) -> List[Dict]:
-        """Every subscription of these kinds, deliverable or not.
+        """Every paid subscription of these kinds, deliverable or not.
 
         `get_active_alerts` answers "who can we deliver to" and therefore drops
         an alert whose only address is unconfirmed. The co-op CHANNEL needs the
@@ -1157,7 +1166,7 @@ class MongoDBHandler:
         kinds = [kind] if isinstance(kind, str) else list(kind)
         try:
             return list(self.db["alert_subscriptions"].find(
-                {"kind": {"$in": kinds}}))
+                {**self._paid_alert_scope(), "kind": {"$in": kinds}}))
         except Exception as e:
             # Same rule as get_active_alerts: never abort the poll that feeds
             # the website over an alert lookup.
@@ -1406,8 +1415,10 @@ class MongoDBHandler:
         deliveries become eligible on the next poll."""
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
         try:
+            # A stored message must not outlive its alert or paid membership.
+            ids = self.db["alert_subscriptions"].distinct("_id", self._paid_alert_scope())
             return list(self.db["alert_deliveries"].find(
-                {"status": "pending", "created_at": {"$lt": cutoff}}))
+                {"status": "pending", "created_at": {"$lt": cutoff}, "alert_id": {"$in": ids}}))
         except Exception as e:
             print(f"MongoDB pending delivery query error: {e}")
             return []

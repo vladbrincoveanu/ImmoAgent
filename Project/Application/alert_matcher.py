@@ -43,6 +43,7 @@ _MAX_GATES = (
     ("max_area", "area_m2"),
     ("max_rooms", "rooms"),
     ("max_price", "price_total"),
+    ("max_contribution", "own_funds"),
 )
 
 
@@ -111,6 +112,13 @@ def gate_result(alert: Dict, listing) -> Tuple[bool, bool]:
     put a warning on every single message."""
     filters = alert.get("filters") or {}
     unverified = False
+    district = filters.get("district")
+    if district:
+        postcode = getattr(listing, "bezirk", None)
+        if not postcode:
+            unverified = True
+        elif str(postcode) != district:
+            return False, False
 
     for key, attr in _MIN_GATES:
         limit = filters.get(key)

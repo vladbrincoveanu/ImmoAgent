@@ -94,3 +94,81 @@ def test_delivery_claim_handles_legacy_alias_upsert_against_mongodb():
         if handler.client is not None:
             handler.client.drop_database(database)
         handler.close()
+
+
+@pytest.mark.integration
+def test_pro_alerts_and_retries_require_the_same_live_reservation():
+    from datetime import datetime, timedelta, timezone
+
+    uri = os.environ.get("MONGODB_URI")
+    if not uri:
+        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    database = f"immo_ci_pro_alerts_{uuid4().hex}"
+    handler = MongoDBHandler(uri=uri, db_name=database)
+    now = datetime.now(timezone.utc)
+    try:
+        db = handler.db
+        for member in ("paid", "expired", "suspended", "former", "legacy"):
+            alert = {"_id": member, "kind": "mygewo", "email": "buyer@example.org", "confirmed": True}
+            if member != "legacy":
+                alert["pro_reservation"] = member
+            db.alert_subscriptions.insert_one(alert)
+            db.alert_deliveries.insert_one({"alert_id": member, "status": "pending",
+                                            "created_at": now - timedelta(minutes=5)})
+        for member in ("paid", "expired", "suspended"):
+            db.mcp_seats.insert_one({"reservation": member,
+                                     "state": "suspended" if member == "suspended" else "active",
+                                     "paid_until": now + timedelta(days=-1 if member == "expired" else 1)})
+        assert [x["_id"] for x in handler.get_active_alerts("mygewo")] == ["paid"]
+        assert [x["_id"] for x in handler.get_alert_subscriptions("mygewo")] == ["paid"]
+        assert [x["alert_id"] for x in handler.stale_pending_deliveries()] == ["paid"]
+        db.mcp_seats.update_one({"reservation": "paid"}, {"$set": {"reservation": "new-occupant"}})
+        assert not handler.get_active_alerts("mygewo")
+        assert not handler.stale_pending_deliveries()
+        assert db.alert_subscriptions.count_documents({}) == 5
+    finally:
+        handler.client.drop_database(database)
+        handler.close()
+
+
+@pytest.mark.integration
+def test_queued_alert_mail_obeys_confirmation_and_paid_status():
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import patch
+    from Application import waitlist_mail
+
+    uri = os.environ.get("MONGODB_URI")
+    if not uri:
+        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    database = f"immo_ci_pro_mail_{uuid4().hex}"
+    handler = MongoDBHandler(uri=uri, db_name=database)
+    now = datetime.now(timezone.utc)
+    try:
+        db = handler.db
+        job = {"status": "pending", "due": now, "attempts": 0}
+        for member in ("paid", "expired"):
+            db.mcp_seats.insert_one({"reservation": member, "state": "active",
+                                     "paid_until": now + timedelta(days=1 if member == "paid" else -1)})
+            db.alert_subscriptions.insert_one({
+                "_id": member, "pro_reservation": member, "email": "buyer@example.org",
+                "confirmed": False, "confirm_token": "a" * 48,
+                "mail": {"confirmation": job, "probe": job},
+            })
+        with patch.object(waitlist_mail, "send") as send:
+            waitlist_mail.drain(db.upgrade_requests, db.alert_subscriptions)
+            waitlist_mail.drain(db.upgrade_requests, db.alert_subscriptions)
+            send.assert_called_once()
+            alert, channel = send.call_args.args
+            assert (alert["_id"], channel) == ("paid", "confirmation")
+            body = waitlist_mail.build_message(alert, channel, "sender@example.org").get_content()
+            assert "/api/saved-searches/confirm?token=" + "a" * 48 in body
+            db.alert_subscriptions.update_one({"_id": "paid"}, {"$set": {"confirmed": True}})
+            waitlist_mail.drain(db.upgrade_requests, db.alert_subscriptions)
+            assert send.call_count == 2
+            alert, channel = send.call_args.args
+            assert (alert["_id"], channel) == ("paid", "probe")
+            assert "confirm_token" not in alert
+            assert "token=" not in waitlist_mail.build_message(alert, channel, "sender@example.org").get_content()
+    finally:
+        handler.client.drop_database(database)
+        handler.close()

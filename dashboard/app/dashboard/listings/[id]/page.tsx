@@ -37,12 +37,14 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const listing = await getListing((await params).id)
   if (!listing) notFound()
 
+  const transfer = listing.coop_kind === 'private_transfer'
+  const coop = transfer || listing.is_genossenschaft
   const pin = listingLocation(listing)
   const query = await searchParams
   const { ltv, fees, rate } = financingParams({
     get: key => typeof query[key] === 'string' ? query[key] : null,
   })
-  const estimate = ltv != null && !listing.is_genossenschaft && listing.price_total > 0
+  const estimate = ltv != null && !coop && listing.price_total > 0
     ? financing(listing.price_total, ltv, fees, rate) : undefined
   const scoreBreakdown = listing.score_breakdown || {}
   const breakdownEntries = typeof scoreBreakdown === 'object' && !Array.isArray(scoreBreakdown)
@@ -60,7 +62,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
         <div className="grid grid-cols-2 gap-4 mb-6">
           <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">Price</span>
+            <span className="text-sm text-[#8B8B8B]">{coop ? 'Monthly rent' : 'Price'}</span>
             <p className="font-semibold text-[#3D405B]">
               {listing.price_total ? `€${listing.price_total.toLocaleString()}` : 'N/A'}
             </p>
@@ -84,9 +86,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             </p>
           </div>
           <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">Score</span>
+            <span className="text-sm text-[#8B8B8B]">{coop ? 'Upfront contribution' : 'Score'}</span>
             <p className="font-semibold text-green-600">
-              {listing.score ? `${listing.score}/100` : 'N/A'}
+              {coop ? (typeof listing.own_funds === 'number' ? '€' + listing.own_funds.toLocaleString() : 'Not disclosed') : listing.score ? `${listing.score}/100` : 'N/A'}
             </p>
           </div>
           <div className="p-3 bg-[#F9F7F4] rounded">
@@ -125,7 +127,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
         <div className="flex gap-4">
           <a
-            href={listing.url}
+            href={coop && listing.builder_url ? listing.builder_url : listing.url}
             target="_blank"
             rel="noopener noreferrer"
             className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded transition-colors"
@@ -133,10 +135,10 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             View on {listing.source || 'Source'}
           </a>
           <Link
-            href={'/dashboard' + financingQuery(estimate)}
+            href={coop ? (transfer ? '/coop/private' : '/coop') : '/dashboard' + financingQuery(estimate)}
             className="bg-[#E8E4E0] hover:bg-[#D0CCC8] text-[#3D405B] px-4 py-2 rounded transition-colors"
           >
-            Back to Dashboard
+            {coop ? 'Back to co-ops' : 'Back to Dashboard'}
           </Link>
         </div>
       </div>

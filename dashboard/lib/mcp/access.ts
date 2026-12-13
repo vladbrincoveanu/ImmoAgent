@@ -45,6 +45,7 @@ export type Seat = {
   paid_until?: Date;
   key_hash?: string;
   owner_hash?: string;
+  alert_sessions?: { digest: string; expires: Date }[];
   last_used?: Date;
   calls?: number;
   window?: number;

@@ -14,11 +14,9 @@ function response(ok = true, detail = '') {
 const mockFindOne = jest.fn<
   (filter: Record<string, unknown>) => Promise<Record<string, unknown> | null>
 >();
-const mockCollection = { findOne: mockFindOne };
+const mockCollection = { findOne: mockFindOne, updateOne: jest.fn() };
 const mockDb = { collection: jest.fn((_name: string) => mockCollection) };
 const mockGetDb = jest.fn<() => typeof mockDb>();
-const mockGetOrCreateUserId = jest.fn<(_req: unknown) => string>();
-const mockSetUserCookie = jest.fn<(_res: unknown, _id: string) => void>();
 const mockSendMail = jest.fn<
   (opts: { to: string; subject: string; html: string }) => Promise<{ ok: boolean; error?: string }>
 >();
@@ -43,10 +41,9 @@ jest.mock('@/lib/mongodb', () => ({
   ObjectId: MockObjectId,
 }), { virtual: true });
 
-jest.mock('@/lib/user', () => ({
-  getOrCreateUserId: mockGetOrCreateUserId,
-  setUserCookie: mockSetUserCookie,
-}), { virtual: true });
+jest.mock('@/lib/mcp/alert-access', () => ({
+  alertReservation: async () => 'paid-reservation',
+}));
 
 jest.mock('@/lib/mailer', () => ({
   alertTestEmail: mockAlertTestEmail,
@@ -67,7 +64,7 @@ function request(id = ALERT_ID): NextRequest {
 function baseAlert(overrides: Record<string, unknown> = {}) {
   return {
     _id: new MockObjectId(ALERT_ID),
-    user_id: 'user-1',
+    pro_reservation: 'paid-reservation',
     keywords: ['Ablöse'],
     keyword: 'Ablöse',
     telegram_chat_id: null,
@@ -89,7 +86,6 @@ async function flushMicrotasks() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetDb.mockReturnValue(mockDb);
-  mockGetOrCreateUserId.mockReturnValue('user-1');
   mockObjectIdIsValid.mockReturnValue(true);
   mockFindOne.mockResolvedValue(baseAlert());
   mockSendMail.mockResolvedValue({ ok: true });
@@ -105,6 +101,22 @@ afterEach(() => {
 });
 
 describe('POST /api/saved-searches/alert/test', () => {
+  it('queues a production email probe without reporting it as delivered', async () => {
+    const env = process.env;
+    try {
+      process.env = { ...env, VERCEL_ENV: 'production', SMTP_USER: '', SMTP_PASSWORD: '' };
+      mockFindOne.mockResolvedValue(baseAlert({ email: 'u@example.at', confirmed: true }));
+      const res = await POST(request());
+      expect(res.status).toBe(202);
+      expect(await bodyOf(res)).toMatchObject({ queuedChannels: ['email'], sentChannels: [] });
+      expect(mockCollection.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ pro_reservation: 'paid-reservation', confirmed: true }),
+        { $set: { 'mail.probe': { status: 'pending', attempts: 0, due: expect.any(Date) } } },
+      );
+      expect(mockSendMail).not.toHaveBeenCalled();
+    } finally { process.env = env; }
+  });
+
   it('sends an email-only probe without calling Telegram', async () => {
     mockFindOne.mockResolvedValue(baseAlert({
       email: 'u@example.at',
@@ -151,7 +163,7 @@ describe('POST /api/saved-searches/alert/test', () => {
     expect(res.status).toBe(404);
     expect(mockFindOne).toHaveBeenCalledWith({
       _id: expect.any(MockObjectId),
-      user_id: 'user-1',
+      pro_reservation: 'paid-reservation',
     });
     expect(mockFetch).not.toHaveBeenCalled();
     expect(mockSendMail).not.toHaveBeenCalled();

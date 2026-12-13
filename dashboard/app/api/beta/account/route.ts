@@ -3,17 +3,32 @@ import { z } from 'zod';
 import { getDb } from '@/lib/mongodb';
 import { site } from '@/lib/site';
 import { checkoutCookie, error, hash, nonce, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
+import { activeSeat, endAlertSession, newAlertSession } from '@/lib/mcp/alert-access';
 import { stripe } from '@/lib/mcp/billing';
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const db = getDb();
   if (!db) return error(503, 'Unavailable');
-  const action = z.enum(['claim', 'rotate', 'portal']).safeParse((await req.json().catch(() => null))?.action);
+  const action = z.enum(['claim', 'rotate', 'portal', 'alerts', 'signout']).safeParse((await req.json().catch(() => null))?.action);
   if (!action.success) return error(400, 'Invalid request');
   // An AI client only gets a read key. It cannot change billing or rotate keys.
   const owner = /^Bearer (immo_owner_[a-zA-Z0-9_-]{43})$/.exec(req.headers.get('authorization') ?? '');
   const owner_hash = owner && hash(owner[1]);
+  if (action.data === 'signout') {
+    const res = NextResponse.json({ ok: true }, { headers: privateHeaders });
+    await endAlertSession(db, req, res);
+    return res;
+  }
+  const session = newAlertSession();
+  if (action.data === 'alerts') {
+    if (!owner_hash) return error(401, 'Enter your management key.');
+    const result = await seats(db).updateOne({ owner_hash, ...activeSeat() }, { $push: session.push });
+    if (!result.matchedCount) return error(401, 'Check your management key and subscription.');
+    const res = NextResponse.json({ ok: true }, { headers: privateHeaders });
+    session.attach(res, req);
+    return res;
+  }
   if (action.data === 'portal') {
     const client = stripe();
     if (!client || !owner_hash) return error(401, 'Enter your management key.');
@@ -36,12 +51,15 @@ export async function POST(req: NextRequest) {
   // Checkout ID is insufficient. Claim and rotation are atomic and single-use.
   const result = await seats(db).updateOne({
     ...(claiming ? { claim_hash: hash(claim!), key_hash: { $exists: false } } : { owner_hash: owner_hash! }),
-    state: 'active', paid_until: { $gt: new Date() },
-  }, { $set: { key_hash: hash(key), ...(managementKey && { owner_hash: hash(managementKey) }) }, $unset: { claim_hash: '' } });
+    ...activeSeat(),
+  }, { $set: { key_hash: hash(key), ...(managementKey && { owner_hash: hash(managementKey) }) }, ...(claiming && { $push: session.push }), $unset: { claim_hash: '' } });
   if (!result.matchedCount) return error(409, claiming
     ? 'No confirmed payment ready to claim. If you just paid, wait a moment and try again.'
     : 'This key is invalid or inactive.');
   const res = NextResponse.json({ key, managementKey }, { headers: privateHeaders });
-  if (claiming) res.cookies.delete(checkoutCookie);
+  if (claiming) {
+    res.cookies.delete(checkoutCookie);
+    session.attach(res, req);
+  }
   return res;
 }

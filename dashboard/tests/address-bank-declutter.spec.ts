@@ -109,18 +109,14 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     expect(tomCount + pdCount).toBeGreaterThan(0);
   });
 
-  // Alerts are ungated: any user subscribing gets a subscription, not an
-  // upgrade prompt. Saved searches are also free.
-  test('EmailAlerts modal opens and subscribes without a paywall', async ({ page }) => {
-    await page.goto('/dashboard?profile=default', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    await page.locator('[data-testid="open-alerts"]').click();
-    await expect(page.locator('[data-testid="email-alerts-modal"]')).toBeVisible();
-    await page.locator('[data-testid="alerts-email"]').fill('investor@example.com');
-    page.on('dialog', (d) => d.accept());
-    await page.locator('[data-testid="alerts-submit"]').click();
-    await expect(page.locator('[data-testid="alerts-success"]')).toBeVisible({ timeout: 8000 });
-    await expect(page.locator('[data-testid="alerts-paywall"]')).toHaveCount(0);
+  test('the dashboard has one Pro entry and no duplicate alert or map controls', async ({ page }) => {
+    await page.goto('/dashboard?ltv=100');
+    await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Map', exact: true })).toHaveCount(1);
+    await expect(page.getByTestId('open-alerts')).toHaveCount(0);
+    await expect(page.getByText('More filters')).toHaveCount(0);
+    await expect(page.getByTestId('ltv-summary')).toHaveCount(0);
+    await expect(page.getByTestId('ltv-filter')).toHaveValue('100');
   });
 
   test('MapLayersPopover lets user toggle U-Bahn / Schools layers on the map', async ({ page }) => {
@@ -151,22 +147,6 @@ test.describe('Address + directions + bank financing + map declutter', () => {
   // price-heatmap overlay is no longer available on /map. The MapLayersPopover
   // test above covers the only remaining layer toggle behavior. This test was
   // removed: Price heatmap toggle shows/hides heatmap overlay.
-
-  test('email alerts API rejects a malformed address (400)', async ({ request }) => {
-    const res = await request.post('/api/saved-searches/alert', {
-      data: { email: 'invalid' },
-    });
-    expect(res.status()).toBe(400);
-    expect((await res.json()).error).toContain('Valid email');
-  });
-
-  test('email alerts API accepts a free-tier subscription', async ({ request }) => {
-    const res = await request.post('/api/saved-searches/alert', {
-      data: { email: 'user@example.com', params: { min_score: '30' }, frequency: 'daily' },
-    });
-    expect(res.status()).toBe(201);
-    expect((await res.json()).ok).toBe(true);
-  });
 
   test('district trend API returns 12-month buckets', async ({ request }) => {
     const res = await request.get('/api/district-trend/1010');

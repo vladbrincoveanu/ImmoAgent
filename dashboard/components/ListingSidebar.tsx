@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { FilterBar } from './FilterBar';
+import { SortField } from './FilterBar';
 import { MapListing } from '@/lib/types';
 
 type SortOption = 'score_desc' | 'price_asc' | 'price_desc' | 'date_desc' | 'area_desc';
@@ -36,15 +36,10 @@ export function ListingSidebar({
   return (
     <div className="w-[280px] h-full flex flex-col border-r border-gray-200 bg-gray-50 overflow-hidden">
       <div className="p-3 border-b border-gray-200 bg-white">
-        <FilterBar
-          minScore={minScore}
-          onMinScoreChange={onMinScoreChange}
-          district={district}
-          onDistrictChange={onDistrictChange}
-          onRefresh={onRefresh}
-          sortBy={sortBy}
-          onSortChange={onSortChange}
-        />
+        <label>District<input value={district} onChange={e => onDistrictChange(e.target.value)} /></label>
+        <label>Min score<input type="number" value={minScore} onChange={e => onMinScoreChange(e.target.value)} /></label>
+        <SortField value={sortBy ?? 'score_desc'} change={sort => onSortChange?.(sort)} />
+        <button type="button" onClick={onRefresh}>Refresh</button>
       </div>
 
       <div className="px-3 py-2 text-xs text-gray-500 font-medium">

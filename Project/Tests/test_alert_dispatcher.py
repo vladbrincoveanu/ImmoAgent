@@ -752,7 +752,8 @@ def test_mongo_channel_lease_uses_atomic_expiry_filter():
 
     collection = _Collection()
     handler = object.__new__(MongoDBHandler)
-    handler.db = {"alert_deliveries": collection}
+    from unittest.mock import MagicMock
+    handler.db = {"alert_deliveries": collection, "alert_subscriptions": MagicMock(), "mcp_seats": MagicMock()}
 
     assert handler.claim_pending_delivery_channel("a", "h", "email") is True
     assert collection.filter["email_sent"] == {"$ne": True}
@@ -774,12 +775,14 @@ def test_active_alert_query_keeps_telegram_before_email_confirmation():
     collection = _Collection()
     handler = object.__new__(MongoDBHandler)
     handler.db = {"alert_subscriptions": collection}
+    handler._paid_alert_scope = lambda: {"pro_reservation": {"$in": ["member"]}}
 
     assert handler.get_active_alerts(["keyword"]) == [
         {"_id": "mixed", "confirmed": False,
          "telegram_chat_id": "-100", "email": "pending@example.at"}
     ]
     assert collection.query == {
+        "pro_reservation": {"$in": ["member"]},
         "kind": {"$in": ["keyword"]},
         "$or": [
             {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
@@ -800,7 +803,8 @@ def test_mongo_pending_delivery_cutoff_defaults_to_one_minute():
 
     collection = _Collection()
     handler = object.__new__(MongoDBHandler)
-    handler.db = {"alert_deliveries": collection}
+    from unittest.mock import MagicMock
+    handler.db = {"alert_deliveries": collection, "alert_subscriptions": MagicMock(), "mcp_seats": MagicMock()}
 
     before = datetime.now(timezone.utc)
     assert handler.stale_pending_deliveries() == []

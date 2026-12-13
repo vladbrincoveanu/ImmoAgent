@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import crypto from 'crypto';
+import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
 import { sendMail, confirmationEmail } from '@/lib/mailer';
-import { COOKIE_NAME, getOrCreateUserId, setUserCookie } from '@/lib/user';
+import { alertReservation } from '@/lib/mcp/alert-access';
+import { error, privateHeaders } from '@/lib/mcp/access';
+import { site } from '@/lib/site';
 import { isValidAlertEmail } from './email-validation';
 
 export const dynamic = 'force-dynamic';
@@ -12,8 +15,7 @@ interface SubscribeBody {
   saved_search_id?: string;
   params?: Record<string, string>;
   frequency?: 'instant' | 'daily' | 'weekly';
-  /** Which feed to watch. 'listings' is the original behaviour and stays the
-   * default so existing callers are unaffected. 'coop_private' additionally
+  /** The default is builder-direct. 'coop_private' additionally
    * requires the poller's private-transfer rubric (co-op marker AND handover
    * marker) — the keys alone are OR-ed and cannot express that. 'keyword' is the
    * same feed with no rubric. 'mygewo' watches builder-direct co-op rentals only. */
@@ -34,23 +36,27 @@ interface SubscribeBody {
   filters?: {
     min_area?: number; max_area?: number;
     min_rooms?: number; max_rooms?: number;
-    max_price?: number;
+    max_price?: number; max_contribution?: number; district?: string;
   };
 }
 
 const KEYWORD_MAX_LEN = 80;
 const MAX_KEYWORDS = 10;
 const FILTER_KEYS = [
-  'min_area', 'max_area', 'min_rooms', 'max_rooms', 'max_price',
+  'min_area', 'max_area', 'min_rooms', 'max_rooms', 'max_price', 'max_contribution',
 ] as const;
 
 /** Keep only finite, non-negative numbers. A NaN from a blank form field would
  * otherwise be stored and then compare false against everything, silently
  * disabling the alert it was supposed to narrow. */
 function cleanFilters(raw: Record<string, unknown> | undefined) {
-  const out: Record<string, number> = {};
+  const out: Record<string, number | string> = {};
+  if (typeof raw?.district === 'string' && /^1(0[1-9]|1[0-9]|2[0-3])0$/.test(raw.district)) {
+    out.district = raw.district;
+  }
   for (const key of FILTER_KEYS) {
-    const v = Number(raw?.[key]);
+    if (raw?.[key] == null || raw[key] === '') continue;
+    const v = Number(raw[key]);
     if (Number.isFinite(v) && v >= 0) out[key] = v;
   }
   return out;
@@ -75,21 +81,18 @@ function isValidChatId(s: string): boolean {
   return /^-?\d{5,20}$/.test(s);
 }
 
-// POST /api/saved-searches/alert
-// Body: { email, saved_search_id OR params, frequency }
-// Stores a subscription record. In production this would also enqueue
-// an email send (via e.g. Resend/SES/Postmark), but here we record the
-// lead so the team can follow up.
 export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  // Alert creation is deliberately ungated: it was behind the shared-password
-  // Pro flag, which only ever cost the owner a round trip through /api/unlock in
-  // every new browser. Volume is still bounded — the caller must supply a
-  // reachable channel, keys are capped, and the poller only sends new ads.
-  const userId = getOrCreateUserId(req);
+  const pro_reservation = await alertReservation(db, req);
+  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   let body: SubscribeBody = {};
   try { body = await req.json(); } catch { body = {}; }
+  if (!body || typeof body !== 'object' ||
+      (body.email != null && typeof body.email !== 'string') ||
+      (body.telegram_chat_id != null && typeof body.telegram_chat_id !== 'string')) {
+    return error(400, 'Invalid alert details.');
+  }
   const email = (body.email ?? '').trim().toLowerCase();
   const telegramChatId = (body.telegram_chat_id ?? '').trim();
   const hasEmail = isValidAlertEmail(email);
@@ -107,25 +110,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Valid email required' }, { status: 400 });
   }
 
-  const kind = body.kind ?? 'listings';
+  const kind = body.kind ?? 'mygewo';
   if (!['listings', 'coop_private', 'keyword', 'mygewo'].includes(kind)) {
     return NextResponse.json({ error: 'Invalid kind' }, { status: 400 });
   }
   const keywords = cleanKeywords(body);
-  // Bounds are accepted independently. An inverted pair (min 90, max 40) is
-  // stored as given and simply matches nothing — which is visible on the page,
-  // whereas silently swapping the values would not be.
   const filters = cleanFilters(body.filters as Record<string, unknown> | undefined);
-  const frequency = body.frequency ?? 'daily';
+  if (body.filters?.district && !filters.district) return error(400, 'Choose a Vienna district.');
+  if ((filters.min_area != null && filters.max_area != null && filters.min_area > filters.max_area) ||
+      (filters.min_rooms != null && filters.max_rooms != null && filters.min_rooms > filters.max_rooms)) {
+    return error(400, 'Minimum size or rooms cannot exceed the maximum.');
+  }
+  const frequency = body.frequency ?? 'instant';
   if (!['instant', 'daily', 'weekly'].includes(frequency)) {
     return NextResponse.json({ error: 'Invalid frequency' }, { status: 400 });
   }
 
   const params = body.params ?? {};
   const confirmToken = crypto.randomBytes(24).toString('hex');
+  const queued = hasEmail && queueAlertMail();
   const doc = {
+    ...(queued && { mail: { confirmation: pendingAlertMail() } }),
     _id: new ObjectId(),
-    user_id: userId,
+    pro_reservation,
     email: hasEmail ? email : null,
     telegram_chat_id: hasTelegram ? telegramChatId : null,
     kind,
@@ -146,21 +153,23 @@ export async function POST(req: NextRequest) {
   };
   await db.collection('alert_subscriptions').insertOne(doc);
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL
+  const appUrl = process.env.VERCEL_ENV === 'production' ? site : process.env.NEXT_PUBLIC_APP_URL
     ?? (process.env.VERCEL_URL
       ? `https://${process.env.VERCEL_URL}`
       : 'http://localhost:3000');
   const confirmUrl = `${appUrl}/api/saved-searches/confirm?token=${confirmToken}`;
-  // Telegram-only alerts have no address to confirm — sending here would mail ''.
-  const mailResult = hasEmail
-    ? await sendMail({
-        to: email,
-        subject: 'Confirm your ImmoScouter listing alert',
-        html: confirmationEmail(email, params, confirmUrl),
-      })
-    : { ok: false as const, error: 'Telegram-only alert — no email to confirm.' };
+  const sent = hasEmail && !queued && (await sendMail({
+    to: email,
+    subject: 'Confirm your ImmoScouter co-op alert',
+    html: confirmationEmail(email, params, confirmUrl),
+  })).ok;
 
-  const res = NextResponse.json({
+  let message = 'Subscription saved. Email confirmation could not be sent. Please contact support.';
+  if (!hasEmail) message = 'Subscription active — alerts will arrive on Telegram.';
+  else if (queued) message = 'Confirmation email queued. Follow the link in your inbox to activate email alerts.';
+  else if (sent) message = 'Subscription created. Check your inbox to confirm.';
+
+  return NextResponse.json({
     ok: true,
     subscription_id: doc._id.toString(),
     email: doc.email,
@@ -170,28 +179,20 @@ export async function POST(req: NextRequest) {
     filters,
     frequency,
     confirmed: doc.confirmed,
-    email_sent: mailResult.ok,
-    message: mailResult.ok
-      ? 'Subscription created. Check your inbox to confirm.'
-       : !hasEmail && hasTelegram
-         ? 'Subscription active — alerts will arrive on Telegram.'
-         : doc.confirmed
-         ? 'Subscription active — alerts will arrive on Telegram.'
-         : `Subscription created. ${mailResult.error ?? 'Email sending unavailable.'}`,
-  }, { status: 201 });
-  setUserCookie(res, userId);
-  return res;
+    email_sent: sent,
+    email_queued: queued,
+    message,
+  }, { status: 201, headers: privateHeaders });
 }
 
 export async function GET(req: NextRequest) {
-  const userId = req.cookies.get(COOKIE_NAME)?.value;
-  if (!userId) return NextResponse.json({ items: [] });
   const db = getDb();
-  if (!db) return NextResponse.json({ items: [] });
+  if (!db) return error(503, 'Database unavailable');
+  const pro_reservation = await alertReservation(db, req);
+  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   const items = await db.collection('alert_subscriptions')
-    .find({ user_id: userId })
+    .find({ pro_reservation })
     .sort({ created_at: -1 })
-    .limit(20)
     .toArray();
   return NextResponse.json({ items: items.map((s) => ({
     _id: s._id.toString(),
@@ -209,28 +210,25 @@ export async function GET(req: NextRequest) {
     frequency: s.frequency,
     params: s.params,
     created_at: s.created_at,
-  })) });
+  })) }, { headers: privateHeaders });
 }
 
-// DELETE /api/saved-searches/alert?id=<id>
-// Scoped to the caller's user_id: an ObjectId is guessable from a response body,
-// and one user must never be able to delete another's alert.
 export async function DELETE(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const userId = getOrCreateUserId(req);
+  const pro_reservation = await alertReservation(db, req);
+  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
   const id = req.nextUrl.searchParams.get('id') ?? '';
   if (!ObjectId.isValid(id)) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
   const result = await db.collection('alert_subscriptions').deleteOne({
     _id: new ObjectId(id),
-    user_id: userId,
+    pro_reservation,
   });
   if (result.deletedCount === 0) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
   const res = NextResponse.json({ ok: true });
-  setUserCookie(res, userId);
   return res;
 }

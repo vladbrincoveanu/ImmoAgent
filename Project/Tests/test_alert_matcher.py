@@ -281,3 +281,17 @@ def test_mygewo_rejects_non_builder_direct_listing():
 
     assert alert_matches(alert, _LN(coop_source="willhaben")) is False
     assert alert_matches(alert, _LN(coop_source=None)) is False
+
+
+def test_district_is_a_separate_constraint_and_upfront_limit_accepts_zero():
+    listing = _L(bezirk="1100", title="Balkon, 1020 Euro")
+    alert = {"keywords": ["Balkon"], "filters": {"district": "1020", "max_contribution": 0}}
+    assert not alert_matches(alert, listing)
+    listing.bezirk = "1020"
+    assert gate_result(alert, listing) == (True, True)
+    listing.own_funds = 1
+    assert not alert_matches(alert, listing)
+    listing.own_funds = 0
+    assert gate_result(alert, listing) == (True, False)
+    listing.bezirk = None
+    assert gate_result(alert, listing) == (True, True)

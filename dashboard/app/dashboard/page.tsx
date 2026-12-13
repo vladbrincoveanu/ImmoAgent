@@ -8,10 +8,8 @@ import { ListingCard } from '@/components/ListingCard';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { ListingDetail } from '@/components/ListingDetail';
-import { ProfileSelector } from '@/components/ProfileSelector';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
-import { EmailAlertsModal } from '@/components/EmailAlertsModal';
 import { ListingBase } from '@/lib/types';
 import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
@@ -26,7 +24,6 @@ function DashboardContent() {
     minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute, includeUnknownWalk,
-    update,
   } = useFilters();
 
   const [rows, setListings] = useState<ListingBase[]>([]);
@@ -38,8 +35,8 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [alertsOpen, setAlertsOpen] = useState(false);
 
   const pendingRequest = useRef<AbortController | null>(null);
   const fetchListings = useCallback(async (offset = 0) => {
@@ -130,73 +127,33 @@ function DashboardContent() {
   return (
     <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-white pt-8 pb-24">
       <div className="wrap">
-        <header className="mb-4 flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="text-3xl font-medium tracking-tight">Top Property Picks</h1>
-            {!loading && !fetchError && <p className="text-sm text-gray-600 mt-1" role="status">
-              {nextOffset !== null && `Showing `}
-              {filteredListings.length} listing{filteredListings.length === 1 ? '' : 's'} matching your filters
-              {nextOffset !== null && ` · ${nextOffset} of ${inventoryTotal} ads loaded`}
-            </p>}
+        <header className="search-heading">
+          <div className="search-title">
+            <h1>Vienna apartments</h1>
+            {!loading && !fetchError && <span role="status">
+              {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
+              {nextOffset !== null && <span className="sr-only"> · {nextOffset} of {inventoryTotal} ads loaded</span>}
+            </span>}
           </div>
-          <div className="flex items-center flex-wrap gap-2">
-            <ProfileSelector value={profile} onChange={(v) => update({ profile: v })} />
+          <div className="search-actions">
             <SaveSearchButton />
-            <button
-              type="button"
-              onClick={() => setAlertsOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-muted transition-colors"
-              data-testid="open-alerts"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
-              Email alerts
+            <button type="button" aria-label="Market overview" aria-expanded={statsOpen}
+              title="Market overview" onClick={() => setStatsOpen(value => !value)}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 20v-6m5 6V7m6 13V4m5 16v-9" /></svg>
             </button>
-            <a
-              href={`/dashboard/map${searchParams.toString() ? `?${searchParams.toString()}` : ''}`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-muted transition-colors"
-              data-testid="open-map"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+            <button type="button" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => fetchListings()}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6" />
               </svg>
-              Map view
-            </a>
+            </button>
           </div>
         </header>
-
-        {/* Desktop-only filter bar */}
-        <div className="hidden md:block">
-          <FilterBar
-            requirements={{ minRooms, minArea, minYear }} onRequirementsChange={update}
-            minScore={minScore}
-            onMinScoreChange={(v) => update({ minScore: v })}
-            district={district}
-            onDistrictChange={(v) => update({ district: v })}
-            onRefresh={() => fetchListings()}
-            sortBy={sortBy}
-            onSortChange={(v) => update({ sortBy: v })}
-            maxPrice={maxPrice}
-            onMaxPriceChange={(v) => update({ maxPrice: v })}
-            showUnfinanceable={showUnfinanceable}
-            onShowUnfinanceableChange={(v) => update({ showUnfinanceable: v })}
-            ltv={ltv} onLtvChange={value => update({ ltv: value })}
-            fees={fees} onFeesChange={value => update({ fees: value })}
-            rate={rate}
-            onRateChange={(v) => update({ rate: v })}
-            maxEquity={maxEquity}
-            onMaxEquityChange={(v) => update({ maxEquity: v })}
-            belowAvgPct={belowAvgPct}
-            onBelowAvgPctChange={(v) => update({ belowAvgPct: v })}
-            destName={destName}
-            maxCommute={maxCommute}
-            onDestChange={(name, lat, lon) => update({ destName: name, destLat: lat, destLon: lon })}
-            onMaxCommuteChange={(v) => update({ maxCommute: v })}
-          />
-        </div>
-
+        <FilterBar open={() => setFilterDrawerOpen(true)} />
         {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} />}
 
-        <SmartInsightsPanel listings={filteredListings} />
+        {statsOpen && <SmartInsightsPanel listings={filteredListings} />}
 
         {loading ? (
           <p className="text-gray-500">Loading...</p>
@@ -241,24 +198,12 @@ function DashboardContent() {
             {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
             <button type="button" className="rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50"
               disabled={loadingMore} onClick={() => fetchListings(nextOffset)}>
-              {loadingMore ? 'Loading…' : 'Load more listings'}
+              {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset} of ${inventoryTotal}`}
             </button>
           </div>
         )}
       </div>
 
-      {/* Mobile filter FAB */}
-      <button
-        onClick={() => setFilterDrawerOpen(true)}
-        className="md:hidden fixed bottom-6 right-6 w-14 h-14 rounded-full bg-neutral-900 text-white shadow-lg flex items-center justify-center z-50 hover:opacity-90 transition-opacity"
-        aria-label="Open filters"
-      >
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-        </svg>
-      </button>
-
-      {/* Filter drawer modal */}
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
 
       {selectedId && (
@@ -268,7 +213,6 @@ function DashboardContent() {
         />
       )}
 
-      <EmailAlertsModal open={alertsOpen} onClose={() => setAlertsOpen(false)} />
     </main>
   );
 }

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
-import { getOrCreateUserId, setUserCookie } from '@/lib/user';
+import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
+import { alertReservation } from '@/lib/mcp/alert-access';
+import { error } from '@/lib/mcp/access';
 import { alertTestEmail, sendMail, SMTP_TIMEOUT_MS } from '@/lib/mailer';
 import {
   type AlertKeywordRecord,
@@ -150,11 +152,12 @@ async function sendEmailProbe(email: string, keys: string[]): Promise<ChannelAtt
 export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const userId = getOrCreateUserId(req);
+  const pro_reservation = await alertReservation(db, req);
+  if (!pro_reservation) return error(402, 'Co-op alerts require ImmoScouter Pro.');
 
   let body: { id?: string } = {};
   try { body = await req.json(); } catch { body = {}; }
-  const id = (body.id ?? '').trim();
+  const id = typeof body?.id === 'string' ? body.id.trim() : '';
   if (!ObjectId.isValid(id)) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
@@ -163,7 +166,7 @@ export async function POST(req: NextRequest) {
   // would let anyone with an id push text into someone else's Telegram chat.
   const alert = await db.collection('alert_subscriptions').findOne({
     _id: new ObjectId(id),
-    user_id: userId,
+    pro_reservation,
   });
   if (!alert) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
@@ -185,6 +188,13 @@ export async function POST(req: NextRequest) {
     }, { status: 400 });
   }
 
+  const queued = channels.email && queueAlertMail();
+  if (queued) {
+    // One outstanding test per alert. Do not reset a worker's claim or retries.
+    await db.collection('alert_subscriptions').updateOne({
+      _id: alert._id, pro_reservation, confirmed: true, 'mail.probe.status': { $nin: ['pending', 'retrying', 'sending'] },
+    }, { $set: { 'mail.probe': pendingAlertMail() } });
+  }
   const attempts: Array<{
     channel: AlertTestChannel;
     promise: Promise<ChannelAttempt>;
@@ -195,7 +205,7 @@ export async function POST(req: NextRequest) {
       promise: sendTelegramProbe(chatId, keys),
     });
   }
-  if (channels.email) {
+  if (channels.email && !queued) {
     attempts.push({
       channel: 'email',
       promise: sendEmailProbe(email as string, keys),
@@ -236,7 +246,8 @@ export async function POST(req: NextRequest) {
     sentChannels,
     failedChannels,
     errors,
-    ...(channels.warning ? { warning: channels.warning } : {}),
+    ...(queued ? { queuedChannels: ['email'], warning: 'Test email queued for the next mail run.' }
+      : channels.warning ? { warning: channels.warning } : {}),
   };
 
   if (errors.length) {
@@ -248,10 +259,9 @@ export async function POST(req: NextRequest) {
       { status: testErrorStatus({ telegramUnavailable, emailFailed }) });
   }
 
-  const res = NextResponse.json({
+  return NextResponse.json({
     ok: true,
+    ...(queued && { message: 'Test requested.' }),
     ...responseFields,
-  });
-  setUserCookie(res, userId);
-  return res;
+  }, { status: queued ? 202 : 200 });
 }
