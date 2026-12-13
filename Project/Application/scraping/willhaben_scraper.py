@@ -834,16 +834,34 @@ class WillhabenScraper:
     def extract_monthly_rent(cls, soup: BeautifulSoup) -> Optional[float]:
         """Only accept the advertised rent. Other amounts may be deposits or Ablöse."""
         box = soup.select_one('[data-testid="contact-box-price-box"]')
-        if box is None:
+        primary = box is not None
+        if not primary:
             box = soup.select_one('.price-box')
         if box is None:
             return None
-        text = box.get_text(' ', strip=True)
-        if len(text) > 120 or text.count('€') != 1:
+        text = ' '.join(box.stripped_strings)
+        if len(text) > 1024:
             return None
-        label = r'(?:(?:Gesamt|Brutto)?miete|Gesamtbelastung)(?:\s*\(inkl\.?\s*MwSt\.?\))?'
-        text = re.sub(rf'^{label}\s*:?\s*', '', text, flags=re.I)
-        text = re.sub(rf'\s*(?:{label}|monatlich|/\s*Monat)$', '', text, flags=re.I)
+        label = r'(?:(?:Gesamt|Brutto)?miete|Gesamtbelastung)\b(?:\s*\(inkl\.?\s*MwSt\.?\))?'
+        # Split label-first rows only. A second unlabelled price or conflicting
+        # rent must never turn a deposit into the monthly amount.
+        field = rf'(?:{label}|(?:Kaution|Ablöse|Finanzierungsbeitrag|Provision)\b)'
+        labelled = bool(re.match(field, text, re.I))
+        if labelled:
+            parts = re.split(rf'\s+(?={field})', text, flags=re.I)
+            rents = [part for part in parts if re.match(label, part, re.I)]
+            if len(rents) != 1:
+                return None
+            text = re.sub(rf'^{label}\s*:?\s*', '', rents[0], flags=re.I).rstrip(' ,;')
+        if text.count('€') != 1:
+            return None
+        text = re.sub(r'\s+inkl(?:\.|usive)?\s+[^\d€]+$', '', text, flags=re.I)
+        text = re.sub(r'\s*(?:monatlich|(?:pro|/)\s*Monat)$', '', text, flags=re.I)
+        if not labelled:
+            # Only the main price box may advertise an amount without a rent label.
+            text, suffix = re.subn(rf'\s*{label}$', '', text, flags=re.I)
+            if not (suffix or primary):
+                return None
         return cls._advertised_amount(text, rental=True)
 
     _EURO_AMOUNT = re.compile(r'€\s*([\d.,]+(?:[ \xa0\u202f]\d{3}\b)*(?:[.,]\d{1,2})?)')

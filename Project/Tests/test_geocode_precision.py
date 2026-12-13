@@ -84,7 +84,16 @@ def test_willhaben_money_formats(amount, expected):
     ('900 €', 900),
     ('€ 750 / Monat', 750),
     ('Miete auf Anfrage', None),
-    ('Miete € 750 Kaution € 2.250', None),
+    ('Miete € 750 Kaution € 2.250', 750),
+    ('Miete: 750 € pro Monat, Kaution: 2.250 €', 750),
+    ('€ 785,50 Gesamtmiete inkl. Betriebskosten', 785.50),
+    ('Kaution: € 2.250 Gesamtmiete: 750,50 € Ablöse: € 19.000', 750.50),
+    ('Gesamtmiete € 750 inkl. Betriebskosten, Heizung, Warmwasser, Lift, '
+     'Gemeinschaftsgarten und Nutzung der gemeinschaftlichen Waschküche', 750),
+    ('Miete € 750 Miete € 950', None),
+    ('€ 750 € 2.250', None),
+    ('Kaution € 2.250 Miete auf Anfrage', None),
+    ('Garage € 50', None),
     ('Ablöse € 19.000', None),
 ])
 def test_willhaben_rental_feed_does_not_use_transfer_fees_as_rent(price_box, expected):
@@ -101,6 +110,19 @@ def test_willhaben_rental_feed_does_not_use_transfer_fees_as_rent(price_box, exp
     assert listing is not None
     assert listing.price_total == expected
     assert listing.monthly_rent_eur == expected
+
+
+def test_generic_price_box_requires_a_rent_label():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    def rent(text):
+        return WillhabenScraper.extract_monthly_rent(
+            BeautifulSoup(f'<div class="price-box">{text}</div>', 'html.parser'))
+
+    assert rent('€ 50') is None
+    assert rent('€ 50 / Monat') is None
+    assert rent('€ 180 Gesamtmiete') == 180
 
 
 def test_willhaben_recovers_advertised_address_without_using_agent_or_nearby_places():
