@@ -839,20 +839,28 @@ class WillhabenScraper:
         # page JSON, which also includes other properties.
         if advert is None:
             advert = cls._get_advert_details(soup)
+        ad_id = str(advert.get('id', ''))
+        if not ad_id.isdecimal():
+            ad_id = 'unknown'
         amounts = set()
         for field in advert.get('attributes', {}).get('attribute', []):
             if field.get('name') not in ('RENTAL_PRICE/PER_MONTH', 'RENTAL_PRICE/PER_MONTH_FOR_DISPLAY'):
                 continue
             values = field.get('values')
             if not isinstance(values, list) or not values:
+                logger.warning("Empty monthly rent field on Willhaben ad %s", ad_id)
                 return None
             for value in values:
                 amount = cls._advertised_amount(str(value), rental=True)
                 if amount is None:
+                    logger.warning("Invalid monthly rent field on Willhaben ad %s", ad_id)
                     return None
                 amounts.add(amount)
+        if len(amounts) > 1:
+            logger.warning("Conflicting monthly rents on Willhaben ad %s", ad_id)
+            return None
         if amounts:
-            return amounts.pop() if len(amounts) == 1 else None
+            return amounts.pop()
 
         box = soup.select_one('[data-testid="contact-box-price-box"]')
         primary = box is not None

@@ -37,6 +37,12 @@ def test_monthly_amount_in_mixed_price_box(rent, display, expected):
     assert WillhabenScraper.extract_monthly_rent(soup) == expected
 
 
+def test_price_disagreement_warns_without_picking_a_rent(caplog):
+    soup = BeautifulSoup(detail(display='€ 1.373'), 'html.parser')
+    assert WillhabenScraper.extract_monthly_rent(soup) is None
+    assert 'Conflicting monthly rents' in caplog.text and '12345' in caplog.text
+
+
 def session_for(body='', code=200, location=''):
     session = Mock()
     session.get.return_value = SimpleNamespace(
@@ -86,6 +92,16 @@ def test_preview_is_read_only_and_block_stops_the_pass():
     handler.record_transfer_check.assert_not_called()
 
 
+def test_refresh_reports_conflict_without_overwriting_newer_data():
+    from refresh_transfer_rents import refresh
+    handler = Mock()
+    handler.transfer_snapshots.return_value = [{'url': URL}]
+    handler.record_transfer_check.return_value = False
+    result = refresh(handler, session_for(detail()), apply=True, update_availability=True)
+    assert result['changed_since_read'] == 1 and not result.get('updated')
+    handler.record_transfer_check.assert_called_once()
+
+
 def test_guarded_update_preserves_ledger_and_never_turns_a_fee_into_rent():
     from Integration.mongodb_handler import MongoDBHandler
     handler = MongoDBHandler.__new__(MongoDBHandler)
@@ -107,7 +123,9 @@ def test_guarded_update_preserves_ledger_and_never_turns_a_fee_into_rent():
 
 def test_sweep_finds_only_unseen_transfers(monkeypatch):
     from Application.scraping import willhaben_private_coop as feed
-    monkeypatch.setattr(feed.time, 'sleep', lambda _: None)
+    clock = Mock()
+    clock.monotonic.return_value = 10
+    monkeypatch.setattr(feed, 'time', clock)
     scraper = Mock(source_available=True)
     scraper._fetch_with_retry.return_value.text = '<html/>'
     seen, stored, ordinary, transfer = [URL.replace('12345', str(i)) for i in range(4)]
@@ -117,3 +135,13 @@ def test_sweep_finds_only_unseen_transfers(monkeypatch):
     result = feed.missed_transfers(scraper, [SimpleNamespace(url=seen)], lambda url: url != stored)
     assert [r.url for r in result] == [transfer]
     assert [c.args[0] for c in scraper.scrape_single_listing.call_args_list] == [ordinary, transfer]
+    clock.sleep.assert_called_once_with(1)
+
+    # A slow request already spaced the calls apart.
+    clock.sleep.reset_mock()
+    def slow_detail(url):
+        clock.monotonic.return_value += 2
+        return None
+    scraper.scrape_single_listing.side_effect = slow_detail
+    feed.missed_transfers(scraper, [], lambda u: True)
+    clock.sleep.assert_not_called()

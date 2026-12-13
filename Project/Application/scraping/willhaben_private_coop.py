@@ -63,6 +63,7 @@ def crawl_newest(
     search_url: Optional[str] = None,
     max_details: int = MAX_DETAIL_FETCHES_PER_POLL,
     max_feed_urls: Optional[int] = MAX_FEED_URLS_PER_POLL,
+    min_detail_interval: float = 0,
 ) -> List[Listing]:
     """One poll of the newest-first Willhaben feed → the new ads `keep` wants.
 
@@ -98,12 +99,20 @@ def crawl_newest(
     out: List[Listing] = []
     fetched = 0
     skipped_for_cap = 0
+    next_fetch_at = 0.0
     for listing_url in urls:
         if not is_new(listing_url):
             continue
         if fetched >= max_details:
             skipped_for_cap += 1
             continue
+        # Pace actual requests. Time spent fetching and checking for duplicates
+        # counts towards the interval between consecutive request starts.
+        if min_detail_interval > 0:
+            delay = next_fetch_at - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            next_fetch_at = time.monotonic() + min_detail_interval
         fetched += 1
         try:
             listing = scraper.scrape_single_listing(listing_url)
@@ -146,11 +155,8 @@ def missed_transfers(scraper, already_seen, is_new):
     seen = {row.url for row in already_seen}
 
     def eligible(url):
-        if (url in seen or '/d/mietwohnungen/wien/' not in url
-                or not getattr(scraper, 'source_available', True) or not is_new(url)):
-            return False
-        time.sleep(1)
-        return True
+        return (url not in seen and '/d/mietwohnungen/wien/' in url
+                and getattr(scraper, 'source_available', True) and is_new(url))
 
     return crawl_newest(scraper, eligible, is_private_transfer, search_url=TRANSFER_SEARCH,
-                        max_feed_urls=MAX_DETAIL_FETCHES_PER_POLL)
+                        max_feed_urls=MAX_DETAIL_FETCHES_PER_POLL, min_detail_interval=1)
