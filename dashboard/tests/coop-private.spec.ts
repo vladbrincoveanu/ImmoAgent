@@ -37,6 +37,7 @@ test.beforeAll(async () => {
   await listings.insertMany([
     doc('transfer-a', {
       coop_kind: 'private_transfer',
+      monthly_rent_eur: 890,
       is_genossenschaft: true,
       coop_source: 'willhaben',
       description: 'Genossenschaftswohnung, Nachmieter gesucht, Ablöse VB.',
@@ -45,6 +46,7 @@ test.beforeAll(async () => {
     doc('missing-image', { coop_kind: 'private_transfer', image_url: '  ' }),
     doc('transfer-b', {
       coop_kind: 'private_transfer',
+      price_total: 19000,
       is_genossenschaft: true,
       coop_source: 'willhaben',
       description: 'Geförderte Wohnung weiterzugeben, Eigenmittelanteil übernehmen.',
@@ -78,6 +80,8 @@ test('/coop/private lists only private transfers', async ({ page }) => {
   const joined = titles.join(' | ');
   expect(joined).toContain('transfer-a');
   expect(joined).toContain('transfer-b');
+  await expect(page.getByTestId('private-item').filter({ hasText: 'transfer-a' }).getByTestId('private-rent')).toContainText('€890');
+  await expect(page.getByTestId('private-item').filter({ hasText: 'transfer-b' }).getByTestId('private-rent')).toHaveText('Rent on request');
   // The two that must never appear.
   expect(joined).not.toContain('builder-direct');
   expect(joined).not.toContain('missing-image');

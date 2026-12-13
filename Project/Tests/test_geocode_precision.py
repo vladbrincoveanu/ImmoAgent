@@ -77,6 +77,32 @@ def test_willhaben_money_formats(amount, expected):
     assert scraper.extract_price(soup) == expected
 
 
+@pytest.mark.parametrize('price_box, expected', [
+    ('€ 785,50 Gesamtmiete', 785.50),
+    ('€ 1.080,50 Gesamtmiete (inkl. MwSt.)', 1080.50),
+    ('Gesamtmiete € 1.190', 1190),
+    ('900 €', 900),
+    ('€ 750 / Monat', 750),
+    ('Miete auf Anfrage', None),
+    ('Miete € 750 Kaution € 2.250', None),
+    ('Ablöse € 19.000', None),
+])
+def test_willhaben_rental_feed_does_not_use_transfer_fees_as_rent(price_box, expected):
+    from types import SimpleNamespace
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
+    url = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wohnung-123/'
+    body = (f'<meta charset="utf-8"><h1>Genossenschaftswohnung</h1>'
+            f'<div data-testid="contact-box-price-box">{price_box}</div>'
+            '<p>Nachmieter gesucht, Ablöse € 19.000</p>')
+    scraper = object.__new__(WillhabenScraper)
+    scraper._fetch_with_retry = lambda _: SimpleNamespace(status_code=200, url=url, content=body.encode())
+    listing = scraper.scrape_single_listing(url)
+    assert listing is not None
+    assert listing.price_total == expected
+    assert listing.monthly_rent_eur == expected
+
+
 def test_willhaben_recovers_advertised_address_without_using_agent_or_nearby_places():
     from Application.scraping.willhaben_scraper import WillhabenScraper
     from bs4 import BeautifulSoup

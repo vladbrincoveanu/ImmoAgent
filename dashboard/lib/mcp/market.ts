@@ -5,7 +5,7 @@ import { site } from '@/lib/site';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { coerceDateExpr } from '@/lib/mongo-date';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
-import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
+import { coopBaseQuery, privateCoopQuery, privateTransferRent } from '@/lib/coop-query';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
@@ -51,6 +51,7 @@ export const comparable = z.strictObject({
 type Unit = {
   address?: string; coordinates?: unknown; coordinate_source?: string;
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
+  monthly_rent_eur?: number | null;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   estimated_rental_yield_pct?: number; price_history?: Array<{ price_total: number }>;
 };
@@ -77,13 +78,20 @@ async function inventory(db: Db, f: Filter, publicPreview = false, includeLocati
   const cap = plan?.max_cash_eur == null ? undefined
     : priceForCash(plan.max_cash_eur, plan.ltv_pct, plan.fees_pct ?? defaultFees);
   const max = rent ? f.max_monthly_rent_eur : Math.min(f.max_price_eur ?? Infinity, cap ?? Infinity);
+  const transfer = rent && f.source === 'private_transfer';
+  const allowUnknownRent = transfer && max == null;
   const base = rent
     ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
   const match = {
-    ...base, ...(publicPreview && { $and: [PHOTO_QUERY], title: { $nin: [null, ''] } }),
+    ...base,
+    ...(publicPreview && { $and: [PHOTO_QUERY] }),
+    // Co-op cards can use an address when the publisher omits the headline.
+    ...(publicPreview && !rent && { title: { $nin: [null, ''] } }),
     bezirk: { $in: f.districts ?? Object.keys(DISTRICT_CENTROIDS) },
-    price_total: { $gt: 0, ...(max != null && Number.isFinite(max) && { $lte: max }) },
+    ...(!allowUnknownRent && {
+      [transfer ? 'monthly_rent_eur' : 'price_total']: { $gt: 0, ...(max != null && Number.isFinite(max) && { $lte: max }) },
+    }),
     area_m2: { $gte: f.min_area_m2 ?? 1 },
     ...(!rent && f.min_year_built && { year_built: { $gte: f.min_year_built } }),
     ...(f.min_rooms && { rooms: { $gte: f.min_rooms } }),
@@ -93,13 +101,20 @@ async function inventory(db: Db, f: Filter, publicPreview = false, includeLocati
     ...(rent ? [{ $match: match }] : purchaseStages(match)),
     { $project: { ...(includeLocation && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
       processed_at: 1, ubahn_walk_source: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1, own_funds: 1,
-      ubahn_walk_minutes: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1,
+      monthly_rent_eur: 1, ubahn_walk_minutes: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1,
       'price_history.price_total': 1 } },
     { $limit: 10001 },
   ], { timeoutMS: 4000 }).toArray();
   if (rows.length > 10000) throw new RangeError('Narrow the districts or budget.');
-  return rows.filter(u => typeof u.bezirk === 'string' && positive(u.price_total) && positive(u.area_m2)
-    && (rent || (rate(u) >= 1000 && rate(u) <= 20000)));
+  return rows.filter(u => {
+    if (typeof u.bezirk !== 'string' || !positive(u.area_m2)) return false;
+    if (transfer) return allowUnknownRent || privateTransferRent(u) != null;
+    return positive(u.price_total) && (rent || (rate(u) >= 1000 && rate(u) <= 20000));
+  });
+}
+
+function monthlyRent(row: Unit, source: z.infer<typeof rentFilters>['source']) {
+  return source === 'private_transfer' ? privateTransferRent(row) : row.price_total;
 }
 
 export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) {
@@ -111,13 +126,14 @@ export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) 
       (contribution == null || contribution > f.max_contribution_eur))) return [];
     return [{
       listing: site + '/dashboard/listings/' + id, district: row.bezirk,
-      monthly_rent_eur: row.price_total, contribution_eur: contribution,
+      monthly_rent_eur: monthlyRent(row, f.source), contribution_eur: contribution,
       area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
       ubahn_walk_minutes: walkMinutes(row),
     }];
-  }).sort((a, b) => a.monthly_rent_eur - b.monthly_rent_eur || a.listing.localeCompare(b.listing));
+  }).sort((a, b) => (a.monthly_rent_eur ?? Infinity) - (b.monthly_rent_eur ?? Infinity)
+    || b.listing.localeCompare(a.listing));
   return { source: f.source, matched_listings: hits.length, listings: hits.slice(0, f.limit),
-    note: 'A null contribution means the upfront amount is unknown. Confirm costs and availability with the provider.' };
+    note: 'A null rent or contribution means the amount is unknown. Confirm costs and availability with the provider.' };
 }
 
 // Use the public inventory gates, including photos, and return a strict allowlist.
@@ -171,7 +187,7 @@ export async function compare(db: Db, f: Filter, publicPreview = false) {
       ubahn_walk_minutes: distribution(group.map(walkMinutes)) };
     const plan = !rent && f.financing;
     const plans = plan ? group.map(u => financing(u.price_total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct)) : [];
-    return rent ? { ...shared, monthly_rent_eur: stats('price_total'), upfront_funds_eur: stats('own_funds') }
+    return rent ? { ...shared, monthly_rent_eur: distribution(group.map(u => monthlyRent(u, f.source))), upfront_funds_eur: stats('own_funds') }
       : { ...shared, asking_eur: stats('price_total'), eur_per_m2: distribution(group.map(rate)),
         ...(plan ? {
           ltv_pct: plan.ltv_pct,

@@ -3,6 +3,7 @@ import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
 import { listingLocation } from '@/lib/listing-location'
 import { currentListing } from '@/lib/purchase-quality';
+import { privateTransferRent } from '@/lib/coop-query';
 import { cache } from 'react'
 import { pageInfo } from '@/lib/site'
 import { indexableListing } from '@/lib/indexable-listings'
@@ -38,6 +39,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   if (!listing) notFound()
 
   const transfer = listing.coop_kind === 'private_transfer'
+  const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
   const pin = listingLocation(listing)
   const query = await searchParams
@@ -64,7 +66,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <div className="p-3 bg-[#F9F7F4] rounded">
             <span className="text-sm text-[#8B8B8B]">{coop ? 'Monthly rent' : 'Price'}</span>
             <p className="font-semibold text-[#3D405B]">
-              {listing.price_total ? `€${listing.price_total.toLocaleString()}` : 'N/A'}
+              {price ? `€${price.toLocaleString()}` : coop ? 'Rent on request' : 'N/A'}
             </p>
           </div>
           <div className="p-3 bg-[#F9F7F4] rounded">

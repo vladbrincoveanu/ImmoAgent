@@ -1,7 +1,7 @@
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
-import { privateCoopQuery } from '@/lib/coop-query';
+import { privateCoopQuery, privateTransferRent } from '@/lib/coop-query';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
@@ -72,7 +72,7 @@ export default async function PrivateCoopPage({
         bezirk: (d.bezirk as string) ?? null,
         rooms: (d.rooms as number) ?? null,
         area_m2: (d.area_m2 as number) ?? null,
-        price_total: (d.price_total as number) ?? null,
+        price_total: privateTransferRent(d),
         image_url: listingPhoto(d),
       }));
     } catch (err) {
