@@ -390,13 +390,15 @@ class WillhabenScraper:
             if advert.get('disposed') or (advert.get('advertStatus') or {}).get('id') not in (None, 'active'):
                 return None
             heading = soup.find('h1')
+            rental = '/mietwohnungen/' in urlparse(url).path
             listing = Listing(
                 url=url,
                 source=Source.WILLHABEN,
                 title=(heading.get_text(' ', strip=True) if heading else None) or json_data.get('name'),
                 bezirk=self.extract_bezirk(soup),
                 address=self.extract_address(soup),
-                price_total=self.extract_price(soup) or json_data.get('offers', {}).get('price'),
+                price_total=(self.extract_monthly_rent(soup) if rental else
+                             self.extract_price(soup) or json_data.get('offers', {}).get('price')),
                 area_m2=self.extract_area(soup) or json_data.get('floorSize', {}).get('value'),
                 rooms=self.extract_rooms(soup) or json_data.get('numberOfRooms'),
                 year_built=self.extract_year_built(soup),
@@ -415,6 +417,9 @@ class WillhabenScraper:
                 processed_at=time.time(),
                 source_enum=Source.WILLHABEN
             )
+
+            if rental:
+                listing.monthly_rent_eur = listing.price_total
 
             # Calculate price per m2
             if listing.price_total and listing.area_m2:
@@ -808,7 +813,7 @@ class WillhabenScraper:
         return codes.pop() if len(codes) == 1 else None
 
     @staticmethod
-    def _advertised_amount(text: str) -> Optional[float]:
+    def _advertised_amount(text: str, *, rental: bool = False) -> Optional[float]:
         """Parse one standalone price, including Austrian thousands separators."""
         m = re.fullmatch(r'€?\s*([0-9][0-9., \xa0\u202f]{0,20})\s*([kKmM]?)\s*€?', text.strip())
         if not m:
@@ -823,7 +828,41 @@ class WillhabenScraper:
         if not re.fullmatch(r'[0-9]+(?:[.,][0-9]{1,2})?', raw):
             return None
         price = float(raw.replace(',', '.')) * {'': 1, 'k': 1000, 'm': 1000000}[suffix.lower()]
-        return price if price > 1000 else None
+        return price if price > (0 if rental else 1000) else None
+
+    @classmethod
+    def extract_monthly_rent(cls, soup: BeautifulSoup) -> Optional[float]:
+        """Only accept the advertised rent. Other amounts may be deposits or Ablöse."""
+        box = soup.select_one('[data-testid="contact-box-price-box"]')
+        primary = box is not None
+        if not primary:
+            box = soup.select_one('.price-box')
+        if box is None:
+            return None
+        text = ' '.join(box.stripped_strings)
+        if len(text) > 1024:
+            return None
+        label = r'(?:(?:Gesamt|Brutto)?miete|Gesamtbelastung)\b(?:\s*\(inkl\.?\s*MwSt\.?\))?'
+        # Split label-first rows only. A second unlabelled price or conflicting
+        # rent must never turn a deposit into the monthly amount.
+        field = rf'(?:{label}|(?:Kaution|Ablöse|Finanzierungsbeitrag|Provision)\b)'
+        labelled = bool(re.match(field, text, re.I))
+        if labelled:
+            parts = re.split(rf'\s+(?={field})', text, flags=re.I)
+            rents = [part for part in parts if re.match(label, part, re.I)]
+            if len(rents) != 1:
+                return None
+            text = re.sub(rf'^{label}\s*:?\s*', '', rents[0], flags=re.I).rstrip(' ,;')
+        if text.count('€') != 1:
+            return None
+        text = re.sub(r'\s+inkl(?:\.|usive)?\s+[^\d€]+$', '', text, flags=re.I)
+        text = re.sub(r'\s*(?:monatlich|(?:pro|/)\s*Monat)$', '', text, flags=re.I)
+        if not labelled:
+            # Only the main price box may advertise an amount without a rent label.
+            text, suffix = re.subn(rf'\s*{label}$', '', text, flags=re.I)
+            if not (suffix or primary):
+                return None
+        return cls._advertised_amount(text, rental=True)
 
     _EURO_AMOUNT = re.compile(r'€\s*([\d.,]+(?:[ \xa0\u202f]\d{3}\b)*(?:[.,]\d{1,2})?)')
 

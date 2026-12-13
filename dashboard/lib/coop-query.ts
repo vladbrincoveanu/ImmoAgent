@@ -4,6 +4,13 @@ import { Document } from 'mongodb';
 // tagged as "Wohnung" (e.g. a 12,5 m² Stellplatz) — below this, it isn't housing.
 export const MIN_LIVABLE_AREA_M2 = 15;
 
+// Older Willhaben records can contain the tenant's one-time fee in price_total.
+// Only the rental parser writes this field from the advertised rent box.
+export function privateTransferRent(row: Document): number | null {
+  const rent = row.monthly_rent_eur;
+  return typeof rent === 'number' && Number.isFinite(rent) && rent > 0 ? rent : null;
+}
+
 /** The single definition of "a co-op unit we are willing to show", shared by
  * /coop and the map. Both surfaces MUST import this: when they each kept their
  * own copy, the map's purchase-tuned €/m² floor silently excluded every co-op

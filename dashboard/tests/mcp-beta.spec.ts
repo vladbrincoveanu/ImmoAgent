@@ -173,17 +173,34 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     const flats = client.db().collection('listings');
     const sample = { title: 'Co-op example', bezirk: '1010', image_url: '/vienna-small.webp',
       price_total: 888, area_m2: 65, rooms: 3, is_genossenschaft: true, buyable: false, test: reservation };
+    const transfer = { ...sample, address: 'Wien', own_funds: 7000, monthly_rent_eur: 888,
+      coop_source: 'willhaben', coop_kind: 'private_transfer' };
     const fixtures = await flats.insertMany([{ ...sample, own_funds: 0 }, { ...sample, own_funds: null },
-      { ...sample, area_m2: 12, own_funds: 0 }, { ...sample, own_funds: 7000, coop_source: 'willhaben', coop_kind: 'private_transfer' }]);
-    const search = async (source: string, cap: number) => (await invoke(key, 'tools/call', { name: 'search_coops',
-      arguments: { source, districts: ['1010'], max_contribution_eur: cap, max_monthly_rent_eur: 890 } })).structuredContent;
+      { ...sample, area_m2: 12, own_funds: 0 }, transfer, { ...transfer, image_url: null },
+      { ...transfer, listing_status: 'taken' }, { ...transfer, title: null },
+      { ...transfer, title: null, monthly_rent_eur: null, price_total: 19000 }]);
+    const search = async (source: string, cap: number, rent: number | null = 890) => (await invoke(key, 'tools/call', { name: 'search_coops',
+      arguments: { source, districts: ['1010'], max_contribution_eur: cap, max_monthly_rent_eur: rent ?? undefined } })).structuredContent;
     const direct = await search('builder', 0);
     expect(direct.listings).toContainEqual(expect.objectContaining({ contribution_eur: 0,
       listing: expect.stringContaining(String(fixtures.insertedIds[0])) }));
     for (const i of [1, 2, 3]) expect(JSON.stringify(direct)).not.toContain(String(fixtures.insertedIds[i]));
     const transfers = await search('private_transfer', 7000);
-    expect(transfers.listings).toContainEqual(expect.objectContaining({ contribution_eur: 7000,
-      listing: expect.stringContaining(String(fixtures.insertedIds[3])) }));
+    for (const i of [3, 6]) {
+      expect(transfers.listings).toContainEqual(expect.objectContaining({ contribution_eur: 7000,
+        listing: expect.stringContaining(String(fixtures.insertedIds[i])) }));
+    }
+    for (const i of [4, 5, 7]) expect(JSON.stringify(transfers)).not.toContain(String(fixtures.insertedIds[i]));
+    expect(JSON.stringify(transfers)).not.toContain('Wien');
+    const uncapped = await search('private_transfer', 7000, null);
+    const legacy = String(fixtures.insertedIds[7]);
+    expect(uncapped.listings.at(-1)).toMatchObject({ listing: expect.stringContaining(legacy), monthly_rent_eur: null });
+    expect(JSON.stringify(await search('private_transfer', 7000, 25000))).not.toContain(legacy);
+    const market = await invoke(key, 'tools/call', { name: 'compare_coops',
+      arguments: { source: 'private_transfer', districts: ['1010'] } });
+    expect(market.structuredContent.districts[0].monthly_rent_eur).toMatchObject({ n: 3, median: 888 });
+    expect((await (await request.get('/api/listings/' + legacy)).json()).price_total).toBeNull();
+    expect(await (await request.get('/dashboard/listings/' + legacy)).text()).toContain('Rent on request');
     expect(JSON.stringify(await search('private_transfer', 6000))).not.toContain(String(fixtures.insertedIds[3]));
     const invalid = await invoke(key, 'tools/call', { name: 'compare_districts', arguments: { districts: [{ $ne: null }] } });
     expect(invalid.isError).toBe(true);
