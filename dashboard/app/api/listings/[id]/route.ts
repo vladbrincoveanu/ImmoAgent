@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { validateObjectId } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { resolveCoordinates } from '@/lib/district-centroids';
+import { listingLocation } from '@/lib/listing-location';
 
 export async function GET(
   req: NextRequest,
@@ -51,11 +51,15 @@ export async function GET(
     result['ubahn_walk_minutes'] = walkMinutes(listing);
     result['score'] = profileScore;
     result['profile'] = profile;
-    // Add resolved coordinates (stored or district centroid fallback)
-    result['coordinates'] = resolveCoordinates(
-      (listing as { coordinates?: { lat: number; lon: number } | null }).coordinates ?? null,
-      (listing as { bezirk?: string }).bezirk
-    );
+    const pin = listingLocation(listing);
+    // Keep the legacy source estimates for API clients. Never reuse a stale
+    // radius after the address is rechecked or present it as measured accuracy.
+    const estimate = pin.coordinate_source === 'exact' ? 10 : pin.coordinate_source === 'landmark' ? 200 : null;
+    Object.assign(result, pin, {
+      coordinate_precision_m: estimate,
+      coordinate_precision_basis: estimate == null ? null : 'source_estimate',
+    });
+    if (pin.coordinate_source !== 'landmark') result.landmark_hint = null;
 
     return NextResponse.json(result);
   } catch (err) {

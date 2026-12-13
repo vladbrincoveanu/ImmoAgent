@@ -31,8 +31,8 @@ from Application.helpers.utils import (
 )
 from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, timestamp_seconds
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
-from Application.helpers.geocoding import geocode_listing, ViennaGeocoder
-from Domain.location import Coordinates
+from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
+from Application.helpers.vienna_addresses import load_address_index
 from Application.feasibility import derive_profile_fields
 from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
@@ -161,10 +161,6 @@ def new_coop_candidates(mongo, listings):
         return []
     return [listing for listing in candidates if listing.url not in existing]
 
-
-def compute_coordinate_precision_m(coordinate_source):
-    """Confidence radius in meters for a given coordinate_source tier."""
-    return {"exact": 10, "landmark": 200}.get(coordinate_source)
 
 def json_serializable(obj):
     """Convert MongoDB ObjectId to string for JSON serialization"""
@@ -640,6 +636,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     if not listings:
         return 0
 
+    load_address_index()  # Direct callers must also fail before the first write.
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
@@ -677,6 +674,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 supplied = listing_dict.get('processed_at')
                 listing_dict['processed_at'] = time.time() if supplied is None else timestamp_seconds(supplied)
                 listing_dict['first_scraped_at'] = listing_dict['processed_at']
+            geocode_listing(listing_dict)
             listing_dict = derive_profile_fields(listing_dict)
 
             # Co-op listings get their own validation gate + cross-source dedup
@@ -724,10 +722,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     listing_dict['first_scraped_at'] = (existing_by_url.get('first_scraped_at')
                                                         or existing_by_url.get('processed_at')
                                                         or listing_dict['processed_at'])
-                    if not listing_dict.get('coordinates') and existing_by_url.get('coordinates'):
-                        for field in ('coordinates', 'coordinate_source', 'coordinate_precision_m', 'landmark_hint'):
-                            listing_dict[field] = existing_by_url.get(field)
-
                 listing_dict = preserve_delivery_state(existing_by_url, listing_dict)
                 selector = {"_id": existing_by_url['_id']}
                 if not listing_dict.get('is_genossenschaft'):
@@ -753,21 +747,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 if existing_by_fingerprint:
                     logging.info(f"🚫 Skipping duplicate by content fingerprint: {listing.title} (URL: {listing.url})")
                     duplicate_count += 1
-                    prior_precision = compute_coordinate_precision_m(listing_dict.get('coordinate_source'))
-                    geocoded = geocode_listing(listing_dict)
-                    if geocoded.get('coordinate_source') != 'none' and not existing_by_fingerprint.get('coordinates'):
-                        new_precision = compute_coordinate_precision_m(geocoded.get('coordinate_source'))
-                        listing_dict['coordinate_precision_m'] = new_precision
-                        mongodb_handler.update_listing_coordinates(listing_dict['url'], geocoded)
-                        if new_precision is not None and (prior_precision is None or new_precision < prior_precision):
-                            # Precision improved (e.g. landmark -> exact): recompute
-                            # walk-distance calcs that were based on the coarser fix.
-                            coords_dict = geocoded.get('coordinates')
-                            if coords_dict:
-                                coords = Coordinates(coords_dict['lat'], coords_dict['lon'])
-                                geocoding_handler = ViennaGeocoder()
-                                listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
-
                     purchase = not listing_dict.get('is_genossenschaft')
                     if purchase and not can_reactivate(existing_by_fingerprint, listing):
                         continue
@@ -776,7 +755,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
                                                               or existing_by_fingerprint.get('processed_at')
                                                               or listing_dict['processed_at'])
-                        for field in ('processed_at', 'ubahn_walk_minutes', 'ubahn_walk_source'):
+                        for field in ('processed_at', 'ubahn_walk_minutes', 'ubahn_walk_source',
+                                      'address', 'bezirk', 'coordinates', 'coordinate_source',
+                                      'coordinate_precision_m', 'coordinate_precision_basis', 'landmark_hint'):
                             update_payload[field] = listing_dict.get(field)
                         # A repost may be the only working link to the same property.
                         update_payload.update(url=listing.url, url_is_valid=True)
@@ -790,21 +771,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
-
-                prior_precision = compute_coordinate_precision_m(listing_dict.get('coordinate_source'))
-                geocoded = geocode_listing(listing_dict)
-                if geocoded.get('coordinate_source') != 'none':
-                    new_precision = compute_coordinate_precision_m(geocoded.get('coordinate_source'))
-                    listing_dict['coordinate_precision_m'] = new_precision
-                    mongodb_handler.update_listing_coordinates(listing_dict['url'], geocoded)
-                    if new_precision is not None and (prior_precision is None or new_precision < prior_precision):
-                        # Precision improved (e.g. landmark -> exact): recompute
-                        # walk-distance calcs that were based on the coarser fix.
-                        coords_dict = geocoded.get('coordinates')
-                        if coords_dict:
-                            coords = Coordinates(coords_dict['lat'], coords_dict['lon'])
-                            geocoding_handler = ViennaGeocoder()
-                            listing_dict['school_walk_minutes'] = geocoding_handler.get_school_walk_minutes(coords)
 
         mongodb_handler.close()
         client.close()
@@ -842,6 +808,7 @@ def check_purchase_coverage(mongo, results, started):
 
 def main():
     """Main function to run the integrated property scraper"""
+    load_address_index()
     logging.info("🚀 Starting Integrated Immo-Scouter Main Job")
     logging.info("=" * 60)
     

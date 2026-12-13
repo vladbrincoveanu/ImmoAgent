@@ -1,3 +1,7 @@
+import { AddressBlock } from '@/components/AddressBlock'
+import { FinancingEstimate } from '@/components/FinancingEstimate'
+import { financing, financingParams, financingQuery } from '@/lib/financing'
+import { listingLocation } from '@/lib/listing-location'
 import { currentListing } from '@/lib/purchase-quality';
 import { cache } from 'react'
 import { pageInfo } from '@/lib/site'
@@ -9,6 +13,7 @@ import { ObjectId } from 'mongodb'
 
 interface Props {
   params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 const getListing = cache(async (id: string) => {
@@ -28,10 +33,17 @@ export async function generateMetadata({ params }: Props) {
     `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ImmoScouter.`)
 }
 
-export default async function ListingDetailPage({ params }: Props) {
+export default async function ListingDetailPage({ params, searchParams }: Props) {
   const listing = await getListing((await params).id)
   if (!listing) notFound()
 
+  const pin = listingLocation(listing)
+  const query = await searchParams
+  const { ltv, fees, rate } = financingParams({
+    get: key => typeof query[key] === 'string' ? query[key] : null,
+  })
+  const estimate = ltv != null && !listing.is_genossenschaft && listing.price_total > 0
+    ? financing(listing.price_total, ltv, fees, rate) : undefined
   const scoreBreakdown = listing.score_breakdown || {}
   const breakdownEntries = typeof scoreBreakdown === 'object' && !Array.isArray(scoreBreakdown)
     ? Object.entries(scoreBreakdown)
@@ -41,7 +53,10 @@ export default async function ListingDetailPage({ params }: Props) {
     <main id="top" tabIndex={-1} className="max-w-4xl mx-auto p-6">
       <div className="bg-white rounded-lg shadow p-6">
         <h1 className="text-2xl font-bold mb-2 text-[#3D405B]">{listing.title || 'Listing'}</h1>
-        <p className="text-[#8B8B8B] mb-4">{listing.address || listing.bezirk || 'Vienna'}</p>
+        <div className="mb-4">
+          <AddressBlock address={pin.entrance_label ?? listing.address} bezirk={listing.bezirk} coordinateSource={pin.coordinate_source}
+            coordinates={pin.coordinates} variant="detail" />
+        </div>
 
         <div className="grid grid-cols-2 gap-4 mb-6">
           <div className="p-3 bg-[#F9F7F4] rounded">
@@ -82,6 +97,8 @@ export default async function ListingDetailPage({ params }: Props) {
           </div>
         </div>
 
+        {estimate && <div className="mb-6"><FinancingEstimate plan={estimate} /></div>}
+
         {breakdownEntries.length > 0 && (
           <div className="mb-6">
             <h2 className="text-lg font-semibold mb-3 text-[#3D405B]">Score Breakdown</h2>
@@ -116,7 +133,7 @@ export default async function ListingDetailPage({ params }: Props) {
             View on {listing.source || 'Source'}
           </a>
           <Link
-            href="/dashboard"
+            href={'/dashboard' + financingQuery(estimate)}
             className="bg-[#E8E4E0] hover:bg-[#D0CCC8] text-[#3D405B] px-4 py-2 rounded transition-colors"
           >
             Back to Dashboard

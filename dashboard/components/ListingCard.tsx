@@ -1,6 +1,7 @@
 'use client';
 
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
+import { eur } from '@/lib/financing';
 import { ListingBase } from '@/lib/types';
 import { SOURCE_LABELS, formatPrice } from '@/lib/utils';
 import { EquityBadge } from './EquityBadge';
@@ -9,6 +10,7 @@ import { DealScoreBadge } from './DealScoreBadge';
 import { RentYieldBadge } from './RentYieldBadge';
 import { CommuteBadge } from './CommuteBadge';
 import { TimeOnMarketBadge, PriceDropBadge } from './MarketBadges';
+import { locationLabel } from '@/lib/location-label';
 import { AddressBlock } from './AddressBlock';
 
 interface ListingCardProps {
@@ -18,14 +20,6 @@ interface ListingCardProps {
   destLat?: number;
   destLon?: number;
   destName?: string;
-}
-
-function formatEur(value: number | null | undefined, suffix = ''): string {
-  if (value == null) return '';
-  if (value >= 1000) {
-    return `EUR ${Math.round(value / 1000)}k${suffix}`;
-  }
-  return `EUR ${value}${suffix}`;
 }
 
 export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, destName }: ListingCardProps) {
@@ -58,7 +52,7 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
         <p className="text-2xl font-medium tracking-tight mb-1">
           {formatPrice(listing.price_total, listing.price_is_estimated)}
         </p>
-        {listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
+        {!listing.customLtv && listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
           Equity {' '}<EquityBadge
             downPct={listing.estimated_down_pct}
             downPctKimv={listing.estimated_down_pct_kimv}
@@ -67,22 +61,21 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
           />
         </div>}
 
-        <div className="flex flex-wrap items-center gap-3 text-sm mb-2">
-          {listing.monatsrate != null && (
-            <span className="text-neutral-700 font-medium">
-              {formatEur(listing.monatsrate, '/mo')}
-            </span>
-          )}
-          {listing.cashNeeded != null && (
-            <span className="text-neutral-700 font-medium">
-              {formatEur(listing.cashNeeded)} cash
-            </span>
-          )}
-        </div>
+        {listing.financing && (
+          <div data-testid="listing-financing" className="text-sm mb-2 tabular-nums">
+            {listing.customLtv && <p className="text-neutral-600">
+              {listing.financing.ltv_pct}% LTV · {eur(listing.financing.down_payment_eur)} down
+            </p>}
+            <p className="text-neutral-800 font-medium">
+              {eur(listing.financing.monthly_payment_eur)}/mo · {eur(listing.financing.cash_needed_eur)} cash
+              {listing.financing.ltv_pct === 100 && ' (fees only)'}
+            </p>
+          </div>
+        )}
 
         {listing.coordinate_source === 'exact' && (
           <AddressBlock
-            address={listing.address}
+            address={listing.entrance_label ?? listing.address}
             bezirk={listing.bezirk}
             coordinateSource={listing.coordinate_source}
             coordinates={listing.coordinates}
@@ -106,8 +99,13 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
         </div>
         <div className="mt-3 pt-3 border-t border-neutral-200 flex items-center gap-1 flex-wrap">
           {listing.coordinate_source === 'exact' && (
-            <span className="inline-flex items-center gap-0.5 text-xs font-medium text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title="Exact address geocoded">
+            <span className="inline-flex items-center gap-0.5 text-xs font-medium text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title="Verified property entrance">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Exact
+            </span>
+          )}
+          {(listing.coordinate_source === 'street' || listing.coordinate_source === 'publisher') && (
+            <span className="text-xs font-medium text-neutral-600 bg-neutral-100 px-1.5 py-0.5 rounded">
+              {locationLabel[listing.coordinate_source]}
             </span>
           )}
           {listing.coordinate_source === 'landmark' && (
@@ -139,8 +137,10 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
           <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />
-          {destLat && destLon && destName && (
-            <CommuteBadge lat={listing.coordinates?.lat} lon={listing.coordinates?.lon} destLat={destLat} destLon={destLon} destName={destName} />
+          {destLat != null && destLon != null && destName && (
+            listing.coordinate_source === 'exact' && listing.coordinates
+              ? <CommuteBadge lat={listing.coordinates.lat} lon={listing.coordinates.lon} destLat={destLat} destLon={destLon} destName={destName} />
+              : <span className="text-xs text-neutral-600">Walk time unknown · No verified entrance</span>
           )}
         </div>
       </div>

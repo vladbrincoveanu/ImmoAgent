@@ -9,6 +9,9 @@ interface LayerState {
 
 interface MapLayersPopoverProps {
   open: boolean;
+  verifiedCount: number;
+  verifiedOnly: boolean;
+  onVerifiedChange: (checked: boolean) => void;
   layers: LayerState;
   onToggle: (key: 'listings' | 'stations' | 'schools' | 'heatmap') => void;
   counts: { listings: number; stations: number; schools: number; heatmap: number };
@@ -21,7 +24,7 @@ const ROWS: Array<{ key: 'listings' | 'stations' | 'schools' | 'heatmap'; name: 
   { key: 'heatmap', name: 'District prices', color: '#d73027', dotColor: 'bg-[#d73027]' },
 ];
 
-export function MapLayersPopover({ open, layers, onToggle, counts }: MapLayersPopoverProps) {
+export function MapLayersPopover({ open, layers, onToggle, counts, verifiedCount, verifiedOnly, onVerifiedChange }: MapLayersPopoverProps) {
   if (!open) return null;
   return (
     <div
@@ -60,6 +63,10 @@ export function MapLayersPopover({ open, layers, onToggle, counts }: MapLayersPo
           </button>
         );
       })}
+      <label className="flex items-center gap-2 border-t border-neutral-200 mt-1 px-2 py-3 text-sm cursor-pointer">
+        <input type="checkbox" checked={verifiedOnly} onChange={(e) => onVerifiedChange(e.target.checked)} />
+        Verified entrances only ({verifiedCount})
+      </label>
     </div>
   );
 }

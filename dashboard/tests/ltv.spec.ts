@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test';
+
+const home = {
+  _id: '000000000000000000000001', title: 'Vienna flat', image_url: '/vienna-small.webp',
+  source_enum: 'willhaben', url: 'https://fixture.invalid/home', bezirk: '1010', price_total: 400000,
+  area_m2: 65, rooms: 2, score: 79, estimated_down_pct: 45, estimated_equity_eur: 180000,
+  bank_score_confidence: 'high', coordinates: { lat: 48.21, lon: 16.37 }, coordinate_source: 'street',
+};
+
+test.beforeEach(async ({ page }) => {
+  for (const path of ['map', 'top']) {
+    await page.route('**/api/listings/' + path + '**', r => r.fulfill({ json: { listings: [home], total: 1, nextOffset: null } }));
+  }
+  await page.route('**/api/listings/' + home._id, r => r.fulfill({ json: home }));
+});
+
+test('fees-only financing overrides the generic equity gate across cards, detail and map', async ({ page }) => {
+  await page.goto('/dashboard');
+  await page.getByTestId('ltv-filter').selectOption('100');
+  await page.getByLabel('Max cash (€)').fill('44000');
+  await expect(page.getByTestId('listing-financing')).toContainText('€44,000 cash (fees only)');
+  await page.getByText('Vienna flat').click();
+  const panel = page.getByTestId('financing-estimate');
+  await expect(panel).toContainText('100% LTV');
+  await expect(panel).toContainText('Loan€400,000');
+  await expect(panel).toContainText('Down payment€0');
+  await expect(panel).toContainText('Cash needed€44,000');
+  await expect(page.getByTestId('investment-metrics-panel')).not.toContainText(/Infinity|NaN/);
+  await page.keyboard.press('Escape');
+  await page.getByText('More filters', { exact: true }).click();
+  await page.getByLabel('Fees & charges (%)').fill('8');
+  await expect(page.getByTestId('listing-financing')).toContainText('€32,000 cash');
+  await page.getByTestId('open-map').click();
+  await expect(page).toHaveURL(/ltv=100/);
+  await expect(page.getByTestId('map-financing').first()).toContainText('€32,000 cash');
+  await page.getByTestId('filters-btn').click();
+  await page.getByTestId('ltv-filter').selectOption('90');
+  await page.getByTestId('filter-apply').click();
+  await expect(page).toHaveURL(/ltv=90/);
+  await expect(page.getByText('No listings match your filters.')).toBeVisible();
+});
+
+test('mobile draft and reset preserve explicit zero fees without a division by zero', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('ltv-filter').selectOption('100');
+  await dialog.getByText('More filters', { exact: true }).click();
+  await dialog.getByLabel('Fees & charges (%)').fill('0');
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page.getByTestId('listing-financing')).toContainText('€0 cash');
+  await page.getByText('Vienna flat').click();
+  await expect(page.getByTestId('investment-metrics-panel')).not.toContainText(/Infinity|NaN/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  await dialog.getByRole('button', { name: 'Reset' }).click();
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page).not.toHaveURL(/ltv=|fees_pct=/);
+});

@@ -13,6 +13,7 @@ from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
 
 from Application.helpers.utils import load_config
+from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
 from Application.scraping.purchase_quality import (
@@ -320,6 +321,7 @@ class MongoDBHandler:
 
         if not listing_data.get('is_genossenschaft') and listing_data.get('processed_at') is not None:
             listing_data['processed_at'] = timestamp_seconds(listing_data['processed_at'])
+        geocode_listing(listing_data)
         fingerprint = compute_content_fingerprint(listing_data)
         listing_data['content_fingerprint'] = fingerprint
 
@@ -386,7 +388,7 @@ class MongoDBHandler:
         """Upsert a co-op listing WITHOUT the price>0 gate (co-op units often
         have no purchase price). Mirrors the co-op branch of
         save_listings_to_mongodb (validation → xsrc dedup → url upsert →
-        fingerprint dedup → insert) minus geocoding/scoring.
+        fingerprint dedup → insert) minus scoring.
 
         Preserves send-state on update so a minutely re-poll never resets
         sent_to_telegram and re-spams. Returns one of:
@@ -400,6 +402,7 @@ class MongoDBHandler:
             logging.info(f"🚫 coop upsert skipped — {reason}")
             return "invalid"
         try:
+            geocode_listing(listing_data)
             # Cross-source dedup (Willhaben ↔ Bauträger-direct for one unit).
             if listing_data.get('is_genossenschaft'):
                 xfp = compute_xsrc_fingerprint(SimpleNamespace(**listing_data))
@@ -482,6 +485,7 @@ class MongoDBHandler:
             logging.info(f"🚫 Skipping: validation failed — {reason}")
             return False
 
+        geocode_listing(listing)
         fingerprint = compute_content_fingerprint(listing)
         listing['content_fingerprint'] = fingerprint
 
@@ -639,6 +643,8 @@ class MongoDBHandler:
                 {"$set": {
                     "coordinates": geocoded_listing.get('coordinates'),
                     "coordinate_source": geocoded_listing.get('coordinate_source'),
+                    "coordinate_precision_m": geocoded_listing.get('coordinate_precision_m'),
+                    "coordinate_precision_basis": geocoded_listing.get('coordinate_precision_basis'),
                     "landmark_hint": geocoded_listing.get('landmark_hint'),
                 }}
             )

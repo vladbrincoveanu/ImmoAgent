@@ -25,6 +25,10 @@ export default async function MCPPage() {
       <h2>What you can ask</h2>
       <div>
         <dl>
+          <dt>Which listings have a verified location?</dt>
+          <dd>Find homes by budget and district. Get listing links and coordinates where the advertised house number matches a single entrance in Vienna’s register.</dd>
+          <dt>Which homes fit my upfront cash budget?</dt>
+          <dd>Model a loan of up to 100% of the asking price. Set your interest rate and purchase costs to compare cash needed and monthly payments.</dd>
           <dt>Is €390,000 typical for 65 m² in Leopoldstadt?</dt>
           <dd>Compare the asking price per square metre with nearby listings in the same district within 15% of that size.</dd>
           <dt>Which apartments near the U-Bahn dropped in price?</dt>
@@ -45,7 +49,7 @@ export default async function MCPPage() {
         <h3>Free web app</h3>
         <p>Browse listings, explore the map, compare flats and set alerts. Save as many searches as you like. <a className="beta-link" href="/dashboard">Browse free</a></p>
         <h3>MCP beta · €{monthlyEuro} per month</h3>
-        <p>The first {capacity} paid members get read-only access to all five analysis tools before general release. Bring an AI client that supports remote MCP and a custom authorization header.</p>
+        <p>The first {capacity} paid members get read-only access to all six analysis tools before general release. Bring an AI client that supports remote MCP and a custom authorization header.</p>
         <p><a className="beta-link" href="#access">{availability.checkout && availability.remaining ? 'Get beta access' : 'Join the waitlist'}</a></p>
       </div>
     </section>

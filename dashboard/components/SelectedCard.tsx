@@ -1,5 +1,7 @@
 'use client';
 
+import { eur } from '@/lib/financing';
+import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
@@ -22,11 +24,17 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
       </button>
       <ListingPhoto className="map-cover" src={listing.image_url} onPhotoError={onPhotoError} />
       <div className="map-selection-info">
-        <strong data-testid="price">
-          {formatPrice(price_total, listing.price_is_estimated)}
-          {is_genossenschaft && <small> / month</small>}
-        </strong>
+        <div className="map-line">
+          <strong data-testid="price">
+            {formatPrice(price_total, listing.price_is_estimated)}
+            {is_genossenschaft && <small> / month</small>}
+          </strong>
+          <span className="map-location">{locationLabel[listing.coordinate_source]}</span>
+        </div>
         <div data-testid="title" className="map-title">{listing.title}</div>
+        {listing.financing && <span className="map-specs" data-testid="map-financing">
+          {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
+        </span>}
         <div className="map-specs">
           {area_m2 != null && <span data-testid="fact-m2">{area_m2.toFixed(1)} m²</span>}
           {!is_genossenschaft && !!price_total && !!area_m2 && (

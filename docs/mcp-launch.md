@@ -1,6 +1,6 @@
 # ImmoScouter MCP beta
 
-The web app is free, including saved searches, maps and alerts. The €19 monthly subscription covers five read-only analysis tools and a private feedback inbox. At most 50 members can hold spots at once. The limit includes pending checkouts.
+The web app is free, including saved searches, maps and alerts. The €19 monthly subscription covers six read-only analysis tools and a private feedback inbox. At most 50 members can hold spots at once. The limit includes pending checkouts.
 
 ## Start with the waitlist
 
@@ -40,7 +40,7 @@ The 35-minute checkout hold is tied to a random reservation and a browser-only c
 
 ## Private operator access
 
-The site operator can provision one MCP key without a Stripe subscription. It has the same six tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot manage a subscription or open the private demand report.
+The site operator can provision one MCP key without a Stripe subscription. It has the same seven tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot manage a subscription or open the private demand report.
 
 Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.
 
@@ -56,12 +56,17 @@ Add a remote Streamable HTTP server pointing to `https://immo-agent-vienna.verce
 
 | Tool | Example |
 | --- | --- |
+| `search_listings` | Find photographed apartments for sale under €500,000 with a verified entrance. Set `verified_only` to true or pass one dashboard `listing_id`. |
 | `compare_districts` | Contrast the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. |
 | `benchmark_apartment` | Compare €390,000 for 65 m² in 1020 with similarly sized homes. |
 | `price_cuts` | Find the largest asking-price reductions within a ten-minute walk of the U-Bahn. |
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
 | `send_feedback` | Send ImmoScouter a correction about a listing, report a bug or suggest a feature. |
+
+For purchase searches, comparisons and price cuts, the optional `financing` object accepts `ltv_pct` (0–100), `fees_pct` (default 11), `annual_rate_pct` (default 3.8) and `max_cash_eur`. The scenario assumes a 30-year loan and valuation equal to the advertised price. Upfront cash includes the down payment and all estimated purchase costs. Loan approval and actual fees depend on the buyer and lender.
+
+For example, to find photographed homes with a matched entrance, 100% financing and at most €45,000 available for fees, call `search_listings` with `{"verified_only":true,"financing":{"ltv_pct":100,"max_cash_eur":45000}}`.
 
 Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-agent-vienna.vercel.app/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
 

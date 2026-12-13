@@ -205,6 +205,8 @@ class ImmoKurierScraper:
 
     def _structured_address(self, soup: BeautifulSoup) -> Optional[Dict[str, str]]:
         for data in self._json_ld_objects(soup):
+            if data.get('@type') not in ('PostalAddress', 'Apartment', 'Residence', 'Place', 'Product', 'RealEstateListing'):
+                continue
             address = data if data.get('@type') == 'PostalAddress' else data.get('address')
             if not isinstance(address, dict):
                 continue
@@ -536,30 +538,26 @@ class ImmoKurierScraper:
 
     def extract_bezirk(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract district from listing page"""
+        structured_address = self._structured_address(soup)
+        if structured_address and structured_address['city'].lower() == 'wien':
+            return structured_address['postal_code']
+
         selectors = [
             '.property-address',
             '.listing-address',
-            '.address',
-            '[data-testid*="address"]',
-            '.featured-listings__item__address',
+            '[data-testid="property-address"]',
             '.expose-address',
-            '.address-value',
-            '.location'
         ]
         
         for selector in selectors:
             elem = soup.select_one(selector)
             if elem:
-                text = elem.get_text(strip=True)
+                text = elem.get_text(' ', strip=True)
                 # Look for patterns like "1010 Wien" or "1140 Wien"
                 match = re.search(r'(\d{4})\s*Wien', text)
                 if match:
                     return match.group(1)
 
-        structured_address = self._structured_address(soup)
-        if structured_address and structured_address['city'].lower() == 'wien':
-            return structured_address['postal_code']
-        
         # Fallback: search in all text for district patterns
         all_text = soup.get_text()
         district_patterns = [
@@ -588,46 +586,28 @@ class ImmoKurierScraper:
 
     def extract_address(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract full address from listing page"""
+        structured_address = self._structured_address(soup)
+        if structured_address:
+            return structured_address['value']
+
         selectors = [
             '.property-address',
             '.listing-address',
-            '.address',
-            '[data-testid*="address"]',
-            '.featured-listings__item__address',
+            '[data-testid="property-address"]',
             '.expose-address',
-            '.address-value',
-            '.location'
         ]
         
         for selector in selectors:
             elem = soup.select_one(selector)
             if elem:
-                text = elem.get_text(strip=True)
+                text = elem.get_text(' ', strip=True)
                 if text and ('Wien' in text or re.search(r'\d{4}', text)):
                     return text
 
-        structured_address = self._structured_address(soup)
-        if structured_address:
-            return structured_address['value']
         
-        # Fallback: search in all text for address patterns
-        all_text = soup.get_text()
-        address_patterns = [
-            r'([A-Za-zäöüßÄÖÜ\s]+\d{1,3}[a-zA-Z]?)[,\s]+(\d{4})\s*Wien',
-            r'([A-Za-zäöüßÄÖÜ\s]+)[,\s]+(\d{4})\s*Wien'
-        ]
-        
-        for pattern in address_patterns:
-            address_match = re.search(pattern, all_text)
-            if address_match:
-                return f"{address_match.group(1).strip()}, {address_match.group(2)} Wien"
-        
-        # Just district if full address not found
-        district_match = re.search(r'(\d{4})\s*Wien', all_text)
-        if district_match:
-            return f"{district_match.group(1)} Wien"
-        
-        return None
+        # Page-wide street matches can belong to a broker or another property.
+        district = self.extract_bezirk(soup)
+        return f"{district} Wien" if district else None
 
     def extract_year_built(self, soup: BeautifulSoup) -> Optional[int]:
         """Extract year built from listing page with enhanced patterns"""

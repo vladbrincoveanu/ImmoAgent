@@ -35,12 +35,12 @@ export function FilterDrawer({ onClose }: { onClose: () => void }) {
           <button type="button" onClick={onClose}>Close</button>
         </div>
         <ProfileSelector value={draft.profile} onChange={profile => change({ profile })} />
-        <FilterBar {...draft} requirements={{ minArea: draft.minArea, minRooms: draft.minRooms, minYear: draft.minYear }}
+        <FilterBar {...draft} ltv={draft.genossenschaft ? undefined : draft.ltv} requirements={{ minArea: draft.minArea, minRooms: draft.minRooms, minYear: draft.minYear }}
           onRequirementsChange={change} onMinScoreChange={minScore => change({ minScore })}
           onDistrictChange={district => change({ district })} onSortChange={sortBy => change({ sortBy })}
           onMaxPriceChange={maxPrice => change({ maxPrice })}
           onShowUnfinanceableChange={showUnfinanceable => change({ showUnfinanceable })}
-          onEquityChange={equity => change({ equity })} onRateChange={rate => change({ rate })}
+          onLtvChange={draft.genossenschaft ? undefined : ltv => change({ ltv })} onFeesChange={draft.genossenschaft ? undefined : fees => change({ fees })} onRateChange={rate => change({ rate })}
           onMaxEquityChange={maxEquity => change({ maxEquity })}
           onBelowAvgPctChange={belowAvgPct => change({ belowAvgPct })}
           onDestChange={(destName, destLat, destLon) => change({ destName, destLat, destLon })}

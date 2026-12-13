@@ -498,7 +498,7 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
     from pymongo import MongoClient
     from uuid import uuid4
     url = 'https://fixture.invalid/' + uuid4().hex
-    ad = Listing(url, Source.IMMO_KURIER, title='U-Bahn in 3 Gehminuten', bezirk='1100',
+    ad = Listing(url, Source.IMMO_KURIER, title='U-Bahn in 3 Gehminuten', bezirk='1100', address='Landgutgasse 13/11',
                  price_total=259000, area_m2=85, rooms=3, processed_at=time.time())
     ad.validated_url = validated_detail_url(url, BeautifulSoup(f'<h1>{ad.title}</h1>', 'html.parser'))
     set_advertised_walk(ad, ad.title)
@@ -523,6 +523,9 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             stored = listings.find_one({'url': url})
             assert 'validated_url' not in stored
             assert stored['price_total'] == 259000
+            assert stored['coordinate_source'] == 'exact'
+            assert stored['coordinates'] == {'lat': 48.181195, 'lon': 16.376998}
+            ad.address = '1100 Wien'
             assert stored['price_history'][0]['price_total'] == 220000
             assert stored['ubahn_walk_minutes'] == 3 and stored['ubahn_walk_source'] == 'listing'
             assert stored['listing_status'] == 'active' and stored['url_is_valid']
@@ -547,6 +550,7 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
                 fetch.assert_not_called()
             refreshed = listings.find_one({'url': url})
             assert refreshed['listing_status'] == 'active' and refreshed['url_is_valid']
+            assert refreshed['coordinates'] is None and refreshed['coordinate_source'] == 'none'
             assert refreshed['processed_at'] == ad.processed_at.replace(tzinfo=timezone.utc).timestamp()
         finally:
             listings.delete_one({'url': url})

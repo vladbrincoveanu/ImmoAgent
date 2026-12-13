@@ -5,7 +5,7 @@ import { getDb } from '@/lib/mongodb';
 import { Document, WithId } from 'mongodb';
 import { validateDistrict, validateSort, validateMinScore, validateLimit, validateStatus } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { resolveCoordinates } from '@/lib/district-centroids';
+import { listingLocation } from '@/lib/listing-location';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -162,10 +162,9 @@ export async function GET(request: NextRequest) {
         estimated_down_pct_kimv: l.estimated_down_pct_kimv ?? undefined,
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
-        coordinate_source: l.coordinate_source ?? undefined,
+        ...listingLocation(l),
         price_vs_avg_pct: priceVsAvgPct,
         ubahn_walk_minutes: walkMinutes(l),
-        coordinates: resolveCoordinates(l.coordinates as { lat: number; lon: number } | null | undefined, l.bezirk as string | null | undefined),
         price_history: (l as { price_history?: Array<{ price_total: number; date: number }> }).price_history ?? null,
         address: (l as { address?: string | null }).address ?? null,
         is_genossenschaft: isCoop,

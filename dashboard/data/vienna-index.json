@@ -1,0 +1,9 @@
+{
+  "sha256": "4cfcc896f2c49f841d6eb1d092df6373ae7ead17921d3f6f7aa3652dddcab07e",
+  "pinBounds": {
+    "south": 48.08,
+    "north": 48.36,
+    "west": 16.12,
+    "east": 16.62
+  }
+}

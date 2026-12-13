@@ -1,26 +1,143 @@
-import sys, os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+import os
+import sys
 
-import unittest
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from Application.helpers.geocoding import geocode_listing
 
 
-class TestGeocodePrecision(unittest.TestCase):
-    def test_exact_source_sets_10m_precision(self):
-        listing = {"coordinates": {"lat": 48.2, "lon": 16.3}, "coordinate_source": "exact"}
-        result = geocode_listing(listing)
-        self.assertEqual(result['coordinate_precision_m'], 10)
+@pytest.mark.parametrize('address, expected', [
+    ('1220 Wien', 'none'),
+    ('Lange Allee, 1220 Wien', 'street'),
+    ('1220 Wien, Lange Allee 987', 'street'),
+    ('Lobaugasse 25, 1210 Wien', 'none'),
+    ('Lobaugasse 25, Hausfeldstraße 116', 'none'),
+    ('1220 Wien,\xa0Lobaugasse 25/2/13', 'exact'),
+    ('Hausfeldstrasse 116', 'exact'),
+    ('Hausfeldstr. 116', 'exact'),
+    (None, 'none'),
+])
+def test_refresh_rechecks_the_ad_instead_of_trusting_old_exact_pins(address, expected):
+    listing = dict(address=address, bezirk='1220', coordinate_source='exact',
+                   coordinates={'lat': 48.21, 'lon': 16.37}, coordinate_precision_m=777)
+    result = geocode_listing(listing)
+    assert result['coordinate_source'] == expected
+    assert result['coordinate_precision_m'] == (10 if expected == 'exact' else None)
+    assert result['coordinate_precision_basis'] == ('source_estimate' if expected == 'exact' else None)
+    assert result['coordinates'] != {'lat': 48.21, 'lon': 16.37}
+    assert (result['coordinates'] is None) == (expected == 'none')
 
-    def test_landmark_source_sets_200m_precision(self):
-        listing = {"coordinates": {"lat": 48.2, "lon": 16.3}, "coordinate_source": "landmark"}
-        result = geocode_listing(listing)
-        self.assertEqual(result['coordinate_precision_m'], 200)
 
-    def test_none_source_sets_null_precision(self):
-        listing = {"coordinate_source": "none"}
-        result = geocode_listing(listing)
-        self.assertIsNone(result['coordinate_precision_m'])
+def test_shared_complex_uses_the_city_access_point():
+    listing = geocode_listing({'address': 'Hausfeldstraße 116, 1220 Wien', 'bezirk': '1220'})
+    assert listing['coordinates'] == {'lat': 48.24214, 'lon': 16.492445}
+    assert geocode_listing(listing.copy()) == listing
 
 
-if __name__ == '__main__':
-    unittest.main()
+def test_explicit_project_headline_requires_same_street_and_unambiguous_number():
+    ad = dict(bezirk='1220', address='Lange Allee, 1220 Wien')
+    row = geocode_listing(dict(ad, title='Lange Allee 6A - Eigentum in 1220 Wien'))
+    assert row['coordinate_source'] == 'exact'
+    assert row['coordinates'] == {'lat': 48.227042, 'lon': 16.442549}
+    for title in ('Lange Allee 6A+7', 'Lange Allee 6 min zur U-Bahn', 'Lange Allee 6A, 1210 Wien'):
+        assert geocode_listing(dict(ad, title=title))['coordinate_source'] == 'street'
+    ad.update(address='Lange Allee 6A', title='Lobaugasse 25 - Neubau')
+    assert geocode_listing(ad)['coordinate_source'] == 'street'
+
+
+def test_willhaben_prefers_advertised_street_over_contact_fields():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+    from Domain.location import Coordinates
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('''<script id="__NEXT_DATA__" type="application/json">
+    {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
+      {"name":"LOCATION/ADDRESS_2","values":["Lange Allee"]},
+      {"name":"CONTACT/ADDRESS_STREET","values":["Schottengasse 1"]}
+    ]}}}}}</script><div class="address">Schottengasse 1, 1010 Wien</div>
+    <div data-testid="contact-box-price-box">450.000 €</div>''', 'html.parser')
+    assert scraper.extract_address(soup) == 'Lange Allee'
+    assert scraper.extract_price(soup) == 450000
+    assert scraper._ensure_serializable(Coordinates(48.2, 16.4)) == {'lat': 48.2, 'lon': 16.4}
+
+
+@pytest.mark.parametrize('amount, expected', [
+    ('999.000', 999000), ('1.234,56', 1234.56), ('1,234.56', 1234.56),
+    ('450\u202f000,00', 450000), ('1 290 000', 1290000), ('1.2.3', None),
+])
+def test_willhaben_money_formats(amount, expected):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    assert scraper.extract_price(amount) == expected
+    soup = BeautifulSoup(f'<div class="price-box">Kaufpreis € {amount}</div>', 'html.parser')
+    assert scraper.extract_price(soup) == expected
+
+
+def test_willhaben_recovers_advertised_address_without_using_agent_or_nearby_places():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    contact = '<div class="address-line">Schottengasse 1, 1010 Wien</div><p>Near Lange Allee 6A</p>'
+    soup = BeautifulSoup(contact, 'html.parser')
+    assert scraper.extract_address(soup) is None
+    assert scraper.extract_bezirk(soup) is None
+    soup = BeautifulSoup(contact + '<div data-testid="object-location-address"></div>'
+                         '<div class="object-location">Lobaugasse 25, 1220 Wien</div>', 'html.parser')
+    assert scraper.extract_address(soup) == 'Lobaugasse 25, 1220 Wien'
+    assert scraper.extract_bezirk(soup) == '1220'
+
+
+@pytest.mark.parametrize('content', [
+    '<div class="property-address">Lobaugasse 25, 1220 Wien</div>',
+    '<p><b>Objektadresse:</b> Lobaugasse 25, 1220 Wien</p>',
+    '<p>Adresse der Immobilie: Lobaugasse 25, 1220 Wien</p>',
+])
+def test_willhaben_recovers_property_address_from_page_text(content):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('<p>Kontakt: Schottengasse 1, 1010 Wien</p>' + content, 'html.parser')
+    assert scraper.extract_address(soup) == 'Lobaugasse 25, 1220 Wien'
+    assert scraper.extract_bezirk(soup) == '1220'
+
+
+def test_willhaben_does_not_guess_between_two_advertised_entrances():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('<p>Objektadresse: Schottengasse 1, 1010 Wien</p>'
+                         '<p>Objektadresse: Lobaugasse 25, 1220 Wien</p>', 'html.parser')
+    assert scraper.extract_address(soup) is None
+    assert scraper.extract_bezirk(soup) is None
+
+
+def test_willhaben_structured_address_without_html_postcode(monkeypatch):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from bs4 import BeautifulSoup
+    from types import SimpleNamespace
+
+    scraper = object.__new__(WillhabenScraper)
+    soup = BeautifulSoup('''<script id="__NEXT_DATA__" type="application/json">
+    {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
+      {"name":"LOCATION/ADDRESS_2","values":["Lobaugasse 25"]},
+      {"name":"LOCATION/ADDRESS_1","values":["1220 Wien, Donaustadt"]},
+      {"name":"CONTACT/POSTCODE","values":["1010"]}
+    ]}}}}}</script><h1>Wohnung in Wien</h1><div class="price-box">€ 300.000</div>''', 'html.parser')
+    assert scraper.extract_bezirk(soup) == '1220'
+    assert scraper.extract_address(soup) == 'Lobaugasse 25'
+
+    # Exercise the actual scrape. A string ADDRESS_2 used to be read as a
+    # nested object when the visible postcode was missing, dropping the ad.
+    url = 'https://www.willhaben.at/iad/immobilien/d/flat'
+    response = SimpleNamespace(status_code=200, url=url, content=str(soup).encode())
+    monkeypatch.setattr(scraper, '_fetch_with_retry', lambda _: response)
+    listing = scraper.scrape_single_listing(url)
+    assert listing is not None
+    assert (listing.bezirk, listing.address) == ('1220', 'Lobaugasse 25')

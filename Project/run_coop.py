@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fast co-op poll -> Telegram/email alerts.
 
-Lightweight (requests + bs4, no Selenium, no scoring/geocoding): polls the
+Lightweight (requests + bs4, no Selenium, no scoring or remote geocoding): polls the
 Genossenschaft Bauträger adapters, upserts new units, and delivers matches that
 pass the coop_alerts filter. Driven by minutely repository_dispatch runs with a
 scheduled fallback.
@@ -20,6 +20,7 @@ import requests
 from Domain.listing import Listing
 from Domain.sources import Source
 from Application.helpers.utils import load_config
+from Application.helpers.vienna_addresses import load_address_index
 from Application.scraping import genossenschaft_scraper as coop
 from Application.alert_dispatcher import dispatch, retry_pending
 from Application.alert_matcher import gate_result, keyword_hit, match, rubric_hit
@@ -365,7 +366,8 @@ def _log_parsed(name: str, listings: List[Listing]) -> List[Listing]:
 
 
 def run(no_send: bool = False) -> int:
-    """Poll → upsert → alert. Exit 0 unless MongoDB is down or ALL adapters fail."""
+    """Poll → upsert → alert. Verify the bundled address data before polling."""
+    load_address_index()
     # Name every unset channel up front. Previously a missing secret produced one
     # warning that looked identical to a quiet market, and the poll ran green for
     # weeks while delivering nothing.

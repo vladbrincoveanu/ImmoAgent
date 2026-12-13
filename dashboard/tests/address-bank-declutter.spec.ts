@@ -23,9 +23,8 @@ test.describe('Address + directions + bank financing + map declutter', () => {
       await page.waitForTimeout(1500);
       const detail = page.locator('[data-testid="address-detail"]');
       if (await detail.count() > 0) {
-        // detail panel must show precision label (one of the 3 states)
         const text = await detail.textContent();
-        expect(text).toMatch(/(Exact address geocoded|Landmark vicinity|District centroid|Location not yet geocoded)/);
+        expect(text).toMatch(/(Verified entrance|Street only|Approximate pin|Near landmark|District only|Location unavailable)/);
         found = true;
         break;
       }

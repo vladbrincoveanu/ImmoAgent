@@ -99,7 +99,7 @@ def test_rpc_units_map_to_wien_rentals_and_drop_buy_and_nonwien():
     assert "Terrasse" in (l.special_features or []) and l.balcony_terrace is True
     assert l.coordinates is not None
     assert round(l.coordinates.lat, 4) == 48.2525 and round(l.coordinates.lon, 4) == 16.4373
-    assert l.coordinate_source == "exact"
+    assert l.coordinate_source == "publisher"
     assert l.first_seen_at == "2026-07-20T12:08:02.203Z"
 
 

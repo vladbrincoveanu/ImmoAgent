@@ -86,7 +86,7 @@ export function BankFinancingPanel({ priceTotal, downPaymentPct = 20, years = 25
     <div className="rounded-lg border border-gray-200 bg-white p-4" data-testid="bank-financing-panel">
       <div className="flex items-center justify-between mb-2">
         <h4 className="text-sm font-semibold text-gray-800">
-          Austrian bank financing · {downPaymentPct}% down
+          Illustrative bank scenarios · {downPaymentPct}% down
         </h4>
         <button
           type="button"
@@ -120,7 +120,7 @@ export function BankFinancingPanel({ priceTotal, downPaymentPct = 20, years = 25
         ))}
       </div>
       <p className="text-[10px] text-muted mt-2">
-        Loan: {Math.round(loan).toLocaleString('de-AT')} € · Equity: {Math.round(equity).toLocaleString('de-AT')} €. Indicative rates as of 2026.
+        Loan: {Math.round(loan).toLocaleString('de-AT')} € · Equity: {Math.round(equity).toLocaleString('de-AT')} €. Example rates only. Processing fees are part of the upfront allowance.
       </p>
     </div>
   );

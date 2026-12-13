@@ -27,16 +27,6 @@ export const DISTRICT_CENTROIDS: Record<string, { lat: number; lon: number }> = 
 };
 
 export function getDistrictCentroid(bezirk: string | null | undefined): { lat: number; lon: number } | null {
-  if (!bezirk) return null;
+  if (!bezirk || !Object.hasOwn(DISTRICT_CENTROIDS, bezirk)) return null;
   return DISTRICT_CENTROIDS[bezirk] ?? null;
-}
-
-export function resolveCoordinates(
-  storedCoords: { lat: number; lon: number } | null | undefined,
-  bezirk: string | null | undefined
-): { lat: number; lon: number } | null {
-  if (storedCoords && typeof storedCoords.lat === 'number' && typeof storedCoords.lon === 'number') {
-    return storedCoords;
-  }
-  return getDistrictCentroid(bezirk);
 }

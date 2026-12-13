@@ -6,7 +6,7 @@ import { MapListing } from '@/lib/types';
 import { Document, WithId } from 'mongodb';
 import { validateDistrict, validateSort, validateMinScore, validateLimit } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { resolveCoordinates } from '@/lib/district-centroids';
+import { listingLocation } from '@/lib/listing-location';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -121,22 +121,6 @@ export async function GET(request: NextRequest) {
           ? Math.round((l.area_m2 as number) * PRICE_PER_SQM)
           : null;
 
-      // Geocoded listings keep their real coords; un-geocoded ones fall back
-      // to their Bezirk centroid tagged coordinate_source:'district' so they
-      // still appear on the map (approximate). Only listings with no bezirk
-      // at all stay 'none' / null and are hidden.
-      const storedCoords = (l.coordinates as { lat: number; lon: number } | null | undefined) ?? null;
-      const coordinates = resolveCoordinates(storedCoords, l.bezirk as string | null | undefined);
-      const COORD_SOURCES = new Set(['exact', 'landmark', 'district', 'none']);
-      const rawSource = (l.coordinate_source as string) || 'none';
-      const coordinate_source: 'exact' | 'landmark' | 'district' | 'none' = !coordinates
-        ? 'none'
-        : !storedCoords
-          ? 'district'
-          : COORD_SOURCES.has(rawSource) && rawSource !== 'none'
-            ? (rawSource as 'exact' | 'landmark' | 'district')
-            : 'exact';
-
       const scores = (l as { scores?: Record<string, number | null> }).scores;
       const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
       const zoneAvg = bezirkStr ? zoneAvgMap[bezirkStr] : undefined;
@@ -159,8 +143,7 @@ export async function GET(request: NextRequest) {
         scores: scores ?? null,
         profile,
         image_url: listingPhoto(l),
-        coordinates: coordinates ?? null,
-        coordinate_source,
+        ...listingLocation(l),
         landmark_hint: l.landmark_hint || null,
         price_is_estimated,
         estimated_down_pct: l.estimated_down_pct ?? undefined,

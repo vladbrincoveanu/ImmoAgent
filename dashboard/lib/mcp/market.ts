@@ -6,6 +6,8 @@ import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { coerceDateExpr } from '@/lib/mongo-date';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
 import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
+import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
+import { listingLocation, locationCredit } from '@/lib/listing-location';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
 
 export const district = z.enum(Object.keys(DISTRICT_CENTROIDS) as [string, ...string[]]);
@@ -15,9 +17,21 @@ export const filters = {
   min_rooms: z.number().positive().max(30).optional(),
   max_ubahn_walk_minutes: z.number().min(0).max(120).optional(),
 };
+const percentage = z.number().min(0).max(100).multipleOf(0.01);
 export const saleFilters = z.strictObject({
+  financing: z.strictObject({
+    ltv_pct: percentage.describe('Loan as a percentage of asking price. At 100 only fees are paid upfront.'),
+    fees_pct: percentage.optional().describe('Upfront charges as a percentage of price, default 11'),
+    annual_rate_pct: percentage.optional().describe('Annual interest rate, default 3.8, over 30 years'),
+    max_cash_eur: z.number().min(0).max(100_000_000).optional().describe('Down payment plus charges'),
+  }).optional(),
   min_year_built: z.number().int().min(1).max(9999).optional(),
   ...filters, max_price_eur: z.number().positive().max(100_000_000).optional(),
+});
+export const searchFilters = saleFilters.extend({
+  verified_only: z.boolean().default(false).describe('Require an advertised house number matched to one city entrance'),
+  listing_id: z.string().regex(/^[a-f0-9]{24}$/).optional().describe('ID from an ImmoScouter listing link'),
+  limit: z.number().int().min(1).max(25).default(10),
 });
 export const rentFilters = z.strictObject({
   ...filters, max_monthly_rent_eur: z.number().positive().max(50_000).optional(),
@@ -29,6 +43,7 @@ export const comparable = z.strictObject({
 });
 
 type Unit = {
+  address?: string; coordinates?: unknown; coordinate_source?: string;
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   estimated_rental_yield_pct?: number; price_history?: Array<{ price_total: number }>;
@@ -50,16 +65,19 @@ export function distribution(values: unknown[]) {
   return { n: sorted.length, p25: percentile(.25), median: percentile(.5), p75: percentile(.75) };
 }
 
-async function inventory(db: Db, f: Filter, publicPreview = false) {
+async function inventory(db: Db, f: Filter, publicPreview = false, includeLocation = false) {
   const rent = 'source' in f;
-  const max = rent ? f.max_monthly_rent_eur : f.max_price_eur;
+  const plan = rent ? undefined : f.financing;
+  const cap = plan?.max_cash_eur == null ? undefined
+    : priceForCash(plan.max_cash_eur, plan.ltv_pct, plan.fees_pct ?? defaultFees);
+  const max = rent ? f.max_monthly_rent_eur : Math.min(f.max_price_eur ?? Infinity, cap ?? Infinity);
   const base = rent
     ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
   const match = {
     ...base, ...(publicPreview && { ...PHOTO_QUERY, title: { $nin: [null, ''] } }),
     bezirk: { $in: f.districts ?? Object.keys(DISTRICT_CENTROIDS) },
-    price_total: { $gt: 0, ...(max && { $lte: max }) },
+    price_total: { $gt: 0, ...(max != null && Number.isFinite(max) && { $lte: max }) },
     area_m2: { $gte: f.min_area_m2 ?? 1 },
     ...(!rent && f.min_year_built && { year_built: { $gte: f.min_year_built } }),
     ...(f.min_rooms && { rooms: { $gte: f.min_rooms } }),
@@ -67,7 +85,8 @@ async function inventory(db: Db, f: Filter, publicPreview = false) {
   };
   const rows = await db.collection(COLLECTIONS.LISTINGS).aggregate<Unit>([
     ...(rent ? [{ $match: match }] : purchaseStages(match)),
-    { $project: { processed_at: 1, ubahn_walk_source: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1, own_funds: 1,
+    { $project: { ...(includeLocation && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
+      processed_at: 1, ubahn_walk_source: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1, own_funds: 1,
       ubahn_walk_minutes: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1,
       'price_history.price_total': 1 } },
     { $limit: 10001 },
@@ -75,6 +94,36 @@ async function inventory(db: Db, f: Filter, publicPreview = false) {
   if (rows.length > 10000) throw new RangeError('Narrow the districts or budget.');
   return rows.filter(u => typeof u.bezirk === 'string' && positive(u.price_total) && positive(u.area_m2)
     && (rent || (rate(u) >= 1000 && rate(u) <= 20000)));
+}
+
+// Use the public inventory gates, including photos, and return a strict allowlist.
+// Never forward raw listing text, a unit number or a district centre as a home.
+export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
+  const rows = await inventory(db, f, true, true);
+  const plan = f.financing;
+  const hits = rows.flatMap(row => {
+    const id = String(row._id);
+    if (!/^[a-f0-9]{24}$/.test(id) || (f.listing_id && f.listing_id !== id)) return [];
+    const location = listingLocation(row);
+    const verified = location.coordinate_source === 'exact';
+    const estimate = plan && financing(row.price_total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct);
+    return [{
+      listing: site + '/dashboard/listings/' + id + financingQuery(estimate),
+      district: row.bezirk, area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
+      asking_eur: row.price_total, ubahn_walk_minutes: walkMinutes(row),
+      ...(estimate && { financing: estimate }),
+      precision: verified ? 'entrance' : location.coordinate_source,
+      coordinates: verified ? location.coordinates : null,
+    }];
+  });
+  const verified = hits.filter(hit => hit.precision === 'entrance').length;
+  const results = f.verified_only ? hits.filter(hit => hit.precision === 'entrance') : hits;
+  const rank = (precision: string) => precision === 'entrance' ? 0 : precision === 'street' ? 1 : 2;
+  results.sort((a, b) => rank(a.precision) - rank(b.precision) || a.asking_eur - b.asking_eur
+    || a.listing.localeCompare(b.listing));
+  return { candidates: hits.length, verified_entrances: verified, matched_listings: results.length,
+    listings: results.slice(0, f.limit), source: locationCredit,
+    note: 'Coordinates identify the registered property entrance. Other pins are approximate. Walking times come only from the ad.' };
 }
 
 function drop(u: Unit) {
@@ -96,9 +145,17 @@ export async function compare(db: Db, f: Filter, publicPreview = false) {
     const stats = (key: keyof Unit) => distribution(group.map(u => u[key]));
     const shared = { postcode, listings: group.length, area_m2: stats('area_m2'),
       ubahn_walk_minutes: distribution(group.map(walkMinutes)) };
+    const plan = !rent && f.financing;
+    const plans = plan ? group.map(u => financing(u.price_total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct)) : [];
     return rent ? { ...shared, monthly_rent_eur: stats('price_total'), upfront_funds_eur: stats('own_funds') }
       : { ...shared, asking_eur: stats('price_total'), eur_per_m2: distribution(group.map(rate)),
-        estimated_equity_eur: stats('estimated_equity_eur'), estimated_yield_pct: stats('estimated_rental_yield_pct'),
+        ...(plan ? {
+          ltv_pct: plan.ltv_pct,
+          estimated_equity_eur: distribution(plans.map(p => p.down_payment_eur)),
+          cash_needed_eur: distribution(plans.map(p => p.cash_needed_eur)),
+          monthly_payment_eur: distribution(plans.map(p => p.monthly_payment_eur)),
+        } : { estimated_equity_eur: stats('estimated_equity_eur') }),
+        estimated_yield_pct: stats('estimated_rental_yield_pct'),
         reduced_since_last_price: group.filter(drop).length };
   });
   const latest = Math.max(0, ...rows.map(({ processed_at: t }) =>

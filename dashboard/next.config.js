@@ -1,4 +1,6 @@
-/** @type {import('next').NextConfig} */
+const { PHASE_PRODUCTION_BUILD } = require('next/constants');
+const { readAddressIndex } = require('./lib/vienna-index');
+
 const ALLOWED_IMAGE_HOSTS = [
   'img.derstandard.at',
   'static.derstandard.at',
@@ -10,6 +12,7 @@ const ALLOWED_IMAGE_HOSTS = [
   'cdn.immokurier.at',
 ];
 
+/** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
     remotePatterns: ALLOWED_IMAGE_HOSTS.map((hostname) => ({
@@ -19,4 +22,7 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+module.exports = (phase) => {
+  if (phase === PHASE_PRODUCTION_BUILD) readAddressIndex();
+  return nextConfig;
+};

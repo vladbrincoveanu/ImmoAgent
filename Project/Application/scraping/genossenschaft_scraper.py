@@ -475,7 +475,7 @@ def _units_to_listings(units: List[dict], uuid_to_offer: dict) -> List[Listing]:
         if latlon:
             try:
                 listing.coordinates = Coordinates(lat=latlon[0], lon=latlon[1])
-                listing.coordinate_source = "exact"
+                listing.coordinate_source = "publisher"
             except ValueError:  # out-of-range decode (corrupt geometry) — skip, not fatal
                 pass
         listing.first_seen_at = u.get("first_seen")

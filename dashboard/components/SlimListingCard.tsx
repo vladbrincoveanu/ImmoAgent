@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { eur } from '@/lib/financing';
+import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
@@ -42,8 +44,11 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
         </span>
         <span data-testid="title" className="map-title">{listing.title}</span>
         <span data-testid="sub" className="map-specs">{facts.join(' · ')}</span>
+        {listing.financing && <span className="map-specs" data-testid="map-financing">
+          {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
+        </span>}
         <span className="map-line map-location">
-          {bezirk && <span>{bezirk} Wien</span>}
+          <span>{bezirk && `${bezirk} · `}{locationLabel[listing.coordinate_source]}</span>
           {selected && <span className="map-mobile-action">View details →</span>}
         </span>
       </span>

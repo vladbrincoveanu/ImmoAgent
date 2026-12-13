@@ -39,9 +39,6 @@ jest.mock('@/lib/profile', () => ({
   DEFAULT_PROFILE: 'default',
   isValidProfile: () => false,
 }), { virtual: true });
-jest.mock('@/lib/district-centroids', () => ({
-  resolveCoordinates: () => null,
-}), { virtual: true });
 jest.mock('@/lib/coop-query', () => ({
   coopBaseQuery: () => ({
     is_genossenschaft: true,

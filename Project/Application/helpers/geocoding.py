@@ -2,12 +2,15 @@ import requests
 import math
 import time
 import threading
+import logging
+from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from Domain.location import Coordinates, Amenity
 from .utils import get_project_root, DataLoader, smart_sleep
 from .landmark_extractor import extract_landmark_hint
+from .vienna_addresses import load_address_index, match_address
 
 _nominatim_lock = threading.Semaphore(1)
 
@@ -522,46 +525,68 @@ class ViennaGeocoder:
             return walking_minutes
 
 
+def compute_coordinate_precision_m(coordinate_source: Optional[str]) -> Optional[int]:
+    """Compatibility estimates for consumers that rank pins by source."""
+    return {'exact': 10, 'landmark': 200}.get(coordinate_source)
+
+
+@lru_cache(maxsize=1)
+def _stations_by_district():
+    return DataLoader.load_ubahn_stations()
+
+
+def _station_landmark(listing: Dict):
+    """Only an explicitly named U-Bahn stop in the advertised district qualifies."""
+    title = listing.get('title')
+    if not isinstance(title, str) or not listing.get('bezirk'):
+        return None
+    hint = extract_landmark_hint(title[:300])
+    if not hint or not hint.endswith(' U-Bahn, Wien, Austria'):
+        return None
+    name = hint.removesuffix(' U-Bahn, Wien, Austria')
+    for stop in _stations_by_district().get(str(listing['bezirk']), []):
+        if stop.name.casefold() == name.casefold():
+            return stop
+    return None
+
+
+def _valid_vienna_pin(coords) -> bool:
+    bounds = load_address_index().pin_bounds
+    return (isinstance(coords, dict)
+            and all(isinstance(coords.get(k), (float, int)) for k in ('lat', 'lon'))
+            and bounds['south'] <= coords['lat'] <= bounds['north']
+            and bounds['west'] <= coords['lon'] <= bounds['east'])
+
+
 def geocode_listing(listing: Dict) -> Dict:
+    """Resolve the current ad before persistence, including on repeat scrapes.
+
+    An entrance is not a GPS fix for the flat. No radius is guaranteed.
+    Legacy 'exact' values may be street/district centroids. Recheck the text.
     """
-    Geocode a listing's location and store coordinates.
-    Returns updated listing dict with coordinates, coordinate_source, landmark_hint.
-    """
-    from .landmark_extractor import extract_landmark_hint
+    match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'))
+    source = listing.get('coordinate_source')
+    coords = listing.get('coordinates')
+    valid_pin = source in ('publisher', 'landmark') and _valid_vienna_pin(coords)
+    # Mirror listingLocation on the dashboard. A street midpoint should only
+    # replace a missing or unusable publisher pin, or a nearby landmark.
+    if match and (match[0] == 'exact' or source != 'publisher' or not valid_pin):
+        source, (lat, lon) = match
+        coords = {'lat': lat, 'lon': lon}
+    elif not valid_pin:
+        if source in ('publisher', 'landmark'):
+            logging.warning("Invalid or out-of-area %s pin. Checking for a local station instead.", source)
+        station = _station_landmark(listing)
+        if station:
+            source = 'landmark'
+            coords = {'lat': station.coordinates.lat, 'lon': station.coordinates.lon}
+            listing['landmark_hint'] = station.name + ' U-Bahn'
+        else:
+            source, coords = 'none', None
 
-    coordinates = listing.get('coordinates')
-    coordinate_source = listing.get('coordinate_source')
-
-    # Already geocoded — skip
-    if coordinate_source in ('exact', 'landmark'):
-        listing['coordinate_precision_m'] = 10 if coordinate_source == 'exact' else 200
-        return listing
-
-    geocoder = ViennaGeocoder()
-
-    # Try exact address first
-    address = listing.get('address')
-    if address:
-        coords = geocoder.geocode_address(address)
-        if coords:
-            listing['coordinates'] = {'lat': coords.lat, 'lon': coords.lon}
-            listing['coordinate_source'] = 'exact'
-            listing['coordinate_precision_m'] = 10
-            return listing
-
-    # Try landmark hint from title
-    title = listing.get('title', '') or ''
-    hint = extract_landmark_hint(title)
-    if hint:
-        coords = geocoder.geocode_address(hint)
-        if coords:
-            listing['coordinates'] = {'lat': coords.lat, 'lon': coords.lon}
-            listing['coordinate_source'] = 'landmark'
-            listing['coordinate_precision_m'] = 200
-            listing['landmark_hint'] = hint.replace(', Wien, Austria', '')
-            return listing
-
-    # No usable location
-    listing['coordinate_source'] = 'none'
-    listing['coordinate_precision_m'] = None
-    return listing 
+    estimate = compute_coordinate_precision_m(source)
+    listing.update(coordinate_source=source, coordinates=coords, coordinate_precision_m=estimate,
+                   coordinate_precision_basis='source_estimate' if estimate is not None else None)
+    if source != 'landmark':
+        listing['landmark_hint'] = None
+    return listing
