@@ -15,6 +15,10 @@ from Application.scraping.purchase_quality import removed_redirect
 
 logger = logging.getLogger(__name__)
 
+# Transfer availability is maintained separately. Keep the original ad and
+# notification history even when it has no rent, a blank title or an old date.
+PRUNABLE = {"coop_kind": {"$ne": "private_transfer"}}
+
 DEFAULT_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (compatible; ImmoScouter/1.0; +https://github.com/vladbrincoveanu/immo-scouter)'
 }
@@ -35,6 +39,7 @@ def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
     }
 
     invalid_query = {
+        **PRUNABLE,
         "$or": [
             {"url": {"$exists": False}},
             {"url": None},
@@ -51,7 +56,7 @@ def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
     stats["invalid_data"] += mongo_handler.invalidate_bad_prices()
 
     cutoff_ts = time.time() - (365 * 86400)
-    old_result = mongo_handler.collection.delete_many({"processed_at": {"$lt": cutoff_ts}})
+    old_result = mongo_handler.collection.delete_many({**PRUNABLE, "processed_at": {"$lt": cutoff_ts}})
     stats["old_removed"] = old_result.deleted_count
     if stats["old_removed"] > 0:
         logging.info(f"   ✅ Removed {stats['old_removed']} listings older than 365 days")
@@ -128,6 +133,7 @@ def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_da
     }
 
     invalid_query = {
+        **PRUNABLE,
         "$or": [
             {"url": {"$exists": False}},
             {"url": None},
@@ -144,7 +150,7 @@ def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_da
     stats["invalid_data"] += mongo_handler.invalidate_bad_prices()
 
     cutoff_ts = time.time() - (max_age_days * 86400)
-    old_result = mongo_handler.collection.delete_many({"processed_at": {"$lt": cutoff_ts}})
+    old_result = mongo_handler.collection.delete_many({**PRUNABLE, "processed_at": {"$lt": cutoff_ts}})
     stats["old_removed"] = old_result.deleted_count
     if stats["old_removed"] > 0:
         logging.info(f"   ✅ Removed {stats['old_removed']} listings older than {max_age_days} days")
@@ -152,6 +158,7 @@ def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_da
     if verify_urls:
         all_listings = list(mongo_handler.collection.find(
             {
+                **PRUNABLE,
                 "$and": [
                     {"url": {"$exists": True}},
                     {"url": {"$ne": None}},
@@ -191,7 +198,7 @@ def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_da
                     if url_invalid:
                         try:
                             mongo_handler.collection.update_one(
-                                {"_id": listing["_id"]},
+                                {**PRUNABLE, "_id": listing["_id"]},
                                 {"$set": {"url_is_valid": False, "invalidated_at": datetime.utcnow()}}
                             )
                             broken_count += 1
@@ -240,7 +247,7 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
         query = {"processed_at": {"$lt": cutoff_ts}}
         logging.info(f"🧹 Running cleanup on listings older than {max_age_days} days...")
 
-    cursor = mongo_handler.collection.find(query, {"url": 1, "price_total": 1, "area_m2": 1, "source": 1, "processed_at": 1})
+    cursor = mongo_handler.collection.find({**PRUNABLE, **query}, {"url": 1, "price_total": 1, "area_m2": 1, "source": 1, "processed_at": 1})
     if batch_limit:
         cursor = cursor.limit(batch_limit)
 
@@ -277,9 +284,9 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
             continue
         if data_invalid:
             try:
-                mongo_handler.collection.delete_one({"_id": doc_id})
-                removed += 1
-                invalid_data += 1
+                result = mongo_handler.collection.delete_one({**PRUNABLE, "_id": doc_id, "processed_at": doc.get("processed_at")})
+                removed += result.deleted_count
+                invalid_data += result.deleted_count
             except Exception as exc:
                 logging.warning(f"⚠️ Failed to delete listing {doc_id}: {exc}")
 

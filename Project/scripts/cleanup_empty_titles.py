@@ -31,6 +31,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 CLEANUP_QUERY = {
+    # The purchase price floor and title requirement do not apply to rentals.
+    'coop_kind': {'$ne': 'private_transfer'},
+    'coop_source': {'$ne': 'bautraeger_direct'},
     '$or': [
         { 'title': '' },
         { 'title': None },
@@ -148,7 +151,7 @@ def main():
         return
 
     if to_delete:
-        result = mongo.collection.delete_many({'url': {'$in': to_delete}})
+        result = mongo.collection.delete_many({**CLEANUP_QUERY, 'url': {'$in': to_delete}})
         logger.info(f"Deleted {result.deleted_count}/{len(to_delete)} listings")
 
 if __name__ == '__main__':

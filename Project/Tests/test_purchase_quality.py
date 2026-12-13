@@ -731,6 +731,43 @@ def test_derstandard_verifies_actual_page_before_using_surviving_metadata(redire
 
 
 @pytest.mark.integration
+def test_transfer_history_survives_reservation_release_and_purchase_cleanup():
+    from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings
+    from Project.scripts.cleanup_empty_titles import CLEANUP_QUERY
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client['immo_ci']['transfer_' + uuid4().hex]
+        original = dict(url='private', coop_kind='private_transfer', processed_at=time.time() - 400 * 86400,
+                        title='', price_per_m2=12, area_m2=60, score=43, sent_to_telegram=True)
+        try:
+            rows.insert_one(dict(original))
+            for status, rent in [('reserved', 720), ('active', 750), ('sold', 750)]:
+                row, = handler.transfer_snapshots()
+                assert handler.record_transfer_check(row, status, rent, update_availability=True)
+                assert not handler.record_transfer_check(row, 'expired', None, update_availability=True)
+                assert rows.find_one({**original, 'monthly_rent_eur': rent, 'transfer_status': status})
+                # The generic HEAD probe cannot tell a reservation from a removal.
+                with patch('Application.cleanup.requests.head', return_value=MagicMock(status_code=404)) as head:
+                    mark_taken_listings(handler)
+                    comprehensive_cleanup_all_listings(handler, verify_urls=True)
+                    head.assert_not_called()
+            assert handler.transfer_snapshots() == []
+            assert rows.count_documents(CLEANUP_QUERY) == 0
+            clean_stale_or_broken_listings(handler, aggressive=False, verify_urls=False)
+            comprehensive_cleanup_all_listings(handler, verify_urls=False)
+            deep_cleanup_database(handler)
+            assert rows.find_one({**original, 'listing_status': 'taken', 'monthly_rent_eur': 750})
+        finally:
+            rows.drop()
+
+
+@pytest.mark.integration
 def test_cleanup_preserves_rentals_and_history_during_source_outages():
     from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings
     from pymongo import MongoClient

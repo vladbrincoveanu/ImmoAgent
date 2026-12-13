@@ -27,10 +27,15 @@ def inspect_transfer(session, url):
     response = session.get(url, allow_redirects=False, timeout=15)
     if response.status_code in (403, 429):
         return 'blocked', None
+    # Preserve the normal removal check, using the original detail URL only.
+    # A 404 after following a redirect would tell us nothing about this ad.
+    if response.status_code in (404, 410):
+        return 'expired', None
     if response.status_code in (301, 302, 307, 308):
         target = urlsplit(response.headers.get('Location', ''))
         if (target.scheme == 'https' and target.hostname == 'www.willhaben.at'
-                and target.path.startswith('/iad/immobilien/mietwohnungen/')
+                and (target.path.startswith('/iad/immobilien/mietwohnungen/')
+                     or target.path == '/iad/kaufen-und-verkaufen/')
                 and parse_qs(target.query).get('fromExpiredAdId') == [match[1]]):
             return 'expired', None
         return 'redirect', None

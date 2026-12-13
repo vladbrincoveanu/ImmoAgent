@@ -57,12 +57,21 @@ def test_require_matching_expiry_and_never_follow_redirects():
     from refresh_transfer_rents import inspect_transfer
     target = 'https://www.willhaben.at/iad/immobilien/mietwohnungen/wien/?fromExpiredAdId=12345'
     assert inspect_transfer(session_for(code=308, location=target), URL) == ('expired', None)
+    generic = 'https://www.willhaben.at/iad/kaufen-und-verkaufen/?fromExpiredAdId=12345'
+    assert inspect_transfer(session_for(code=308, location=generic), URL) == ('expired', None)
+    assert inspect_transfer(session_for(code=308, location=generic + '6'), URL) == ('redirect', None)
     for bad in (target + '6', target.split('?')[0], target.replace('www.willhaben.at', 'other.test')):
         assert inspect_transfer(session_for(code=308, location=bad), URL) == ('redirect', None)
     session = session_for()
     for bad in (URL.replace('.at/', '.at.other.test/'), URL.replace('mietwohnungen', 'eigentumswohnung')):
         assert inspect_transfer(session, bad) == ('unsupported', None)
     session.get.assert_not_called()
+
+
+@pytest.mark.parametrize('code, expected', [(404, 'expired'), (410, 'expired'), (503, 'unavailable')])
+def test_direct_removal_vs_temporary_failure(code, expected):
+    from refresh_transfer_rents import inspect_transfer
+    assert inspect_transfer(session_for(code=code), URL) == (expected, None)
 
 
 def test_preview_is_read_only_and_block_stops_the_pass():

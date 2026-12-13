@@ -596,7 +596,9 @@ class MongoDBHandler:
             return False
 
     def active_listing_snapshots(self, source_filter=None) -> List[Dict]:
-        query = {"listing_status": {"$ne": "taken"}}
+        # The transfer verifier reads the ad's status and revisits reservations.
+        # A generic HEAD check must not override those observations.
+        query = {"listing_status": {"$ne": "taken"}, "coop_kind": {"$ne": "private_transfer"}}
         if source_filter:
             query["source_enum"] = {"$in": source_filter}
         return list(self.collection.find(query, {
