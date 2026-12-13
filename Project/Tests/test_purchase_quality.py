@@ -749,8 +749,8 @@ def test_transfer_history_survives_reservation_release_and_purchase_cleanup():
             rows.insert_one(dict(original))
             for status, rent in [('reserved', 720), ('active', 750), ('sold', 750)]:
                 row, = handler.transfer_snapshots()
-                assert handler.record_transfer_check(row, status, rent, update_availability=True)
-                assert not handler.record_transfer_check(row, 'expired', None, update_availability=True)
+                assert handler.record_transfer_check(row, status, rent)
+                assert not handler.record_transfer_check(row, 'expired', None)
                 assert rows.find_one({**original, 'monthly_rent_eur': rent, 'transfer_status': status})
                 # The generic HEAD probe cannot tell a reservation from a removal.
                 with patch('Application.cleanup.requests.head', return_value=MagicMock(status_code=404)) as head:

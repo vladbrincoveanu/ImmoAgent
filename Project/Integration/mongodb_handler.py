@@ -613,19 +613,15 @@ class MongoDBHandler:
         }, {"url": 1, "processed_at": 1, "transfer_checked_at": 1, "monthly_rent_eur": 1})
             .sort([("transfer_checked_at", 1), ("_id", 1)]).limit(250))
 
-    def record_transfer_check(self, row: Dict, status: str, rent: Optional[float],
-                              *, update_availability: bool = False) -> bool:
+    def record_transfer_check(self, row: Dict, status: str, rent: Optional[float]) -> bool:
         """Only change the observed version. Never replace a listing or its delivery ledger."""
         if status not in ("active", "sold", "expired", "reserved"):
             raise ValueError("Unconfirmed transfer status")
         now = datetime.now(timezone.utc)
-        fields = {"transfer_checked_at": now}
-        if update_availability:
-            fields["transfer_status"] = status
-        if update_availability and status in ("sold", "expired"):
+        fields = {"transfer_checked_at": now, "transfer_status": status}
+        if status in ("sold", "expired"):
             fields.update(listing_status="taken", url_is_valid=False, taken_at=now)
-        # Do not publish an unavailable ad's historical rent as a current offer.
-        if rent is not None and (status == "active" or update_availability):
+        if rent is not None:
             if isinstance(rent, bool) or not math.isfinite(rent) or rent <= 0:
                 raise ValueError("Invalid monthly rent")
             fields.update(monthly_rent_eur=rent, rent_verified_at=now)

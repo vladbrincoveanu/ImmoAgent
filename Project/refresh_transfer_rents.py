@@ -4,7 +4,7 @@ from collections import Counter
 import os
 import re
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 import requests
@@ -14,31 +14,41 @@ from Application.scraping.willhaben_scraper import WillhabenScraper
 from Integration.mongodb_handler import MongoDBHandler
 
 DETAIL = re.compile(
-    r'https://www\.willhaben\.at/iad/immobilien/d/mietwohnungen/wien/'
+    r'https://(?:www\.)?willhaben\.at/iad/immobilien/d/mietwohnungen/wien/'
     r'[\w-]+/[\w-]+-([0-9]+)/?'
 )
 
 
-def inspect_transfer(session, url):
+def inspect_transfer(session, url, *, retry_after=None):
     """Return a publisher status and advertised monthly rent for this exact ad."""
     match = DETAIL.fullmatch(url or '')
     if not match:
         return 'unsupported', None
-    response = session.get(url, allow_redirects=False, timeout=15)
-    if response.status_code in (403, 429):
-        return 'blocked', None
-    # Preserve the normal removal check, using the original detail URL only.
-    # A 404 after following a redirect would tell us nothing about this ad.
-    if response.status_code in (404, 410):
-        return 'expired', None
-    if response.status_code in (301, 302, 307, 308):
-        target = urlsplit(response.headers.get('Location', ''))
-        if (target.scheme == 'https' and target.hostname == 'www.willhaben.at'
-                and (target.path.startswith('/iad/immobilien/mietwohnungen/')
-                     or target.path == '/iad/kaufen-und-verkaufen/')
-                and parse_qs(target.query).get('fromExpiredAdId') == [match[1]]):
-            return 'expired', None
-        return 'redirect', None
+    for hop in range(2):
+        response = session.get(url, allow_redirects=False, timeout=15)
+        if response.status_code == 429 and retry_after and retry_after(response.headers.get('Retry-After')):
+            response = session.get(url, allow_redirects=False, timeout=15)
+        if response.status_code in (403, 429):
+            return 'blocked', None
+        if response.status_code in (404, 410):
+            # A broken redirect target is not evidence that the original ad expired.
+            return ('redirect' if hop else 'expired'), None
+        if response.status_code not in (301, 302, 303, 307, 308):
+            break
+        target = urlsplit(urljoin(url, response.headers.get('Location', '')))
+        if target.scheme != 'https' or target.netloc not in ('www.willhaben.at', 'willhaben.at'):
+            return 'redirect', None
+        expired = parse_qs(target.query, keep_blank_values=True).get('fromExpiredAdId')
+        if expired is not None:
+            if target.path.startswith('/iad/') and expired == [match[1]]:
+                return 'expired', None
+            return 'redirect', None
+        # Follow a changed slug once, only for this exact Vienna rental.
+        canonical = target._replace(query='', fragment='').geturl()
+        other = DETAIL.fullmatch(canonical)
+        if hop or canonical == url or not other or other[1] != match[1]:
+            return 'redirect', None
+        url = canonical
     if response.status_code != 200:
         return 'unavailable', None
     soup = BeautifulSoup(response.content, 'html.parser')
@@ -54,15 +64,28 @@ def inspect_transfer(session, url):
     return status, WillhabenScraper.extract_monthly_rent(soup, advert)
 
 
-def refresh(handler, session, *, apply=False, update_availability=False):
+def refresh(handler, session, *, apply=False):
     snapshots = handler.transfer_snapshots()
     stats = Counter(candidates=len(snapshots), checked=0, failed=0)
+
+    def retry_after(seconds):
+        # One short, publisher-authorized pause per batch. Do not retry a
+        # denial or guess a shorter wait when the server asks for more time.
+        if stats['rate_limit_retries'] or not re.fullmatch(r'[0-9]{1,2}', seconds or ''):
+            return False
+        delay = int(seconds)
+        if delay > 60:
+            return False
+        stats['rate_limit_retries'] += 1
+        time.sleep(max(1, delay))
+        return True
+
     consecutive_failures = 0
     for row in snapshots:
         if stats['checked']:
             time.sleep(1)
         try:
-            status, rent = inspect_transfer(session, row['url'])
+            status, rent = inspect_transfer(session, row['url'], retry_after=retry_after)
         except (requests.RequestException, ValueError, AttributeError, TypeError):
             status, rent = 'unavailable', None
         stats['checked'] += 1
@@ -78,7 +101,7 @@ def refresh(handler, session, *, apply=False, update_availability=False):
         if rent is not None:
             stats[f'{status}_with_rent'] += 1
         if apply:
-            updated = handler.record_transfer_check(row, status, rent, update_availability=update_availability)
+            updated = handler.record_transfer_check(row, status, rent)
             stats['updated' if updated else 'changed_since_read'] += 1
     # Do not replay an observation over a concurrent update. The next pass
     # reads both the saved record and the publisher's page again.
@@ -90,8 +113,7 @@ def refresh(handler, session, *, apply=False, update_availability=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--apply', action='store_true', help='Save confirmed results (default is a dry run)')
-    parser.add_argument('--update-availability', action='store_true', help='Also archive closed ads and pause reservations')
+    parser.add_argument('--apply', action='store_true', help='Save verified rents and availability (default is a dry run)')
     args = parser.parse_args()
     if not os.getenv('MONGODB_URI'):
         parser.error('MONGODB_URI is required')
@@ -100,7 +122,7 @@ if __name__ == '__main__':
         if db.collection is None:
             raise SystemExit('Database unavailable')
         with requests.Session() as session:
-            results = refresh(db, session, apply=args.apply, update_availability=args.update_availability)
+            results = refresh(db, session, apply=args.apply)
         print('Transfer rent check', 'applied' if args.apply else 'preview', results, flush=True)
         # A small queue can tolerate one miss if another ad was confirmed.
         # Never report success after a block, a stopped pass or a total outage.

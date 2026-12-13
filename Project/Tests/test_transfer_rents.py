@@ -31,6 +31,7 @@ def detail(status='active', advert_id='12345', rent='873', display='€ 873'):
 @pytest.mark.parametrize('rent, display, expected', [
     ('873', '€ 873', 873), ('731,71', '€ 731,71', 731.71), ('1025', '€ 1.025', 1025),
     ('0', '€ 0', None), ('873', '€ 1.373', None), ('on request', '€ 873', None),
+    ('873', '', 873), ('873', '   ', 873), ('873', 'auf Anfrage', None),
 ])
 def test_monthly_amount_in_mixed_price_box(rent, display, expected):
     soup = BeautifulSoup(detail(rent=rent, display=display), 'html.parser')
@@ -59,19 +60,61 @@ def test_only_same_ad_may_supply_a_rent(status):
     assert inspect_transfer(session_for(detail(status, '999')), URL) == ('unrecognized', None)
 
 
-def test_require_matching_expiry_and_never_follow_redirects():
+def test_require_matching_expiry_and_reject_unrelated_redirects():
     from refresh_transfer_rents import inspect_transfer
     target = 'https://www.willhaben.at/iad/immobilien/mietwohnungen/wien/?fromExpiredAdId=12345'
     assert inspect_transfer(session_for(code=308, location=target), URL) == ('expired', None)
     generic = 'https://www.willhaben.at/iad/kaufen-und-verkaufen/?fromExpiredAdId=12345'
     assert inspect_transfer(session_for(code=308, location=generic), URL) == ('expired', None)
     assert inspect_transfer(session_for(code=308, location=generic + '6'), URL) == ('redirect', None)
+    assert inspect_transfer(session_for(code=308, location='/iad/immobilien/?fromExpiredAdId=12345'), URL) == ('expired', None)
     for bad in (target + '6', target.split('?')[0], target.replace('www.willhaben.at', 'other.test')):
         assert inspect_transfer(session_for(code=308, location=bad), URL) == ('redirect', None)
     session = session_for()
     for bad in (URL.replace('.at/', '.at.other.test/'), URL.replace('mietwohnungen', 'eigentumswohnung')):
         assert inspect_transfer(session, bad) == ('unsupported', None)
     session.get.assert_not_called()
+
+
+def test_one_canonical_redirect_requires_the_same_id_in_path_and_page():
+    from refresh_transfer_rents import inspect_transfer
+    canonical = URL.replace('wohnung-', 'renamed-')
+    for location in (canonical, canonical.removeprefix('https://www.willhaben.at')):
+        first = session_for(code=301, location=location).get.return_value
+        for code, advert_id, expected in [(200, '12345', 'active'), (200, '999', 'unrecognized'),
+                                           (404, '12345', 'redirect'), (302, '12345', 'redirect')]:
+            second = session_for(detail(advert_id=advert_id), code).get.return_value
+            second.url = canonical
+            session = Mock()
+            session.get.side_effect = [first, second]
+            assert inspect_transfer(session, URL)[0] == expected
+            assert session.get.call_args.args[0] == canonical
+            assert session.get.call_count == 2
+    for location in (canonical.replace('12345', '999'), canonical.replace('www.willhaben.at', 'other.test'),
+                     canonical.replace('https:', 'http:'), URL):
+        session = session_for(code=302, location=location)
+        assert inspect_transfer(session, URL) == ('redirect', None)
+        session.get.assert_called_once()
+
+
+def test_rate_limit_retries_once_per_run_at_the_requested_time(monkeypatch):
+    import refresh_transfer_rents as verifier
+    clock = Mock()
+    monkeypatch.setattr(verifier, 'time', clock)
+    handler = Mock()
+    handler.transfer_snapshots.return_value = [{'url': URL}] * 3
+    limited = session_for(code=429).get.return_value
+    limited.headers['Retry-After'] = '12'
+    ok = session_for(detail()).get.return_value
+    session = Mock()
+    session.get.side_effect = [limited, ok, ok, limited]
+    stats = verifier.refresh(handler, session, apply=True)
+    assert stats['updated'] == 2 and stats['blocked'] == 1
+    assert [c.args[0] for c in clock.sleep.call_args_list] == [12, 1, 1]
+    for wait in ('1200', 'invalid'):
+        limited.headers['Retry-After'] = wait
+        session.get.side_effect = [limited]
+        assert verifier.refresh(handler, session)['blocked'] == 1
 
 
 @pytest.mark.parametrize('code, expected', [(404, 'expired'), (410, 'expired'), (503, 'unavailable')])
@@ -97,7 +140,7 @@ def test_refresh_reports_conflict_without_overwriting_newer_data(capsys):
     handler = Mock()
     handler.transfer_snapshots.return_value = [{'url': URL}]
     handler.record_transfer_check.return_value = False
-    result = refresh(handler, session_for(detail()), apply=True, update_availability=True)
+    result = refresh(handler, session_for(detail()), apply=True)
     assert result['changed_since_read'] == 1 and not result.get('updated')
     assert '::warning::1 transfer' in capsys.readouterr().out
     handler.record_transfer_check.assert_called_once()
@@ -150,11 +193,11 @@ def test_guarded_update_preserves_ledger_and_never_turns_a_fee_into_rent():
     query, change = handler.collection.update_one.call_args.args
     assert query['processed_at'] == 123 and query['monthly_rent_eur'] is None
     assert query['coop_kind'] == 'private_transfer' and query['listing_status'] == {'$ne': 'taken'}
-    assert set(change['$set']) == {'transfer_checked_at', 'monthly_rent_eur', 'rent_verified_at'}
+    assert set(change['$set']) == {'transfer_checked_at', 'transfer_status', 'monthly_rent_eur', 'rent_verified_at'}
     assert change['$set']['monthly_rent_eur'] == 873
     assert handler.record_transfer_check(row, 'sold', 873)
-    assert set(handler.collection.update_one.call_args.args[1]['$set']) == {'transfer_checked_at'}
-    assert handler.record_transfer_check(row, 'expired', None, update_availability=True)
+    assert handler.collection.update_one.call_args.args[1]['$set']['listing_status'] == 'taken'
+    assert handler.record_transfer_check(row, 'expired', None)
     fields = handler.collection.update_one.call_args.args[1]['$set']
     assert fields['listing_status'] == 'taken' and 'monthly_rent_eur' not in fields
 

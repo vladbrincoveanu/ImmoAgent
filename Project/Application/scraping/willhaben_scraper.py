@@ -843,14 +843,22 @@ class WillhabenScraper:
         if not ad_id.isdecimal():
             ad_id = 'unknown'
         amounts = set()
+        has_monthly_field = False
         for field in advert.get('attributes', {}).get('attribute', []):
             if field.get('name') not in ('RENTAL_PRICE/PER_MONTH', 'RENTAL_PRICE/PER_MONTH_FOR_DISPLAY'):
                 continue
+            has_monthly_field = True
             values = field.get('values')
-            if not isinstance(values, list) or not values:
-                logger.warning("Empty monthly rent field on Willhaben ad %s", ad_id)
+            if values is None:
+                continue
+            if not isinstance(values, list):
+                logger.warning("Unexpected monthly rent format on Willhaben ad %s", ad_id)
                 return None
             for value in values:
+                # The optional companion field can be blank. An explicit
+                # 'auf Anfrage' or a conflicting price still vetoes publication.
+                if value is None or not str(value).strip():
+                    continue
                 amount = cls._advertised_amount(str(value), rental=True)
                 if amount is None:
                     logger.warning("Invalid monthly rent field on Willhaben ad %s", ad_id)
@@ -861,6 +869,8 @@ class WillhabenScraper:
             return None
         if amounts:
             return amounts.pop()
+        if has_monthly_field:
+            return None
 
         box = soup.select_one('[data-testid="contact-box-price-box"]')
         primary = box is not None

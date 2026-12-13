@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: Save verified rents
+        description: Save verified rents and availability
         type: boolean
         default: false
 
@@ -36,9 +36,7 @@ jobs:
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
-          UPDATE_AVAILABILITY: ${{ vars.TRANSFER_AVAILABILITY }}
         run: |
           args=()
           if [[ "$APPLY" == "true" ]]; then args+=(--apply); fi
-          if [[ "$UPDATE_AVAILABILITY" == "true" ]]; then args+=(--update-availability); fi
           python Project/refresh_transfer_rents.py "${args[@]}"
