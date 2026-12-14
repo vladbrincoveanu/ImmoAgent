@@ -6,8 +6,8 @@ import { seats } from './access';
 export function stripe() {
   const { STRIPE_SECRET_KEY, STRIPE_PRICE_ID, STRIPE_WEBHOOK_SECRET } = process.env;
   if (!STRIPE_SECRET_KEY || !STRIPE_PRICE_ID || !STRIPE_WEBHOOK_SECRET) return null;
-  if (process.env.VERCEL_ENV === 'production' && !STRIPE_SECRET_KEY.startsWith('sk_live_')) return null;
-  if (process.env.VERCEL_ENV !== 'production' && STRIPE_SECRET_KEY.startsWith('sk_live_')) return null;
+  const keyMode = /^(?:rk|sk)_(live|test)_\S+$/.exec(STRIPE_SECRET_KEY)?.[1];
+  if (keyMode !== (process.env.VERCEL_ENV === 'production' ? 'live' : 'test')) return null;
   return new Stripe(STRIPE_SECRET_KEY, { maxNetworkRetries: 1, timeout: 8000 });
 }
 
