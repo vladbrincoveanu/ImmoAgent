@@ -16,7 +16,10 @@ const paid = { id: 'sub_1', status: 'active', customer: 'cus_1', metadata: { imm
 
 const original = process.env;
 beforeEach(() => {
-  process.env = { ...original, STRIPE_PRICE_ID: 'price_beta', STRIPE_SECRET_KEY: 'sk_test_local', STRIPE_WEBHOOK_SECRET: 'whsec_local' };
+  process.env = {
+    ...original, VERCEL_ENV: 'preview', STRIPE_PRICE_ID: 'price_beta',
+    STRIPE_SECRET_KEY: 'sk_test_local', STRIPE_WEBHOOK_SECRET: 'whsec_local',
+  };
 });
 afterEach(() => { process.env = original; });
 
@@ -53,6 +56,7 @@ test.each([
 });
 
 test('checkout fails closed without signed webhooks and validates the monthly price', () => {
+  expect(stripe()).not.toBeNull();
   delete process.env.STRIPE_WEBHOOK_SECRET;
   expect(stripe()).toBeNull();
   expect(correctPrice(price)).toBe(true);
