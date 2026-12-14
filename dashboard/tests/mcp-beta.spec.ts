@@ -37,6 +37,7 @@ test('waitlist records first-touch interest once, protected report and closed ch
     expect((await request.post('/api/upgrade', { data: { email: { $ne: null } } })).status()).toBe(400);
     expect((await request.get('/api/admin/demand')).status()).toBe(401);
     expect((await request.post('/api/beta/checkout', { data: {} })).status()).toBe(503);
+    expect((await request.post('/api/beta/webhook', { data: {} })).status()).toBe(503);
     await page.goto('/mcp?utm_source=test-beta');
     await page.getByLabel('Email address').fill(email);
     await page.locator('#access summary').click();

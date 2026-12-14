@@ -16,7 +16,10 @@ const paid = { id: 'sub_1', status: 'active', customer: 'cus_1', metadata: { imm
 
 const original = process.env;
 beforeEach(() => {
-  process.env = { ...original, STRIPE_PRICE_ID: 'price_beta', STRIPE_SECRET_KEY: 'sk_test_local', STRIPE_WEBHOOK_SECRET: 'whsec_local' };
+  process.env = {
+    ...original, VERCEL_ENV: 'preview', STRIPE_PRICE_ID: 'price_beta',
+    STRIPE_SECRET_KEY: 'sk_test_local', STRIPE_WEBHOOK_SECRET: 'whsec_local',
+  };
 });
 afterEach(() => { process.env = original; });
 
@@ -29,7 +32,31 @@ function fixture(sub = paid) {
   return { db, client, updateOne, deleteOne, retrieve };
 }
 
+test.each([
+  ['production', 'rk_live_example', true],
+  ['production', 'sk_live_example', true],
+  ['production', 'rk_test_example', false],
+  ['production', 'sk_test_example', false],
+  ['production', 'pk_live_example', false],
+  ['production', 'rk_live_', false],
+  ['preview', 'rk_live_example', false],
+  ['preview', 'sk_live_example', false],
+  ['preview', 'rk_test_example', true],
+  ['development', 'sk_test_example', true],
+  ['development', 'rk_live_example', false],
+  [undefined, 'rk_live_example', false],
+  [undefined, 'rk_test_example', true],
+  [undefined, 'pk_test_example', false],
+  [undefined, 'invalid', false],
+] as const)('Stripe in %s with %s has enabled=%s', (environment, key, enabled) => {
+  if (environment === undefined) delete process.env.VERCEL_ENV;
+  else process.env.VERCEL_ENV = environment;
+  process.env.STRIPE_SECRET_KEY = key;
+  expect(stripe() !== null).toBe(enabled);
+});
+
 test('checkout fails closed without signed webhooks and validates the monthly price', () => {
+  expect(stripe()).not.toBeNull();
   delete process.env.STRIPE_WEBHOOK_SECRET;
   expect(stripe()).toBeNull();
   expect(correctPrice(price)).toBe(true);
