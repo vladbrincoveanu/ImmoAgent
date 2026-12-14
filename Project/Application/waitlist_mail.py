@@ -37,14 +37,24 @@ def build_message(signup, channel, sender):
             message.set_content(f"Your email alert is set up. Manage it at {SITE}/alerts")
     elif channel == "receipt":
         message["To"] = Address(addr_spec=signup["email"])
-        message["Subject"] = "You're on the ImmoScouter Pro waitlist"
-        message.set_content(
-            "Thanks for joining the ImmoScouter Pro beta waitlist.\n\n"
-            "We'll let you know when a paid spot opens. You haven't been charged "
-            "or subscribed to a paid plan. Pro includes co-op alerts and MCP access. Browsing stays free.\n\n"
-            f"Explore the beta at {SITE}/mcp\n\n"
-            "If you didn't sign up or want to leave the waitlist, reply to this email.\n"
-        )
+        if signup.get("language") == "de":
+            message["Subject"] = "Du stehst auf der Warteliste für ImmoScouter Pro"
+            message.set_content(
+                "Wir melden uns, sobald ein Platz in der Beta frei ist. Du hast kein Abo "
+                "abgeschlossen und keinen Platz reserviert.\n\n"
+                f"Miete und Finanzierungsbeitrag kannst du kostenlos vergleichen.\n{SITE}/de#compare\n\n"
+                "Falls du dich nicht angemeldet hast oder von der Warteliste möchtest, "
+                "antworte auf diese E-Mail.\n"
+            )
+        else:
+            message["Subject"] = "You're on the ImmoScouter Pro waitlist"
+            message.set_content(
+                "Thanks for joining the ImmoScouter Pro beta waitlist.\n\n"
+                "We'll let you know when a paid spot opens. You haven't been charged "
+                "or subscribed to a paid plan. Pro includes co-op alerts and MCP access. Browsing stays free.\n\n"
+                f"Compare monthly rent and upfront contributions for free.\n{SITE}/#compare\n\n"
+                "If you didn't sign up or want to leave the waitlist, reply to this email.\n"
+            )
     else:
         # Keep subscriber addresses and free text inside the private report.
         # A mailbox that sends to its own forwarding alias may see only
@@ -107,6 +117,8 @@ def deliver_one(requests, channel, now, reservations=None):
     lease = uuid4().hex
     match = {"reason": "mcp_beta"}
     projection = {"email": 1, field: 1}
+    if channel == "receipt":
+        projection["language"] = 1
     if channel in ("confirmation", "probe"):
         match = {"pro_reservation": {"$in": reservations or []}, "confirmed": channel == "probe"}
         projection["pro_reservation"] = 1

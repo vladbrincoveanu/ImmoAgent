@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { campaignSource } from '@/lib/campaign';
 import { capacity, monthlyEuro } from '@/lib/site';
 
 function source() {
-  const value = new URLSearchParams(location.search).get('utm_source') ?? '';
-  return /^[a-z0-9_-]{1,48}$/i.test(value) ? value.toLowerCase() : 'direct';
+  return campaignSource(new URLSearchParams(location.search).get('utm_source')) || 'direct';
 }
 
-export function BetaOffer({ checkout, remaining, compact = false }: {
-  checkout: boolean; remaining: number | null; compact?: boolean;
+export function BetaOffer({ checkout, remaining, compact = false, german: de = false }: {
+  checkout: boolean; remaining: number | null; compact?: boolean; german?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [wait, setWait] = useState(!checkout || remaining === 0);
@@ -30,8 +30,15 @@ export function BetaOffer({ checkout, remaining, compact = false }: {
   }, []);
 
   return <div id="access" ref={ref}>
-    <p className="beta-rate"><strong>€{monthlyEuro}</strong> / month <span>·</span> {remaining === null ? `${capacity} paid beta spots` : `${remaining} of ${capacity} spots available`}</p>
-    {done ? <p className="beta-thanks" role="status">You’re on the waitlist. We’ll email you when a spot opens. You haven’t been charged.</p>
+    <p className="beta-rate">
+      <strong>{de ? `${monthlyEuro} €` : `€${monthlyEuro}`}</strong>{de ? 'pro Monat' : '/ month'} <span>·</span>
+      {remaining === null
+        ? (de ? `${capacity} Beta-Plätze` : `${capacity} beta spots`)
+        : (de ? `${remaining} von ${capacity} Plätzen frei` : `${remaining} of ${capacity} spots available`)}
+    </p>
+    {done ? <p className="beta-thanks" role="status">{de
+      ? 'Du stehst auf der Warteliste. Wir schreiben dir, sobald ein Platz frei ist. Du hast kein Abo abgeschlossen.'
+      : 'You’re on the waitlist. We’ll email you when a spot opens. You haven’t been charged.'}</p>
       : <form className="beta-form" onSubmit={async e => {
         e.preventDefault();
         if (busy) return;
@@ -41,29 +48,35 @@ export function BetaOffer({ checkout, remaining, compact = false }: {
         try {
           const res = await fetch(wait ? '/api/upgrade' : '/api/beta/checkout', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...fields, source: source() }),
+            body: JSON.stringify({ ...fields, source: source(), ...(wait && de && { language: 'de' }) }),
           });
           const data = await res.json();
           if (!res.ok) {
             if (res.status === 409 || res.status === 503) setWait(true);
-            setMessage(data.error || 'Please try again.');
+            if (de) {
+              setMessage(res.status === 400 ? 'Bitte prüfe deine E-Mail-Adresse.'
+                : !wait && [409, 503].includes(res.status) ? 'Das Abo ist gerade nicht verfügbar. Du kannst dich auf die Warteliste setzen lassen.'
+                  : 'Bitte versuche es später erneut.');
+            } else setMessage(data.error || 'Please try again.');
           } else if (wait) setDone(true);
           else { window.location.assign(data.url); return; }
-        } catch { setMessage('Connection failed. Please try again.'); }
+        } catch { setMessage(de ? 'Verbindung fehlgeschlagen. Bitte versuche es erneut.' : 'Connection failed. Please try again.'); }
         setBusy(false);
       }}>
         {wait && <>
-          <label><span className={compact ? 'sr-only' : undefined}>Email address</span><input name="email" type="email" required autoComplete="email" placeholder="you@example.com" maxLength={254} /></label>
+          <label><span className={compact ? 'sr-only' : undefined}>{de ? 'E-Mail-Adresse' : 'Email address'}</span><input name="email" type="email" required autoComplete="email" placeholder={de ? 'Deine E-Mail-Adresse' : 'Your email address'} maxLength={254} /></label>
           {!compact && <details>
-            <summary>What would you like to analyze? (optional)</summary>
-            <textarea name="interest" maxLength={320} aria-label="What would you like to analyze?" rows={2} placeholder="Compare co-op costs near the U3" />
+            <summary>What would you like to find? (optional)</summary>
+            <textarea name="interest" maxLength={320} aria-label="What would you like to find?" rows={2} placeholder="Compare co-op costs near the U3" />
           </details>}
         </>}
-        <button className="beta-button" disabled={busy}>{busy ? 'One moment…' : wait ? (compact ? 'Join waitlist' : 'Join the beta waitlist') : 'Get a beta spot'}</button>
+        <button className="beta-button" disabled={busy}>{de
+          ? (busy ? 'Einen Moment…' : wait ? 'Zur Warteliste' : 'Abo starten')
+          : (busy ? 'One moment…' : wait ? (compact ? 'Join waitlist' : 'Join the beta waitlist') : 'Get a beta spot')}</button>
         {message && <p role="alert">{message}</p>}
         <p className="fine">{wait
-          ? 'No charge or reservation. We’ll only email you about beta access.'
-          : 'Pay now for beta access. Renews monthly via Stripe. Cancel in your account.'}</p>
+          ? (de ? 'Kostenlos und ohne Reservierung. Wir melden uns, wenn ein Platz frei ist.' : 'Free to join. No spot reserved. We’ll email you about beta access.')
+          : (de ? 'Heute über Stripe bezahlen. Monatliche Verlängerung, im Konto kündbar.' : 'Pay now for beta access. Renews monthly via Stripe. Cancel in your account.')}</p>
       </form>}
   </div>;
 }

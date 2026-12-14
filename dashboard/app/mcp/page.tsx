@@ -24,14 +24,14 @@ export default async function MCPPage() {
         <h1>Co-op alerts<br />and MCP<span>.</span></h1>
         <div className="pro-benefits">
           <h2>Get new offers by email or Telegram</h2>
-          <p>Watch developer rentals and private transfers by district, rent and upfront contribution.</p>
+          <p>Choose your district, rent and upfront contribution. Set separate alerts for housing providers and private transfers.</p>
           <h2>Search with your AI assistant</h2>
-          <p>Find co-ops, compare upfront contributions and open matching listings. Buying? Check price drops and model financing.</p>
+          <p>Compare contributions across flats, open the listings and check price drops on homes for sale. Alerts work without AI.</p>
         </div>
       </div>
       <div className="pro-plan">
         {availability ? <>
-          <h2>One monthly plan</h2>
+          <h2>{availability.checkout && availability.remaining ? 'Subscribe to Pro' : 'Join the Pro waitlist'}</h2>
           <BetaOffer {...availability} />
           <p className="member-links"><a href="/alerts">My alerts</a><a href="/mcp/account">Keys &amp; billing</a></p>
         </> : <>
@@ -48,9 +48,9 @@ export default async function MCPPage() {
           <summary>How do I set up alerts?</summary>
           <p>Claim your keys after checkout. In <a className="beta-link" href="/alerts">My alerts</a>, choose a feed and delivery channel. Confirm your email if you use it. You can keep up to {MAX_SAVED_ALERTS} alerts and sign in on another device with your management key.</p>
         </details>
-        <details id="connect" open={Boolean(member)}>
+        <details open={Boolean(member)}>
           <summary>Connect your assistant via MCP</summary>
-          <p>Use a client that supports Streamable HTTP and custom headers. Store the MCP key in its secret settings. Keep the management key private.</p>
+          <p id="connect">Use a client that supports Streamable HTTP and custom headers. Store the MCP key in its secret settings. Keep the management key private.</p>
           <code>{site}/api/mcp</code>
           <code>Authorization: Bearer YOUR_MCP_KEY</code>
           <p>Try “Find three-room co-ops in 1020 with rent under €900. Compare upfront costs and give me the links.”</p>

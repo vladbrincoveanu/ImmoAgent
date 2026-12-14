@@ -46,6 +46,7 @@ def test_independent_claims_and_retries():
         assert mail.deliver_one(collection, "receipt", now)
         args = collection.find_one_and_update.call_args.args
         assert args[0]["reason"] == "mcp_beta"
+        assert collection.find_one_and_update.call_args.kwargs["projection"]["language"] == 1
         assert args[0]["mail.receipt.due"] == {"$lte": now}
         assert collection.update_one.call_args.args[0]["mail.receipt.lease"] == args[1]["$set"]["mail.receipt.lease"]
         result = collection.update_one.call_args.args[1]["$set"]["mail.receipt"]
@@ -113,3 +114,14 @@ def test_gmail_single_auth_attempt_preserves_rejection():
     smtp.login.assert_not_called()
     mail.authenticate(smtp, "smtp.example.org", "other", "custom password")
     smtp.login.assert_called_once_with("other", "custom password")
+
+
+def test_german_receipt_links_to_free_comparison_and_preserves_reply_address():
+    row = {**signup(), "language": "de"}
+    message = mail.build_message(row, "receipt", "sender@example.org")
+    assert str(message["To"]) == row["email"]
+    assert str(message["Reply-To"]) == mail.CONTACT
+    assert "Warteliste" in message["Subject"]
+    assert "kein Abo" in message.get_content()
+    assert "/de#compare" in message.get_content()
+    assert row["interest"] not in message.get_content()

@@ -10,7 +10,7 @@ const unique = () => randomBytes(12).toString('hex');
 test('pricing and contact are discoverable from free search, with public canonical pages', async ({ page, request }) => {
   await page.goto('/?utm_source=launch');
   await expect(page.getByRole('search')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp');
+  await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp?utm_source=launch');
   await expect(page.locator('a[href^="mailto:contact@vladbrincoveanu.xyz"]')).toBeVisible();
   await page.getByRole('button', { name: 'Ask via MCP' }).click();
   await expect(page.getByText(/One match at/)).toBeVisible();
