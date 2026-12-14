@@ -30,10 +30,11 @@ export function Demand() {
   </form>;
   return <>
     <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>
-    <p>Views include repeats. Checkout starts include abandoned sessions. Paid spots count current subscribers only.</p>
+    <p>Signups per 100 views count unique waitlist emails against all offer views, including repeat visits. Checkout starts include abandoned sessions. Paid spots count current subscribers only.</p>
     <div className="report-table"><table>
-      <thead><tr>{['Source', 'Views', 'Waitlist', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.views}</td><td>{s.requests}</td><td>{s.checkouts}</td><td>{s.paid}</td></tr>)}</tbody>
+      <thead><tr>{['Source', 'Views', 'Waitlist', 'Signups / 100 views', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.views}</td><td>{s.requests}</td>
+        <td>{s.views ? (100 * s.requests / s.views).toFixed(1) : '—'}</td><td>{s.checkouts}</td><td>{s.paid}</td></tr>)}</tbody>
     </table></div>
     <h2>MCP feedback</h2>
     {report.feedback.length === 0 && <p>No feedback yet.</p>}

@@ -1,0 +1,101 @@
+import { test, expect } from '@playwright/test';
+import { MongoClient } from 'mongodb';
+import { randomBytes } from 'node:crypto';
+
+const unique = () => randomBytes(10).toString('hex');
+
+test('German campaign links keep the language, canonical URLs and source distinct', async ({ page, request }) => {
+  await page.goto('/?utm_source=Wien_Gruppe&unused=drop');
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-en\.png$/);
+  await page.getByRole('link', { name: 'Deutsch' }).click();
+  await expect(page).toHaveURL(/\/de\?utm_source=wien_gruppe$/);
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-de\.png$/);
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', /\/coop-de\.png$/);
+  await expect(page.locator('main')).toHaveAttribute('lang', 'de-AT');
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-agent-vienna.vercel.app/de');
+  await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', 'https://immo-agent-vienna.vercel.app');
+  await expect(page.getByRole('link', { name: 'Pro im Detail' })).toHaveAttribute('href', '/mcp?utm_source=wien_gruppe');
+  await expect(page.getByRole('link', { name: 'Pro Suchaufträge und MCP' })).toHaveAttribute('href', '/mcp?utm_source=wien_gruppe');
+  await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/?utm_source=wien_gruppe');
+  expect(await (await request.get('/sitemap.xml')).text()).toContain('/de</loc>');
+  await page.goto('/?utm_source=bad%20campaign');
+  await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', '/de');
+  await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp');
+});
+
+test('a German waitlist signup requests the localized confirmation and reports the campaign once', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'isolated waitlist only');
+  const dbClient = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const db = dbClient.db();
+  const email = unique() + '@example.org';
+  const source = 'de-' + unique();
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/de?utm_source=' + source);
+    await expect(page.getByRole('button', { name: 'Zur Warteliste' })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.beta-rate')).toContainText('19 €');
+    await expect(page.locator('.beta-rate')).toContainText('50 Beta-Plätze');
+    await expect(page.locator('.beta-form')).toContainText('ohne Reservierung');
+    await expect(page.locator('script[type="application/ld+json"]')).not.toContainText('"price":19');
+    await page.getByLabel('E-Mail-Adresse', { exact: true }).fill(email);
+    await page.getByRole('button', { name: 'Zur Warteliste' }).click();
+    await expect(page.getByRole('status')).toContainText('kein Abo');
+    expect((await page.request.post('/api/upgrade', { data: { email, source: 'other' } })).ok()).toBe(true);
+    expect(await db.collection('upgrade_requests').findOne({ email })).toMatchObject({
+      source, language: 'de', monthlyEuro: 19, mail: { receipt: { status: 'pending', attempts: 0 } },
+    });
+    if (process.env.ADMIN_PASSWORD) {
+      await page.goto('/admin/demand');
+      await page.getByLabel('Admin password').fill(process.env.ADMIN_PASSWORD);
+      await page.getByRole('button', { name: 'View demand' }).click();
+      const row = page.getByRole('row').filter({ hasText: source });
+      await expect(row.getByRole('cell')).toHaveText([source, '1', '1', '100.0', '0', '0']);
+    }
+  } finally {
+    await db.collection('upgrade_requests').deleteOne({ email });
+    await db.collection<{ _id: string }>('mcp_funnel').deleteOne({ _id: source });
+    await dbClient.close();
+  }
+});
+
+test('the comparison links to priced co-ops, rotates pairs and excludes transfers and unavailable ads', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated fixtures only');
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const listings = client.db().collection('listings');
+  const fixture = unique();
+  const flat = { fixture, is_genossenschaft: true, buyable: false, coop_source: 'bautraeger_direct', bezirk: '1100',
+    image_url: '/vienna-small.webp', processed_at: Date.now() / 1000, area_m2: 66.5, rooms: 2, price_total: 878.03, own_funds: 9569.12 };
+  try {
+    const { insertedIds } = await listings.insertMany([
+      flat, { ...flat, price_total: 944.06, own_funds: 18037.50, bezirk: '1110' },
+      { ...flat, price_total: 1140, own_funds: 0, bezirk: '1150' },
+      { ...flat, image_url: ' ' }, { ...flat, listing_status: 'taken' }, { ...flat, own_funds: null },
+      { ...flat, coop_kind: 'private_transfer', transfer_status: 'reserved' },
+      { ...flat, coop_kind: 'private_transfer' },
+    ].map((row, i) => ({ ...row, url: 'https://fixture.invalid/' + fixture + '/' + i })));
+    await page.goto('/');
+    const compare = page.locator('#compare');
+    await expect(compare).toContainText('€66.03');
+    await expect(compare).toContainText('€8,468.38');
+    await expect(compare).toContainText('€18,037.50');
+    const links = compare.locator('tbody a');
+    for (const i of [0, 1]) await expect(links.nth(i)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[i]);
+    await compare.getByRole('button').click();
+    await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[2]);
+    await expect(compare.locator('tbody tr').last().locator('td').last()).toHaveText('€0');
+    await page.goto('/de');
+    await expect(compare).toContainText('66,03');
+    for (const width of [320, 375, 390, 720, 768, 821, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await listings.updateMany({ fixture }, { $set: { url_is_valid: false } });
+    await page.reload();
+    await expect(compare.locator('table')).toHaveCount(0);
+    await expect(page.getByText('Fiktives Beispiel')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Zur Wohnung' })).toHaveCount(0);
+  } finally {
+    await listings.deleteMany({ fixture });
+    await client.close();
+  }
+});

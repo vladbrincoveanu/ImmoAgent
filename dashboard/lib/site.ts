@@ -12,4 +12,4 @@ export function pageInfo(path: string, title: string, description: string): Meta
   };
 }
 
-export const publicPaths = ['/', '/dashboard', '/dashboard/map', '/coop', '/coop/private', '/alerts', '/mcp'];
+export const publicPaths = ['/', '/de', '/dashboard', '/dashboard/map', '/coop', '/coop/private', '/alerts', '/mcp'];

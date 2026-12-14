@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return error(400, 'Enter a valid email address and a shorter message.');
   const db = getDb();
   if (!db) return error(503, 'Unavailable');
-  const { email, interest, source } = parsed.data;
+  const { email, interest, source, language } = parsed.data;
   try {
     if (await limited(db, req, 'join', 15)) return error(429, 'Please try again later.');
     const now = new Date();
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     await db.collection<{ _id: string }>('upgrade_requests').updateOne(
       { _id: hash('mcp/' + email) },
       { $setOnInsert: {
-        reason: 'mcp_beta', source, email, interest, monthlyEuro, created_at: now,
+        reason: 'mcp_beta', source, email, interest, language, monthlyEuro, created_at: now,
         mail: { receipt: queued, owner: queued },
       } },
       { upsert: true },

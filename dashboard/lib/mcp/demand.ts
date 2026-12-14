@@ -7,6 +7,7 @@ export const source = z.string().regex(/^[a-z0-9_-]{1,48}$/i).default('direct');
 export const campaign = z.strictObject({ source });
 export const waitlist = z.strictObject({
   email: z.string().trim().toLowerCase().max(254).email(),
+  language: z.enum(['en', 'de']).optional(),
   interest: z.string().trim().max(320).default(''),
   source,
 });

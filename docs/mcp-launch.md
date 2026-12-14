@@ -6,43 +6,95 @@ Browsing, maps and saved searches stay free. A €19 monthly subscription covers
 
 Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [Pro alerts and MCP](https://immo-agent-vienna.vercel.app/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
 
+## Launch posts
+
+Use these drafts after the new pages are live, in communities that allow promotion. Include each tagged link in the caption so the report can credit that post. People who type the address on the graphic will appear as direct traffic. Keep the date with the numbers. The listings may close. Replace the waitlist text when subscriptions open.
+
 ### Vienna housing groups
 
-Use where the group permits commercial posts. The site is in English.
+Attach the [German comparison graphic](marketing/vienna-de.png) to a feed post. The German landing page also has a [landscape preview](../dashboard/public/coop-de.png) for link shares. Search results and listing details are in English.
 
-> Ich habe ImmoScouter für die Wohnungssuche in Wien gebaut. Du kannst Genossenschaftswohnungen und private Weitergaben kostenlos durchsuchen. Bei den Angeboten siehst du die Monatsmiete und den Finanzierungsbeitrag getrennt, sofern die Beträge angegeben sind.
+Suggested alt text in German
+
+> Zwei Wiener Genossenschaftswohnungen im Dezember 2026. Für die kleinere in Simmering waren 18.037,50 € Finanzierungsbeitrag angegeben, für die größere in Favoriten 9.569,12 €. Die Monatsmieten lagen 66,03 € auseinander.
+
+Post
+
+> Bei zwei Wiener Genossenschaftswohnungen lagen die Monatsmieten nur 66,03 € auseinander. Beim Finanzierungsbeitrag waren es 8.468,38 €.
 >
-> Mit Pro bekommst du neue Treffer für deine Bezirke und dein Budget per E-Mail oder Telegram. Die Beta kostet 19 € im Monat und ist auf 50 Plätze begrenzt. Der Eintrag auf der Warteliste ist kostenlos und reserviert keinen Platz.
+> Für die kleinere Wohnung brauchte man mehr Eigenmittel. Das stand im Dezember 2026 in den Inseraten.
 >
-> [Wohnungen ansehen und auf die Warteliste setzen](https://immo-agent-vienna.vercel.app/?utm_source=wien_wohnen)
+> Favoriten · 3 Zimmer · 67,56 m² · 878,03 € Miete · 9.569,12 € Beitrag
+>
+> Simmering · 2 Zimmer · 52,55 m² · 944,06 € Miete · 18.037,50 € Beitrag
+>
+> Ich habe ImmoScouter gebaut, damit du beide Beträge vor der Besichtigung vergleichen kannst. Die Suche ist kostenlos. Fehlt der Beitrag im Inserat, frag beim Bauträger nach.
+>
+> Mit Pro bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram. Du legst fest, wie viel Miete und wie viel Eigenmittel für dich infrage kommen. Die Beta kostet 19 € im Monat und hat 50 Plätze. Die Warteliste ist kostenlos und reserviert keinen Platz.
+>
+> [Wiener Wohnungen kostenlos vergleichen](https://immo-agent-vienna.vercel.app/de?utm_source=wien_gruppe)
 
 ### People moving to Vienna
 
-> A Vienna co-op can fit your monthly budget and still need a large upfront contribution. I built ImmoScouter so you can check both figures when the provider lists them. Browse developer offers and private transfers for free.
+Attach the [English comparison graphic](marketing/vienna-en.png) or share the link with its [landscape preview](../dashboard/public/coop-en.png).
+
+Suggested alt text in English
+
+> Two Vienna co-ops in December 2026. The smaller flat in Simmering listed an €18,037.50 contribution and the larger flat in Favoriten listed €9,569.12. The monthly rents differed by €66.03.
+
+Post
+
+> I checked two Vienna co-ops under €950 a month. The smaller flat needed €8,468.38 more upfront.
 >
-> Pro sends new matches by email or Telegram. You can also ask your AI assistant to compare costs through MCP. The beta has 50 paid spots at €19/month. [See a sample alert and join the waitlist](https://immo-agent-vienna.vercel.app/?utm_source=vienna_moving). Joining is free and doesn’t reserve a spot.
-
-### AI assistant users
-
-> “Find a Vienna co-op under €900 a month with a contribution below €10,000. Show me the listing links.”
+> If you’re new to Vienna, look for “Finanzierungsbeitrag” in co-op listings. That’s the contribution you’ll need upfront. In December 2026, a 67.56 m² flat in Favoriten listed €9,569.12. A 52.55 m² flat in Simmering listed €18,037.50. Their monthly rents were just €66.03 apart.
 >
-> I built ImmoScouter Pro to answer searches like this through MCP. You can search developer offers and private transfers separately. A budget filter skips listings where that amount is unknown. The same plan includes email and Telegram alerts.
+> I built ImmoScouter so you can compare both figures for free. With Pro, you can set a limit for each and get new matches by email or Telegram. The beta has 50 spots at €19/month. Joining the waitlist is free and doesn’t reserve a spot.
 >
-> [Try the preview and check client requirements](https://immo-agent-vienna.vercel.app/mcp?utm_source=mcp_vienna). The beta has 50 paid spots at €19/month. Joining the waitlist is free.
+> [Compare Vienna co-ops for free](https://immo-agent-vienna.vercel.app/?utm_source=vienna_moving)
 
-### Measure interest
+### MCP users
 
-Keep the campaign links distinct. Use letters, digits, underscores or hyphens in `utm_source`. Keep names and emails out of URLs. Switch the waitlist wording to subscription terms when checkout opens.
+> “Find Vienna co-ops from housing providers with rent up to €950 a month and an upfront contribution up to €10,000. Show me the listing links and the contribution for each flat.”
+>
+> I ran that search through ImmoScouter’s MCP server on 13 December 2026. Two flats met both limits.
+>
+> Donaustadt · 2 rooms · €630.18/month · €6,662.91 upfront
+>
+> Favoriten · 3 rooms · €878.03/month · €9,569.12 upfront
+>
+> I built ImmoScouter so you can run searches like this from your own assistant. A flat with no published contribution won’t show up under a contribution limit. You can also search private transfers separately.
+>
+> Pro includes MCP access and email or Telegram alerts for €19/month. The beta has 50 spots. Joining the waitlist is free and doesn’t reserve one.
+>
+> [Check whether your assistant can connect](https://immo-agent-vienna.vercel.app/mcp?utm_source=mcp_vienna#connect)
 
-Open the [private demand report](https://immo-agent-vienna.vercel.app/admin/demand) using the admin password. Counts are cumulative. Compare weekly changes by source.
+### Short German follow-up for an alert demo
 
-- Offer views count page loads where the price was visible, including repeat visits.
-- Waitlist signups count distinct normalized emails. The first source and optional use case are retained. The report shows the latest 100 requests. Each new signup queues one confirmation and one owner notification. The private report shows their independent statuses. A sent status means the SMTP provider accepted the message.
-- Checkout starts count new Stripe sessions. Some visitors will abandon payment.
-- Paid spots count active subscriptions within their paid period. Connected members have made at least one authenticated MCP request. Use Stripe for receipts, refunds and revenue.
-- To gauge intent, compare requests per 100 views across campaigns with similar traffic. Follow up with people who requested beta updates when checkout opens. Then check which campaigns produce paying members who connect and renew.
+Use this as a second post where repeat promotion is welcome. Keep the example label.
 
-Record a baseline before sharing each link. Compare the next seven days with that baseline. A person visiting both the homepage and pricing page can generate two offer views. Treat signups per 100 views as a directional measure. Once billing opens, use paid subscriptions and renewals to judge willingness to pay.
+> Wie sieht ein Wohnungsalarm mit 950 € Mietlimit und höchstens 10.000 € Eigenmitteln aus?
+>
+> Beispiel aus einem Inserat vom Dezember 2026 · Favoriten · 3 Zimmer · 67,56 m² · 878,03 € Miete · 9.569,12 € Finanzierungsbeitrag
+>
+> Mit ImmoScouter Pro bekommst du neue Treffer per E-Mail oder Telegram. Die Beta kostet 19 € pro Monat. Der Eintrag auf der Warteliste ist kostenlos und reserviert keinen Platz.
+>
+> [Wohnungsalarm ansehen](https://immo-agent-vienna.vercel.app/de?utm_source=wien_alarm)
+
+### Evidence for the posts
+
+The provider feed on 13 December 2026 showed [Favoriten](https://immo-agent-vienna.vercel.app/dashboard/listings/6b1d28e4811a93ed97de1424) at €878.03 a month with a €9,569.12 contribution and [Simmering](https://immo-agent-vienna.vercel.app/dashboard/listings/6b1d290d811a93ed97de1431) at €944.06 with an €18,037.50 contribution. The difference covers the contribution alone. Keep the claim specific to these two listings. The homepage selects current examples independently.
+
+The MCP example used `search_coops` with `source=builder`, `max_monthly_rent_eur=950` and `max_contribution_eur=10000`. It returned [Donaustadt](https://immo-agent-vienna.vercel.app/dashboard/listings/6b1d28fb811a93ed97de142a) and Favoriten. Recheck the figures and the date if you refresh the example.
+
+### First week
+
+1. Record each source’s views and unique waitlist emails in the [private demand report](https://immo-agent-vienna.vercel.app/admin/demand) before sharing. Start with one local housing group. Use a separate link for each audience. Keep personal details out of `utm_source`. Use up to 48 letters, digits, hyphens or underscores.
+2. Share the English post where newcomers ask about upfront costs. Share the MCP post in a community that welcomes tool demos. Keep the offer and price the same. If someone replies, ask “What did you have to check by hand the last time you found a promising flat?” Record recurring problems without names.
+3. After seven days per post, subtract the starting counts. Divide new unique signups by new offer views and multiply by 100. The report shows the cumulative ratio. A dash means there are no recorded views. Views count whenever an offer comes into view, including repeat visits and visits to both the landing and pricing pages. Each normalized email counts once, under its first signup source.
+4. Use this ratio to pick the next experiment. With few views, try another permitted placement. With views and few signups, test a sample alert against the cost comparison in the same audience with a fresh source tag. Small samples and different audiences make the comparison directional.
+5. When checkout opens, compare checkout starts with paid spots and check renewals in Stripe. Waitlist interest alone cannot establish willingness to pay. Checkout starts include abandoned sessions. Paid spots count active subscriptions within their paid period. Connected members have made at least one authenticated MCP request.
+
+The report also shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message.
 
 ## Waitlist mail
 
