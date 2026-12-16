@@ -107,7 +107,8 @@ export async function GET(request: NextRequest) {
     const listings = page?.rows ?? [];
     const inventoryTotal = page?.count[0]?.n ?? 0;
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
-    const zoneAvgMap = new Map(page?.zones?.map(z => [z._id, z.avg_price]));
+    // Co-op rents have no district sales benchmark.
+    const zoneAvgMap = new Map((page?.zones ?? []).map(z => [z._id, z.avg_price]));
 
     const PRICE_PER_SQM = (config?.PRICE_PER_SQM as number | undefined) ?? 7000;
 

@@ -88,11 +88,20 @@ describe('GET /api/listings/top', () => {
     expect(listingFilter().$and).toContainEqual({ is_genossenschaft: { $ne: true } });
   });
 
-  it('uses the co-op query instead of purchase price-per-area gates', async () => {
+  it('returns co-op rents without purchase price gates or a district sales average', async () => {
+    const rental = { _id: 'flat', is_genossenschaft: true, bezirk: '1020', price_total: 920 };
+    mockAggregate.mockReturnValueOnce({ toArray: async () => [{ rows: [rental], count: [{ n: 1 }] }] });
     const response = await getTop(request('http://localhost/api/listings/top?genossenschaft=true'));
 
     const conditions = listingFilter().$and as Array<Record<string, unknown>>;
     expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      listings: [{ ...rental, price_vs_avg_pct: null }],
+      inventoryTotal: 1,
+      nextOffset: null,
+    });
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: Record<string, unknown> }>;
+    expect(pipeline.at(-1)?.$facet).not.toHaveProperty('zones');
     expect(conditions).toContainEqual(coopBaseQuery());
     expect(conditions.some((condition) => '$expr' in condition)).toBe(false);
   });
