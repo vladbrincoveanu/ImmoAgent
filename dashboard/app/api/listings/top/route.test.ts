@@ -28,13 +28,6 @@ function listingFilter(): Record<string, unknown> {
   return filter;
 }
 
-jest.mock('@/lib/validators', () => ({
-  validateDistrict: () => null,
-  validateSort: () => 'score_desc',
-  validateMinScore: () => 0,
-  validateLimit: (_value: string | null, fallback: number) => fallback,
-  validateStatus: () => 'active',
-}), { virtual: true });
 jest.mock('@/lib/profile', () => ({
   DEFAULT_PROFILE: 'default',
   isValidProfile: () => false,
@@ -66,6 +59,19 @@ beforeEach(() => {
 });
 
 describe('GET /api/listings/top', () => {
+  it('narrows the first scan by district and applies budget and rooms after deduplication', async () => {
+    const response = await getTop(request('http://localhost/api/listings/top?district=02&max_price=500000&min_rooms=3'));
+    expect(response.status).toBe(200);
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $match?: Record<string, unknown> }>;
+    expect(pipeline[0].$match).toMatchObject({ bezirk: '1020', price_total: { $gt: 0 } });
+    expect(pipeline[0].$match?.price_total).not.toHaveProperty('$lte');
+    const { $facet } = pipeline.at(-1) as unknown as { $facet: Record<string, { $match?: Record<string, unknown> }[]> };
+    expect($facet.rows[0].$match?.price_total).toEqual({ $lte: 500000 });
+    expect($facet.rows[0].$match?.$and).toContainEqual({ rooms: { $gte: 3 } });
+    expect($facet.count[0]).toEqual($facet.rows[0]);
+    expect($facet.zones[0]).toHaveProperty('$group');
+  });
+
   it('excludes co-op rows from the default purchase feed', async () => {
     const response = await getTop(request('http://localhost/api/listings/top'));
 

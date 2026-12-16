@@ -94,6 +94,17 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
       expect(result.comparables.map((l: { _id: string }) => l._id)).not.toContain(String(ids[0]));
       expect(result.comparables.map((l: { _id: string }) => l._id)).not.toContain(String(ids[1]));
     }
+    // A citywide search must keep the original district benchmark even
+    // when the buyer's four criteria remove the other homes in that district.
+    const search = '/api/listings/top?max_price=500000&min_rooms=3&min_area=70&min_year=2005';
+    const citywide = await (await request.get(search)).json();
+    const reference = await (await request.get('/api/listings/map?district=1010')).json();
+    const byId = (id: string) => (listing: { _id: string }) => listing._id === id;
+    const benchmark = reference.listings.find(byId(String(ids[2]))).price_vs_avg_pct;
+    expect(benchmark).toEqual(expect.any(Number));
+    expect(citywide.listings.find(byId(String(ids[2]))).price_vs_avg_pct).toBe(benchmark);
+    expect(citywide.listings.find(byId(String(ids[1])))).toBeUndefined();
+
     const choices = { ...filter, min_year_built: 2000, min_rooms: 3.5, min_area_m2: 76 };
     expect((await call('compare_districts', choices)).listings).toBe(1);
     for (const endpoint of ['top', 'map']) {
