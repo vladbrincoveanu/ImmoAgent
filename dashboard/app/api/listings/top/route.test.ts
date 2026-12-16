@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
+import { PHOTO_QUERY } from '@/lib/listing-photo';
 
 const mockAggregate = jest.fn();
 const mockCollection = {
@@ -63,21 +64,25 @@ describe('GET /api/listings/top', () => {
     const response = await getTop(request('http://localhost/api/listings/top?district=02&max_price=500000&min_rooms=3'));
     expect(response.status).toBe(200);
     const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $match?: Record<string, unknown> }>;
-    expect(pipeline[0].$match).toMatchObject({ bezirk: '1020', price_total: { $gt: 0 } });
-    expect(pipeline[0].$match?.price_total).not.toHaveProperty('$lte');
+    expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
+    expect(pipeline[1].$match?.price_total).toEqual({ $gt: 0 });
     const { $facet } = pipeline.at(-1) as unknown as { $facet: Record<string, { $match?: Record<string, unknown> }[]> };
     expect($facet.rows[0].$match?.$and).toContainEqual({ price_total: { $lte: 500000 } });
     expect($facet.rows[0].$match).not.toHaveProperty('bezirk');
     expect($facet.rows[0].$match?.$and).toContainEqual({ rooms: { $gte: 3 } });
+    expect($facet.rows[0].$match?.$and).toContainEqual(PHOTO_QUERY);
     expect($facet.count[0]).toEqual($facet.rows[0]);
-    expect($facet.zones[0]).toHaveProperty('$group');
+    expect($facet.zones[0].$match).toHaveProperty('bezirk');
+    expect($facet.zones[1]).toHaveProperty('$group');
   });
 
   it('combines the district and price cap with the co-op eligibility checks', async () => {
     const conditions = await conditionsFor(
       'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);
+    const pipeline = mockAggregate.mock.calls[0][0] as unknown[];
+    expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
     expect(conditions).toEqual(expect.arrayContaining([
-      coopBaseQuery(), { bezirk: '1020' }, { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
+      coopBaseQuery(), PHOTO_QUERY, { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
     ]));
   });
 

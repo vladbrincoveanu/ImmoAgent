@@ -53,7 +53,6 @@ export async function GET(request: NextRequest) {
     }
     const andConditions: Document[] = [
       { title: { $nin: [null, ''] } },
-      PHOTO_QUERY,
       ...(genossenschaft
         ? [coopBaseQuery(), { price_total: { $gt: 0 } }]
         : purchasePreferences(searchParams)),
@@ -73,12 +72,8 @@ export async function GET(request: NextRequest) {
     }
 
     const belowAvgPct = Math.max(0, Math.min(100, Number(searchParams.get('below_avg_pct') ?? 0)));
-    if (belowAvgPct > 0) {
-      andConditions.push({ bezirk: { $exists: true, $ne: null } });
-    }
-
-    // Purchases are already scoped to this district before deduplication.
-    if (genossenschaft && district) andConditions.push({ bezirk: district });
+    const hasDistrict = { bezirk: { $type: 'string', $ne: '' } };
+    if (belowAvgPct > 0) andConditions.push(hasDistrict);
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
@@ -86,22 +81,24 @@ export async function GET(request: NextRequest) {
       andConditions.push({ price_total: { $lte: maxPrice } });
     }
 
-    // Deduplicate once. The district baseline uses all eligible sales, while
-    // the count and page share the buyer's filters (including photo availability).
-    const buyerFilter = { $match: { $and: andConditions } };
-    const inventory = genossenschaft ? [buyerFilter] : purchaseStages({
-      ...(district && { bezirk: district }),
-      $and: purchasePricePerSqmConditions(),
-    });
+    // Both feeds require photos before counting and paginating. District
+    // averages still use all eligible sales, including those without photos.
+    const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
+    const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });
     const selection = genossenschaft ? [] : [buyerFilter];
     const [page] = await db.collection('listings').aggregate<{
       rows: WithId<Document>[]; count: { n: number }[]; zones?: { _id: string; avg_price: number }[];
     }>([
+      // Narrow both feeds before grouping or applying buyer preferences.
+      ...(district ? [{ $match: { bezirk: district } }] : []),
       ...inventory,
       { $facet: {
         rows: [...selection, { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit }],
         count: [...selection, { $count: 'n' }],
-        ...(!genossenschaft && { zones: [{ $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } }] }),
+        ...(!genossenschaft && { zones: [
+          { $match: hasDistrict },
+          { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
+        ] }),
       } },
     ]).toArray();
     const listings = page?.rows ?? [];

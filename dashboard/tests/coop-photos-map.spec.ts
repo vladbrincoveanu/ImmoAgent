@@ -88,15 +88,17 @@ test('the last failing photo leaves a useful empty state', async ({ page }) => {
   await expect(page.getByTestId('coop-count')).toHaveText('0 matches');
 });
 
-test('map returns co-op rentals that the purchase €/m² band used to reject', async ({ request }) => {
-  const res = await request.get('/api/listings/map?genossenschaft=true&sort=score_desc');
-  expect(res.ok()).toBeTruthy();
-  const body = await res.json();
-  const urls = (body.listings as Array<{ url: string; coordinates: unknown }>)
-    .map((l) => l.url);
-  expect(urls).toContain(FIXTURE_PREFIX + 'with-photo');
-  expect(urls).not.toContain(FIXTURE_PREFIX + 'no-photo');
-});
+for (const endpoint of ['top', 'map']) {
+  test(`${endpoint} includes co-op rents with photos and excludes missing photos`, async ({ request }) => {
+    const res = await request.get(`/api/listings/${endpoint}?genossenschaft=true&sort=score_desc&district=1220&max_price=1000`);
+    expect(res.ok()).toBeTruthy();
+    const body = await res.json();
+    const urls = (body.listings as Array<{ url: string }>).map(l => l.url);
+    expect(urls).toContain(FIXTURE_PREFIX + 'with-photo');
+    expect(urls).not.toContain(FIXTURE_PREFIX + 'no-photo');
+    expect(urls).not.toContain(FIXTURE_PREFIX + 'high-price');
+  });
+}
 
 test('purchase map excludes co-op rentals', async ({ request }) => {
   const res = await request.get('/api/listings/map');

@@ -22,16 +22,18 @@ async function loadPurchasePage(url: string, signal: AbortSignal) {
   // A dropped connection can leave an HTTP 200 response with incomplete JSON.
   // Retry that read once, keeping the same filters and pagination offset.
   for (let attempt = 0; ; attempt++) {
-    let response: Response | undefined;
+    let retryable = true;
     try {
-      response = await fetch(url, { signal, cache: 'no-store' });
-      if (!response.ok) throw new Error(`Listings request failed: ${response.status}`);
+      const response = await fetch(url, { signal, cache: 'no-store' });
+      if (!response.ok) {
+        retryable = [408, 500, 502, 503, 504].includes(response.status);
+        throw new Error(`Listings request failed: ${response.status}`);
+      }
       const data = await response.json();
       if (data?.error || !Array.isArray(data?.listings)) throw new Error('Invalid listings response');
       return data;
     } catch (error) {
-      const transient = !response || response.ok || [408, 500, 502, 503, 504].includes(response.status);
-      if (signal.aborted || attempt > 0 || !transient) throw error;
+      if (signal.aborted || attempt > 0 || !retryable) throw error;
       await new Promise(resolve => setTimeout(resolve, 400));
       signal.throwIfAborted();
     }
