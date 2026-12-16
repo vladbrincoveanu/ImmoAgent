@@ -32,3 +32,29 @@ test('listing API failure shows retry state instead of empty inventory state', a
   await expect(page.getByRole('button', { name: 'Retry loading listings' })).toBeVisible();
   await expect(page.getByTestId('dashboard-empty')).toHaveCount(0);
 });
+
+test('a permission error is shown immediately without retrying', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/api/listings/top**', route => {
+    attempts++;
+    return route.fulfill({ status: 403, json: { error: 'Forbidden' } });
+  });
+  await page.goto('/dashboard');
+  await expect(page.getByTestId('dashboard-error')).toBeVisible();
+  expect(attempts).toBe(1);
+});
+
+test('a connection drop retries the current search and stops after the second failure', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/api/listings/top**', route => {
+    attempts++;
+    return route.abort('connectionreset');
+  });
+  await page.goto('/dashboard?district=1020&min_rooms=3&max_price=500000');
+  await expect(page.getByTestId('dashboard-error')).toBeVisible();
+  expect(attempts).toBe(2);
+  await page.unroute('**/api/listings/top**');
+  await page.route('**/api/listings/top**', route => route.fulfill({ json: { listings: [] } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByTestId('dashboard-empty')).toBeVisible();
+});

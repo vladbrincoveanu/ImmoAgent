@@ -165,3 +165,38 @@ test.describe('Filter system — live UI verification', () => {
     await expect(a3Card).toContainText('75');
   });
 });
+
+test('purchase search recovers a cut-off response for price, rooms, area and year', async ({ page }) => {
+  const prices: string[] = [];
+  const searches: string[] = [];
+  await page.route('**/api/listings/top**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('max_price')) prices.push(params.get('max_price')!);
+    if (!params.has('min_rooms')) return route.fulfill({ json: { listings: [] } });
+    searches.push(params.toString());
+    if (searches.length === 1) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"listings":[' });
+    }
+    return route.fulfill({ json: { listings: MOCK_BY_DISTRICT['1020'].filter(l => l.rooms >= 3) } });
+  });
+
+  await page.goto('/dashboard');
+  await expect(page.getByTestId('dashboard-empty')).toBeVisible();
+  await page.getByLabel('Max price (€)').pressSequentially('500000', { delay: 50 });
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  const filters = page.getByRole('dialog');
+  await filters.getByLabel('Min rooms').fill('3');
+  await filters.getByLabel('Min area (m²)').fill('70');
+  await filters.getByLabel('Built from').fill('2005');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+
+  await expect(page.getByText('Leopoldstadt big C')).toBeVisible();
+  expect(searches).toHaveLength(2);
+  expect(searches[1]).toBe(searches[0]);
+  expect(new URLSearchParams(searches[1]).has('district')).toBe(false);
+  expect(Object.fromEntries(new URLSearchParams(searches[1]))).toMatchObject({
+    max_price: '500000', min_rooms: '3', min_area: '70', min_year: '2005',
+  });
+  expect([...new Set(prices)]).toEqual(['500000']);
+  await expect(page.getByTestId('dashboard-error')).toHaveCount(0);
+});

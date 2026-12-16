@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
+import { PHOTO_QUERY } from '@/lib/listing-photo';
 
 const mockAggregate = jest.fn();
 const mockCollection = {
@@ -28,13 +29,6 @@ function listingFilter(): Record<string, unknown> {
   return filter;
 }
 
-jest.mock('@/lib/validators', () => ({
-  validateDistrict: () => null,
-  validateSort: () => 'score_desc',
-  validateMinScore: () => 0,
-  validateLimit: (_value: string | null, fallback: number) => fallback,
-  validateStatus: () => 'active',
-}), { virtual: true });
 jest.mock('@/lib/profile', () => ({
   DEFAULT_PROFILE: 'default',
   isValidProfile: () => false,
@@ -66,6 +60,32 @@ beforeEach(() => {
 });
 
 describe('GET /api/listings/top', () => {
+  it('narrows the first scan by district and applies budget and rooms after deduplication', async () => {
+    const response = await getTop(request('http://localhost/api/listings/top?district=02&max_price=500000&min_rooms=3'));
+    expect(response.status).toBe(200);
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $match?: Record<string, unknown> }>;
+    expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
+    expect(pipeline[1].$match?.price_total).toEqual({ $gt: 0 });
+    const { $facet } = pipeline.at(-1) as unknown as { $facet: Record<string, { $match?: Record<string, unknown> }[]> };
+    expect($facet.rows[0].$match?.$and).toContainEqual({ price_total: { $lte: 500000 } });
+    expect($facet.rows[0].$match).not.toHaveProperty('bezirk');
+    expect($facet.rows[0].$match?.$and).toContainEqual({ rooms: { $gte: 3 } });
+    expect($facet.rows[0].$match?.$and).toContainEqual(PHOTO_QUERY);
+    expect($facet.count[0]).toEqual($facet.rows[0]);
+    expect($facet.zones[0].$match).toHaveProperty('bezirk');
+    expect($facet.zones[1]).toHaveProperty('$group');
+  });
+
+  it('combines the district and price cap with the co-op eligibility checks', async () => {
+    const conditions = await conditionsFor(
+      'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);
+    const pipeline = mockAggregate.mock.calls[0][0] as unknown[];
+    expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
+    expect(conditions).toEqual(expect.arrayContaining([
+      coopBaseQuery(), PHOTO_QUERY, { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
+    ]));
+  });
+
   it('excludes co-op rows from the default purchase feed', async () => {
     const response = await getTop(request('http://localhost/api/listings/top'));
 
@@ -73,11 +93,20 @@ describe('GET /api/listings/top', () => {
     expect(listingFilter().$and).toContainEqual({ is_genossenschaft: { $ne: true } });
   });
 
-  it('uses the co-op query instead of purchase price-per-area gates', async () => {
+  it('returns co-op rents without purchase price gates or a district sales average', async () => {
+    const rental = { _id: 'flat', is_genossenschaft: true, bezirk: '1020', price_total: 920 };
+    mockAggregate.mockReturnValueOnce({ toArray: async () => [{ rows: [rental], count: [{ n: 1 }] }] });
     const response = await getTop(request('http://localhost/api/listings/top?genossenschaft=true'));
 
     const conditions = listingFilter().$and as Array<Record<string, unknown>>;
     expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      listings: [{ ...rental, price_vs_avg_pct: null }],
+      inventoryTotal: 1,
+      nextOffset: null,
+    });
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: Record<string, unknown> }>;
+    expect(pipeline.at(-1)?.$facet).not.toHaveProperty('zones');
     expect(conditions).toContainEqual(coopBaseQuery());
     expect(conditions.some((condition) => '$expr' in condition)).toBe(false);
   });

@@ -18,6 +18,28 @@ import { walkLimit } from '@/lib/walk-limit';
 import { useFilters } from '@/lib/useFilters';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
+async function loadPurchasePage(url: string, signal: AbortSignal) {
+  // A dropped connection can leave an HTTP 200 response with incomplete JSON.
+  // Retry that read once, keeping the same filters and pagination offset.
+  for (let attempt = 0; ; attempt++) {
+    let retryable = true;
+    try {
+      const response = await fetch(url, { signal, cache: 'no-store' });
+      if (!response.ok) {
+        retryable = [408, 500, 502, 503, 504].includes(response.status);
+        throw new Error(`Listings request failed: ${response.status}`);
+      }
+      const data = await response.json();
+      if (data?.error || !Array.isArray(data?.listings)) throw new Error('Invalid listings response');
+      return data;
+    } catch (error) {
+      if (signal.aborted || attempt > 0 || !retryable) throw error;
+      await new Promise(resolve => setTimeout(resolve, 400));
+      signal.throwIfAborted();
+    }
+  }
+}
+
 function DashboardContent() {
   const searchParams = useSearchParams();
   const {
@@ -59,15 +81,12 @@ function DashboardContent() {
       setFinancingParams(params, { maxEquity, ltv, fees });
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
 
-      const res = await fetch(`/api/listings/top?${params.toString()}`, { signal: controller.signal });
-      if (!res.ok) throw new Error(`Listings request failed: ${res.status}`);
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal);
       if (controller.signal.aborted) return;
       setNextOffset(data.nextOffset ?? null);
       setInventoryTotal(data.inventoryTotal ?? 0);
       setListings(previous => {
-        const incoming: ListingBase[] = data.listings ?? [];
+        const incoming: ListingBase[] = data.listings;
         if (!offset) return incoming;
         const seen = new Set(previous.map(row => row._id));
         return [...previous, ...incoming.filter(row => !seen.has(row._id))];
@@ -89,9 +108,23 @@ function DashboardContent() {
   }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, ltv, fees, belowAvgPct]);
 
   useEffect(() => {
-    fetchListings();
-    return () => pendingRequest.current?.abort();
+    // Load immediately on entry. Group rapid changes (especially price digits)
+    // into one request without delaying the input or the shareable URL.
+    setLoading(true);
+    const timer = pendingRequest.current ? setTimeout(() => fetchListings(), 300) : undefined;
+    if (timer === undefined) void fetchListings();
+    return () => {
+      clearTimeout(timer);
+      pendingRequest.current?.abort();
+    };
   }, [fetchListings]);
+
+  useEffect(() => {
+    if (!fetchError || loading) return;
+    const reload = () => { void fetchListings(); };
+    window.addEventListener('online', reload);
+    return () => window.removeEventListener('online', reload);
+  }, [fetchError, loading, fetchListings]);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);

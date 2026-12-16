@@ -1,4 +1,4 @@
-import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
+import { purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -51,30 +51,16 @@ export async function GET(request: NextRequest) {
     if (district === null && searchParams.get('district') !== null) {
       console.warn('[/api/listings/top] Invalid district rejected:', searchParams.get('district'));
     }
-    const andConditions: Record<string, unknown>[] = genossenschaft
-      ? [
-          coopBaseQuery(),
-          { price_total: { $gt: 0 } },
-          { title: { $nin: [null, ""] } },
-        ]
-      : [
-          { url_is_valid: { $ne: false } },
-          { listing_status: { $ne: "taken" } },
-          { is_genossenschaft: { $ne: true } },
-          { price_total: { $gt: 0 } },
-          { area_m2: { $gt: 0 } },
-          ...purchasePricePerSqmConditions(),
-          ...purchasePreferences(searchParams),
-          { title: { $nin: [null, ""] } },
-        ];
+    const andConditions: Document[] = [
+      { title: { $nin: [null, ''] } },
+      ...(genossenschaft
+        ? [coopBaseQuery(), { price_total: { $gt: 0 } }]
+        : purchasePreferences(searchParams)),
+    ];
 
     // min_score is applied AFTER mapping (below), on the profile-resolved
     // score the client actually displays — the raw `score` field can differ
     // from scores.<profile> and filtering on it lets mismatches leak through.
-
-    if (district) {
-      andConditions.push({ bezirk: district });
-    }
 
     const status = validateStatus(searchParams.get('status'));
     if (status !== 'all') {
@@ -86,42 +72,40 @@ export async function GET(request: NextRequest) {
     }
 
     const belowAvgPct = Math.max(0, Math.min(100, Number(searchParams.get('below_avg_pct') ?? 0)));
-    if (belowAvgPct > 0) {
-      andConditions.push({ bezirk: { $exists: true, $ne: null } });
-    }
-
-    const filter: Record<string, unknown> = { $and: [...andConditions, PHOTO_QUERY] };
+    const hasDistrict = { bezirk: { $type: 'string', $ne: '' } };
+    if (belowAvgPct > 0) andConditions.push(hasDistrict);
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
     if (Number.isFinite(maxPrice) && maxPrice > 0) {
-      filter.price_total = { $lte: maxPrice };
+      andConditions.push({ price_total: { $lte: maxPrice } });
     }
 
-    // Count before local financing, commute, relative value and failed-photo filters.
-    // Use a stable tie breaker so equal scores don't reshuffle across pages.
+    // Both feeds require photos before counting and paginating. District
+    // averages still use all eligible sales, including those without photos.
+    const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
+    const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });
+    const selection = genossenschaft ? [] : [buyerFilter];
     const [page] = await db.collection('listings').aggregate<{
-      rows: WithId<Document>[]; count: { n: number }[];
+      rows: WithId<Document>[]; count: { n: number }[]; zones?: { _id: string; avg_price: number }[];
     }>([
-      ...(genossenschaft ? [{ $match: filter }] : purchaseStages(filter)),
+      // Narrow both feeds before grouping or applying buyer preferences.
+      ...(district ? [{ $match: { bezirk: district } }] : []),
+      ...inventory,
       { $facet: {
-        rows: [{ $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit }],
-        count: [{ $count: 'n' }],
+        rows: [...selection, { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit }],
+        count: [...selection, { $count: 'n' }],
+        ...(!genossenschaft && { zones: [
+          { $match: hasDistrict },
+          { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
+        ] }),
       } },
     ]).toArray();
     const listings = page?.rows ?? [];
     const inventoryTotal = page?.count[0]?.n ?? 0;
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
-
-    // Compute district avg prices for zone-vs-avg calculation
-    const districts = Array.from(new Set(listings.map((l) => l.bezirk).filter((d): d is string => typeof d === 'string' && d.length > 0)));
-    const zoneAvgMap: Record<string, number> = {};
-    if (districts.length > 0) {
-      const zoneStats = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
-        districtPriceStages(districts)
-      ).toArray();
-      for (const z of zoneStats) zoneAvgMap[z._id] = z.avg_price;
-    }
+    // Co-op rents have no district sales benchmark.
+    const zoneAvgMap = new Map((page?.zones ?? []).map(z => [z._id, z.avg_price]));
 
     const PRICE_PER_SQM = (config?.PRICE_PER_SQM as number | undefined) ?? 7000;
 
@@ -136,7 +120,7 @@ export async function GET(request: NextRequest) {
 
       const scores = (l as { scores?: Record<string, number | null> }).scores;
       const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
-      const zoneAvg = bezirkStr ? zoneAvgMap[bezirkStr] : undefined;
+      const zoneAvg = bezirkStr ? zoneAvgMap.get(bezirkStr) : undefined;
       const isCoop = l.is_genossenschaft === true;
       const priceVsAvgPct = !isCoop && price_total != null && zoneAvg && zoneAvg > 0
         ? Math.round(((price_total - zoneAvg) / zoneAvg) * 100)
