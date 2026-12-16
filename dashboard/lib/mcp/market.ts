@@ -9,6 +9,7 @@ import { coopBaseQuery, privateCoopQuery, privateTransferRent } from '@/lib/coop
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
+import { listingWithTransit, nearestTransit } from '@/lib/transit';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
 
 export const district = z.enum(Object.keys(DISTRICT_CENTROIDS) as [string, ...string[]]);
@@ -117,14 +118,22 @@ function monthlyRent(row: Unit, source: z.infer<typeof rentFilters>['source']) {
   return source === 'private_transfer' ? privateTransferRent(row) : row.price_total;
 }
 
+// Only measure the returned page. Never forward approximate pin coordinates to MCP.
+function withTransit<T extends { pin: ReturnType<typeof listingLocation> }>({ pin, ...fields }: T) {
+  return { ...fields, transit: nearestTransit(pin) };
+}
+
+const transitNote = 'Straight-line metres to Wiener Linien stops (CC BY 4.0). Street and publisher origins are approximate.';
+
 export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) {
-  const rows = await inventory(db, f, true);
+  const rows = await inventory(db, f, true, true);
   const hits = rows.flatMap(row => {
     const id = String(row._id);
     const contribution = present(row.own_funds) ? row.own_funds : null;
     if (!/^[a-f0-9]{24}$/.test(id) || (f.max_contribution_eur != null &&
       (contribution == null || contribution > f.max_contribution_eur))) return [];
     return [{
+      pin: listingLocation(row),
       listing: site + '/dashboard/listings/' + id, district: row.bezirk,
       monthly_rent_eur: monthlyRent(row, f.source), contribution_eur: contribution,
       area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
@@ -132,7 +141,9 @@ export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) 
     }];
   }).sort((a, b) => (a.monthly_rent_eur ?? Infinity) - (b.monthly_rent_eur ?? Infinity)
     || b.listing.localeCompare(a.listing));
-  return { source: f.source, matched_listings: hits.length, listings: hits.slice(0, f.limit),
+  const listings = hits.slice(0, f.limit).map(withTransit);
+  return { source: f.source, matched_listings: hits.length, listings,
+    ...(listings.some(item => item.transit) && { transit_note: transitNote }),
     note: 'A null rent or contribution means the amount is unknown. Confirm costs and availability with the provider.' };
 }
 
@@ -152,6 +163,7 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
       district: row.bezirk, area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
       asking_eur: row.price_total, ubahn_walk_minutes: walkMinutes(row),
       ...(estimate && { financing: estimate }),
+      pin: location,
       precision: verified ? 'entrance' : location.coordinate_source,
       coordinates: verified ? location.coordinates : null,
     }];
@@ -162,7 +174,7 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
   results.sort((a, b) => rank(a.precision) - rank(b.precision) || a.asking_eur - b.asking_eur
     || a.listing.localeCompare(b.listing));
   return { candidates: hits.length, verified_entrances: verified, matched_listings: results.length,
-    listings: results.slice(0, f.limit), source: locationCredit,
+    listings: results.slice(0, f.limit).map(withTransit), source: locationCredit, transit_note: transitNote,
     note: 'Coordinates identify the registered property entrance. Other pins are approximate. Walking times come only from the ad.' };
 }
 
@@ -215,9 +227,15 @@ export async function benchmark(db: Db, f: z.infer<typeof comparable>) {
 }
 
 export async function reductions(db: Db, f: z.infer<typeof saleFilters>) {
-  const rows = await inventory(db, f);
-  const cuts = rows.map(drop).filter(c => c !== null).sort((a,b) => b.reduction_pct - a.reduction_pct);
-  return { matched_listings: rows.length, reduced_listings: cuts.length, largest_reductions: cuts.slice(0, 25) };
+  const rows = await inventory(db, f, false, true);
+  const cuts = rows.flatMap(row => {
+    const change = drop(row);
+    return change ? [{ row, change }] : [];
+  }).sort((a, b) => b.change.reduction_pct - a.change.reduction_pct);
+  return { matched_listings: rows.length, reduced_listings: cuts.length, transit_note: transitNote,
+    largest_reductions: cuts.slice(0, 25).map(({ row, change }) => ({
+      ...change, transit: listingWithTransit(row).transit,
+    })) };
 }
 
 export const historyFilter = z.strictObject({

@@ -1,3 +1,4 @@
+import { listingWithTransit } from '@/lib/transit';
 import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
@@ -140,6 +141,7 @@ async function getCoopListings(
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: (d.builder_url as string) ?? null,
         image_url: listingPhoto(d),
+        transit: listingWithTransit(d).transit,
         special_features: Array.isArray(d.special_features) ? (d.special_features as string[]) : [],
         posted: ago(typeof d.processed_at === 'number' ? d.processed_at : null),
       };

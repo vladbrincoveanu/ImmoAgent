@@ -143,11 +143,11 @@
   border-radius: 50%;
   box-shadow: 0 2px 6px #17171624;
 }
-.map-cover { width: 100%; height: clamp(95px, 18vh, 175px); object-fit: cover; }
-.map-selection-info { padding: 16px; }
-.map-selection .map-title { margin-block: 6px; }
+.map-cover { width: 100%; height: clamp(72px, 10vh, 130px); object-fit: cover; }
+.map-selection-info { padding: 12px; }
+.map-selection .map-title { margin-block: 4px; }
 .map-selection .map-specs { display: flex; gap: 12px; }
-.map-cta { width: 100%; margin-top: 16px; color: white; background: var(--p-action); border: 0; }
+.map-cta { width: 100%; margin-top: 10px; color: white; background: var(--p-action); border: 0; }
 @media (hover: hover) {
   .map-result[aria-pressed=false]:hover { background: #f7f7f5; }
   .map-result:hover img { transform: scale(1.035); }

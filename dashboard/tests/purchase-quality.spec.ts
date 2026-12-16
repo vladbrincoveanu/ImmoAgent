@@ -41,6 +41,10 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     const pins = await call('search_listings', filter);
     expect(pins).toMatchObject({ verified_entrances: 1, matched_listings: 2 });
     expect(pins.listings[0]).toMatchObject({ precision: 'entrance', coordinates: { lat: 48.21225, lon: 16.363872 } });
+    expect(pins.listings[0].transit).toMatchObject({
+      origin: 'exact', metro: { name: 'Schottentor' }, tram: { distance_m: expect.any(Number) }, bus: { distance_m: expect.any(Number) },
+    });
+    expect(pins.listings[1].transit).toBeNull();
     expect(pins.listings[0].listing).toContain(String(ids[2]));
     expect(pins.listings[1]).toMatchObject({ precision: 'district', coordinates: null });
     expect(JSON.stringify(pins)).not.toMatch(/Schottengasse|Family flat|fixture.invalid/);
@@ -77,7 +81,9 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     expect(market.districts[0].asking_eur.median).toBe(310000);
     expect(market.districts[0].ubahn_walk_minutes).toMatchObject({ n: 1, median: 4 });
     expect((await call('compare_districts', { ...filter, max_ubahn_walk_minutes: 5 })).listings).toBe(1);
-    expect((await call('price_cuts', filter)).reduced_listings).toBe(1);
+    const cuts = await call('price_cuts', filter);
+    expect(cuts.reduced_listings).toBe(1);
+    expect(cuts.largest_reductions[0].transit).toBeNull();
     expect((await call('district_history', { district: '1010' })).months[0].taken).toBe(1);
     for (const endpoint of ['top', 'map']) {
       const result = await (await request.get('/api/listings/' + endpoint + '?district=1010&max_price=400000&limit=2')).json();
@@ -90,7 +96,7 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     }
     for (const id of [ids[0], ids[1]]) {
       const result = await (await request.get('/api/listings/' + id + '/comparables')).json();
-      expect(result.comparables.map((l: { _id: string }) => l._id)).toContain(String(ids[2]));
+      expect(result.comparables.find((l: { _id: string }) => l._id === String(ids[2])).transit).toEqual(pins.listings[0].transit);
       expect(result.comparables.map((l: { _id: string }) => l._id)).not.toContain(String(ids[0]));
       expect(result.comparables.map((l: { _id: string }) => l._id)).not.toContain(String(ids[1]));
     }

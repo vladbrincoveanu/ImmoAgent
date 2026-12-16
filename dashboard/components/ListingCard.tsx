@@ -1,5 +1,6 @@
 'use client';
 
+import { TransitDistances } from './TransitDistances';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 import { eur } from '@/lib/financing';
 import { ListingBase } from '@/lib/types';
@@ -97,7 +98,8 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
             </span>
           )}
         </div>
-        <div className="mt-3 pt-3 border-t border-neutral-200 flex items-center gap-1 flex-wrap">
+        <div className="mt-3 pt-3 border-t border-neutral-200"><TransitDistances transit={listing.transit} /></div>
+        <div className="mt-3 flex items-center gap-1 flex-wrap">
           {listing.coordinate_source === 'exact' && (
             <span className="inline-flex items-center gap-0.5 text-xs font-medium text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title="Verified property entrance">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Exact
@@ -130,7 +132,7 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
               }`}
               title={`~${listing.ubahn_walk_minutes} min walk to nearest U-Bahn`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1d4ed8]" /> {listing.ubahn_walk_minutes}m U-Bahn
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1d4ed8]" /> {listing.ubahn_walk_minutes} min walk to U-Bahn
             </span>
           )}
           <DealScoreBadge listing={listing as unknown as import('@/lib/types').MapListing} />

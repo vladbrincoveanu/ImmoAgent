@@ -5,7 +5,7 @@ import { privateTransferRent } from '@/lib/coop-query';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { validateObjectId } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { listingLocation } from '@/lib/listing-location';
+import { listingWithTransit } from '@/lib/transit';
 
 export async function GET(
   req: NextRequest,
@@ -53,7 +53,7 @@ export async function GET(
     result['ubahn_walk_minutes'] = walkMinutes(listing);
     result['score'] = profileScore;
     result['profile'] = profile;
-    const pin = listingLocation(listing);
+    const pin = listingWithTransit(listing);
     // Keep the legacy source estimates for API clients. Never reuse a stale
     // radius after the address is rechecked or present it as measured accuracy.
     const estimate = pin.coordinate_source === 'exact' ? 10 : pin.coordinate_source === 'landmark' ? 200 : null;

@@ -1,8 +1,11 @@
 'use client';
 
+import { TransitCredit, TransitDistances } from './TransitDistances';
+import type { Transit } from '@/lib/types';
 import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
 
 export interface CoopRow {
+  transit: Transit | null;
   url: string;
   title: string | null;
   address: string | null;
@@ -72,6 +75,7 @@ export function CoopResults({ rows, total = rows.length, transfers = false, dbUp
                     {r.area_m2 != null && <span data-testid={`${prefix}-area`}>{area.format(r.area_m2)} m²</span>}
                     {!!r.special_features?.length && <span data-testid="coop-features">{r.special_features.join(' · ')}</span>}
                   </div>
+                  <div className="mb-3"><TransitDistances transit={r.transit} /></div>
                   <div className="coop-source">
                     <span data-testid="coop-dev">{transfers ? 'Willhaben' : r.bautraeger || 'MyGEWO'}</span>
                     {r.posted && <span>{r.posted}</span>}
@@ -87,6 +91,7 @@ export function CoopResults({ rows, total = rows.length, transfers = false, dbUp
           );
         })}
       </ul>
+      {listings.some(row => row.transit) && <TransitCredit />}
     </>
   );
 }
