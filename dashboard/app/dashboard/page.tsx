@@ -4,6 +4,7 @@ import { usePhotographedListings } from '@/components/ListingPhoto';
 
 import React, { useState, useCallback, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { TransitCredit } from '@/components/TransitDistances';
 import { ListingCard } from '@/components/ListingCard';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
@@ -235,6 +236,7 @@ function DashboardContent() {
             </button>
           </div>
         )}
+        {!loading && !fetchError && filteredListings.some(row => row.transit) && <TransitCredit />}
       </div>
 
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}

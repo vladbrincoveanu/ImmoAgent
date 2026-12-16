@@ -1,3 +1,4 @@
+import { listingWithTransit } from '@/lib/transit';
 import { currentListing, purchaseStages } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
@@ -41,6 +42,7 @@ export async function GET(
     }, false, oid),
     { $project: {
       _id: 1, title: 1, url: 1, price_total: 1, area_m2: 1, rooms: 1,
+      address: 1, coordinates: 1, coordinate_source: 1,
       bezirk: 1, score: 1, image_url: 1, minio_image_path: 1, source_enum: 1,
     } },
   ]).limit(40).toArray();
@@ -66,6 +68,7 @@ export async function GET(
     bezirk: c.bezirk,
     score: c.score,
     image_url: listingPhoto(c),
+    transit: listingWithTransit(c).transit,
     source_enum: c.source_enum,
     price_per_m2: Math.round(cPpm2),
     better_deal: cPpm2 < thisPpm2 && ((c.score as number | null) ?? 0) >= (score ?? 0),

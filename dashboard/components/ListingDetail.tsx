@@ -1,5 +1,6 @@
 'use client';
 
+import { TransitDistances } from './TransitDistances';
 import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
 
 import React, { useEffect, useState } from 'react';
@@ -68,6 +69,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
     source_enum: string | null;
     price_per_m2: number;
     better_deal: boolean;
+    transit: ListingDetailType['transit'];
   }>>([]);
   const { listings: comparables, onPhotoError } = usePhotographedListings(similar);
 
@@ -183,6 +185,8 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
                 destName={destName}
                 variant="detail"
               />
+
+              <TransitDistances transit={listing.transit} variant="detail" />
 
               {plan && <>
                 <FinancingEstimate plan={plan} />
@@ -384,6 +388,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
                             {c.area_m2}m² · {c.rooms}rms · €{c.price_per_m2}/m²
                             {c.score != null && <span className="ml-1 font-semibold text-gray-700">· {c.score}</span>}
                           </p>
+                          <div className="mt-1"><TransitDistances transit={c.transit} variant="compact" /></div>
                         </div>
                       </a>
                     ))}

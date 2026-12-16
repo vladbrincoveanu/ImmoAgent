@@ -8,7 +8,21 @@ export interface Coordinates {
   lon: number;
 }
 
+export interface TransitStop {
+  name: string;
+  lines: string;
+  distance_m: number;
+}
+
+export interface Transit {
+  origin: 'exact' | 'publisher' | 'street';
+  bus: TransitStop;
+  metro: TransitStop;
+  tram: TransitStop;
+}
+
 export interface ListingBase {
+  transit?: Transit | null;
   _id: string;
   title: string | null;
   url: string;
@@ -40,6 +54,7 @@ export interface ListingBase {
 }
 
 export interface MapListing {
+  transit?: Transit | null;
   financing?: Financing;
   _id: string;
   title: string | null;
@@ -94,6 +109,7 @@ export interface InvestmentProfile {
 }
 
 export interface ListingDetail {
+  transit?: Transit | null;
   is_genossenschaft?: boolean;
   _id: string;
   url: string;

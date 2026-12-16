@@ -1,3 +1,4 @@
+import { listingWithTransit } from '@/lib/transit';
 import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
@@ -75,6 +76,7 @@ export default async function PrivateCoopPage({
         area_m2: (d.area_m2 as number) ?? null,
         price_total: privateTransferRent(d),
         image_url: listingPhoto(d),
+        transit: listingWithTransit(d).transit,
       }));
     } catch (err) {
       console.error('[/coop/private]', err);

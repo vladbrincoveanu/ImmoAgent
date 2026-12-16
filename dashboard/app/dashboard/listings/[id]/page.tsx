@@ -1,7 +1,8 @@
+import { TransitDistances } from '@/components/TransitDistances'
 import { AddressBlock } from '@/components/AddressBlock'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
-import { listingLocation } from '@/lib/listing-location'
+import { listingWithTransit } from '@/lib/transit'
 import { currentListing } from '@/lib/purchase-quality';
 import { privateTransferRent } from '@/lib/coop-query';
 import { cache } from 'react'
@@ -41,7 +42,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const transfer = listing.coop_kind === 'private_transfer'
   const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
-  const pin = listingLocation(listing)
+  const pin = listingWithTransit(listing)
   const query = await searchParams
   const { ltv, fees, rate } = financingParams({
     get: key => typeof query[key] === 'string' ? query[key] : null,
@@ -62,6 +63,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             coordinates={pin.coordinates} variant="detail" />
         </div>
 
+        <div className="mb-4"><TransitDistances transit={pin.transit} variant="detail" /></div>
         <div className="grid grid-cols-2 gap-4 mb-6">
           <div className="p-3 bg-[#F9F7F4] rounded">
             <span className="text-sm text-[#8B8B8B]">{coop ? 'Monthly rent' : 'Price'}</span>

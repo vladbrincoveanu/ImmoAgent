@@ -1,5 +1,6 @@
 'use client';
 
+import { TransitDistances } from './TransitDistances';
 import { useEffect, useRef } from 'react';
 import { eur } from '@/lib/financing';
 import { locationLabel } from '@/lib/location-label';
@@ -47,6 +48,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
         </span>}
+        <TransitDistances transit={listing.transit} variant="compact" />
         <span className="map-line map-location">
           <span>{bezirk && `${bezirk} · `}{locationLabel[listing.coordinate_source]}</span>
           {selected && <span className="map-mobile-action">View details →</span>}

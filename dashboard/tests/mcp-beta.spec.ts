@@ -176,7 +176,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
       price_total: 888, area_m2: 65, rooms: 3, is_genossenschaft: true, buyable: false, test: reservation };
     const transfer = { ...sample, address: 'Wien', own_funds: 7000, monthly_rent_eur: 888,
       coop_source: 'willhaben', coop_kind: 'private_transfer' };
-    const fixtures = await flats.insertMany([{ ...sample, own_funds: 0 }, { ...sample, own_funds: null },
+    const fixtures = await flats.insertMany([{ ...sample, address: 'Schottengasse 1', own_funds: 0 }, { ...sample, own_funds: null },
       { ...sample, area_m2: 12, own_funds: 0 }, transfer, { ...transfer, image_url: null },
       { ...transfer, listing_status: 'taken' }, { ...transfer, title: null },
       { ...transfer, title: null, monthly_rent_eur: null, price_total: 19000 },
@@ -187,6 +187,8 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     const direct = await search('builder', 0);
     expect(direct.listings).toContainEqual(expect.objectContaining({ contribution_eur: 0,
       listing: expect.stringContaining(String(fixtures.insertedIds[0])) }));
+    expect(direct.listings[0].transit).toMatchObject({ origin: 'exact', metro: { name: 'Schottentor' } });
+    expect(JSON.stringify(direct)).not.toMatch(/Schottengasse|coordinates|entrance_label/);
     for (const i of [1, 2, 3]) expect(JSON.stringify(direct)).not.toContain(String(fixtures.insertedIds[i]));
     const transfers = await search('private_transfer', 7000);
     for (const i of [3, 6]) {

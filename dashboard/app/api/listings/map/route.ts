@@ -6,7 +6,7 @@ import { MapListing } from '@/lib/types';
 import { Document, WithId } from 'mongodb';
 import { validateDistrict, validateSort, validateMinScore, validateLimit } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { listingLocation } from '@/lib/listing-location';
+import { listingWithTransit } from '@/lib/transit';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -143,7 +143,7 @@ export async function GET(request: NextRequest) {
         scores: scores ?? null,
         profile,
         image_url: listingPhoto(l),
-        ...listingLocation(l),
+        ...listingWithTransit(l),
         landmark_hint: l.landmark_hint || null,
         price_is_estimated,
         estimated_down_pct: l.estimated_down_pct ?? undefined,

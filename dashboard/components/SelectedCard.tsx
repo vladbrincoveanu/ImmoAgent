@@ -1,5 +1,6 @@
 'use client';
 
+import { TransitDistances } from './TransitDistances';
 import { eur } from '@/lib/financing';
 import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
@@ -42,6 +43,7 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
           )}
           {score != null && <span data-testid="fact-score">Score {score.toFixed(1)}</span>}
         </div>
+        <div className="mt-2"><TransitDistances transit={listing.transit} variant="compact" /></div>
         <button data-testid="view-listing-cta" className="map-cta" onClick={() => onViewDetails(listing._id)}>
           View listing
         </button>
