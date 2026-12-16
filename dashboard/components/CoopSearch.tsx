@@ -1,10 +1,10 @@
+import { DistrictSelect } from './DistrictSelect';
 import type { ReactNode } from 'react';
 
-export function CoopSearch({ transfers = false, q, bezirk, districts, maxLength, builders, children }: {
+export function CoopSearch({ transfers = false, q, bezirk, maxLength, builders, children }: {
   transfers?: boolean;
   q: string;
   bezirk: string;
-  districts: string[];
   maxLength: number;
   builders?: string[];
   children?: ReactNode;
@@ -46,11 +46,7 @@ export function CoopSearch({ transfers = false, q, bezirk, districts, maxLength,
         </label>
         <label className="coop-district">
           <span>District</span>
-          <select aria-label="District" name="bezirk" defaultValue={bezirk} data-testid={`${prefix}filter-bezirk`}>
-            <option value="">All districts</option>
-            {bezirk && !districts.includes(bezirk) && <option value={bezirk}>{bezirk}</option>}
-            {districts.map(d => <option key={d} value={d}>{d}</option>)}
-          </select>
+          <DistrictSelect aria-label="District" name="bezirk" defaultValue={bezirk} data-testid={`${prefix}filter-bezirk`} />
         </label>
         {children}
         <div className="coop-actions">

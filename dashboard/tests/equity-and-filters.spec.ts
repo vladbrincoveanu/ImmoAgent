@@ -27,15 +27,7 @@ test.describe('Equity fix + max equity filter + coord precision badge', () => {
   test('coordinate precision badge visible on listings with exact coordinates', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
-    await page.waitForLoadState('networkidle');
-
-    const exactBadge = page.locator('text=/^Exact$/').first();
-    const landmarkBadge = page.locator('text=/^Landmark$/').first();
-    const districtBadge = page.locator('text=/^District$/').first();
-    const exactCount = await exactBadge.count();
-    const landmarkCount = await landmarkBadge.count();
-    const districtCount = await districtBadge.count();
-
-    expect(exactCount + landmarkCount + districtCount).toBeGreaterThan(0);
+    // Match the listing badge itself, never the district filter's label.
+    await expect(page.getByTitle('Verified property entrance').first()).toHaveText('Exact');
   });
 });

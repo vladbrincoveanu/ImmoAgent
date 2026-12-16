@@ -1,5 +1,6 @@
 'use client';
 
+import { DistrictSelect } from './DistrictSelect';
 import React from 'react';
 import { SortField } from './FilterBar';
 import { MapListing } from '@/lib/types';
@@ -36,7 +37,7 @@ export function ListingSidebar({
   return (
     <div className="w-[280px] h-full flex flex-col border-r border-gray-200 bg-gray-50 overflow-hidden">
       <div className="p-3 border-b border-gray-200 bg-white">
-        <label>District<input value={district} onChange={e => onDistrictChange(e.target.value)} /></label>
+        <label>District<DistrictSelect value={district} onChange={e => onDistrictChange(e.target.value)} /></label>
         <label>Min score<input type="number" value={minScore} onChange={e => onMinScoreChange(e.target.value)} /></label>
         <SortField value={sortBy ?? 'score_desc'} change={sort => onSortChange?.(sort)} />
         <button type="button" onClick={onRefresh}>Refresh</button>

@@ -19,6 +19,7 @@ describe('validateDistrict', () => {
     expect(validateDistrict('9999')).toBeNull();
     expect(validateDistrict('0001')).toBeNull();
     expect(validateDistrict('1049')).toBeNull();
+    expect(validateDistrict('constructor')).toBeNull();
   });
 
   it('returns null for empty or whitespace input', () => {

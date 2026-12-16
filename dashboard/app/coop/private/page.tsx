@@ -1,3 +1,4 @@
+import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
@@ -47,7 +48,7 @@ export default async function PrivateCoopPage({
   const first = (v: string | string[] | undefined): string =>
     (Array.isArray(v) ? v[0] : v) ?? '';
   const q = first(sp.q).slice(0, Q_MAX_LEN);
-  const bezirk = first(sp.bezirk);
+  const bezirk = validateDistrict(first(sp.bezirk)) ?? '';
 
   const db = getDb();
   let rows: CoopRow[] = [];
@@ -81,13 +82,9 @@ export default async function PrivateCoopPage({
     }
   }
 
-  const districts = Array.from(
-    new Set(rows.map((r) => r.bezirk).filter((b): b is string => !!b)),
-  ).sort();
-
   return (
     <main id="top" tabIndex={-1} className="wrap coop" data-testid="coop-private-page">
-      <CoopSearch transfers q={q} bezirk={bezirk} districts={districts} maxLength={Q_MAX_LEN} />
+      <CoopSearch transfers q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} />
       <CoopResults transfers rows={rows} dbUp={!dbDown} />
     </main>
   );

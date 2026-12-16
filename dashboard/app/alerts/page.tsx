@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { districts } from '@/lib/district-names';
+import { DistrictSelect } from '@/components/DistrictSelect';
+import { validateDistrict } from '@/lib/validators';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { AlertAccess } from '@/components/AlertAccess';
 import '../mcp/mcp.css';
@@ -150,8 +151,8 @@ export default function AlertsPage() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     setPrivateOnly(params.get('feed') === 'private');
-    const district = params.get('district');
-    if (district && districts.some((_, i) => String(1010 + i * 10) === district)) setDistrict(district);
+    const district = validateDistrict(params.get('district'));
+    if (district) setDistrict(district);
     void load();
   }, [load]);
 
@@ -302,10 +303,7 @@ export default function AlertsPage() {
           </div>
         </fieldset>
         <label className="block">District
-          <select value={district} onChange={event => setDistrict(event.target.value)} className={inputCls}>
-            <option value="">All Vienna</option>
-            {districts.map((name, i) => <option key={name} value={1010 + i * 10}>{i + 1}. {name}</option>)}
-          </select>
+          <DistrictSelect allLabel="All Vienna" value={district} onChange={event => setDistrict(event.target.value)} className={inputCls} />
         </label>
         <div className="grid grid-cols-2 gap-3">
           {[

@@ -93,22 +93,25 @@ test.describe('/coop co-op listings page', () => {
     await expect(page.getByTestId('coop-item')).toHaveCount(1);
     await expect(page.getByTestId('coop-address')).toContainText('Thomas-Morus-Gasse 2-12');
 
-    // The district dropdown is built from present districts and preserves selection.
+    // The district dropdown preserves selection.
     await page.goto('/coop?bezirk=1220');
     await expect(page.getByTestId('filter-bezirk')).toHaveValue('1220');
     await expect(page.getByTestId('coop-item')).toHaveCount(1);
     await expect(page.getByTestId('coop-address')).toContainText('Erzherzog-Karl-Straße 140');
   });
 
-  test('district dropdown lists every district even while filtered', async ({ page }) => {
-    // Options come from the full inventory, not the filtered page — otherwise
-    // picking 1220 would drop 1130 from its own dropdown and strand the user.
-    await page.goto('/coop?bezirk=1220');
-    const options = page.getByTestId('filter-bezirk').locator('option');
-    await expect(options).toHaveCount(3); // "All districts" + 1130 + 1220
-    await expect(options.nth(1)).toHaveText('1130');
-    await expect(options.nth(2)).toHaveText('1220');
-  });
+  for (const feed of ['/coop', '/coop/private']) {
+    test(`districts remain selectable without matching inventory on ${feed}`, async ({ page }) => {
+      await page.goto(`${feed}?bezirk=02`);
+      const district = page.getByRole('combobox', { name: 'District', exact: true });
+      await expect(district).toHaveValue('1020');
+      await expect(district.locator('option')).toHaveCount(24);
+      await district.selectOption({ label: '22. Donaustadt' });
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await expect(page).toHaveURL(/bezirk=1220/);
+      await expect(district).toHaveValue('1220');
+    });
+  }
 
   test('nav header exposes a single Co-op link', async ({ page }) => {
     await page.goto('/dashboard');

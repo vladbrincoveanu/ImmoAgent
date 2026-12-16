@@ -97,8 +97,8 @@ test.describe('Filter system — live UI verification', () => {
     await expect(page.getByText(/4 listings/)).toBeVisible();
 
     // Now select district 02 (Leopoldstadt)
-    await page.locator('input[placeholder="All districts"]').fill('02');
-    await expect(page).toHaveURL(/district=02/);
+    await page.getByRole('combobox', { name: 'District', exact: true }).selectOption('1020');
+    await expect(page).toHaveURL(/district=1020/);
 
     // Leopoldstadt cards still visible, other two gone
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible();

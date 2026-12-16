@@ -1,9 +1,9 @@
 'use client';
 
+import { DistrictSelect } from './DistrictSelect';
 import { useState } from 'react';
 import { RENT_BUCKETS } from '@/lib/coop-rent';
 
-import { districts } from '@/lib/district-names';
 
 const prices = [150000, 200000, 250000, 300000, 350000, 400000, 450000, 500000, 600000, 750000, 1000000, 1500000];
 
@@ -28,10 +28,8 @@ export function ApartmentSearch({ german: de = false }: { german?: boolean }) {
           <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="2.75" />
         </svg>
         <span>{de ? 'Bezirk' : 'District'}</span>
-        <select name={renting ? 'bezirk' : 'district'} defaultValue="">
-          <option value="">{de ? 'Alle Bezirke' : 'All districts'}</option>
-          {districts.map((name, i) => <option key={name} value={1010 + i * 10}>{i + 1}. {name}</option>)}
-        </select>
+        <DistrictSelect name={renting ? 'bezirk' : 'district'} defaultValue=""
+          allLabel={de ? 'Alle Bezirke' : 'All districts'} />
       </label>
       <label>
         <svg viewBox="0 0 24 24" aria-hidden="true">

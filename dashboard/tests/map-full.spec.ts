@@ -191,8 +191,11 @@ test.describe('Sidebar interactions', () => {
     await page.getByTestId('filters-btn').click();
     const districtInput = page.getByTestId('filter-popover').getByLabel('District', { exact: true });
     await expect(districtInput).toBeVisible({ timeout: 10000 });
-    await districtInput.fill('02');
-    await expect(districtInput).toHaveValue('02');
+    await expect(districtInput.locator('option')).toHaveCount(24);
+    await districtInput.selectOption({ label: '2. Leopoldstadt' });
+    await expect(districtInput).toHaveValue('1020');
+    await page.getByTestId('filter-apply').click();
+    await expect(page).toHaveURL(/district=1020/);
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected).toHaveLength(0);
