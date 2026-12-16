@@ -5,9 +5,9 @@ import { getDb } from '@/lib/mongodb';
 import { Document, WithId } from 'mongodb';
 import { validateDistrict, validateSort, validateMinScore, validateLimit, validateStatus } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { listingWithTransit } from '@/lib/transit';
+import { listingWithArea } from '@/lib/nearby-places';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const config = require('../../../../config.json');
 
@@ -132,6 +132,7 @@ export async function GET(request: NextRequest) {
         source_enum: l.source_enum,
         bezirk: l.bezirk,
         price_total,
+        ...purchaseFacts(l),
         area_m2: l.area_m2,
         rooms: l.rooms,
         score: (scores?.[profile] ?? l.score ?? null) as number | null,
@@ -146,7 +147,7 @@ export async function GET(request: NextRequest) {
         estimated_down_pct_kimv: l.estimated_down_pct_kimv ?? undefined,
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
-        ...listingWithTransit(l),
+        ...listingWithArea(l),
         price_vs_avg_pct: priceVsAvgPct,
         ubahn_walk_minutes: walkMinutes(l),
         price_history: (l as { price_history?: Array<{ price_total: number; date: number }> }).price_history ?? null,

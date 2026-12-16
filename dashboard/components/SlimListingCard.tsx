@@ -26,6 +26,8 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
   const facts = [
     area_m2 != null && `${area_m2.toLocaleString('en-GB', { maximumFractionDigits: 1 })} m²`,
     rooms != null && `${rooms} ${rooms === 1 ? 'room' : 'rooms'}`,
+    listing.hwb_grade && 'HWB ' + listing.hwb_grade,
+    listing.commission_free && 'Provisionsfrei',
     !is_genossenschaft && price_total && area_m2 && `€${Math.round(price_total / area_m2).toLocaleString('en-GB')}/m²`,
   ].filter(Boolean);
 

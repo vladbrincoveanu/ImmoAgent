@@ -1,0 +1,110 @@
+'use client';
+
+import { useState } from 'react';
+import { initialPriority, limits, neighbourhoodFit, priorities, type Priority } from '@/lib/neighbourhood';
+import type { Places, Transit } from '@/lib/types';
+import { TransitDistances, displayDistance } from './TransitDistances';
+
+interface Props {
+  places?: Places | null;
+  transit?: Transit | null;
+  profile?: string | null;
+}
+
+export function AreaSummary({ places, transit, profile }: Props) {
+  if (!places || !transit) return null;
+  const { summary } = neighbourhoodFit(places, transit, initialPriority(profile));
+  return (
+    <span data-testid="area-summary" className="mb-1 flex items-start gap-1.5 text-sm font-medium leading-snug text-neutral-900">
+      <svg aria-hidden="true" className="mt-0.5 shrink-0" width="15" height="15" viewBox="0 0 20 20" fill="none"
+        stroke="#21655c" strokeWidth="1.7" strokeLinejoin="round">
+        <circle cx="10" cy="10" r="8.5" /><path d="m14 6-2.5 5.5L6 14l2.5-5.5z" />
+      </svg>
+      {summary}
+    </span>
+  );
+}
+
+// Builder cards link directly to the ad. Keep this control outside that link
+// and only render the breakdown for offers the visitor chooses to expand.
+export function CoopNeighbourhood({ places, transit }: Props) {
+  const [open, setOpen] = useState(false);
+  if (!places || !transit) return null;
+  return (
+    <div className="mt-3">
+      <button type="button" className="w-full text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="flex items-center justify-between gap-2 font-medium">
+          {open ? 'Hide neighborhood' : 'Neighborhood'}
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+            strokeWidth="1.5" className={open ? 'rotate-180' : ''}><path d="m3 6 5 5 5-5" /></svg>
+        </span>
+        {!open && <AreaSummary places={places} transit={transit} />}
+      </button>
+      {open && <Neighbourhood places={places} transit={transit} />}
+    </div>
+  );
+}
+
+export function PlaceCredit() {
+  return <a className="text-xs text-neutral-600 underline underline-offset-2"
+    href="https://www.wien.gv.at/stadtplanung/geoportal" target="_blank" rel="noopener noreferrer">
+    Places · Stadt Wien · CC BY 4.0
+  </a>;
+}
+
+const labels = {
+  park: 'Park', pharmacy: 'Pharmacy', primary_school: 'Public primary school', playground: 'Playground',
+};
+const rows = { daily: ['park', 'pharmacy'], kids: ['primary_school', 'playground', 'park'], transit: [] } as const;
+
+export function Neighbourhood({ places, transit, profile }: Props) {
+  const [priority, setPriority] = useState<Priority>(initialPriority(profile));
+  if (!places || !transit) return (
+    <section aria-label="Neighborhood" className="border-y border-neutral-200 py-3 text-sm text-neutral-700">
+      <h3 className="font-semibold text-neutral-900">Neighborhood</h3>
+      <p>Ask for the nearest cross street to check local services and transport.</p>
+      <TransitDistances transit={transit} variant="detail" />
+    </section>
+  );
+
+  const fit = neighbourhoodFit(places, transit, priority);
+  const approximate = transit.origin !== 'exact';
+  return (
+    <section aria-label="Neighborhood" className="border-y border-neutral-200 py-4 text-sm text-neutral-900">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-semibold">Neighborhood</h3>
+        <div role="group" aria-label="Neighborhood priority" className="flex flex-wrap gap-0.5 rounded-lg bg-neutral-100 p-1">
+          {(Object.keys(priorities) as Priority[]).map(key => (
+            <button type="button" key={key} aria-pressed={key === priority} onClick={() => setPriority(key)}
+              className="rounded-md px-2 py-2 text-xs font-medium text-neutral-600 aria-pressed:bg-white aria-pressed:text-neutral-950 aria-pressed:shadow-sm">
+              {priorities[key]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div aria-live="polite" className="my-3 border-l-2 border-[#21655c] pl-3">
+        {approximate && <p className="text-xs text-neutral-600">{transit.origin === 'street' ? 'Street estimate' : 'Approximate pin'} · Confirm the address</p>}
+        <p className="text-lg font-semibold leading-tight">{fit.verdict}</p>
+        <p className="mt-1 text-neutral-700">{fit.summary}</p>
+      </div>
+      <TransitDistances transit={transit} variant="detail">
+        {rows[priority].map(key => (
+          <span key={key} className="flex items-baseline gap-2">
+            <span className="w-16 shrink-0 text-xs text-neutral-600">{labels[key]}</span>
+            <span className="min-w-0 break-words">{places[key].name}</span>
+            <span className="ml-auto whitespace-nowrap font-medium tabular-nums">{displayDistance(places[key].distance_m, approximate)}</span>
+          </span>
+        ))}
+      </TransitDistances>
+      <span className="mx-1 text-xs text-neutral-400">·</span><PlaceCredit />
+      <p className="mt-3 text-neutral-700">{fit.tip}</p>
+      <details className="mt-2 text-xs leading-relaxed text-neutral-600">
+        <summary className="w-fit cursor-pointer font-medium">What counts as nearby?</summary>
+        <p className="mt-1">Our cutoffs are {limits.park} m for parks and playgrounds, {limits.pharmacy} m for pharmacies,
+          {' '}{limits.primary_school} m for public primary schools, {limits.metro} m for the U-Bahn, {limits.tram} m for trams and {limits.bus} m for buses.</p>
+        <p>Good means all three checks pass. Daily life counts any nearby transit stop. We compare straight-line distances
+          before display rounding. Paths, entrances and places outside Vienna can change the picture.</p>
+      </details>
+    </section>
+  );
+}

@@ -38,8 +38,8 @@ export function BasicFields({ value, change }: {
 }
 
 const defaults = filtersFromParams(new URLSearchParams());
-const additional: (keyof FilterState)[] = ['minRooms', 'minArea', 'minYear', 'minScore', 'maxEquity',
-  'fees', 'rate', 'belowAvgPct', 'destName', 'profile', 'showUnfinanceable'];
+const additional: (keyof FilterState)[] = ['minRooms', 'minArea', 'minYear', 'commissionFree', 'minEnergyClass',
+  'minScore', 'maxEquity', 'fees', 'rate', 'belowAvgPct', 'destName', 'profile', 'showUnfinanceable'];
 
 export function FilterBar({ open }: { open: () => void }) {
   const { update, ...fields } = useFilters();

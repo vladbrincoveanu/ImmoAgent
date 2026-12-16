@@ -8,10 +8,15 @@ export interface Coordinates {
   lon: number;
 }
 
-export interface TransitStop {
+export interface NearbyPlace {
   name: string;
-  lines: string;
   distance_m: number;
+}
+
+export type Places = Record<'park' | 'pharmacy' | 'primary_school' | 'playground', NearbyPlace>;
+
+export interface TransitStop extends NearbyPlace {
+  lines: string;
 }
 
 export interface Transit {
@@ -21,7 +26,13 @@ export interface Transit {
   tram: TransitStop;
 }
 
-export interface ListingBase {
+interface PurchaseFacts {
+  commission_free?: boolean | null;
+  hwb_grade?: string | null;
+}
+
+export interface ListingBase extends PurchaseFacts {
+  places?: Places | null;
   transit?: Transit | null;
   _id: string;
   title: string | null;
@@ -53,7 +64,7 @@ export interface ListingBase {
   street_view?: number | null;
 }
 
-export interface MapListing {
+export interface MapListing extends PurchaseFacts {
   transit?: Transit | null;
   financing?: Financing;
   _id: string;
@@ -108,7 +119,8 @@ export interface InvestmentProfile {
   price_per_m2_history: Array<{ date: string; eur_per_m2: number }> | null;
 }
 
-export interface ListingDetail {
+export interface ListingDetail extends PurchaseFacts {
+  places?: Places | null;
   transit?: Transit | null;
   is_genossenschaft?: boolean;
   _id: string;

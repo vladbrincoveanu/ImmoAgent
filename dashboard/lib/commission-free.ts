@@ -1,0 +1,62 @@
+import type { Document } from 'mongodb';
+
+// The scorer historically wrote false when no percentage was available.
+// A positive fee or a conflicting fee disclosure always wins over a claim.
+const fee = String.raw`(?:käufer|kunden|makler|vermittlungs)?provision\b`;
+const free = String.raw`(?:käufer|kunden|makler)?provisions?[ -]?frei(?:e[mnrs]?)?\b`;
+const buyer = String.raw`für\s+(?:(?:den|die)\s+)?käufer`;
+const unit = String.raw`(?:%|€|eur\b)`;
+const zero = String.raw`(?<![\d.,])0(?:[,.]0{1,4})?\s*${unit}`;
+const positive = String.raw`(?:[1-9]\d{0,7}(?:[,.]\d{1,3}){0,2}|0[.,]0{0,3}[1-9]\d{0,3})`;
+const paid = String.raw`(?:\b${positive}\s*${unit}|(?:€|eur\b)\s*${positive})`;
+const declaredZero = String.raw`(?:${zero}\s*${fee}|\b${fee}\s*(?::\s*)?${zero})`;
+const waived = String.raw`(?:ohne|keine|keinerlei)\s+${fee}`;
+const seller = String.raw`für\s+(?:(?:den|die)\s+)?(?:verk(?:ä|ae)ufer|vermieter)`;
+
+const headline = new RegExp(String.raw`\b(?:${free}|${waived})|${declaredZero}`, 'i');
+// Descriptions often promote other units. Require an actual fee declaration,
+// a standalone announcement or a statement about the buyer or this sale.
+const disclosure = new RegExp([
+  declaredZero,
+  String.raw`(?:^|[.!;:\n])\s*(?:${free}|${waived})(?=\s*(?:[.!;\n]|$))`,
+  String.raw`\b(?:${free}|${waived})\s+${buyer}`,
+  String.raw`\b(?:verkauf|diese wohnung|dieses objekt)\s+(?:erfolgt|ist)\s+(?:${free}|${waived})`,
+].join('|'), 'i');
+const conflict = new RegExp([
+  String.raw`\b(?:verk(?:ä|ae)ufer|vermieter)provision\s*:?\s*${zero}`,
+  String.raw`\b(?:nicht|kein(?:e[mnrs]?)?)\s+(?:(?:mehr|ganz)\s+)?(?:${free}|${waived}|${declaredZero})`,
+  String.raw`\b(?:${free}|${fee}|${declaredZero})\s+${seller}`,
+  String.raw`\b${seller}\s+(?:${free}|${waived}|${declaredZero})`,
+  String.raw`\b${free}(?:\s*\?|\s+(?:beratung|besichtigung|anfrage))`,
+  String.raw`\bprovisionspflichtig|(?:zzgl\.?|zuzüglich|plus|\+)\s*${fee}`,
+  String.raw`\b${fee}(?:\s+${buyer})?\s*(?:(?:beträgt|von|:|i\.h\.v\.)\s*)?${paid}`,
+  String.raw`${paid}\s*${fee}`,
+].join('|'), 'i');
+
+// Project just the decision for MCP searches. Missing and malformed fields
+// must match the JS checks below, including when a source sends an array.
+export function commissionFreeExpression(): Document {
+  function matches(field: string, regex: RegExp) {
+    const input = { $cond: [{ $eq: [{ $type: field }, 'string'] }, field, ''] };
+    return { $regexMatch: { input, regex } };
+  }
+  return { $and: [
+    { $in: [{ $ifNull: ['$maklerprovision_pct', null] }, [null, 0]] },
+    { $or: [
+      { $in: ['$is_provisionsfrei', [true, 1]] }, { $eq: ['$maklerprovision_pct', 0] },
+      matches('$title', headline), matches('$description', disclosure),
+    ] },
+    { $not: [matches('$title', conflict)] },
+    { $not: [matches('$description', conflict)] },
+  ] };
+}
+
+export function isCommissionFree(row: Document): boolean {
+  const title = typeof row.title === 'string' ? row.title : '';
+  const description = typeof row.description === 'string' ? row.description : '';
+  const pct = row.maklerprovision_pct;
+  if (pct != null && pct !== 0) return false;
+  if (conflict.test(title) || conflict.test(description)) return false;
+  return pct === 0 || row.is_provisionsfrei === true || row.is_provisionsfrei === 1 ||
+    headline.test(title) || disclosure.test(description);
+}

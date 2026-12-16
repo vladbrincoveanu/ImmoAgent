@@ -1,8 +1,9 @@
-import { TransitDistances } from '@/components/TransitDistances'
+import { purchaseFacts } from '@/lib/purchase-listing-query'
+import { Neighbourhood } from '@/components/Neighbourhood'
 import { AddressBlock } from '@/components/AddressBlock'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
-import { listingWithTransit } from '@/lib/transit'
+import { listingWithArea } from '@/lib/nearby-places'
 import { currentListing } from '@/lib/purchase-quality';
 import { privateTransferRent } from '@/lib/coop-query';
 import { cache } from 'react'
@@ -42,7 +43,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const transfer = listing.coop_kind === 'private_transfer'
   const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
-  const pin = listingWithTransit(listing)
+  const pin = listingWithArea(listing)
+  const facts = purchaseFacts(listing)
   const query = await searchParams
   const { ltv, fees, rate } = financingParams({
     get: key => typeof query[key] === 'string' ? query[key] : null,
@@ -63,13 +65,14 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             coordinates={pin.coordinates} variant="detail" />
         </div>
 
-        <div className="mb-4"><TransitDistances transit={pin.transit} variant="detail" /></div>
+        <div className="mb-4"><Neighbourhood transit={pin.transit} places={pin.places} profile={typeof query.profile === 'string' ? query.profile : null} /></div>
         <div className="grid grid-cols-2 gap-4 mb-6">
           <div className="p-3 bg-[#F9F7F4] rounded">
             <span className="text-sm text-[#8B8B8B]">{coop ? 'Monthly rent' : 'Price'}</span>
             <p className="font-semibold text-[#3D405B]">
               {price ? `€${price.toLocaleString()}` : coop ? 'Rent on request' : 'N/A'}
             </p>
+            {facts.commission_free && <span className="text-sm font-medium text-[#21655c]">Provisionsfrei</span>}
           </div>
           <div className="p-3 bg-[#F9F7F4] rounded">
             <span className="text-sm text-[#8B8B8B]">Area</span>
@@ -96,9 +99,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             </p>
           </div>
           <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">Energy Class</span>
+            <span className="text-sm text-[#8B8B8B]">{facts.hwb_grade ? 'HWB class' : 'Reported energy class'}</span>
             <p className="font-semibold text-[#3D405B]">
-              {listing.energy_class || listing.hwb_value ? `${listing.energy_class || 'HWB: ' + listing.hwb_value}` : 'N/A'}
+              {facts.hwb_grade ?? (listing.energy_class || listing.hwb_value ? `${listing.energy_class || 'HWB: ' + listing.hwb_value}` : 'N/A')}
             </p>
           </div>
         </div>

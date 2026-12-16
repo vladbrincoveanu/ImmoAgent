@@ -88,10 +88,12 @@
 .coop-empty { padding-block: 60px; text-align: center; color: var(--p-muted); }
 .coop-empty h2 { font-size: 22px; color: var(--p-ink); margin-bottom: 6px; }
 .coop-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; }
+.coop-grid:has([aria-expanded="true"]) { align-items: start; }
+.coop-grid > li { display: flex; flex-direction: column; }
 .coop-offer {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1;
   transition: transform .2s var(--ease);
 }
 .coop-photo {

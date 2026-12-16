@@ -1,7 +1,8 @@
+import { ENERGY_GRADES } from '@/lib/energy-grade';
 import type { Requirements } from '@/lib/filters';
 
 export function HomeRequirements({ value, change }: {
-  value: Requirements;
+  value: Requirements & { genossenschaft: boolean };
   change: (patch: Partial<Requirements>) => void;
 }) {
   return <>
@@ -17,5 +18,20 @@ export function HomeRequirements({ value, change }: {
       <input type="number" min="1" max="9999" placeholder="Any year" value={value.minYear}
         onChange={event => change({ minYear: event.target.value })} />
     </label>
+    {!value.genossenschaft && <>
+      <label>Energy class (HWB)
+        <select value={value.minEnergyClass} onChange={event => change({ minEnergyClass: event.target.value })}>
+          <option value="">Any class</option>
+          {ENERGY_GRADES.map(grade => (
+            <option key={grade} value={grade}>{grade === 'A++' ? 'A++ only' : grade + ' or better'}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2 min-h-11 cursor-pointer">
+        <input type="checkbox" className="shrink-0" checked={value.commissionFree}
+          onChange={event => change({ commissionFree: event.target.checked })} />
+        <span>Commission-free only <span className="block text-xs">(Provisionsfrei)</span></span>
+      </label>
+    </>}
   </>;
 }

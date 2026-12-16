@@ -1,3 +1,6 @@
+import type { Document } from 'mongodb';
+import { commissionFreeExpression, isCommissionFree } from './commission-free';
+import { energyGrade, energyGradeParam, energyGradeQuery } from './energy-grade';
 import { financingParams, priceForCash } from './financing';
 
 // Keep purchase-listing gates aligned with Project/Application/buyer_profiles.py.
@@ -9,9 +12,24 @@ export function purchasePricePerSqmConditions() {
   ];
 }
 
+// Only positive disclosures qualify. Missing evidence does not mean a paid fee.
+export function purchaseFacts(row: Document) {
+  if (row.is_genossenschaft || row.coop_kind === 'private_transfer') return {};
+  return { commission_free: isCommissionFree(row) ? true : null, hwb_grade: energyGrade(row) };
+}
+
+export function purchaseDisclosures(commissionFree?: boolean, minimumGrade?: string | null): Document[] {
+  const conditions = [];
+  if (commissionFree) conditions.push({ $expr: commissionFreeExpression() });
+  if (minimumGrade) conditions.push(energyGradeQuery(minimumGrade));
+  return conditions;
+}
+
 // Apply buyer preferences to the most recent observation, before limiting results.
 export function purchasePreferences(params: URLSearchParams) {
-  const conditions = [];
+  const conditions = purchaseDisclosures(
+    params.get('commission_free') === 'true', energyGradeParam(params.get('min_energy_class')),
+  );
   for (const [param, field] of [['min_rooms', 'rooms'], ['min_area', 'area_m2'], ['min_year', 'year_built']]) {
     const minimum = Number(params.get(param));
     if (Number.isFinite(minimum) && minimum > 0) conditions.push({ [field]: { $gte: minimum } });

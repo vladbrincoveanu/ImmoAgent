@@ -23,12 +23,14 @@ class TestSaveListingsDedup(unittest.TestCase):
             {"_id": "abc", "listing_status": "taken", "taken_at": None,
              "title": "Test flat", "bezirk": "1100", "address": "Musterstraße 1, 1100 Wien",
              "area_m2": 70.0, "rooms": 3, "unit_number": "5",
+             "energy_class": "A", "hwb_class_verified": True, "is_provisionsfrei": True, "maklerprovision_pct": 0,
              "price_total": 200000, "price_history": [], "relist_events": [],
              "times_relisted": 0, "coordinates": {"lat": 48.2, "lon": 16.3}},
         ]
 
         listing = Listing(url="https://www.willhaben.at/new-url", source=Source.WILLHABEN,
                            title="Test flat", bezirk="1100", address="Musterstraße 1, 1100 Wien",
+                           description="3 % Provision", maklerprovision_pct=3, hwb_value=61,
                            area_m2=70.0, rooms=3, price_total=210000, unit_number="5", processed_at=1767225600)
         listing.validated_url = listing.url
 
@@ -41,6 +43,13 @@ class TestSaveListingsDedup(unittest.TestCase):
         set_payload = call_args[0][1]['$set']
         self.assertEqual(set_payload['listing_status'], 'active')
         self.assertEqual(set_payload['times_relisted'], 1)
+        # A fresh ad can change the fee or omit the old certificate.
+        self.assertEqual(set_payload['description'], '3 % Provision')
+        self.assertEqual(set_payload['maklerprovision_pct'], 3)
+        self.assertFalse(set_payload['is_provisionsfrei'])
+        self.assertEqual(set_payload['hwb_value'], 61)
+        self.assertIsNone(set_payload['energy_class'])
+        self.assertFalse(set_payload['hwb_class_verified'])
 
 
 if __name__ == '__main__':

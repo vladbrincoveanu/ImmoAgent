@@ -2,6 +2,9 @@ import { purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality
 import type { Db, ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { site } from '@/lib/site';
+import { commissionFreeExpression } from '@/lib/commission-free';
+import { purchaseDisclosures } from '@/lib/purchase-listing-query';
+import { energyGrade, ENERGY_GRADES } from '@/lib/energy-grade';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { coerceDateExpr } from '@/lib/mongo-date';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
@@ -9,7 +12,9 @@ import { coopBaseQuery, privateCoopQuery, privateTransferRent } from '@/lib/coop
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
-import { listingWithTransit, nearestTransit } from '@/lib/transit';
+import { listingWithTransit } from '@/lib/transit';
+import { surroundings } from '@/lib/nearby-places';
+import { neighbourhoodFit, limits } from '@/lib/neighbourhood';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
 
 export const district = z.enum(Object.keys(DISTRICT_CENTROIDS) as [string, ...string[]]);
@@ -27,6 +32,8 @@ export const saleFilters = z.strictObject({
     annual_rate_pct: percentage.optional().describe('Annual interest rate, default 3.8, over 30 years'),
     max_cash_eur: z.number().min(0).max(100_000_000).optional().describe('Down payment plus charges'),
   }).optional(),
+  commission_free: z.boolean().optional().describe('Require an explicit commission-free offer for buyers'),
+  min_energy_class: z.enum(ENERGY_GRADES).optional().describe('Minimum advertised HWB heating demand grade. B includes B, A, A+ and A++.'),
   min_year_built: z.number().int().min(1).max(9999).optional(),
   ...filters, max_price_eur: z.number().positive().max(100_000_000).optional(),
 });
@@ -52,7 +59,7 @@ export const comparable = z.strictObject({
 type Unit = {
   address?: string; coordinates?: unknown; coordinate_source?: string;
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
-  monthly_rent_eur?: number | null;
+  monthly_rent_eur?: number | null; commission_free?: boolean;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   estimated_rental_yield_pct?: number; price_history?: Array<{ price_total: number }>;
 };
@@ -84,9 +91,13 @@ async function inventory(db: Db, f: Filter, publicPreview = false, includeLocati
   const base = rent
     ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
+  const conditions = [
+    ...(publicPreview ? [PHOTO_QUERY] : []),
+    ...(rent ? [] : purchaseDisclosures(f.commission_free, f.min_energy_class)),
+  ];
   const match = {
     ...base,
-    ...(publicPreview && { $and: [PHOTO_QUERY] }),
+    ...(conditions.length > 0 && { $and: conditions }),
     // Co-op cards can use an address when the publisher omits the headline.
     ...(publicPreview && !rent && { title: { $nin: [null, ''] } }),
     bezirk: { $in: f.districts ?? Object.keys(DISTRICT_CENTROIDS) },
@@ -101,6 +112,10 @@ async function inventory(db: Db, f: Filter, publicPreview = false, includeLocati
   const rows = await db.collection(COLLECTIONS.LISTINGS).aggregate<Unit>([
     ...(rent ? [{ $match: match }] : purchaseStages(match)),
     { $project: { ...(includeLocation && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
+      ...(includeLocation && publicPreview && !rent && {
+        source_enum: 1, source: 1, energy_class: 1, hwb_value: 1, hwb_class_verified: 1,
+        commission_free: f.commission_free ? { $literal: true } : commissionFreeExpression(),
+      }),
       processed_at: 1, ubahn_walk_source: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1, own_funds: 1,
       monthly_rent_eur: 1, ubahn_walk_minutes: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1,
       'price_history.price_total': 1 } },
@@ -119,11 +134,24 @@ function monthlyRent(row: Unit, source: z.infer<typeof rentFilters>['source']) {
 }
 
 // Only measure the returned page. Never forward approximate pin coordinates to MCP.
-function withTransit<T extends { pin: ReturnType<typeof listingLocation> }>({ pin, ...fields }: T) {
-  return { ...fields, transit: nearestTransit(pin) };
+function withArea<T extends { pin: ReturnType<typeof listingLocation> }>({ pin, ...fields }: T) {
+  const { transit, places } = surroundings(pin);
+  const neighbourhood = transit && places ? {
+    places,
+    daily_life: neighbourhoodFit(places, transit, 'daily').summary,
+    transit: neighbourhoodFit(places, transit, 'transit').summary,
+    with_kids: neighbourhoodFit(places, transit, 'kids').summary,
+  } : null;
+  return { ...fields, transit, neighbourhood };
 }
 
 const transitNote = 'Straight-line metres to Wiener Linien stops (CC BY 4.0). Street and publisher origins are approximate.';
+
+const areaNotes = {
+  transit_note: transitNote,
+  nearby_limits_m: limits,
+  neighbourhood_note: 'City place points, straight-line metres from the transit origin. Daily transit needs any one mode. Public primary schools only. Confirm the route and entrance. Datenquelle: Stadt Wien – data.wien.gv.at (CC BY 4.0).',
+};
 
 export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) {
   const rows = await inventory(db, f, true, true);
@@ -141,9 +169,9 @@ export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) 
     }];
   }).sort((a, b) => (a.monthly_rent_eur ?? Infinity) - (b.monthly_rent_eur ?? Infinity)
     || b.listing.localeCompare(a.listing));
-  const listings = hits.slice(0, f.limit).map(withTransit);
+  const listings = hits.slice(0, f.limit).map(withArea);
   return { source: f.source, matched_listings: hits.length, listings,
-    ...(listings.some(item => item.transit) && { transit_note: transitNote }),
+    ...(listings.some(item => item.transit) && areaNotes),
     note: 'A null rent or contribution means the amount is unknown. Confirm costs and availability with the provider.' };
 }
 
@@ -162,6 +190,7 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
       listing: site + '/dashboard/listings/' + id + financingQuery(estimate),
       district: row.bezirk, area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
       asking_eur: row.price_total, ubahn_walk_minutes: walkMinutes(row),
+      commission_free: row.commission_free || null, hwb_grade: energyGrade(row),
       ...(estimate && { financing: estimate }),
       pin: location,
       precision: verified ? 'entrance' : location.coordinate_source,
@@ -174,7 +203,7 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
   results.sort((a, b) => rank(a.precision) - rank(b.precision) || a.asking_eur - b.asking_eur
     || a.listing.localeCompare(b.listing));
   return { candidates: hits.length, verified_entrances: verified, matched_listings: results.length,
-    listings: results.slice(0, f.limit).map(withTransit), source: locationCredit, transit_note: transitNote,
+    listings: results.slice(0, f.limit).map(withArea), source: locationCredit, ...areaNotes,
     note: 'Coordinates identify the registered property entrance. Other pins are approximate. Walking times come only from the ad.' };
 }
 

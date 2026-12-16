@@ -28,9 +28,9 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     await seats.insertOne({ reservation: run, state: 'active', paid_until: new Date(Date.now() + 60000),
       key_hash: createHash('sha256').update(key).digest('hex') });
     const { insertedIds: ids } = await homes.insertMany([
-      row('original', { processed_at: now - 60, score: 99 }),
+      row('original', { processed_at: now - 60, score: 99, energy_class: 'A', is_provisionsfrei: true }),
       row('repost', { first_scraped_at: now - 18 * 86400, price_history: [{ price_total: 350000 }] }),
-      row('different', { year_built: 2020, rooms: 4, area_m2: 80, address: '1010 Wien, Schottengasse 1/5', price_total: 320000, ubahn_walk_minutes: 4, ubahn_walk_source: 'listing' }),
+      row('different', { energy_class: 'B', maklerprovision_pct: 0, year_built: 2020, rooms: 4, area_m2: 80, address: '1010 Wien, Schottengasse 1/5', price_total: 320000, ubahn_walk_minutes: 4, ubahn_walk_source: 'listing' }),
       row('auction', { url: 'https://www.dibeo.at/expose/123zwangsversteigerung/' + run, price_total: 185000 }),
       row('bid', { title: 'Zwangsversteigerung Wohnung', price_total: 110000 }),
       row('stale', { processed_at: now - 25 * 86400, price_total: 165000 }),
@@ -44,10 +44,19 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     expect(pins.listings[0].transit).toMatchObject({
       origin: 'exact', metro: { name: 'Schottentor' }, tram: { distance_m: expect.any(Number) }, bus: { distance_m: expect.any(Number) },
     });
+    expect(pins.listings[0].neighbourhood.daily_life).toContain('U-Bahn');
+    expect(pins.listings[1].neighbourhood).toBeNull();
     expect(pins.listings[1].transit).toBeNull();
     expect(pins.listings[0].listing).toContain(String(ids[2]));
     expect(pins.listings[1]).toMatchObject({ precision: 'district', coordinates: null });
     expect(JSON.stringify(pins)).not.toMatch(/Schottengasse|Family flat|fixture.invalid/);
+    const requirements = { ...filter, commission_free: true, min_energy_class: 'B' };
+    const disclosed = await call('search_listings', requirements);
+    expect(disclosed.listings).toEqual([pins.listings[0]]);
+    expect(disclosed.listings[0]).toMatchObject({ commission_free: true, hwb_grade: 'B' });
+    expect((await call('search_listings', { ...requirements, min_energy_class: 'A' })).listings).toEqual([]);
+    expect((await call('compare_districts', requirements)).listings).toBe(1);
+    expect((await call('price_cuts', requirements)).reduced_listings).toBe(0);
     const verified = await call('search_listings', { ...filter, verified_only: true });
     expect(verified.listings).toEqual([pins.listings[0]]);
     const hidden = await call('search_listings', { listing_id: String(ids[6]) });

@@ -755,7 +755,12 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
                                                               or existing_by_fingerprint.get('processed_at')
                                                               or listing_dict['processed_at'])
-                        for field in ('processed_at', 'ubahn_walk_minutes', 'ubahn_walk_source',
+                        # Keep search evidence tied to the current ad, even when a
+                        # previous URL carried a different fee or certificate.
+                        for field in ('processed_at', 'title', 'description',
+                                      'is_provisionsfrei', 'maklerprovision_pct',
+                                      'energy_class', 'hwb_class_verified', 'hwb_value', 'fgee_value',
+                                      'ubahn_walk_minutes', 'ubahn_walk_source',
                                       'address', 'bezirk', 'coordinates', 'coordinate_source',
                                       'coordinate_precision_m', 'coordinate_precision_basis', 'landmark_hint'):
                             update_payload[field] = listing_dict.get(field)

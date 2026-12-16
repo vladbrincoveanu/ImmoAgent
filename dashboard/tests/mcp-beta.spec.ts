@@ -188,6 +188,9 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect(direct.listings).toContainEqual(expect.objectContaining({ contribution_eur: 0,
       listing: expect.stringContaining(String(fixtures.insertedIds[0])) }));
     expect(direct.listings[0].transit).toMatchObject({ origin: 'exact', metro: { name: 'Schottentor' } });
+    expect(direct.listings[0].neighbourhood).toMatchObject({
+      places: { park: { name: 'Rockgarten' } }, with_kids: expect.stringMatching(/school/i),
+    });
     expect(JSON.stringify(direct)).not.toMatch(/Schottengasse|coordinates|entrance_label/);
     for (const i of [1, 2, 3]) expect(JSON.stringify(direct)).not.toContain(String(fixtures.insertedIds[i]));
     const transfers = await search('private_transfer', 7000);
