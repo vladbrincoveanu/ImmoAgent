@@ -21,7 +21,7 @@ export function validateDistrict(input: string | null): string | null {
     '15': '1150', '16': '1160', '17': '1170', '18': '1180', '19': '1190',
     '20': '1200', '21': '1210', '22': '1220', '23': '1230',
   };
-  return SHORT_TO_LONG[trimmed] ?? null;
+  return Object.prototype.hasOwnProperty.call(SHORT_TO_LONG, trimmed) ? SHORT_TO_LONG[trimmed] : null;
 }
 
 export function validateSort(input: string | null): SortOption {

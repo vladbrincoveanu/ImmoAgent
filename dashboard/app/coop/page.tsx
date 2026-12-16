@@ -1,3 +1,4 @@
+import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
@@ -109,27 +110,22 @@ async function getCoopListings(
   filters: Filters,
 ): Promise<{
   rows: CoopRow[];
-  districts: string[];
   builders: string[];
   total: number;
   dbUp: boolean;
 }> {
   const db = getDb();
-  if (!db) return { rows: [], districts: [], builders: [], total: 0, dbUp: false };
+  if (!db) return { rows: [], builders: [], total: 0, dbUp: false };
   try {
     const coll = db.collection<Document>('listings');
     const query = buildQuery(filters);
-    // Dropdown options come from the FULL unfiltered set, not the current page —
-    // otherwise picking a district could remove it from its own dropdown.
-    const [docs, total, allDistricts, allBuilders] = await Promise.all([
+    const [docs, total, allBuilders] = await Promise.all([
       coll.find(query).sort({ processed_at: -1, _id: -1 }).limit(ROW_LIMIT).toArray(),
       coll.countDocuments(query),
-      coll.distinct('bezirk', BASE_QUERY),
       coll.distinct('bautraeger', BASE_QUERY),
     ]);
     const strings = (v: unknown[]) =>
       v.filter((d): d is string => typeof d === 'string' && d.length > 0).sort();
-    const districts = strings(allDistricts as unknown[]);
     const builders = strings(allBuilders as unknown[]);
     const rows = docs.map((d): CoopRow => {
       return {
@@ -148,9 +144,9 @@ async function getCoopListings(
         posted: ago(typeof d.processed_at === 'number' ? d.processed_at : null),
       };
     });
-    return { rows, districts, builders, total, dbUp: true };
+    return { rows, builders, total, dbUp: true };
   } catch {
-    return { rows: [], districts: [], builders: [], total: 0, dbUp: false };
+    return { rows: [], builders: [], total: 0, dbUp: false };
   }
 }
 
@@ -263,7 +259,7 @@ export default async function CoopPage({
 
   // Apply GET parameters in MongoDB so the search covers the whole inventory.
   const q = (typeof sp.q === 'string' ? sp.q : '').trim().slice(0, Q_MAX_LEN);
-  const bezirk = typeof sp.bezirk === 'string' ? sp.bezirk : '';
+  const bezirk = validateDistrict(typeof sp.bezirk === 'string' ? sp.bezirk : null) ?? '';
   const bautraeger = typeof sp.bautraeger === 'string' ? sp.bautraeger : '';
   const rooms = toArray(sp.rooms);
   const area = toArray(sp.area);
@@ -275,7 +271,7 @@ export default async function CoopPage({
   const capital = toArray(sp.capital);
   const feature = toArray(sp.feature);
 
-  const { rows: filtered, districts, builders, total, dbUp } = await getCoopListings({
+  const { rows: filtered, builders, total, dbUp } = await getCoopListings({
     q,
     bezirk,
     bautraeger,
@@ -319,7 +315,7 @@ export default async function CoopPage({
 
   return (
     <main id="top" tabIndex={-1} className="wrap coop" data-testid="coop-page">
-      <CoopSearch q={q} bezirk={bezirk} districts={districts} maxLength={Q_MAX_LEN} builders={builders}>
+      <CoopSearch q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} builders={builders}>
         <CoopFilters active={active}>
           <div className="coop-dimensions">
             <fieldset><legend>Rooms</legend>{rangeInputs('rooms', roomsMin, roomsMax, 'rooms')}</fieldset>

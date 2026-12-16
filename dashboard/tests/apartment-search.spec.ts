@@ -8,7 +8,7 @@ test('purchase search opens the dashboard with the selected district and price',
   await search.getByLabel('Max price').selectOption('350000');
   await search.getByRole('button', { name: 'Search listings' }).click();
   await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000$/);
-  await expect(page.getByLabel('District', { exact: true })).toHaveValue('1020');
+  await expect(page.getByRole('combobox', { name: 'District', exact: true })).toHaveValue('1020');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('350000');
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true })).toHaveAttribute('href', '/dashboard/map?district=1020&max_price=350000');
   const nav = page.getByRole('navigation', { name: 'Main' });
@@ -43,11 +43,11 @@ test('mobile menu closes with Escape and filters apply as one search', async ({ 
   await page.getByRole('link', { name: 'Listings', exact: true }).click();
   await page.getByRole('button', { name: 'Open filters' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('District', { exact: true }).fill('07');
+  await dialog.getByRole('combobox', { name: 'District', exact: true }).selectOption('1070');
   await dialog.getByLabel('Max price (€)').fill('450000');
   await dialog.getByLabel('Buyer profile').selectOption('budget_buyer');
   await dialog.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(page).toHaveURL(/district=07.*max_price=450000.*profile=budget_buyer/);
+  await expect(page).toHaveURL(/district=1070.*max_price=450000.*profile=budget_buyer/);
   await expect(dialog).toHaveCount(0);
 });
 
@@ -97,7 +97,7 @@ test('browser history restores the selected filters', async ({ page }) => {
   await page.getByRole('button', { name: 'Open filters' }).click();
   await expect(page.getByLabel('Buyer profile')).toHaveValue('default');
   await page.keyboard.press('Escape');
-  await expect(page.getByLabel('District', { exact: true })).toHaveValue('1090');
+  await expect(page.getByRole('combobox', { name: 'District', exact: true })).toHaveValue('1090');
   await page.goForward();
   await page.getByRole('button', { name: 'Open filters' }).click();
   await expect(page.getByLabel('Buyer profile')).toHaveValue('budget_buyer');
@@ -137,4 +137,28 @@ test('the default purchase search has no price ceiling', async ({ page }) => {
   await search.getByRole('button', { name: 'Search listings' }).click();
   await expect(page.getByLabel('Max price (€)')).toHaveValue('');
   expect(new URL(page.url()).searchParams.get('max_price')).toBeFalsy();
+});
+
+test('Share copies the public search without tokens or private commute and financing details', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+  await page.goto('/dashboard?district=1020&max_price=350000&dest_name=Home&dest_lat=48.2&dest_lon=16.3&max_equity=50000&token=test#private');
+  await page.getByRole('button', { name: 'Copy public link' }).click();
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'https://immo-agent-vienna.vercel.app/dashboard?district=1020&max_price=350000'
+  );
+});
+
+test('mobile sharing offers a selectable public link when clipboard access is unavailable', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/coop?bezirk=1220&rooms=2&rooms=3&token=test');
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const prompt = page.waitForEvent('dialog');
+  const click = page.getByRole('button', { name: 'Copy public link' }).click();
+  const dialog = await prompt;
+  const link = dialog.defaultValue();
+  await dialog.dismiss();
+  await click;
+  expect(link).toBe('https://immo-agent-vienna.vercel.app/coop?bezirk=1220&rooms=2&rooms=3');
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ShareSearch } from './ShareSearch';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useRef, useState } from 'react';
 import { campaignLink } from '@/lib/campaign';
@@ -70,6 +71,7 @@ export function SiteHeader() {
               <SearchLinks pathname={pathname} close={close} />
             </Suspense>
           ) : <PageLinks pathname={pathname} close={close} />}
+          <ShareSearch key={pathname} pathname={pathname} />
         </nav>
         <Suspense fallback={<ProLink href="/mcp" close={close} />}>
           <CampaignProLink close={close} />

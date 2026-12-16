@@ -1,5 +1,6 @@
 'use client';
 
+import { DistrictSelect } from './DistrictSelect';
 import { filtersFromParams, type FilterState, type SortOption } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
 import { LtvFilter } from './LtvFilter';
@@ -26,7 +27,7 @@ export function BasicFields({ value, change }: {
 }) {
   return <>
     <label>District
-      <input type="text" inputMode="numeric" placeholder="All districts" value={value.district}
+      <DistrictSelect value={value.district}
         onChange={e => change({ district: e.target.value })} />
     </label>
     <label>Max price (€)

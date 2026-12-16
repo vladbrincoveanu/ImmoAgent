@@ -1,5 +1,6 @@
 'use client';
 
+import { DistrictSelect } from './DistrictSelect';
 import { LtvFilter, FeesFilter } from './LtvFilter';
 import type { Requirements } from '@/lib/filters';
 import { HomeRequirements } from './HomeRequirements';
@@ -63,11 +64,9 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
       onClick={(e) => e.stopPropagation()}
     >
       <label htmlFor="map-district" className="block text-sm font-medium text-neutral-700 mb-1.5">District</label>
-      <input
+      <DistrictSelect
         id="map-district"
         data-testid="filter-district"
-        type="text"
-        placeholder="e.g. 02"
         value={district}
         onChange={(e) => setDistrict(e.target.value)}
         className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
