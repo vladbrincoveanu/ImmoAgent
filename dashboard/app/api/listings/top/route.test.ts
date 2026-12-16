@@ -66,10 +66,19 @@ describe('GET /api/listings/top', () => {
     expect(pipeline[0].$match).toMatchObject({ bezirk: '1020', price_total: { $gt: 0 } });
     expect(pipeline[0].$match?.price_total).not.toHaveProperty('$lte');
     const { $facet } = pipeline.at(-1) as unknown as { $facet: Record<string, { $match?: Record<string, unknown> }[]> };
-    expect($facet.rows[0].$match?.price_total).toEqual({ $lte: 500000 });
+    expect($facet.rows[0].$match?.$and).toContainEqual({ price_total: { $lte: 500000 } });
+    expect($facet.rows[0].$match).not.toHaveProperty('bezirk');
     expect($facet.rows[0].$match?.$and).toContainEqual({ rooms: { $gte: 3 } });
     expect($facet.count[0]).toEqual($facet.rows[0]);
     expect($facet.zones[0]).toHaveProperty('$group');
+  });
+
+  it('combines the district and price cap with the co-op eligibility checks', async () => {
+    const conditions = await conditionsFor(
+      'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);
+    expect(conditions).toEqual(expect.arrayContaining([
+      coopBaseQuery(), { bezirk: '1020' }, { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
+    ]));
   });
 
   it('excludes co-op rows from the default purchase feed', async () => {

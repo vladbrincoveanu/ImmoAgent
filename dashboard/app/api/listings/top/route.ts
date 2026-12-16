@@ -77,22 +77,23 @@ export async function GET(request: NextRequest) {
       andConditions.push({ bezirk: { $exists: true, $ne: null } });
     }
 
-    const filter: Document = { $and: andConditions };
-    if (district) filter.bezirk = district;
+    // Purchases are already scoped to this district before deduplication.
+    if (genossenschaft && district) andConditions.push({ bezirk: district });
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
     if (Number.isFinite(maxPrice) && maxPrice > 0) {
-      filter.price_total = { $lte: maxPrice };
+      andConditions.push({ price_total: { $lte: maxPrice } });
     }
 
     // Deduplicate once. The district baseline uses all eligible sales, while
     // the count and page share the buyer's filters (including photo availability).
-    const inventory = genossenschaft ? [{ $match: filter }] : purchaseStages({
+    const buyerFilter = { $match: { $and: andConditions } };
+    const inventory = genossenschaft ? [buyerFilter] : purchaseStages({
       ...(district && { bezirk: district }),
       $and: purchasePricePerSqmConditions(),
     });
-    const selection = genossenschaft ? [] : [{ $match: filter }];
+    const selection = genossenschaft ? [] : [buyerFilter];
     const [page] = await db.collection('listings').aggregate<{
       rows: WithId<Document>[]; count: { n: number }[]; zones?: { _id: string; avg_price: number }[];
     }>([
