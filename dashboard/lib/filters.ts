@@ -1,3 +1,4 @@
+import { energyGradeParam } from './energy-grade';
 import { percent } from './financing';
 import { DEFAULT_PROFILE, isValidProfile } from './profile';
 
@@ -17,6 +18,8 @@ export type FilterState = {
   minRooms: string;
   minArea: string;
   minYear: string;
+  commissionFree: boolean;
+  minEnergyClass: string;
   showUnfinanceable: boolean;
   ltv: string;
   fees: string;
@@ -34,6 +37,7 @@ export type FilterState = {
 
 export function filtersFromParams(searchParams: URLSearchParams): FilterState {
   const rawProfile = searchParams.get('profile');
+  const genossenschaft = searchParams.get('genossenschaft') === 'true';
   return {
     minScore: searchParams.get('min_score') ?? '0',
     district: searchParams.get('district') ?? '',
@@ -42,6 +46,8 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
     minRooms: searchParams.get('min_rooms') ?? '',
     minArea: searchParams.get('min_area') ?? '',
     minYear: searchParams.get('min_year') ?? '',
+    commissionFree: !genossenschaft && searchParams.get('commission_free') === 'true',
+    minEnergyClass: genossenschaft ? '' : energyGradeParam(searchParams.get('min_energy_class')) ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
     ltv: percent(searchParams.get('ltv'))?.toString() ?? '',
     fees: percent(searchParams.get('fees_pct')) != null ? searchParams.get('fees_pct')! : '',
@@ -54,16 +60,19 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
     destLon: searchParams.get('dest_lon') ?? '',
     maxCommute: searchParams.get('max_commute') ?? '',
     includeUnknownWalk: searchParams.get('include_unknown_walk') === 'true',
-    genossenschaft: searchParams.get('genossenschaft') === 'true',
+    genossenschaft,
   };
 }
 
-export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear'>;
+export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' | 'commissionFree' | 'minEnergyClass'>;
 
-export function setHomeRequirements(params: URLSearchParams, filters: Requirements) {
+export function setHomeRequirements(params: URLSearchParams, filters: Requirements & { genossenschaft?: boolean }) {
   if (filters.minRooms) params.set('min_rooms', filters.minRooms);
   if (filters.minArea) params.set('min_area', filters.minArea);
   if (filters.minYear) params.set('min_year', filters.minYear);
+  if (filters.genossenschaft) return;
+  if (filters.commissionFree) params.set('commission_free', 'true');
+  if (filters.minEnergyClass) params.set('min_energy_class', filters.minEnergyClass);
 }
 
 export function setFinancingParams(params: URLSearchParams, filters: Pick<FilterState, 'ltv' | 'fees' | 'maxEquity'>) {

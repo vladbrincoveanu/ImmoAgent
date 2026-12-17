@@ -4,6 +4,7 @@ import { usePhotographedListings } from '@/components/ListingPhoto';
 
 import React, { useState, useCallback, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { PlaceCredit } from '@/components/Neighbourhood';
 import { TransitCredit } from '@/components/TransitDistances';
 import { ListingCard } from '@/components/ListingCard';
 import { FilterBar } from '@/components/FilterBar';
@@ -44,9 +45,9 @@ async function loadPurchasePage(url: string, signal: AbortSignal) {
 function DashboardContent() {
   const searchParams = useSearchParams();
   const {
-    minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, showUnfinanceable,
+    minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
-    destName, destLat, destLon, maxCommute, includeUnknownWalk,
+    destName, destLat, destLon, maxCommute, includeUnknownWalk, update,
   } = useFilters();
 
   const [rows, setListings] = useState<ListingBase[]>([]);
@@ -78,7 +79,7 @@ function DashboardContent() {
       params.set('sort', sortBy);
       if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
       if (maxPrice) params.set('max_price', maxPrice);
-      setHomeRequirements(params, { minRooms, minArea, minYear });
+      setHomeRequirements(params, { minRooms, minArea, minYear, commissionFree, minEnergyClass });
       setFinancingParams(params, { maxEquity, ltv, fees });
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
 
@@ -106,7 +107,7 @@ function DashboardContent() {
         setLoadingMore(false);
       }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, maxEquity, ltv, fees, belowAvgPct]);
+  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, maxEquity, ltv, fees, belowAvgPct]);
 
   useEffect(() => {
     // Load immediately on entry. Group rapid changes (especially price digits)
@@ -208,14 +209,27 @@ function DashboardContent() {
             <p className="text-muted">No matches in the listings loaded so far.</p>
           ) : listings.length === 0 ? (
             <div className="rounded-lg border border-border bg-white p-6" data-testid="dashboard-empty">
-              <h2 className="text-base font-semibold text-heading">No active purchase listings</h2>
-              <p className="mt-1 text-sm text-muted">No properties with photos match these filters right now.</p>
-              <a
-                href="/coop"
-                className="mt-4 inline-flex rounded-md border border-border px-3 py-1.5 text-sm font-medium text-heading hover:bg-gray-50"
-              >
-                Browse co-op flats
-              </a>
+              {minEnergyClass || commissionFree ? <>
+                <h2 className="text-base font-semibold text-heading">No homes match all your filters</h2>
+                <p className="mt-1 text-sm text-muted">
+                  {minEnergyClass
+                    ? 'Homes without a confirmed HWB class are excluded.'
+                    : 'Only ads that explicitly waive buyer commission qualify.'}
+                </p>
+                <button type="button" className="mt-4 text-sm font-medium underline underline-offset-4"
+                  onClick={() => update(minEnergyClass ? { minEnergyClass: '' } : { commissionFree: false })}>
+                  {minEnergyClass ? 'Show any energy class' : 'Remove commission filter'}
+                </button>
+              </> : <>
+                <h2 className="text-base font-semibold text-heading">No active purchase listings</h2>
+                <p className="mt-1 text-sm text-muted">No properties with photos match these filters right now.</p>
+                <a
+                  href="/coop"
+                  className="mt-4 inline-flex rounded-md border border-border px-3 py-1.5 text-sm font-medium text-heading hover:bg-gray-50"
+                >
+                  Browse co-op flats
+                </a>
+              </>}
             </div>
           ) : (
             <p className="text-gray-400">All listings filtered out.</p>
@@ -223,7 +237,7 @@ function DashboardContent() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredListings.map((l) => (
-              <ListingCard onPhotoError={onPhotoError} key={l._id} listing={l} onClick={setSelectedId} destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined} destName={destName || undefined} />
+              <ListingCard profile={profile} onPhotoError={onPhotoError} key={l._id} listing={l} onClick={setSelectedId} destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined} destName={destName || undefined} />
             ))}
           </div>
         )}
@@ -236,7 +250,7 @@ function DashboardContent() {
             </button>
           </div>
         )}
-        {!loading && !fetchError && filteredListings.some(row => row.transit) && <TransitCredit />}
+        {!loading && !fetchError && filteredListings.some(row => row.transit) && <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>}
       </div>
 
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}

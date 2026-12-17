@@ -130,15 +130,24 @@ test.describe('Map interaction freeze tests', () => {
     } else {
       await expect(leaflet).toBeAttached({ timeout: 10000 });
 
-      const markers = page.locator('.leaflet-marker-icon');
-      const count = await markers.count();
-      if (count > 0) {
-        await markers.first().click({ timeout: 5000 }).catch(() => {});
-        await page.waitForTimeout(500);
-        if (count > 1) {
-          await markers.nth(Math.floor(count / 2)).click({ timeout: 5000, force: true }).catch(() => {});
-          await page.waitForTimeout(500);
-        }
+      // Re-centering can move the next marker behind the header. Check which
+      // markers accept a real click after each change of the map bounds.
+      const markers = leaflet.locator('.leaflet-marker-icon');
+      const visibleMarkers = () => markers.evaluateAll(elements => elements.flatMap((marker, index) => {
+        const rect = marker.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return hit && marker.contains(hit) ? [index] : [];
+      }));
+      const [first] = await visibleMarkers();
+      if (first !== undefined) {
+        await leaflet.evaluate(element => {
+          const { __map } = element as HTMLElement & { __map: import('leaflet').Map };
+          __map.once('moveend', () => element.setAttribute('data-pan-ended', 'true'));
+        });
+        await markers.nth(first).click();
+        await expect(leaflet).toHaveAttribute('data-pan-ended', 'true');
+        const next = (await visibleMarkers()).find(index => index !== first);
+        if (next !== undefined) await markers.nth(next).click();
       }
 
       const zoomIn = page.locator('.leaflet-control-zoom-in');

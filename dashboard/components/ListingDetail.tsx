@@ -1,5 +1,6 @@
 'use client';
 
+import { Neighbourhood } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
 import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
 
@@ -169,7 +170,9 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
                 {listing.floor && <div><span className="font-medium">Floor:</span> {listing.floor}</div>}
                 {listing.condition && <div><span className="font-medium">Condition:</span> {listing.condition}</div>}
                 {listing.heating && <div><span className="font-medium">Heating:</span> {listing.heating}</div>}
-                {listing.energy_class && <div><span className="font-medium">Energy Class:</span> {listing.energy_class}</div>}
+                {listing.commission_free && <div>Provisionsfrei</div>}
+                {listing.hwb_grade ? <div><span className="font-medium">HWB class</span> {listing.hwb_grade}</div>
+                  : listing.energy_class && <div><span className="font-medium">Reported energy class</span> {listing.energy_class}</div>}
                 {listing.hwb_value && <div><span className="font-medium">HWB:</span> {listing.hwb_value}</div>}
                 {listing.betriebskosten && <div><span className="font-medium">Betriebskosten:</span> €{listing.betriebskosten}</div>}
                 {listing.ubahn_walk_minutes != null && <div><span className="font-medium">U-Bahn:</span> {listing.ubahn_walk_minutes} min</div>}
@@ -186,7 +189,7 @@ export function ListingDetail({ id, onClose }: ListingDetailProps) {
                 variant="detail"
               />
 
-              <TransitDistances transit={listing.transit} variant="detail" />
+              <Neighbourhood transit={listing.transit} places={listing.places} profile={searchParams.get('profile')} />
 
               {plan && <>
                 <FinancingEstimate plan={plan} />

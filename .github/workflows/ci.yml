@@ -62,6 +62,7 @@ jobs:
             Project/Tests/test_save_listings_dedup.py \
             Project/Tests/test_save_listings_mongodb_target.py \
             Project/Tests/test_save_listings_url_replace.py \
+            Project/Tests/test_energy_certificate.py \
             Project/Tests/test_purchase_quality.py \
             tests/test_taken_listings.py \
             Project/Tests/test_geocode_precision.py \

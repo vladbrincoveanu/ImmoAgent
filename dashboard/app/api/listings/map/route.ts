@@ -8,7 +8,7 @@ import { validateDistrict, validateSort, validateMinScore, validateLimit } from 
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { listingWithTransit } from '@/lib/transit';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const config = require('../../../../config.json');
 
@@ -137,6 +137,7 @@ export async function GET(request: NextRequest) {
         source_enum: l.source_enum,
         bezirk: l.bezirk,
         price_total,
+        ...purchaseFacts(l),
         area_m2: l.area_m2,
         rooms: l.rooms,
         score: (scores?.[profile] ?? l.score ?? null) as number | null,

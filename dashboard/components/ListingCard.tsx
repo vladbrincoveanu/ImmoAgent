@@ -1,5 +1,6 @@
 'use client';
 
+import { AreaSummary } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 import { eur } from '@/lib/financing';
@@ -21,9 +22,10 @@ interface ListingCardProps {
   destLat?: number;
   destLon?: number;
   destName?: string;
+  profile?: string;
 }
 
-export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, destName }: ListingCardProps) {
+export function ListingCard({ listing, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
   return (
     <div
       role="button"
@@ -88,9 +90,11 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
         )}
 
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm text-neutral-600">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-600">
             {listing.area_m2 != null && <span>{listing.area_m2} m²</span>}
             {listing.rooms != null && <span>· {listing.rooms} rooms</span>}
+            {listing.hwb_grade && <span>· HWB {listing.hwb_grade}</span>}
+            {listing.commission_free && <span className="font-medium text-[#21655c]">Provisionsfrei</span>}
           </div>
           {listing.bezirk && (
             <span className="text-xs font-medium text-neutral-600 bg-[#F9F7F4] px-1.5 py-0.5 rounded">
@@ -98,7 +102,10 @@ export function ListingCard({ listing, onPhotoError, onClick, destLat, destLon, 
             </span>
           )}
         </div>
-        <div className="mt-3 pt-3 border-t border-neutral-200"><TransitDistances transit={listing.transit} /></div>
+        <div className="mt-3 pt-3 border-t border-neutral-200">
+          <AreaSummary profile={profile} places={listing.places} transit={listing.transit} />
+          <TransitDistances transit={listing.transit} />
+        </div>
         <div className="mt-3 flex items-center gap-1 flex-wrap">
           {listing.coordinate_source === 'exact' && (
             <span className="inline-flex items-center gap-0.5 text-xs font-medium text-green-700 bg-green-50 px-1.5 py-0.5 rounded" title="Verified property entrance">

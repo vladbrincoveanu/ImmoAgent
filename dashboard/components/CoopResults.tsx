@@ -1,11 +1,13 @@
 'use client';
 
 import { TransitCredit, TransitDistances } from './TransitDistances';
-import type { Transit } from '@/lib/types';
+import { CoopNeighbourhood, PlaceCredit } from './Neighbourhood';
+import type { Places, Transit } from '@/lib/types';
 import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
 
 export interface CoopRow {
   transit: Transit | null;
+  places: Places | null;
   url: string;
   title: string | null;
   address: string | null;
@@ -87,11 +89,12 @@ export function CoopResults({ rows, total = rows.length, transfers = false, dbUp
                   </div>
                 </div>
               </a>
+              <CoopNeighbourhood places={r.places} transit={r.transit} />
             </li>
           );
         })}
       </ul>
-      {listings.some(row => row.transit) && <TransitCredit />}
+      {listings.some(row => row.transit) && <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>}
     </>
   );
 }

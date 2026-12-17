@@ -96,5 +96,7 @@ class Listing:
     ubahn_walk_source: Optional[str] = None
     # Private transfers historically stored one-off fees in price_total.
     monthly_rent_eur: Optional[float] = None
+    # True only for an explicitly labelled HWB class in the source advert.
+    hwb_class_verified: bool = False
     # Validated against the detail response during this scrape. Never restore from storage.
     validated_url: Optional[str] = field(default=None, init=False, repr=False, compare=False)

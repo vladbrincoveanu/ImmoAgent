@@ -23,6 +23,7 @@ from Application.helpers.geocoding import ViennaGeocoder
 from Application.helpers.mortgage import MortgageCalculator
 import logging
 from Application.helpers.utils import calculate_ubahn_proximity, format_currency, get_walking_times, estimate_betriebskosten, smart_sleep
+from Application.scraping.energy_certificate import advertised_energy
 from Application.scraping.field_extractors import (
     extract_lift_present, extract_facade_renovated,
     extract_parifizierung_complete, extract_roof_renovated,
@@ -392,6 +393,7 @@ class WillhabenScraper:
                 return None
             heading = soup.find('h1')
             rental = '/mietwohnungen/' in urlparse(url).path
+            certificate = advertised_energy(soup, advert)
             listing = Listing(
                 url=url,
                 source=Source.WILLHABEN,
@@ -408,9 +410,10 @@ class WillhabenScraper:
                 heating=self.extract_heating(soup),
                 parking=self.extract_parking(soup),
                 betriebskosten=self.extract_betriebskosten(soup),
-                energy_class=self.extract_energy_class(soup),
-                hwb_value=self.extract_hwb_value(soup),
-                fgee_value=self.extract_fgee_value(soup),
+                energy_class=certificate.energy_class,
+                hwb_class_verified=certificate.energy_class is not None,
+                hwb_value=certificate.hwb_value,
+                fgee_value=certificate.fgee_value,
                 heating_type=self.extract_heating_type(soup),
                 energy_carrier=self.extract_energy_carrier(soup),
                 available_from=self.extract_available_from(soup),
@@ -1261,88 +1264,13 @@ class WillhabenScraper:
         return None
 
     def extract_energy_class(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract energy class (e.g., A, B, C, D, E, F, G)"""
-        try:
-            all_text = soup.get_text()
-            
-            # Patterns for energy class
-            energy_patterns = [
-                r'[Kk]lasse[:\s]*([A-G])',  # "Klasse D"
-                r'[Ee]nergieklasse[:\s]*([A-G])',  # "Energieklasse D"
-                r'[Ee]nergy\s+class[:\s]*([A-G])',  # "Energy class D"
-                r'[Ee]nergieausweis[:\s]*([A-G])',  # "Energieausweis D"
-            ]
-            
-            for pattern in energy_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    energy_class = match.group(1).upper()
-                    if energy_class in ['A', 'B', 'C', 'D', 'E', 'F', 'G']:
-                        return energy_class
-            
-            return None
-        except Exception as e:
-            print(f"Error extracting energy class: {e}")
-            return None
+        return advertised_energy(soup, self._get_advert_details(soup)).energy_class
 
     def extract_hwb_value(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract HWB (Heizwärmebedarf) value in kWh/m²/year"""
-        try:
-            all_text = soup.get_text()
-            
-            # Patterns for HWB value
-            hwb_patterns = [
-                r'HWB[:\s]*([\d.,]+)\s*kWh/qm/a',  # "HWB 111,7 kWh/qm/a"
-                r'HWB[:\s]*([\d.,]+)\s*kWh/m²/a',  # "HWB 111,7 kWh/m²/a"
-                r'HWB[:\s]*([\d.,]+)\s*kWh/m²/Jahr',  # "HWB 111,7 kWh/m²/Jahr"
-                r'[Hh]eizwärmebedarf[:\s]*([\d.,]+)\s*kWh',  # "Heizwärmebedarf 111,7 kWh"
-                r'[Hh]eating\s+demand[:\s]*([\d.,]+)\s*kWh',  # "Heating demand 111,7 kWh"
-            ]
-            
-            for pattern in hwb_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    hwb_str = match.group(1).replace(',', '.')
-                    try:
-                        hwb_value = float(hwb_str)
-                        if 0 <= hwb_value <= 1000:  # Reasonable range
-                            return hwb_value
-                    except ValueError:
-                        continue
-            
-            return None
-        except Exception as e:
-            print(f"Error extracting HWB value: {e}")
-            return None
+        return advertised_energy(soup, self._get_advert_details(soup)).hwb_value
 
     def extract_fgee_value(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract fGEE (Gesamtenergieeffizienzfaktor) value"""
-        try:
-            all_text = soup.get_text()
-            
-            # Patterns for fGEE value
-            fgee_patterns = [
-                r'fGEE[:\s]*([\d.,]+)',  # "fGEE: 0,9"
-                r'fGEE\s*([\d.,]+)',  # "fGEE 0,9"
-                r'[Gg]esamtenergieeffizienzfaktor[:\s]*([\d.,]+)',  # "Gesamtenergieeffizienzfaktor: 0,9"
-                r'[Oo]verall\s+energy\s+efficiency\s+factor[:\s]*([\d.,]+)',  # "Overall energy efficiency factor: 0,9"
-            ]
-            
-            for pattern in fgee_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    fgee_str = match.group(1).replace(',', '.')
-                    try:
-                        fgee_value = float(fgee_str)
-                        if 0 <= fgee_value <= 10:  # Reasonable range
-                            return fgee_value
-                    except ValueError:
-                        continue
-            
-            return None
-        except Exception as e:
-            print(f"Error extracting fGEE value: {e}")
-            return None
+        return advertised_energy(soup, self._get_advert_details(soup)).fgee_value
 
     def calculate_energy_class(self, hwb_value: Optional[float], fgee_value: Optional[float]) -> Optional[str]:
         """

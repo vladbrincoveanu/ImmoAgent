@@ -9,7 +9,7 @@ const basis = {
   street: 'from street midpoint',
 };
 
-function distance(metres: number, approximate: boolean) {
+export function displayDistance(metres: number, approximate: boolean) {
   const step = approximate ? 50 : 10;
   if (metres < step) return '< ' + step + ' m';
   const rounded = Math.round(metres / step) * step;
@@ -35,8 +35,9 @@ function ModeIcon({ mode }: { mode: Mode }) {
   );
 }
 
-export function TransitDistances({ transit, variant = 'card' }: {
+export function TransitDistances({ transit, children, variant = 'card' }: {
   transit?: Transit | null;
+  children?: React.ReactNode;
   variant?: 'card' | 'compact' | 'detail';
 }) {
   if (!transit) return (
@@ -54,6 +55,7 @@ export function TransitDistances({ transit, variant = 'card' }: {
         Straight line {basis[transit.origin]}
       </span>
       <span className={detail ? 'grid gap-2' : 'grid grid-cols-3 gap-1'}>
+        {children}
         {modes.map(mode => {
           const stop = transit[mode];
           const description = stop.name + ' · ' + stop.lines;
@@ -65,7 +67,7 @@ export function TransitDistances({ transit, variant = 'card' }: {
               </span>
               {detail && <span className="min-w-0 break-words">{stop.name} <span className="text-neutral-600">{stop.lines}</span></span>}
               <span className={'block font-medium tabular-nums whitespace-nowrap ml-auto ' + (compact ? 'text-xs' : 'text-sm')}>
-                {distance(stop.distance_m, estimated)}
+                {displayDistance(stop.distance_m, estimated)}
               </span>
               {!detail && <span className={compact ? 'sr-only' : 'block truncate text-xs text-neutral-600'}>{stop.name}</span>}
             </span>

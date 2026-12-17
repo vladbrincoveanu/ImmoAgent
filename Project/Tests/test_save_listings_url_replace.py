@@ -20,6 +20,7 @@ class TestSaveListingsUrlReplace(unittest.TestCase):
             "_id": "xyz", "url": "https://www.willhaben.at/same-url",
             "listing_status": "taken", "taken_at": "2026-08-01T00:00:00",
             "price_total": 200000, "price_history": [],
+            "relist_events": [{"prior_disclosures": {"energy_class": "B"}}], "times_relisted": 1,
         }
 
         listing = Listing(url="https://www.willhaben.at/same-url", source=Source.WILLHABEN,
@@ -34,6 +35,9 @@ class TestSaveListingsUrlReplace(unittest.TestCase):
         self.assertEqual(replaced_doc['taken_at'], "2026-08-01T00:00:00")
         self.assertEqual(len(replaced_doc['price_history']), 1)
         self.assertEqual(replaced_doc['price_history'][0]['price_total'], 200000)
+        self.assertEqual(replaced_doc['times_relisted'], 1)
+        self.assertEqual(replaced_doc['relist_events'][0]['prior_disclosures'], {'energy_class': 'B'})
+        self.assertIsNone(replaced_doc['energy_class'])
 
 
 if __name__ == '__main__':

@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { site } from '@/lib/site';
 
-const purchase = ['district', 'max_price', 'min_rooms', 'min_area', 'min_year', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
+const purchase = ['district', 'max_price', 'min_rooms', 'min_area', 'min_year', 'commission_free',
+  'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
 const coop = ['bezirk', 'q', 'bautraeger', 'rooms', 'area', 'rooms_min', 'rooms_max', 'area_min', 'area_max', 'rent', 'capital', 'feature'];
 
 export function ShareSearch({ pathname }: { pathname: string }) {

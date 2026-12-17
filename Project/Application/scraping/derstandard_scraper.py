@@ -813,7 +813,8 @@ class DerStandardScraper:
                 listing.bezirk = property_data.get('bezirk', '')
                 listing.year_built = property_data.get('year_built')
                 listing.condition = property_data.get('condition', '')
-                listing.energy_class = property_data.get('energy_class', '')
+                listing.energy_class = self.extract_energy_class(property_data.get('energy_class'))
+                listing.hwb_class_verified = listing.energy_class is not None
                 listing.hwb_value = property_data.get('hwb_value')
                 listing.heating_type = property_data.get('heating_type', '')
                 listing.energy_carrier = property_data.get('energy_carrier', '')
@@ -1263,22 +1264,6 @@ class DerStandardScraper:
                     listing.parking = parking_elem.get_text().strip()
                     break
             
-            # Look for energy class information
-            energy_selectors = [
-                '[class*="energy"]',
-                '[class*="energie"]',
-                '[class*="hwb"]'
-            ]
-            
-            for selector in energy_selectors:
-                energy_elem = soup.select_one(selector)
-                if energy_elem:
-                    energy_text = energy_elem.get_text().strip()
-                    energy_class = self.extract_energy_class(energy_text)
-                    if energy_class:
-                        listing.energy_class = energy_class
-                        break
-            
             # Look for available from information
             available_selectors = [
                 '[class*="available"]',
@@ -1362,17 +1347,15 @@ class DerStandardScraper:
                     # Extract HWB value
                     elif 'Heizwärmebedarf (HWB) kWh/m2 im Jahr' in label:
                         try:
-                            listing.hwb_value = float(value)
+                            listing.hwb_value = float(value.replace(',', '.'))
                         except (ValueError, TypeError):
                             pass
                     
-                    # Extract energy class
-                    elif 'Gesamtenergieeffizienz-Faktor' in label and not 'fGEE' in label:
-                        # Look for badge with energy class
-                        badge = value_elem.find('span', class_='sc-badge')
-                        if badge:
-                            listing.energy_class = badge.get_text(strip=True)
-                    
+                    # The fGEE badge is a separate rating, never an HWB class.
+                    elif label == 'Heizwärmebedarf (HWB) Klasse':
+                        listing.energy_class = self.extract_energy_class(value)
+                        listing.hwb_class_verified = listing.energy_class is not None
+
                     # Extract heating type
                     elif 'Heizungsart' in label:
                         listing.heating_type = value
@@ -1683,20 +1666,12 @@ class DerStandardScraper:
             logging.warning(f"Error calculating mortgage breakdown: {e}")
             return {}
     
-    def extract_energy_class(self, energy_text: str) -> Optional[str]:
-        """Extract energy class from text"""
-        if not energy_text:
+    def extract_energy_class(self, energy_text: Optional[str]) -> Optional[str]:
+        """Accept only a complete grade from a labelled HWB property."""
+        if not isinstance(energy_text, str):
             return None
-        # Look for 'Energieklasse X' where X is A-G or A+
-        match = re.search(r'Energieklasse\s*([A-G][+]?)\b', energy_text, re.IGNORECASE)
-        if match:
-            return match.group(1).upper()
-        # Or match A+ or A, B, ... as a standalone word (not part of 'unbekannt')
-        # Use positive lookahead/lookbehind to ensure proper word boundaries
-        match = re.search(r'(?<!\w)([A-G][+]?)(?!\w)', energy_text)
-        if match:
-            return match.group(1).upper()
-        return None
+        match = re.fullmatch(r'(?:Energieklasse\s+)?(A\+{0,2}|[B-G])', energy_text.strip(), re.IGNORECASE)
+        return match.group(1).upper() if match else None
 
     def extract_street_view(self, soup: BeautifulSoup) -> Optional[int]:
         """Extract street view: 1 = main street, 0 = quiet/inner court"""
@@ -1966,6 +1941,7 @@ class DerStandardScraper:
                         'parking': listing.parking,
                         'betriebskosten': listing.betriebskosten,
                         'energy_class': listing.energy_class,
+                        'hwb_class_verified': listing.hwb_class_verified,
                         'hwb_value': listing.hwb_value,
                         'fgee_value': listing.fgee_value,
                         'heating_type': listing.heating_type,

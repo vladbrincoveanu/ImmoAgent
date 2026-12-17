@@ -1,3 +1,4 @@
+import { purchaseFacts } from '@/lib/purchase-listing-query';
 import { currentListing, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +6,7 @@ import { privateTransferRent } from '@/lib/coop-query';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { validateObjectId } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { listingWithTransit } from '@/lib/transit';
+import { listingWithArea } from '@/lib/nearby-places';
 
 export async function GET(
   req: NextRequest,
@@ -53,11 +54,11 @@ export async function GET(
     result['ubahn_walk_minutes'] = walkMinutes(listing);
     result['score'] = profileScore;
     result['profile'] = profile;
-    const pin = listingWithTransit(listing);
+    const pin = listingWithArea(listing);
     // Keep the legacy source estimates for API clients. Never reuse a stale
     // radius after the address is rechecked or present it as measured accuracy.
     const estimate = pin.coordinate_source === 'exact' ? 10 : pin.coordinate_source === 'landmark' ? 200 : null;
-    Object.assign(result, pin, {
+    Object.assign(result, pin, purchaseFacts(listing), {
       coordinate_precision_m: estimate,
       coordinate_precision_basis: estimate == null ? null : 'source_estimate',
     });

@@ -18,6 +18,7 @@ from Application.bank_scoring import compute_bank_score
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Integration.telegram_bot import TelegramBot
 from Application.helpers.mortgage import MortgageCalculator
+from Application.scraping.energy_certificate import advertised_energy
 from Application.scraping.field_extractors import (
     extract_lift_present, extract_facade_renovated,
     extract_parifizierung_complete, extract_roof_renovated,
@@ -276,6 +277,7 @@ class ImmoKurierScraper:
             json_data = self.extract_from_json_data(soup)
 
             # Create a Listing object
+            certificate = advertised_energy(soup)
             listing = Listing(
                 url=url,
                 source=Source.IMMO_KURIER,
@@ -291,9 +293,10 @@ class ImmoKurierScraper:
                 heating=self.extract_heating(soup),
                 parking=self.extract_parking(soup),
                 betriebskosten=self.extract_betriebskosten(soup),
-                energy_class=self.extract_energy_class(soup),
-                hwb_value=self.extract_hwb_value(soup),
-                fgee_value=None,  # Not available for Immo Kurier
+                energy_class=certificate.energy_class,
+                hwb_class_verified=certificate.energy_class is not None,
+                hwb_value=certificate.hwb_value,
+                fgee_value=certificate.fgee_value,
                 heating_type=self.extract_heating_type(soup),
                 energy_carrier=self.extract_energy_carrier(soup),
                 available_from=self.extract_available_from(soup),
@@ -872,75 +875,13 @@ class ImmoKurierScraper:
         return None
 
     def extract_energy_class(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract energy class from listing page"""
-        selectors = [
-            '.property-energy-class',
-            '.listing-energy-class',
-            '[data-testid*="energy"]',
-            '.expose-energy-class',
-            '.energy-class-value',
-            '.energieklasse'
-        ]
-        
-        for selector in selectors:
-            elem = soup.select_one(selector)
-            if elem:
-                text = elem.get_text(strip=True)
-                if text:
-                    return text
-        
-        # Fallback: search in all text for energy class patterns
-        all_text = soup.get_text()
-        energy_patterns = [
-            r'Energieklasse[:\s]*([A-G])',
-            r'Energy class[:\s]*([A-G])',
-            r'([A-G])\s*Energieklasse'
-        ]
-        
-        for pattern in energy_patterns:
-            energy_match = re.search(pattern, all_text, re.IGNORECASE)
-            if energy_match:
-                return energy_match.group(1)
-        
-        return None
+        return advertised_energy(soup).energy_class
 
     def extract_hwb_value(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract HWB value from listing page"""
-        selectors = [
-            '.property-hwb',
-            '.listing-hwb',
-            '[data-testid*="hwb"]',
-            '.expose-hwb',
-            '.hwb-value'
-        ]
-        
-        for selector in selectors:
-            elem = soup.select_one(selector)
-            if elem:
-                text = elem.get_text(strip=True)
-                match = re.search(r'([\d\.,]+)', text)
-                if match:
-                    try:
-                        return float(match.group(1).replace(',', '.'))
-                    except ValueError:
-                        continue
-        
-        # Fallback: search in all text for HWB patterns
-        all_text = soup.get_text()
-        hwb_patterns = [
-            r'HWB[:\s]*([\d\.,]+)',
-            r'Heizwärmebedarf[:\s]*([\d\.,]+)'
-        ]
-        
-        for pattern in hwb_patterns:
-            hwb_match = re.search(pattern, all_text, re.IGNORECASE)
-            if hwb_match:
-                try:
-                    return float(hwb_match.group(1).replace(',', '.'))
-                except ValueError:
-                    continue
-        
-        return None
+        return advertised_energy(soup).hwb_value
+
+    def extract_fgee_value(self, soup: BeautifulSoup) -> Optional[float]:
+        return advertised_energy(soup).fgee_value
 
     def extract_heating_type(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract heating type from listing page"""
