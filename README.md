@@ -173,6 +173,14 @@ python run_top5.py
 python run_top5.py --buyer-profile=retiree
 ```
 
+### Recheck older purchase energy grades
+
+With `MONGODB_URI` set, run `python Project/backfill_hwb.py --source willhaben --limit 10` from the repository root for a read-only preview. Omit the source to check all three publishers. Repeat `--listing-id` to target specific ads. Add `--apply` to save the results.
+
+The job checks individual purchase ads that lack the verification flag. It only accepts an explicit HWB grade for the same ad. A completed check without a usable grade leaves the ad out of grade-filtered searches. Failed checks can retry after 24 hours. A publisher block stops that publisher's batch. No check renews the ad or triggers alerts.
+
+The **Recheck legacy purchase certificates** workflow defaults to a preview on manual runs from `main`. To run a temporary backfill, set the Actions variable `HWB_BACKFILL_UNTIL` to a UTC date in `YYYY-MM-DD` format. This enables writes for up to 200 ads per publisher every two hours until the start of that date. Remove the variable to disable future scheduled runs.
+
 ### API Server
 Dashboard uses Next.js API routes under `dashboard/app/api/`. The legacy Flask `Project/Api/` server has been removed.
 

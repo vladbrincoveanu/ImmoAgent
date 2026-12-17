@@ -16,6 +16,7 @@ from Application.helpers.utils import load_config
 from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
+from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, auction_ad, observation_seconds, timestamp_seconds,
 )
@@ -604,6 +605,51 @@ class MongoDBHandler:
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
         }))
+
+    @staticmethod
+    def _legacy_hwb_filter(source: str) -> Dict:
+        # A false flag means the current scraper already looked and found no
+        # explicit class. Only older observations lack the flag entirely.
+        return {
+            "hwb_class_verified": None,
+            "$or": [{"source_enum": source}, {"source_enum": None, "source": source}],
+            "url": PURCHASE_DETAIL[source], "listing_status": {"$ne": "taken"},
+            "url_is_valid": {"$ne": False}, "is_genossenschaft": {"$ne": True},
+            "coop_kind": {"$ne": "private_transfer"},
+            "$nor": [{"url": AUCTION_URL}, {"title": AUCTION_TITLE}],
+        }
+
+    def legacy_hwb_snapshots(self, source: str, limit: int, ids=None) -> List[Dict]:
+        query = self._legacy_hwb_filter(source)
+        if ids is not None:
+            query["_id"] = {"$in": ids}
+        query["$nor"].append({"hwb_checked_at": {"$gt": datetime.now(timezone.utc) - timedelta(days=1)}})
+        # Untried ads first, prioritising the current inventory. Project before
+        # sorting so the legacy descriptions and images stay out of memory.
+        return list(self.collection.aggregate([
+            {"$match": query},
+            {"$project": {"url": 1, "processed_at": 1, "hwb_checked_at": 1, "energy_class": 1, "hwb_value": 1}},
+            {"$sort": {"hwb_checked_at": 1, "processed_at": -1, "_id": 1}},
+            {"$limit": limit},
+        ]))
+
+    def record_hwb_check(self, source: str, row: Dict, status: str, certificate: Optional[Certificate]) -> bool:
+        """Only modify the HWB fields of the exact purchase observation we read."""
+        fields = {"hwb_checked_at": datetime.now(timezone.utc)}
+        if status == "verified":
+            if not certificate or not certificate.energy_class:
+                raise ValueError("An explicit HWB grade is required")
+            fields.update(hwb_class_verified=True, energy_class=certificate.energy_class)
+            if certificate.hwb_value is not None:
+                fields["hwb_value"] = certificate.hwb_value
+        elif status == "ungraded":
+            fields["hwb_class_verified"] = False
+        elif status != "retry":
+            raise ValueError("Unexpected HWB check result")
+        query = self._legacy_hwb_filter(source)
+        for key in ("_id", "url", "processed_at", "hwb_checked_at", "energy_class", "hwb_value"):
+            query[key] = row.get(key)
+        return self.collection.update_one(query, {"$set": fields}).modified_count == 1
 
     def transfer_snapshots(self) -> List[Dict]:
         """Oldest checks first. A reservation can lapse, so revisit it too."""

@@ -5,6 +5,17 @@ from typing import NamedTuple, Optional
 from bs4 import BeautifulSoup
 
 
+# Match individual sales only. The legacy inventory also contains rental and
+# search URLs with the same source tag. Filter them before limiting a batch.
+PURCHASE_DETAIL = {
+    'willhaben': re.compile(
+        r'^https://www\.willhaben\.at/iad/immobilien/d/eigentumswohnung/wien/'
+        r'[\w-]+/[\w-]+-([0-9]+)/?$'),
+    'immo_kurier': re.compile(r'^https://www\.dibeo\.at/expose/(?:(?:[\w-]+/){5})?([0-9]+)(?:/[\w-]+)?/?$'),
+    'derstandard': re.compile(r'^https://immobilien\.derstandard\.at/detail/([0-9]+)/?$'),
+}
+
+
 class Certificate(NamedTuple):
     energy_class: Optional[str]
     hwb_value: Optional[float]
@@ -53,6 +64,19 @@ def advertised_energy(soup: BeautifulSoup, advert: Optional[dict] = None) -> Cer
             match = re.fullmatch(label + r'(?:\s*:\s*|\s+)(\S+' + unit + ')', text, re.IGNORECASE)
             if match:
                 fields[key].append(match.group(1))
+
+    # DerStandard publishes the letter in its own row alongside the fGEE badge.
+    for row in soup.select('.sc-metadata-item'):
+        label = row.select_one('.sc-metadata-label')
+        value = row.select_one('.sc-metadata-value')
+        if not label or not value:
+            continue
+        name = label.get_text(strip=True)
+        text = value.get_text(strip=True)
+        if name == 'Heizwärmebedarf (HWB) Klasse':
+            fields['ENERGY_HWB_CLASS'].append(re.sub(r'^Energieklasse\s+', '', text, flags=re.I))
+        elif name == 'Heizwärmebedarf (HWB) kWh/m2 im Jahr':
+            fields['ENERGY_HWB'].append(text)
 
     # Older templates have labelled numeric values but no dedicated certificate
     # rows. Keep those values for scoring without inferring an HWB class.
