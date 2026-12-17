@@ -172,28 +172,30 @@ class WillhabenScraper:
         return [u for u in all_urls if '/d/neubauprojekt/' not in u]
 
     @staticmethod
-    def _get_advert_details(soup: BeautifulSoup) -> Dict:
+    def get_advert_details(soup: BeautifulSoup) -> Dict:
         """Parse __NEXT_DATA__ and return the advertDetails dict, or {} on failure."""
-        try:
-            script_tag = soup.find('script', {'id': '__NEXT_DATA__'})
-            if not script_tag or not script_tag.string:
-                return {}
-            json_data = json.loads(str(script_tag.string))
-            return (json_data.get('props', {})
-                             .get('pageProps', {})
-                             .get('advertDetails') or {})
-        except Exception:
+        script_tag = soup.find('script', {'id': '__NEXT_DATA__'})
+        if not script_tag or not script_tag.string:
             return {}
+        try:
+            data = json.loads(str(script_tag.string))
+        except ValueError:
+            return {}
+        for field in ('props', 'pageProps', 'advertDetails'):
+            if not isinstance(data, dict):
+                return {}
+            data = data.get(field)
+        return data if isinstance(data, dict) else {}
 
     def extract_attributes_dict(self, soup: BeautifulSoup) -> Dict[str, List[str]]:
         """Parse __NEXT_DATA__ attributes array into a flat {name: [values]} dict."""
-        advert_details = self._get_advert_details(soup)
+        advert_details = self.get_advert_details(soup)
         attrs = advert_details.get('attributes', {}).get('attribute', [])
         return {a['name']: a.get('values', []) for a in attrs if 'name' in a}
 
     def extract_listing_description(self, soup: BeautifulSoup) -> str:
         """Return the complete normalized advert body used by alert search."""
-        advert = self._get_advert_details(soup)
+        advert = self.get_advert_details(soup)
         attrs = self.extract_attributes_dict(soup)
         raw = advert.get('description') or (attrs.get('DESCRIPTION') or [''])[0]
         return _strip_html_to_text(raw)
@@ -220,7 +222,7 @@ class WillhabenScraper:
         the postcode when present in the same text.
         """
         attrs = self.extract_attributes_dict(soup)
-        advert = self._get_advert_details(soup)
+        advert = self.get_advert_details(soup)
         text_parts = [
             advert.get('description') or '',
             (attrs.get('DESCRIPTION') or [''])[0],
@@ -388,7 +390,7 @@ class WillhabenScraper:
             # Willhaben embeds property attributes in __NEXT_DATA__.
             json_data = self.extract_from_json_data(soup)
 
-            advert = self._get_advert_details(soup)
+            advert = self.get_advert_details(soup)
             if advert.get('disposed') or (advert.get('advertStatus') or {}).get('id') not in (None, 'active'):
                 return None
             heading = soup.find('h1')
@@ -457,7 +459,7 @@ class WillhabenScraper:
 
             # Stored so /coop/private can search the ad body, not just the title:
             # "Nachmieter gesucht" is usually buried three paragraphs down.
-            _advert = self._get_advert_details(soup)
+            _advert = self.get_advert_details(soup)
             _desc = (_advert.get('description')
                      or (self.extract_attributes_dict(soup).get('DESCRIPTION') or [''])[0])
             if _desc:
@@ -484,7 +486,7 @@ class WillhabenScraper:
                 # match on unknown builders isn't worth the false-positive risk).
                 listing.bautraeger = extract_bautraeger(_full_text)
 
-            _advert = self._get_advert_details(soup)
+            _advert = self.get_advert_details(soup)
             _attrs = {a['name']: a.get('values', []) for a in _advert.get('attributes', {}).get('attribute', []) if 'name' in a}
 
             _ausstattung = _strip_html_to_text((_attrs.get('GENERAL_TEXT_ADVERT/Ausstattung') or [''])[0])
@@ -841,7 +843,7 @@ class WillhabenScraper:
         # Only read this ad's two explicit monthly fields. Never search the full
         # page JSON, which also includes other properties.
         if advert is None:
-            advert = cls._get_advert_details(soup)
+            advert = cls.get_advert_details(soup)
         ad_id = str(advert.get('id', ''))
         if not ad_id.isdecimal():
             ad_id = 'unknown'
@@ -1264,13 +1266,13 @@ class WillhabenScraper:
         return None
 
     def extract_energy_class(self, soup: BeautifulSoup) -> Optional[str]:
-        return advertised_energy(soup, self._get_advert_details(soup)).energy_class
+        return advertised_energy(soup, self.get_advert_details(soup)).energy_class
 
     def extract_hwb_value(self, soup: BeautifulSoup) -> Optional[float]:
-        return advertised_energy(soup, self._get_advert_details(soup)).hwb_value
+        return advertised_energy(soup, self.get_advert_details(soup)).hwb_value
 
     def extract_fgee_value(self, soup: BeautifulSoup) -> Optional[float]:
-        return advertised_energy(soup, self._get_advert_details(soup)).fgee_value
+        return advertised_energy(soup, self.get_advert_details(soup)).fgee_value
 
     def calculate_energy_class(self, hwb_value: Optional[float], fgee_value: Optional[float]) -> Optional[str]:
         """

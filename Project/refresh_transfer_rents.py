@@ -52,7 +52,7 @@ def inspect_transfer(session, url, *, retry_after=None):
     if response.status_code != 200:
         return 'unavailable', None
     soup = BeautifulSoup(response.content, 'html.parser')
-    advert = WillhabenScraper._get_advert_details(soup)
+    advert = WillhabenScraper.get_advert_details(soup)
     if not isinstance(advert, dict) or str(advert.get('id')) != match[1]:
         return 'unrecognized', None
     status = (advert.get('advertStatus') or {}).get('id')
