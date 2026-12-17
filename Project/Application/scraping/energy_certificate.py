@@ -6,13 +6,13 @@ from bs4 import BeautifulSoup
 
 
 # Match individual sales only. The legacy inventory also contains rental and
-# search URLs with the same source tag. Filter them before limiting a batch.
+# search URLs with the same source tag. Python and MongoDB apply their own
+# full-string matching to the same unanchored path patterns.
 PURCHASE_DETAIL = {
-    'willhaben': re.compile(
-        r'^https://www\.willhaben\.at/iad/immobilien/d/eigentumswohnung/wien/'
-        r'[\w-]+/[\w-]+-([0-9]+)/?$'),
-    'immo_kurier': re.compile(r'^https://www\.dibeo\.at/expose/(?:(?:[\w-]+/){5})?([0-9]+)(?:/[\w-]+)?/?$'),
-    'derstandard': re.compile(r'^https://immobilien\.derstandard\.at/detail/([0-9]+)/?$'),
+    'willhaben': (r'https://www\.willhaben\.at/iad/immobilien/d/eigentumswohnung/wien/'
+                  r'[\w-]+/[\w-]+-([0-9]+)/?'),
+    'immo_kurier': r'https://www\.dibeo\.at/expose/(?:(?:[\w-]+/){5})?([0-9]+)(?:/[\w-]+)?/?',
+    'derstandard': r'https://immobilien\.derstandard\.at/detail/([0-9]+)/?',
 }
 
 

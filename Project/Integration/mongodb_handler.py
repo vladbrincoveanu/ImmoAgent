@@ -613,7 +613,9 @@ class MongoDBHandler:
         return {
             "hwb_class_verified": None,
             "$or": [{"source_enum": source}, {"source_enum": None, "source": source}],
-            "url": PURCHASE_DETAIL[source], "listing_status": {"$ne": "taken"},
+            # PCRE's $ also accepts a trailing newline. Use the absolute end.
+            "url": {"$regex": rf"\A{PURCHASE_DETAIL[source]}\z"},
+            "listing_status": {"$ne": "taken"},
             "url_is_valid": {"$ne": False}, "is_genossenschaft": {"$ne": True},
             "coop_kind": {"$ne": "private_transfer"},
             "$nor": [{"url": AUCTION_URL}, {"title": AUCTION_TITLE}],

@@ -180,9 +180,37 @@ def test_stop_on_block_without_writing_a_grade_or_touching_other_ads(code):
     handler.record_hwb_check.assert_not_called()
 
 
+def test_programming_errors_are_not_recorded_as_network_failures(monkeypatch):
+    import backfill_hwb
+    handler = Mock()
+    handler.legacy_hwb_snapshots.return_value = [{'url': WH}]
+    monkeypatch.setattr(backfill_hwb, 'advertised_energy', Mock(side_effect=TypeError('bad parser call')))
+    session = Mock()
+    session.get.return_value = page(WH, advert())
+    with pytest.raises(TypeError, match='bad parser call'):
+        backfill_hwb.refresh(handler, session, 'willhaben', apply=True)
+    handler.record_hwb_check.assert_not_called()
+
+
+def test_unexpected_advert_status_format_is_not_accepted():
+    from backfill_hwb import inspect_ad
+    session = Mock()
+    session.get.return_value = page(WH, advert().replace('{"id": "active"}', '"active"'))
+    assert inspect_ad(session, 'willhaben', WH) == ('retry', None)
+
+
+@pytest.mark.parametrize('data', ['{', '[]', '{"props": {"pageProps": {"advertDetails": [1]}}}'])
+def test_invalid_advert_document_remains_retryable(data):
+    from backfill_hwb import inspect_ad
+    session = Mock()
+    session.get.return_value = page(WH, f'<script id="__NEXT_DATA__">{data}</script>')
+    assert inspect_ad(session, 'willhaben', WH) == ('retry', None)
+
+
 @pytest.mark.integration
 def test_filter_rentals_and_projects_before_limiting_and_respect_target_ids(mongo):
-    invalid = [WH.replace('eigentumswohnung', 'mietwohnungen'), WH.replace('eigentumswohnung', 'neubauprojekt')]
+    invalid = [WH.replace('eigentumswohnung', 'mietwohnungen'), WH.replace('eigentumswohnung', 'neubauprojekt'),
+               WH + '\n']
     for url in invalid:
         mongo.collection.insert_one(dict(url=url, source_enum='willhaben'))
     key = mongo.collection.insert_one(dict(url=WH, source_enum='willhaben')).inserted_id
@@ -191,7 +219,8 @@ def test_filter_rentals_and_projects_before_limiting_and_respect_target_ids(mong
     assert mongo.legacy_hwb_snapshots('willhaben', 1, [key])[0]['url'] == WH
 
 
-@pytest.mark.parametrize('target', [IK, WH.replace('12345', '54321'), 'https://other.invalid/', WH + '?fromExpiredAdId=12345'])
+@pytest.mark.parametrize('target', [IK, WH.replace('12345', '54321'), 'https://other.invalid/', 'https://[broken',
+                                    WH + '?fromExpiredAdId=12345'])
 def test_redirect_does_not_follow_another_offer_or_expiry(target):
     from backfill_hwb import inspect_ad
     session = Mock()

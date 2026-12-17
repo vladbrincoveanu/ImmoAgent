@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import os
+import re
 import time
 from urllib.parse import urljoin
 
@@ -23,7 +24,7 @@ MAX_HWB = {'A++': 10, 'A+': 15, 'A': 40, 'B': 60, 'C': 100, 'D': 150, 'E': 200, 
 def detail_url(source, url):
     if not isinstance(url, str):
         return None
-    match = PURCHASE_DETAIL[source].fullmatch(url)
+    match = re.fullmatch(PURCHASE_DETAIL[source], url)
     if not match:
         return None
     if source == 'immo_kurier':
@@ -32,12 +33,22 @@ def detail_url(source, url):
     return url
 
 
+def linked_detail(source, base, href):
+    if not isinstance(href, str) or not href.strip():
+        return None
+    try:
+        target = urljoin(base, href.strip())
+    except ValueError:  # Malformed publisher link.
+        return None
+    return detail_url(source, target)
+
+
 def inspect_ad(session, source, url):
     """Fetch only known detail endpoints. Never follow a redirect to another ad."""
     url = detail_url(source, url)
     if not url:
         return 'unsupported', None
-    expected = PURCHASE_DETAIL[source].fullmatch(url)[1]
+    expected = re.fullmatch(PURCHASE_DETAIL[source], url)[1]
     for hop in range(2):
         response = session.get(url, allow_redirects=False, timeout=15)
         if response.status_code in (202, 403, 429):
@@ -46,8 +57,8 @@ def inspect_ad(session, source, url):
             break
         if hop or response.status_code not in (301, 302, 307, 308):
             return 'retry', None
-        target = detail_url(source, urljoin(url, response.headers.get('Location', '')))
-        if not target or target == url or PURCHASE_DETAIL[source].fullmatch(target)[1] != expected:
+        target = linked_detail(source, url, response.headers.get('Location'))
+        if not target or target == url or re.fullmatch(PURCHASE_DETAIL[source], target)[1] != expected:
             return 'retry', None
         url = target
 
@@ -56,14 +67,14 @@ def inspect_ad(session, source, url):
         return 'retry', None
     advert = None
     if source == 'willhaben':
-        advert = WillhabenScraper._get_advert_details(soup)
+        advert = WillhabenScraper.get_advert_details(soup)
+        status = advert.get('advertStatus')
         if (str(advert.get('id')) != expected or advert.get('disposed')
-                or (advert.get('advertStatus') or {}).get('id') != 'active'):
+                or not isinstance(status, dict) or status.get('id') != 'active'):
             return 'retry', None
     else:
         canonical = soup.select_one('link[rel="canonical"][href]')
-        href = canonical['href'].strip() if canonical else ''
-        canonical_url = href and detail_url(source, urljoin(url, href))
+        canonical_url = canonical and linked_detail(source, url, canonical['href'])
         if not canonical_url or canonical_url.rstrip('/') != url.rstrip('/'):
             return 'retry', None
     cert = advertised_energy(soup, advert)
@@ -81,7 +92,7 @@ def refresh(handler, session, source, *, apply=False, limit=100, ids=None):
             time.sleep(2)
         try:
             status, cert = inspect_ad(session, source, row['url'])
-        except (requests.RequestException, ValueError, TypeError, AttributeError):
+        except requests.RequestException:
             status, cert = 'retry', None
         stats['checked'] += 1
         stats[status] += 1

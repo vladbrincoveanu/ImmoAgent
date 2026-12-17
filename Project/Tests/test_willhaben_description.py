@@ -11,7 +11,7 @@ from Application.scraping.willhaben_scraper import WillhabenScraper  # noqa: E40
 def test_private_alert_search_keeps_the_full_ad_body():
     body = "Einleitung. " + ("Nachmieter gesucht. " * 400)
     scraper = object.__new__(WillhabenScraper)
-    scraper._get_advert_details = lambda soup: {"description": body}
+    scraper.get_advert_details = lambda soup: {"description": body}
 
     description = scraper.extract_listing_description(
         BeautifulSoup("<html></html>", "html.parser"))
