@@ -121,6 +121,17 @@ def test_never_promote_bad_or_unrelated_evidence(body):
     assert inspect_ad(session, 'willhaben', WH)[1] is None
 
 
+@pytest.mark.parametrize('reading', [24.8, None])
+def test_new_parser_grade_without_a_known_limit_stays_ungraded(monkeypatch, reading):
+    import backfill_hwb
+    from Application.scraping.energy_certificate import Certificate
+    # Simulate the publisher parser learning a new scale before the search filter does.
+    monkeypatch.setattr(backfill_hwb, 'advertised_energy', Mock(return_value=Certificate('A+++', reading, None)))
+    session = Mock()
+    session.get.return_value = page(WH, advert())
+    assert backfill_hwb.inspect_ad(session, 'willhaben', WH) == ('ungraded', None)
+
+
 @pytest.mark.parametrize('url', [None, WH.replace('www.', 'www.evil.'), WH.replace('eigentumswohnung', 'mietwohnungen'),
                                  WH.replace('willhaben.at/', 'willhaben.at@localhost/'), IK, 'http://localhost/'])
 def test_reject_unsupported_sources_before_network(url):

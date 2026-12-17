@@ -78,7 +78,8 @@ def inspect_ad(session, source, url):
         if not canonical_url or canonical_url.rstrip('/') != url.rstrip('/'):
             return 'retry', None
     cert = advertised_energy(soup, advert)
-    if not cert.energy_class or (cert.hwb_value and cert.hwb_value > MAX_HWB[cert.energy_class]):
+    upper = MAX_HWB.get(cert.energy_class)
+    if upper is None or (cert.hwb_value is not None and not 0 < cert.hwb_value <= upper):
         return 'ungraded', None
     return 'verified', cert
 
