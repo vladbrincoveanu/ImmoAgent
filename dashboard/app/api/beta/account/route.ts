@@ -5,6 +5,7 @@ import { site } from '@/lib/site';
 import { checkoutCookie, error, hash, nonce, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
 import { activeSeat, endAlertSession, newAlertSession } from '@/lib/mcp/alert-access';
 import { stripe } from '@/lib/mcp/billing';
+import { initialKey } from '@/lib/mcp/key-delivery';
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
@@ -45,14 +46,20 @@ export async function POST(req: NextRequest) {
   const claim = req.cookies.get(checkoutCookie)?.value;
   const claiming = action.data === 'claim';
   if (claiming ? !claim : !owner_hash) return error(401, 'Use the browser that opened Checkout or enter your management key.');
-  const key = 'immo_mcp_' + nonce();
+  const pending = claiming ? await seats(db).findOne({ claim_hash: hash(claim!), ...activeSeat() },
+    { projection: { reservation: 1, key_hash: 1 } }) : null;
+  // Old paid seats have no key until claimed. New ones have already been
+  // issued a key by the webhook, even if SMTP is still retrying.
+  const key = pending?.key_hash ? initialKey(pending.reservation) : 'immo_mcp_' + nonce();
   const managementKey = claiming ? 'immo_owner_' + nonce() : undefined;
   // Only a signed paid event can activate the seat. A redirect or a pasted
   // Checkout ID is insufficient. Claim and rotation are atomic and single-use.
   const result = await seats(db).updateOne({
-    ...(claiming ? { claim_hash: hash(claim!), key_hash: { $exists: false } } : { owner_hash: owner_hash! }),
+    ...(claiming ? { claim_hash: hash(claim!), key_hash: pending?.key_hash ? hash(key) : { $exists: false } }
+      : { owner_hash: owner_hash! }),
     ...activeSeat(),
-  }, { $set: { key_hash: hash(key), ...(managementKey && { owner_hash: hash(managementKey) }) }, ...(claiming && { $push: session.push }), $unset: { claim_hash: '' } });
+  }, { $set: { key_hash: hash(key), ...(managementKey && { owner_hash: hash(managementKey) }) },
+    ...(claiming && { $push: session.push }), $unset: { claim_hash: '', ...(!claiming && { key_mail: '' }) } });
   if (!result.matchedCount) return error(409, claiming
     ? 'No confirmed payment ready to claim. If you just paid, wait a moment and try again.'
     : 'This key is invalid or inactive.');

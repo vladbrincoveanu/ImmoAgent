@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
 
 const port = Number(process.env.PLAYWRIGHT_PORT || 3010);
 const mongodbUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
+// Share the ephemeral signing secret between the local server and the test worker.
+process.env.MCP_DELIVERY_SECRET ||= randomBytes(32).toString('hex');
 
 export default defineConfig({
   testDir: './tests',

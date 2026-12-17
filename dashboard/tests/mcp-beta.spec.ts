@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { initialKey } from '../lib/mcp/key-delivery';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const unique = () => randomBytes(12).toString('hex');
@@ -39,6 +40,7 @@ test('waitlist records first-touch interest once, protected report and closed ch
     expect((await request.post('/api/beta/checkout', { data: {} })).status()).toBe(503);
     expect((await request.post('/api/beta/webhook', { data: {} })).status()).toBe(503);
     await page.goto('/mcp?utm_source=test-beta');
+    await expect(page.getByText('Free waitlist. No spot reserved. We email your MCP key after payment.')).toBeVisible();
     await page.getByLabel('Email address').fill(email);
     await page.locator('#access summary').click();
     await page.locator('textarea').fill('Compare rent');
@@ -117,6 +119,35 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
     expect(command('rotate', '--stdout').status).not.toBe(0);
   } finally {
     if (currentHash) await owners.deleteOne({ _id: 'owner', key_hash: currentHash });
+    await client.close();
+  }
+});
+
+test('the emailed MCP key works before the browser claim and stays valid after it', async ({ page, context, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'local test seat only');
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const seats = client.db().collection('mcp_seats');
+  const claim = unique();
+  const reservation = unique();
+  const key = initialKey(reservation);
+  const tools = () => context.request.post('/api/mcp', {
+    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream' },
+    data: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  try {
+    await seats.insertOne({ reservation, state: 'active', claim_hash: hash(claim), key_hash: hash(key),
+      key_mail: { status: 'sent', sent_at: new Date() }, paid_until: new Date(Date.now() + 60000) });
+    expect((await tools()).status()).toBe(200);
+    await context.addCookies([{ name: 'immo_checkout', value: claim, url: baseURL! }]);
+    await page.goto('/mcp/account');
+    await expect(page.getByText(/After payment, we email your MCP key/)).toBeVisible();
+    await page.getByRole('button', { name: 'Show my keys' }).click();
+    await expect(page.getByText(key, { exact: true })).toBeVisible();
+    await expect(page.getByText(/^immo_owner_/)).toBeVisible();
+    expect((await tools()).status()).toBe(200);
+    expect((await context.request.post('/api/beta/account', { data: { action: 'claim' } })).status()).toBe(401);
+  } finally {
+    await seats.deleteOne({ reservation });
     await client.close();
   }
 });

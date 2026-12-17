@@ -46,11 +46,11 @@ export default async function MCPPage() {
         <h2>Using Pro</h2>
         <details>
           <summary>How do I set up alerts?</summary>
-          <p>Claim your keys after checkout. In <a className="beta-link" href="/alerts">My alerts</a>, choose a feed and delivery channel. Confirm your email if you use it. You can keep up to {MAX_SAVED_ALERTS} alerts and sign in on another device with your management key.</p>
+          <p>Save your management key in the checkout browser. In <a className="beta-link" href="/alerts">My alerts</a>, choose a feed and delivery channel. Confirm your email if you use it. You can keep up to {MAX_SAVED_ALERTS} alerts and sign in on another device with your management key.</p>
         </details>
         <details open={Boolean(member)}>
           <summary>Connect your assistant via MCP</summary>
-          <p id="connect">Use a client that supports Streamable HTTP and custom headers. Store the MCP key in its secret settings. Keep the management key private.</p>
+          <p id="connect">After payment, your MCP key goes to the email address you entered at Stripe. Store it in a client that supports Streamable HTTP and custom headers. Keep the management key private.</p>
           <code>{site}/api/mcp</code>
           <code>Authorization: Bearer YOUR_MCP_KEY</code>
           <p>Try “Find three-room co-ops in 1020 with rent under €900. Compare upfront costs and give me the links.”</p>

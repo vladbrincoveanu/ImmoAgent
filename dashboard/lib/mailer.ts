@@ -15,6 +15,7 @@ function getTransporter() {
     host,
     port,
     secure: port === 465,
+    requireTLS: port !== 465,
     auth: { user, pass },
     connectionTimeout: SMTP_TIMEOUT_MS,
     greetingTimeout: SMTP_TIMEOUT_MS,
@@ -27,12 +28,13 @@ export async function sendMail(opts: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const t = getTransporter();
   if (!t) return { ok: false, error: 'SMTP not configured (set SMTP_USER + SMTP_PASSWORD)' };
   try {
     const from = process.env.SMTP_FROM ?? process.env.SMTP_USER ?? 'alerts@immoscouter.com';
-    await t.sendMail({ from, to: opts.to, subject: opts.subject, html: opts.html });
+    await t.sendMail({ from, to: opts.to, subject: opts.subject, html: opts.html, text: opts.text });
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err) };

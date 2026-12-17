@@ -3,13 +3,14 @@ import { getDb } from '@/lib/mongodb';
 import { site } from '@/lib/site';
 import { checkoutCookie, error, hash, nonce, privateHeaders, reserve, sameOrigin, seats } from '@/lib/mcp/access';
 import { correctPrice, stripe } from '@/lib/mcp/billing';
+import { deliveryReady } from '@/lib/mcp/key-delivery';
 import { campaign, count, limited } from '@/lib/mcp/demand';
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const client = stripe();
   const db = getDb();
-  if (!client || !db) return error(503, 'Checkout is currently closed.');
+  if (!client || !db || !deliveryReady()) return error(503, 'Checkout is currently closed.');
   const parsed = campaign.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return error(400, 'Invalid source');
   const { source } = parsed.data;
