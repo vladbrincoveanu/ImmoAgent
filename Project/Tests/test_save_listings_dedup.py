@@ -43,6 +43,11 @@ class TestSaveListingsDedup(unittest.TestCase):
         set_payload = call_args[0][1]['$set']
         self.assertEqual(set_payload['listing_status'], 'active')
         self.assertEqual(set_payload['times_relisted'], 1)
+        self.assertEqual(set_payload['relist_events'][-1]['prior_disclosures'], {
+            'energy_class': 'A', 'hwb_class_verified': True,
+            'is_provisionsfrei': True, 'maklerprovision_pct': 0,
+        })
+        self.assertEqual(set_payload['price_history'][-1]['price_total'], 200000)
         # A fresh ad can change the fee or omit the old certificate.
         self.assertEqual(set_payload['description'], '3 % Provision')
         self.assertEqual(set_payload['maklerprovision_pct'], 3)

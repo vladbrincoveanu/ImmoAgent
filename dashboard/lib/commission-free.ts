@@ -2,8 +2,8 @@ import type { Document } from 'mongodb';
 
 // The scorer historically wrote false when no percentage was available.
 // A positive fee or a conflicting fee disclosure always wins over a claim.
-const fee = String.raw`(?:käufer|kunden|makler|vermittlungs)?provision\b`;
-const free = String.raw`(?:käufer|kunden|makler)?provisions?[ -]?frei(?:e[mnrs]?)?\b`;
+const fee = String.raw`(?:käufer|kunden|makler|vermittlungs)?(?:provision|courtage)\b`;
+const free = String.raw`(?:käufer|kunden|makler)?(?:provisions?|courtage)[ -]?frei(?:e[mnrs]?)?\b`;
 const buyer = String.raw`für\s+(?:(?:den|die)\s+)?käufer`;
 const unit = String.raw`(?:%|€|eur\b)`;
 const zero = String.raw`(?<![\d.,])0(?:[,.]0{1,4})?\s*${unit}`;
@@ -11,24 +11,28 @@ const positive = String.raw`(?:[1-9]\d{0,7}(?:[,.]\d{1,3}){0,2}|0[.,]0{0,3}[1-9]
 const paid = String.raw`(?:\b${positive}\s*${unit}|(?:€|eur\b)\s*${positive})`;
 const declaredZero = String.raw`(?:${zero}\s*${fee}|\b${fee}\s*(?::\s*)?${zero})`;
 const waived = String.raw`(?:ohne|keine|keinerlei)\s+${fee}`;
+// Require a complete statement to avoid "keine Angabe" and conditional waivers.
+const buyerWaiver = String.raw`(?:^|[.!;\n])\s*käufer(?:provision|courtage)(?:\s*:\s*|\s+)(?:keine|entfällt)(?=\s*(?:[.!;\n]|$))`;
 const seller = String.raw`für\s+(?:(?:den|die)\s+)?(?:verk(?:ä|ae)ufer|vermieter)`;
 
-const headline = new RegExp(String.raw`\b(?:${free}|${waived})|${declaredZero}`, 'i');
+const headline = new RegExp(String.raw`\b(?:${free}|${waived})|${declaredZero}|${buyerWaiver}`, 'i');
 // Descriptions often promote other units. Require an actual fee declaration,
 // a standalone announcement or a statement about the buyer or this sale.
 const disclosure = new RegExp([
   declaredZero,
+  buyerWaiver,
   String.raw`(?:^|[.!;:\n])\s*(?:${free}|${waived})(?=\s*(?:[.!;\n]|$))`,
   String.raw`\b(?:${free}|${waived})\s+${buyer}`,
   String.raw`\b(?:verkauf|diese wohnung|dieses objekt)\s+(?:erfolgt|ist)\s+(?:${free}|${waived})`,
 ].join('|'), 'i');
 const conflict = new RegExp([
-  String.raw`\b(?:verk(?:ä|ae)ufer|vermieter)provision\s*:?\s*${zero}`,
+  String.raw`\b(?:verk(?:ä|ae)ufer|vermieter)(?:provision|courtage)\s*:?\s*${zero}`,
   String.raw`\b(?:nicht|kein(?:e[mnrs]?)?)\s+(?:(?:mehr|ganz)\s+)?(?:${free}|${waived}|${declaredZero})`,
   String.raw`\b(?:${free}|${fee}|${declaredZero})\s+${seller}`,
   String.raw`\b${seller}\s+(?:${free}|${waived}|${declaredZero})`,
   String.raw`\b${free}(?:\s*\?|\s+(?:beratung|besichtigung|anfrage))`,
-  String.raw`\bprovisionspflichtig|(?:zzgl\.?|zuzüglich|plus|\+)\s*${fee}`,
+  String.raw`\b(?:provisions|courtage)pflichtig|(?:zzgl\.?|zuzüglich|plus|\+)\s*${fee}`,
+  String.raw`\b${fee}\s+entfällt\s+nicht\b`,
   String.raw`\b${fee}(?:\s+${buyer})?\s*(?:(?:beträgt|von|:|i\.h\.v\.)\s*)?${paid}`,
   String.raw`${paid}\s*${fee}`,
 ].join('|'), 'i');

@@ -719,6 +719,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     price_history.append({'price_total': old_price, 'recorded_at': datetime.utcnow()})
                 listing_dict['price_history'] = price_history
                 if not listing_dict.get('is_genossenschaft'):
+                    # A URL refresh replaces the document, including its relist history.
+                    for field in ('relist_events', 'times_relisted'):
+                        if field in existing_by_url:
+                            listing_dict[field] = existing_by_url[field]
                     listing_dict['first_scraped_at'] = (existing_by_url.get('first_scraped_at')
                                                         or existing_by_url.get('processed_at')
                                                         or listing_dict['processed_at'])
@@ -755,11 +759,16 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
                                                               or existing_by_fingerprint.get('processed_at')
                                                               or listing_dict['processed_at'])
-                        # Keep search evidence tied to the current ad, even when a
-                        # previous URL carried a different fee or certificate.
-                        for field in ('processed_at', 'title', 'description',
-                                      'is_provisionsfrei', 'maklerprovision_pct',
-                                      'energy_class', 'hwb_class_verified', 'hwb_value', 'fgee_value',
+                        # Historical terms belong to the withdrawal event. Only the
+                        # new ad can establish current fees or a certificate.
+                        disclosures = ('is_provisionsfrei', 'maklerprovision_pct', 'energy_class',
+                                       'hwb_class_verified', 'hwb_value', 'fgee_value')
+                        if update_payload.get('relist_events'):
+                            update_payload['relist_events'][-1]['prior_disclosures'] = {
+                                field: existing_by_fingerprint[field] for field in disclosures
+                                if existing_by_fingerprint.get(field) is not None
+                            }
+                        for field in ('processed_at', 'title', 'description', *disclosures,
                                       'ubahn_walk_minutes', 'ubahn_walk_source',
                                       'address', 'bezirk', 'coordinates', 'coordinate_source',
                                       'coordinate_precision_m', 'coordinate_precision_basis', 'landmark_hint'):

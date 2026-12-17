@@ -18,6 +18,10 @@ test.each([
   { title: 'Neubau', description: 'Käuferprovision: 0 % des Kaufpreises' },
   { description: 'Der Verkauf erfolgt provisionsfrei.' },
   { description: 'Provisionsfrei für den Käufer!' },
+  { description: 'Provision: 0,00 EUR für Käufer' },
+  { description: 'Käuferprovision: keine' },
+  { description: 'Käufercourtage entfällt.' },
+  { title: 'Courtagefrei für den Käufer' },
 ])('accepts explicit evidence of no buyer commission %j', row => {
   expect(isCommissionFree(row)).toBe(true);
 });
@@ -29,6 +33,12 @@ test.each([
   { title: 'Privatverkauf · keine Makleranfragen', seller_type: 'private' },
   { description: 'Auch weitere provisionsfreie Angebote verfügbar.' },
   { title: 'Nicht provisionsfrei' },
+  { title: 'Provisionsfrei', description: 'Käufercourtage: 3 % zzgl. USt.' },
+  { title: 'Courtagefrei für den Verkäufer' },
+  { title: 'Provisionsfrei', description: 'Käufercourtage entfällt nicht' },
+  { title: 'Käuferprovision: keine Angabe' },
+  { description: 'Käuferprovision entfällt bei Vertragsabschluss bis Freitag.' },
+  { title: 'Courtagepflichtig', maklerprovision_pct: 0 },
   { title: 'Nicht 0 % Provision' },
   { title: 'Provisionsfrei?' },
   { title: 'Provisionsfrei', description: 'Provision für den Käufer: 3 %' },

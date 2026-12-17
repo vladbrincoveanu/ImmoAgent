@@ -27,6 +27,7 @@ test('commission and HWB filters agree across pagination, the drawer and the map
       ad('old', { maklerprovision_pct: 3, energy_class: 'D' }),
       ad('Nicht provisionsfrei', { energy_class: 'A' }),
       ad('legacy', { source_enum: 'willhaben', is_provisionsfrei: true, energy_class: 'A' }),
+      ad('Provisionsfrei im Grünen', { description: 'Käufercourtage: 3 %', is_provisionsfrei: true, energy_class: 'B' }),
     ]);
     const results = async (filters: string, path = 'top') => {
       const response = await request.get('/api/listings/' + path + '?' + filters);

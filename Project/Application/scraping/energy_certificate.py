@@ -11,11 +11,16 @@ class Certificate(NamedTuple):
     fgee_value: Optional[float]
 
 
-def _number(values, limit):
-    normalized = {str(value).strip().replace(',', '.') for value in values}
-    if not all(re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value) for value in normalized):
-        return None
-    numbers = {float(value) for value in normalized}
+_HWB_UNIT = r'(?:\s*kWh(?:/(?:qm|m[²2])/(?:a|Jahr))?)?'
+
+
+def _number(values, limit, unit=''):
+    numbers = set()
+    for value in values:
+        match = re.fullmatch(r'([0-9]+(?:[.,][0-9]+)?)' + unit, str(value).strip(), re.I)
+        if not match:
+            return None
+        numbers.add(float(match.group(1).replace(',', '.')))
     if len(numbers) == 1:
         number = numbers.pop()
         if 0 < number <= limit:
@@ -44,7 +49,8 @@ def advertised_energy(soup: BeautifulSoup, advert: Optional[dict] = None) -> Cer
         row = node.parent if node.has_attr('data-testid') else node
         text = row.get_text(' ', strip=True)
         for key, label in labels.items():
-            match = re.fullmatch(label + r'(?:\s*:\s*|\s+)(\S+)', text, re.IGNORECASE)
+            unit = _HWB_UNIT if key == 'ENERGY_HWB' else ''
+            match = re.fullmatch(label + r'(?:\s*:\s*|\s+)(\S+' + unit + ')', text, re.IGNORECASE)
             if match:
                 fields[key].append(match.group(1))
 
@@ -56,16 +62,19 @@ def advertised_energy(soup: BeautifulSoup, advert: Optional[dict] = None) -> Cer
     }
     for key, label in numeric_labels.items():
         if not fields[key]:
-            pattern = re.compile(label + r'[\s:]+(\d+(?:[.,]\d+)?)(?:\s*kWh(?:/(?:qm|m[²2])/(?:a|Jahr))?)?', re.I)
+            unit = _HWB_UNIT if key == 'ENERGY_HWB' else ''
+            pattern = re.compile(label + r'[\s:]+(\d+(?:[.,]\d+)?)' + unit, re.I)
             for text in soup.find_all(string=re.compile(r'^\s*' + label, re.I)):
                 match = pattern.fullmatch(text.strip())
                 if match:
                     fields[key].append(match.group(1))
 
-    hwb = _number(fields['ENERGY_HWB'], 1000)
+    hwb = _number(fields['ENERGY_HWB'], 1000, _HWB_UNIT)
     fgee = _number(fields['ENERGY_FGEE'], 10)
     grades = {str(value).strip().upper() for value in fields['ENERGY_HWB_CLASS']}
     grade = grades.pop() if len(grades) == 1 else ''
+    # OIB Richtlinie 6 §6 (2019) tops out at A++. Never truncate a different
+    # scale or resolve contradictory readings in favour of a better class.
     if not re.fullmatch(r'A\+{0,2}|[B-G]', grade) or (fields['ENERGY_HWB'] and hwb is None):
         return Certificate(None, hwb, fgee)
     return Certificate(grade, hwb, fgee)

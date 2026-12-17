@@ -2,7 +2,7 @@
 import json
 import os
 import sys
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from bs4 import BeautifulSoup
@@ -30,7 +30,9 @@ def test_willhaben_prefers_explicit_hwb_over_earlier_eeb_and_fgee_classes():
     page = f'<h1>Wohnung</h1><p>EEB Energieklasse A</p><script id="__NEXT_DATA__">{data}</script>'
     scraper = object.__new__(WillhabenScraper)
     scraper._fetch_with_retry = Mock(return_value=Mock(status_code=200, url=url, content=page.encode()))
-    row = scraper.scrape_single_listing(url)
+    with patch('Application.scraping.willhaben_scraper.advertised_energy', wraps=advertised_energy) as parse:
+        row = scraper.scrape_single_listing(url)
+    parse.assert_called_once()
     assert (row.energy_class, row.hwb_value, row.hwb_class_verified) == ('B', 29, True)
 
 
@@ -62,6 +64,13 @@ def test_willhaben_explicit_dom_fallback_preserves_plus_and_rejects_conflict():
 def test_legacy_numeric_labels_preserved_without_inventing_a_class():
     soup = BeautifulSoup('<p>Heizwärmebedarf: 45.2 kWh/m²/a</p><p>fGEE: 0,9</p>', 'html.parser')
     assert advertised_energy(soup, {'attributes': []}) == (None, 45.2, 0.9)
+
+
+def test_hwb_units_and_lowercase_grade_are_accepted_but_conflicting_numbers_are_not():
+    soup = BeautifulSoup('<div class="attribute-value heating-row">HWB-Wert 9,5 kWh/m²/a</div>', 'html.parser')
+    advert = willhaben_data(ENERGY_HWB_CLASS=['a++'], ENERGY_HWB=['9.5 kWh/m²/a'])
+    assert advertised_energy(soup, advert) == ('A++', 9.5, None)
+    assert advertised_energy(soup, willhaben_data(ENERGY_HWB_CLASS=['B'], ENERGY_HWB=['45.2'])).energy_class is None
 
 
 @pytest.mark.parametrize('fields', [
