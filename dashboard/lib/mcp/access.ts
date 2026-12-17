@@ -44,6 +44,7 @@ export type Seat = {
   customer?: string;
   paid_until?: Date;
   key_hash?: string;
+  key_mail?: { status: 'pending' } | { status: 'sending'; lease: string; until: Date } | { status: 'sent'; sent_at: Date };
   owner_hash?: string;
   alert_sessions?: { digest: string; expires: Date }[];
   alerts_created?: number;

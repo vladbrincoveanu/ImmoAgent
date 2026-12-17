@@ -75,8 +75,8 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
           : (busy ? 'One moment…' : wait ? (compact ? 'Join waitlist' : 'Join the beta waitlist') : 'Get a beta spot')}</button>
         {message && <p role="alert">{message}</p>}
         <p className="fine">{wait
-          ? (de ? 'Kostenlos und ohne Reservierung. Wir melden uns, wenn ein Platz frei ist.' : 'Free to join. No spot reserved. We’ll email you about beta access.')
-          : (de ? 'Heute über Stripe bezahlen. Monatliche Verlängerung, im Konto kündbar.' : 'Pay now for beta access. Renews monthly via Stripe. Cancel in your account.')}</p>
+          ? (de ? 'Kostenlos und ohne Reservierung. Den MCP-Schlüssel bekommst du nach der Zahlung per E-Mail.' : 'Free waitlist. No spot reserved. We email your MCP key after payment.')
+          : (de ? 'Nach der Zahlung bei Stripe kommt dein MCP-Schlüssel per E-Mail. Monatlich kündbar.' : 'We’ll email your MCP key after payment. Renews monthly via Stripe. Cancel in your account.')}</p>
       </form>}
   </div>;
 }

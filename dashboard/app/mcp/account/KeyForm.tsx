@@ -28,7 +28,7 @@ export function KeyForm() {
     {token ? <div role="status"><h2>Save your MCP key</h2><code>{token}</code>
       {owner && <><h2>Save your management key separately</h2><p>Keep this out of your AI client. Use it for alerts, billing and key replacement.</p><code>{owner}</code><p><a className="beta-link" href="/alerts">Set up co-op alerts</a></p></>}
       <button className="beta-link" onClick={() => { setToken(''); setOwner(''); }}>I’ve saved my credentials. Hide them</button></div>
-      : <button className="beta-button" disabled={busy} onClick={() => submit('claim')}>Claim my key</button>}
+      : <button className="beta-button" disabled={busy} onClick={() => submit('claim')}>Show my keys</button>}
     <h2>Manage an existing subscription</h2>
     <form className="beta-form" onSubmit={e => {
       e.preventDefault();

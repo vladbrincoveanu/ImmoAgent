@@ -1,7 +1,8 @@
 import Stripe from 'stripe';
 import type { Db } from 'mongodb';
 import { capacity, monthlyEuro } from '@/lib/site';
-import { seats } from './access';
+import { hash, seats } from './access';
+import { deliverInitialKey, deliveryReady, initialKey } from './key-delivery';
 
 export function stripe() {
   const { STRIPE_SECRET_KEY, STRIPE_PRICE_ID, STRIPE_WEBHOOK_SECRET } = process.env;
@@ -18,7 +19,7 @@ export function correctPrice(price: Stripe.Price) {
 }
 
 export async function offer(db: Db | null) {
-  if (!db || !stripe()) return { checkout: false, remaining: null };
+  if (!db || !stripe() || !deliveryReady()) return { checkout: false, remaining: null };
   try {
     const occupied = await seats(db).countDocuments({}, { timeoutMS: 2000 });
     return { checkout: true, remaining: Math.max(0, capacity - occupied) };
@@ -30,7 +31,7 @@ export async function offer(db: Db | null) {
 // Re-read Stripe on each notification so out-of-order events cannot replay a
 // previously paid invoice. The reservation also binds events to this seat use.
 export async function syncSubscription(db: Db, client: Stripe, id: string) {
-  const sub = await client.subscriptions.retrieve(id, { expand: ['latest_invoice'] });
+  const sub = await client.subscriptions.retrieve(id, { expand: ['latest_invoice', 'customer'] });
   const reservation = sub.metadata.immo_reservation;
   if (!reservation) return;
   const filter = { reservation, $or: [{ subscription: id }, { subscription: { $exists: false } }] };
@@ -42,13 +43,33 @@ export async function syncSubscription(db: Db, client: Stripe, id: string) {
   const invoice = sub.latest_invoice;
   const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
   const paid = sub.status === 'active' && sub.items.data.length === 1 && item.quantity === 1
+    && item.current_period_end * 1000 > Date.now()
     && correctPrice(item.price) && invoice && typeof invoice === 'object'
     && invoice.status === 'paid' && invoice.amount_paid > 0 && invoice.currency === 'eur'
     && invoice.lines.data.some(line => line.period.end >= item.current_period_end && line.amount > 0);
-  await seats(db).updateOne(filter, { $set: {
-    subscription: id, customer, state: paid ? 'active' : 'suspended',
-    paid_until: paid ? new Date(item.current_period_end * 1000) : new Date(0),
-  } });
+  const collection = seats(db);
+  if (!paid) {
+    await collection.updateOne(filter, { $set: { subscription: id, customer, state: 'suspended', paid_until: new Date(0) } });
+    return;
+  }
+  const active = { subscription: id, customer, state: 'active' as const, paid_until: new Date(item.current_period_end * 1000) };
+  // Renewals and legacy members keep their current key, even during a mail outage.
+  const existing = await collection.findOneAndUpdate({ ...filter, key_hash: { $exists: true } },
+    { $set: active }, { projection: { key_hash: 1, key_mail: 1 } });
+  if (existing) {
+    if (!existing.key_mail || existing.key_mail.status === 'sent') return;
+    if (existing.key_hash !== hash(initialKey(reservation))) throw new Error('Pending key delivery configuration changed');
+  } else {
+    // Issue the key and schedule delivery atomically before a browser can claim it.
+    const issued = await collection.updateOne({
+      ...filter, claim_hash: { $exists: true }, key_hash: { $exists: false },
+    }, { $set: { ...active, key_hash: hash(initialKey(reservation)), key_mail: { status: 'pending' } } });
+    if (!issued.matchedCount) return;
+  }
+  // Re-read the Stripe address on retries. Never take it from a request or store it on a seat.
+  const email = invoice.customer_email || (typeof sub.customer === 'object' && !sub.customer.deleted
+    ? sub.customer.email : null);
+  await deliverInitialKey(db, reservation, id, email);
 }
 
 export async function applyEvent(db: Db, client: Stripe, event: Stripe.Event) {

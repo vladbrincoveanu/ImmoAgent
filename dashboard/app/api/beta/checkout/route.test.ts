@@ -14,7 +14,8 @@ afterEach(() => {
 });
 
 test('checkout holds a spot without activating it and releases the hold if Stripe fails', async () => {
-  process.env = { ...original, STRIPE_PRICE_ID: 'price_local', VERCEL: '' };
+  process.env = { ...original, STRIPE_PRICE_ID: 'price_local', VERCEL: '',
+    MCP_DELIVERY_SECRET: 'test-only-credential-with-32-characters', SMTP_USER: 'sender@example.org', SMTP_PASSWORD: '' };
   const client = new Stripe('sk_test_local');
   jest.spyOn(billing, 'stripe').mockReturnValue(client);
   const insertOne = jest.fn();
@@ -32,6 +33,10 @@ test('checkout holds a spot without activating it and releases the hold if Strip
   const checkout = () => POST(new NextRequest('https://example.test/api/beta/checkout', {
     method: 'POST', body: JSON.stringify({ source: 'launch' }),
   }));
+  expect((await checkout()).status).toBe(503);
+  expect(create).not.toHaveBeenCalled();
+  expect(insertOne).not.toHaveBeenCalled();
+  process.env.SMTP_PASSWORD = 'test-only';
   const res = await checkout();
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ url: 'https://checkout.stripe.com/example' });
