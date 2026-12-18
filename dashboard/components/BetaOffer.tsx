@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { campaignSource } from '@/lib/campaign';
-import { capacity, monthlyEuro } from '@/lib/site';
+import { monthlyEuro } from '@/lib/site';
 
 function source() {
   return campaignSource(new URLSearchParams(location.search).get('utm_source')) || 'direct';
@@ -31,10 +31,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
 
   return <div id="access" ref={ref}>
     <p className="beta-rate">
-      <strong>{de ? `${monthlyEuro} €` : `€${monthlyEuro}`}</strong>{de ? 'pro Monat' : '/ month'} <span>·</span>
-      {remaining === null
-        ? (de ? `${capacity} Beta-Plätze` : `${capacity} beta spots`)
-        : (de ? `${remaining} von ${capacity} Plätzen frei` : `${remaining} of ${capacity} spots available`)}
+      <strong>{de ? `${monthlyEuro} €` : `€${monthlyEuro}`}</strong> {de ? 'pro Monat' : '/ month'}
     </p>
     {done ? <p className="beta-thanks" role="status">{de
       ? 'Du stehst auf der Warteliste. Wir schreiben dir, sobald ein Platz frei ist. Du hast kein Abo abgeschlossen.'
