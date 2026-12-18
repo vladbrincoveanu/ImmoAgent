@@ -415,13 +415,13 @@ def _finish_search(scraper, source, listings):
     return listings, source, available, getattr(scraper, 'blocked', False) is True
 
 
-def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool, bool]:
-    scraper = WillhabenScraper(config=config)
+def scrape_willhaben(config: Dict, max_pages: int, *, mongo=None) -> Tuple[List[Listing], str, bool, bool]:
+    scraper = WillhabenScraper(config=config, mongo=mongo)
     scraper.rotate_pages = config.get('rotate_pages', False)
     scraper.quick_scan = config.get('quick_scan', False)
     settings = config.get('willhaben', {})
     url = settings.get('search_url', 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien')
-    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', max_pages))
+    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', min(max_pages, 8)))
     return _finish_search(scraper, 'willhaben', listings)
 
 
@@ -870,7 +870,7 @@ def main(args=None):
             config[source] = {**config.get(source, {}), 'max_pages': max_pages}
 
     scrapers = {
-        'willhaben': scrape_willhaben,
+        'willhaben': partial(scrape_willhaben, mongo=mongo),
         'immo_kurier': scrape_immo_kurier,
         'derstandard': scrape_derstandard,
         **{src: partial(scrape_portal, src, mongo) for src in PORTALS},

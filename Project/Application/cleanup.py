@@ -18,6 +18,7 @@ from typing import Dict
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds, willhaben_advert_details
 from Application.scraping.energy_certificate import PURCHASE_DETAIL
+from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
     for doc in list(cursor.limit(batch_limit) if batch_limit else cursor):
         stats['checked'] += 1
         url = doc.get('url')
-        if verify_urls and url and probe_listing(doc, requests, 3) in OFFLINE:
+        if verify_urls and url and manual_probe(doc, mongo_handler, 3) in OFFLINE:
             stats['broken_urls'] += int(mongo_handler.mark_listing_taken(
                 url, checked_at=datetime.now(timezone.utc), expected_processed_at=doc.get('processed_at')))
         elif not url or not is_valid_listing_data(doc, require_purchase_fields=not doc.get('is_genossenschaft'))[0]:
@@ -130,6 +131,14 @@ DEFAULT_HEADERS = {
 
 
 OFFLINE = {'removed', 'sold'}
+
+
+def manual_probe(row, mongo, timeout):
+    with paced_session(mongo) as session:
+        try:
+            return probe_listing(row, session, timeout)
+        except WillhabenPaused:
+            return 'blocked'
 
 
 def probe_listing(row, http, timeout, *, detail=False):
@@ -220,7 +229,7 @@ def mark_taken_listings(mongo_handler, source_filter=None, timeout=5, rate_limit
         if stats['checked'] and rate_limit_delay:
             time.sleep(rate_limit_delay)
         stats['checked'] += 1
-        state = probe_listing(row, requests, timeout)
+        state = manual_probe(row, mongo_handler, timeout)
         if state == 'blocked':
             blocked_hosts.add(host)
             logger.warning("Pausing revalidation of %s after an access block", host)
@@ -276,7 +285,7 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
         pending.put((host, iter(queue), 0))
 
     def sweep():
-        with requests.Session() as session:
+        with paced_session(mongo_handler) as session:
             while time.monotonic() < deadline:
                 try:
                     host, rows, failures = pending.get_nowait()
@@ -284,25 +293,30 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                     return
                 counts = totals[host]
                 batch = []
-                stopped = False
+                host_stopped = False
                 # A host owns one slot for at most a checkpoint, then goes to the
                 # back of the queue. Never run two requests for that host in parallel.
                 for row, current in islice(rows, 50):
                     if time.monotonic() >= deadline:
-                        stopped = True
+                        host_stopped = True
                         break
-                    state = probe_listing(row, session, 8, detail=current)
+                    try:
+                        state = probe_listing(row, session, 8, detail=current)
+                    except WillhabenPaused as exc:
+                        logger.warning("%s. Deferring %s and continuing with other hosts.", exc, host)
+                        host_stopped = True
+                        break
                     batch.append((row, state, datetime.now(timezone.utc)))
                     counts['checked'] += 1
                     counts[state] += 1
                     failures = failures + 1 if state == 'unknown' else 0
                     if state == 'blocked' or failures >= 10:
-                        stopped = True
+                        host_stopped = True
                         break
                     time.sleep(delay)
                 if batch:
                     counts['saved'] += mongo_handler.record_availability(batch)
-                if not stopped and counts['checked'] < counts['due']:
+                if not host_stopped and counts['checked'] < counts['due']:
                     pending.put((host, rows, failures))
 
     with ThreadPoolExecutor(max_workers=4) as pool:

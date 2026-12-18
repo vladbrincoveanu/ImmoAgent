@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '47 5-20 * * *'  # Hourly in UTC, offset from the deeper scans at :17.
   workflow_dispatch:
+    inputs:
+      sources:
+        description: Comma-separated purchase publishers. Leave blank for the hourly set.
+        type: string
+        required: false
 
 # Share the lock with the main workflow without replacing a pending deep scan.
 concurrency:
@@ -30,6 +35,7 @@ jobs:
       - name: Check one page per publisher
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          SOURCES: ${{ inputs.sources }}
         run: >-
           python Project/run.py --purchase-refresh --quick-scan
-          --sources immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler
+          --sources "${SOURCES:-immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler}"

@@ -69,6 +69,18 @@ def test_returns_only_private_transfers():
     assert [listing.url for listing in got] == [_A, _C]
 
 
+def test_rate_limited_detail_stops_the_poll():
+    scraper = FakeScraper()
+
+    def blocked(url):
+        scraper.detail_calls.append(url)
+        scraper.source_available = False
+
+    scraper.scrape_single_listing = blocked
+    assert crawl_private_coop(scraper, is_new=lambda u: True) == []
+    assert scraper.detail_calls == [_A]
+
+
 def test_already_seen_urls_cost_no_detail_fetch():
     """An ad costs one detail fetch ever, not one per poll — this is what keeps a
     2-minute cadence from becoming a crawl of the whole feed."""

@@ -290,7 +290,7 @@ def test_ordinary_auction_title_and_removed_dibeo_redirect():
     assert not removed_redirect('https://example.org/?entityRemoved=1')
     mongo = MagicMock()
     mongo.active_listing_snapshots.return_value = [{'url': 'https://www.dibeo.at/expose/123'}]
-    with patch('Application.cleanup.requests.head', side_effect=[
+    with patch('Application.cleanup.requests.Session.head', side_effect=[
         requests.Timeout(), MagicMock(status_code=503),
         MagicMock(status_code=200, url='https://www.dibeo.at/a/seller/a?entityRemoved=1'),
     ]):
@@ -626,6 +626,114 @@ def test_scheduled_search_rotates_beyond_first_pages_without_losing_a_failed_pag
     assert not scraper.source_available
 
 
+def test_willhaben_respects_both_retry_after_formats_and_defaults_to_an_hour():
+    from Application.scraping.willhaben_rate import retry_deadline
+
+    assert retry_deadline('Thu, 01 Jan 1970 00:03:00 GMT') == datetime.fromtimestamp(180, timezone.utc)
+    assert retry_deadline('7200') == {'$add': ['$$NOW', 7_200_000]}
+    for bad in (None, '', 'later', '9' * 40):
+        assert retry_deadline(bad) == {'$add': ['$$NOW', 3_600_000]}
+
+
+def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
+    from Application.scraping.willhaben_rate import WillhabenAdapter, WillhabenPaused
+
+    mongo = MagicMock()
+    mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 4000}
+    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+         patch('requests.adapters.HTTPAdapter.send') as send, pytest.raises(WillhabenPaused):
+        WillhabenAdapter(mongo).send(None)
+    assert sum(c.args[0] for c in wait.call_args_list) == 20
+    send.assert_not_called()
+
+
+def test_willhaben_project_throttle_stops_without_losing_the_previous_page():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    root = 'https://www.willhaben.at/iad/immobilien/'
+    flat = root + 'd/eigentumswohnung/wien/wohnung-1'
+    project = root + 'd/neubauprojekt/wien/block-2'
+    ad = Listing(flat, Source.WILLHABEN, title='Flat')
+    with patch('Application.scraping.willhaben_scraper.MongoDBHandler') as handler, \
+         patch('Application.scraping.purchase_scan.smart_sleep'):
+        scraper = WillhabenScraper(config={'criteria': {}})
+        handler.return_value.recently_scraped_urls.return_value = set()
+        scraper.session.get = MagicMock(side_effect=[
+            MagicMock(status_code=200, text='', content=f'<a href="{flat}"></a>'.encode()),
+            MagicMock(status_code=200, text='', content=f'<a href="{project}"></a>'.encode()),
+            MagicMock(status_code=429),
+        ])
+        scraper.scrape_single_listing = MagicMock(return_value=ad)
+        assert scraper.scrape_search_agent_page(root, 3) == [ad]
+        assert scraper.blocked and not scraper.source_available
+        assert scraper.session.get.call_count == 3
+
+
+def test_willhaben_full_run_bounds_depth_and_preserves_a_one_page_scan():
+    with patch.object(main, 'WillhabenScraper') as factory:
+        scraper = factory.return_value
+        scraper.scrape_search_agent_page.return_value = []
+        mongo = MagicMock()
+        main.scrape_willhaben({'rotate_pages': True}, 24, mongo=mongo)
+        assert factory.call_args.kwargs['mongo'] is mongo
+        assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 8
+        main.scrape_willhaben({'quick_scan': True}, 1)
+        assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('retry_after', ['120', 'Fri, 01 Jan 2100 00:00:00 GMT'])
+def test_willhaben_shares_request_spacing_and_retry_after_with_sweep(retry_after):
+    from concurrent.futures import ThreadPoolExecutor
+    from pymongo import MongoClient
+    from uuid import uuid4
+    from Application.cleanup import scheduled_revalidation
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+
+    url = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wohnung-123'
+    with MongoClient(uri) as client:
+        mongo = MagicMock()
+        mongo.source_meta_collection = client.immo_ci['pace_' + uuid4().hex]
+        mongo.active_listing_snapshots.return_value = [dict(url=url, processed_at=time.time())]
+        mongo.record_availability.side_effect = len
+        calls = []
+
+        def send(request, **kwargs):
+            calls.append(mongo.source_meta_collection.find_one()['until'])
+            r = requests.Response()
+            r.url, r._content = request.url, b'<h1>Flat</h1>'
+            r.status_code = 429 if len(calls) == 2 else 200
+            r.headers['Retry-After'] = retry_after
+            return r
+
+        try:
+            with patch('requests.adapters.HTTPAdapter.send', side_effect=send), \
+                 patch('Application.scraping.willhaben_rate.INTERVAL_MS', 150):
+                a = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
+                b = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
+                assert a._fetch_with_retry(url).ok
+                assert scheduled_revalidation(mongo, delay=0)['blocked'] == 1
+                assert calls[1] - calls[0] >= timedelta(milliseconds=150)
+                with pytest.raises(RuntimeError):
+                    b._fetch_with_retry(url)
+                assert b.blocked and not b.source_available
+                assert scheduled_revalidation(mongo, delay=0)['checked'] == 0
+                assert len(calls) == 2 and mongo.record_availability.call_count == 1
+                meta = mongo.source_meta_collection
+                if retry_after == '120':
+                    assert 110000 < meta.find_one()['wait_ms'] <= 120000
+                else:
+                    assert meta.find_one()['until'] == datetime(2100, 1, 1)
+                meta.update_one({}, {'$set': {'until': datetime(2000, 1, 1)}})
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    assert all(r.ok for r in pool.map(lambda s: s._fetch_with_retry(url), (a, b)))
+                assert len(calls) == 4 and calls[3] - calls[2] >= timedelta(milliseconds=150)
+        finally:
+            mongo.source_meta_collection.drop()
+
+
 def test_willhaben_public_results_include_embedded_ads_and_skip_only_real_blocks():
     import json
     from Application.scraping.willhaben_scraper import WillhabenScraper, _check_for_block
@@ -693,8 +801,8 @@ def test_derstandard_cleanup_requires_visible_removal_evidence_and_checks_snapsh
     mongo = MagicMock()
     url = 'https://immobilien.derstandard.at/detail/4041'
     mongo.active_listing_snapshots.return_value = [dict(url=url, processed_at=123, source_enum='derstandard')]
-    with patch('Application.cleanup.requests.head', return_value=MagicMock(status_code=200, url=url)), \
-         patch('Application.cleanup.requests.get') as fetch:
+    with patch('Application.cleanup.requests.Session.head', return_value=MagicMock(status_code=200, url=url)), \
+         patch('Application.cleanup.requests.Session.get') as fetch:
         fetch.return_value.status_code = 200
         fetch.return_value.iter_content.return_value = [b'<script>404</script><h1>Wohnung 4041</h1>']
         assert mark_taken_listings(mongo)['newly_taken'] == 0
@@ -801,7 +909,7 @@ def test_transfer_history_survives_reservation_release_and_purchase_cleanup():
                 assert not handler.record_transfer_check(row, 'expired', None)
                 assert rows.find_one({**original, 'monthly_rent_eur': rent, 'transfer_status': status})
                 # The generic HEAD probe cannot tell a reservation from a removal.
-                with patch('Application.cleanup.requests.head', return_value=MagicMock(status_code=404)) as head:
+                with patch('Application.cleanup.requests.Session.head', return_value=MagicMock(status_code=404)) as head:
                     mark_taken_listings(handler)
                     comprehensive_cleanup_all_listings(handler, verify_urls=True)
                     head.assert_not_called()
@@ -833,7 +941,7 @@ def test_cleanup_preserves_rentals_and_history_during_source_outages():
                               dict(base, url='private', coop_kind='private_transfer'),
                               dict(base, url='bad'),
                               dict(base, url='sale', source='derstandard', source_enum='derstandard', price_total=300000)])
-            with patch('Application.cleanup.requests.head') as head:
+            with patch('Application.cleanup.requests.Session.head') as head:
                 deep_cleanup_database(handler)
                 # Even a broad purchase cleanup must leave both rental sources alone.
                 assert handler.hide_invalid({'price_total': {'$lt': 1000}}) == 0
@@ -1193,6 +1301,26 @@ def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
     rows.replace_one.return_value.matched_count = 0
     assert handler.upsert_coop_listing(dict(url='https://fixture.invalid/1', is_genossenschaft=True,
                                            coop_source='bautraeger_direct', processed_at=now)) != 'updated'
+
+
+def test_willhaben_pause_preserves_partial_batch_and_continues_with_next_host():
+    from concurrent.futures import ThreadPoolExecutor
+    from Application.cleanup import scheduled_revalidation
+    from Application.scraping.willhaben_rate import WillhabenPaused
+
+    handler = MagicMock()
+    other = {'url': 'https://immobilien.derstandard.at/detail/877'}
+    handler.active_listing_snapshots.return_value = [
+        {'url': f'https://www.willhaben.at/{i}'} for i in range(3)
+    ] + [other]
+    handler.record_availability.side_effect = len
+    with patch('Application.cleanup.ThreadPoolExecutor', lambda **kw: ThreadPoolExecutor(max_workers=1)), \
+         patch('Application.cleanup.probe_listing', side_effect=['active', WillhabenPaused(), 'reachable']) as probe:
+        stats = scheduled_revalidation(handler, delay=0)
+    assert stats['due'] == 4 and stats['checked'] == stats['saved'] == 2
+    assert stats['active'] == stats['reachable'] == 1
+    assert probe.call_count == 3 and probe.call_args.args[0] == other
+    handler.record_availability.assert_called_with([(other, 'reachable', ANY)])
 
 
 def test_sweep_shares_a_worker_between_hosts_before_draining_a_large_backlog():

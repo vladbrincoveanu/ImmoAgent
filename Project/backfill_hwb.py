@@ -12,6 +12,7 @@ import requests
 
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, advertised_energy
+from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Integration.mongodb_handler import MongoDBHandler
 
@@ -93,6 +94,9 @@ def refresh(handler, session, source, *, apply=False, limit=100, ids=None):
             time.sleep(2)
         try:
             status, cert = inspect_ad(session, source, row['url'])
+        except WillhabenPaused:
+            stats['blocked'] += 1
+            break
         except requests.RequestException:
             status, cert = 'retry', None
         stats['checked'] += 1
@@ -128,7 +132,7 @@ if __name__ == '__main__':
         if db.collection is None:
             raise SystemExit('Database unavailable')
         for source in [args.source] if args.source else PURCHASE_DETAIL:
-            with requests.Session() as session:
+            with paced_session(db) as session:
                 stats = refresh(db, session, source, apply=args.apply, limit=args.limit, ids=args.listing_id)
             print(source, 'applied' if args.apply else 'preview', dict(stats), flush=True)
             if stats['blocked'] or stats['retry'] or stats['changed']:

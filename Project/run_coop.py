@@ -423,7 +423,7 @@ def run(no_send: bool = False) -> int:
     new_from_willhaben: List[Listing] = []
     if os.environ.get("WILLHABEN_PRIVATE_COOP", "1") != "0":
         try:
-            scraper = WillhabenScraper(config=load_config() or {})
+            scraper = WillhabenScraper(config=load_config() or {}, mongo=handler)
             new_from_willhaben = crawl_newest(
                 scraper,
                 is_new=lambda u: handler.get_listing(u) is None,

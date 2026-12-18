@@ -101,6 +101,8 @@ def crawl_newest(
     skipped_for_cap = 0
     next_fetch_at = 0.0
     for listing_url in urls:
+        if getattr(scraper, 'source_available', True) is False:
+            break
         if not is_new(listing_url):
             continue
         if fetched >= max_details:
