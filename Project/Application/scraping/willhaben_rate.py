@@ -34,18 +34,27 @@ def retry_deadline(value):
 
 def claim_slot(meta, ticket):
     """Return zero on a grant, otherwise the time to wait in milliseconds."""
+    # Keep one ticket per waiting request, in arrival order. Only five turns
+    # fit in the wait budget, even if a worker disappears without cleanup.
+    limit = MAX_WAIT_MS // INTERVAL_MS
+    queue = {'$ifNull': ['$waiters', []]}
+    first = {'$ifNull': [{'$first': queue}, ticket]}
+    joined = {'$cond': [{'$in': [ticket, queue]}, queue, {'$concatArrays': [queue, [ticket]]}]}
     # Give the first waiter one second to claim the next slot. A cancelled
     # worker can delay others only for that second, never extend the deadline.
     remaining = {'$subtract': ['$until', '$$NOW']}
-    first = {'$ifNull': ['$waiter', ticket]}
     yield_turn = {'$and': [{'$lte': [remaining, 0]}, {'$ne': [first, ticket]}]}
     wait = {'$cond': [yield_turn, {'$add': [remaining, min(1000, INTERVAL_MS)]}, remaining]}
-    busy = {'$and': [{'$gt': ['$wait_ms', 0]}, {'$lte': ['$wait_ms', INTERVAL_MS]}]}
+    # Remove the head and the winner, which can differ after a cancellation.
+    rest = {'$filter': {'input': {'$slice': [queue, 1, limit]}, 'cond': {'$ne': ['$$this', ticket]}}}
     state = meta.find_one_and_update(KEY, [
         {'$set': {'wait_ms': {'$max': [0, wait]}}},
         {'$set': {
             'until': {'$cond': ['$wait_ms', '$until', {'$add': ['$$NOW', INTERVAL_MS]}]},
-            'waiter': {'$cond': [busy, first, '$$REMOVE']},
+            'waiters': {'$cond': [
+                {'$gt': ['$wait_ms', INTERVAL_MS]}, [],
+                {'$cond': ['$wait_ms', {'$slice': [joined, limit]}, rest]},
+            ]},
         }},
     ], upsert=True, return_document=ReturnDocument.AFTER)
     return state['wait_ms']
@@ -73,7 +82,7 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         response = super().send(request, **kwargs)
         if response.status_code == 429:
             deadline = retry_deadline(response.headers.get('Retry-After'))
-            meta.update_one(KEY, [{'$set': {'until': {'$max': ['$until', deadline]}}}])
+            meta.update_one(KEY, [{'$set': {'until': {'$max': ['$until', deadline]}, 'waiters': []}}])
             logging.warning('Willhaben returned HTTP 429. Shared cooldown recorded.')
         return response
 
