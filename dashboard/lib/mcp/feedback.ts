@@ -1,8 +1,7 @@
-import { brand } from '@/lib/site';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
-import { hash } from './access';
-import { hourBucket, hourlyLimit } from './demand';
+import { deadline, hash } from './access';
+import { hourBucket, reserveFeedback } from './demand';
 
 export const feedbackInput = z.strictObject({
   message: z.string().trim().min(1).max(1500).describe('The feedback the user asked to send. Omit credentials and private conversation.'),
@@ -13,10 +12,10 @@ export const feedbackInput = z.strictObject({
 type Feedback = z.infer<typeof feedbackInput> & { _id: string; created_at: Date };
 export const feedback = (db: Db) => db.collection<Feedback>('mcp_feedback');
 
-export async function sendFeedback(db: Db, keyHash: string, input: z.infer<typeof feedbackInput>) {
-  const fail = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
-  if (/immo_(?:mcp|owner)_|bearer\s+\S+/i.test(input.message + " " + (input.email ?? ""))) {
-    return fail('Remove credentials from the message and try again.');
+export async function submitFeedback(db: Db, keyHash: string, input: z.infer<typeof feedbackInput>) {
+  const credential = /immo_(?:mcp|owner|market)_|bearer\s+\S+/i;
+  if (credential.test(input.message) || (input.email && credential.test(input.email))) {
+    return { status: 400, error: 'Remove credentials from the message and try again.' } as const;
   }
   try {
     const created_at = new Date();
@@ -24,14 +23,15 @@ export async function sendFeedback(db: Db, keyHash: string, input: z.infer<typeo
     // Keep retries within an hour from creating duplicate inbox entries.
     const _id = hash(JSON.stringify([keyHash, hour, input.category, input.message, input.email]));
     const inbox = feedback(db);
-    if (!await inbox.findOne({ _id }, { projection: { _id: 1 } })) {
-      if (await hourlyLimit(db, 'feedback', keyHash, 5, hour)) {
-        return fail('Feedback limit reached. Try again next hour.');
+    const timeout = deadline(5000);
+    if (!await inbox.findOne({ _id }, { projection: { _id: 1 }, ...timeout })) {
+      if (!await reserveFeedback(db, keyHash, hour, _id, timeout)) {
+        return { status: 429, retryAt: (hour + 1) * 3600000, error: 'Feedback limit reached. Try again next hour.' } as const;
       }
-      await inbox.updateOne({ _id }, { $setOnInsert: { ...input, created_at } }, { upsert: true });
+      await inbox.updateOne({ _id }, { $setOnInsert: { ...input, created_at } }, { upsert: true, ...timeout });
     }
-    return { structuredContent: { received: true }, content: [{ type: 'text' as const, text: `${brand} received your feedback.` }] };
+    return { status: 200, receipt: { received: true } } as const;
   } catch {
-    return fail('Could not confirm delivery. Please try again later.');
+    return { status: 503, error: 'Could not confirm delivery. Please try again later.' } as const;
   }
 }

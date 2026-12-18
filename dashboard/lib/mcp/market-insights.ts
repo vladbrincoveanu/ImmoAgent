@@ -11,7 +11,7 @@ export const insightFilters = z.strictObject({
 });
 
 export async function marketInsights(db: Db, { district, size }: z.infer<typeof insightFilters>) {
-  const report = await loadMarketReport(db, district ?? null, size);
+  const report = await loadMarketReport(db, district ?? null, size, 'summary');
   const months = report.months.slice(-13);
   const signals = buyingSignals(fullMarketMonths(report.months));
   // Keep the tool bounded and free of ad text, seller names and individual records.

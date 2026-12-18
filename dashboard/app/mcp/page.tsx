@@ -59,6 +59,16 @@ export default async function MCPPage() {
           <p>Try “Find three-room co-ops in 1020 with rent under €900. Compare upfront costs and give me the links.”</p>
         </details>
         <details>
+          <summary>How do I send feedback?</summary>
+          <p>Ask your assistant to use <strong>send_feedback</strong> to report a listing error, describe a bug or suggest a feature. Include an email address only if you want a reply. Leave keys and chat history out of the message.</p>
+          <p>From an app, authenticate with your MCP key and send JSON to the private inbox. Only the message is required.</p>
+          <code>POST {site}/api/mcp/feedback</code>
+          <code>Authorization: Bearer YOUR_MCP_KEY</code>
+          <code>Content-Type: application/json</code>
+          <code>{'{"category":"data","message":"The listing shows the wrong monthly rent."}'}</code>
+          <p>You can send five different messages per UTC hour. Retrying the same message during that hour counts once.</p>
+        </details>
+        <details>
           <summary>What stays free?</summary>
           <p><a className="beta-link" href="/dashboard">Browse listings</a>, use the map, compare apartments and save searches without a subscription.</p>
         </details>

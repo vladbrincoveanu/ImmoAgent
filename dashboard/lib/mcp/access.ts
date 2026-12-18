@@ -7,6 +7,10 @@ export const nonce = () => randomBytes(32).toString('base64url');
 export const checkoutCookie = 'immo_checkout';
 export const privateHeaders = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' };
 
+// The driver ignores timeoutMS. Bound both server execution and the client's
+// wait for a connection or response, including cursor iteration.
+export const deadline = (ms: number) => ({ maxTimeMS: ms, signal: AbortSignal.timeout(ms) });
+
 export function error(status: number, message: string) {
   return Response.json({ error: message }, { status, headers: privateHeaders });
 }
@@ -89,7 +93,7 @@ type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 
 export const mcpKeys = (db: Db, owner: boolean) =>
   db.collection<AccessRecord>(owner ? 'mcp_owner_keys' : seatCollection);
 
-export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; key_hash: string }, via: 'mcp' | 'market' = 'mcp') {
+export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; key_hash: string }, via: 'mcp' | 'market' | 'feedback' = 'mcp') {
   const minute = 60_000;
   const window = Math.floor(Date.now() / minute);
   // The separate owner record is provisioned offline. Both key types must
@@ -98,14 +102,16 @@ export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; k
   const active = owner
     ? { _id: 'owner', key_hash }
     : { key_hash, state: 'active' as const, paid_until: { $gt: new Date() } };
+  const options = deadline(5000);
   const granted = await keys.updateOne({
-    ...active, $or: [{ window: { $ne: window } }, { requests: { $lt: 60 } }],
+    // A delayed request from the previous minute must never reset a newer window.
+    ...active, $or: [{ window: { $exists: false } }, { window: { $lt: window } }, { window, requests: { $lt: 60 } }],
   }, [{ $set: {
     window, requests: { $cond: [{ $eq: ['$window', window] }, { $add: ['$requests', 1] }, 1] },
-    // The demand report counts connected MCP clients. Browser traffic only consumes quota.
+    // The demand report counts connected MCP clients. Direct HTTP calls only consume quota.
     ...(via === 'mcp' && { last_used: '$$NOW', calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } }),
-  } }]);
+  } }], options);
   if (granted.matchedCount) return { status: 200 } as const;
-  if (!await keys.findOne(active, { projection: { _id: 1 } })) return { status: 401 } as const;
+  if (!await keys.findOne(active, { projection: { _id: 1 }, ...options })) return { status: 401 } as const;
   return { status: 429, retryAt: (window + 1) * minute } as const;
 }

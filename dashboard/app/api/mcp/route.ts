@@ -2,19 +2,18 @@ import { brand } from '@/lib/site';
 import { McpServer, createMcpHandler, isJSONRPCNotification, isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
 import { insightFilters, marketInsights } from '@/lib/mcp/market-insights';
-import { feedbackInput, sendFeedback } from '@/lib/mcp/feedback';
-import { getDb } from '@/lib/mongodb';
-import { authorize, bearer, error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
+import { feedbackInput, submitFeedback } from '@/lib/mcp/feedback';
+import { error, privateHeaders } from '@/lib/mcp/access';
+import { maxRequestBodySize, mcpAccess, retrySeconds } from '@/lib/mcp/request';
 import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, coopSearchFilters, searchCoops, rentFilters, saleFilters, searchFilters, searchListings } from '@/lib/mcp/market';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-const maxRequestBodySize = 16384;
 
 async function rateLimited(req: Request, retryAt: number) {
-  const delay = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+  const delay = retrySeconds(retryAt);
   const init = { status: 429, headers: { ...privateHeaders, 'Retry-After': String(delay) } };
   // The transport hasn't parsed the request yet. Use its size limit even on rejection.
   let id: string | number | null = null;
@@ -62,7 +61,7 @@ function createServer(db: Db, keyHash: string) {
     inputSchema: saleFilters, annotations,
   }, input => report(reductions(db, input)));
   server.registerTool('search_coops', {
-    description: 'Find individual Vienna co-op flats with links, lowest rent first. Set source to builder for developer offers or private_transfer for tenant transfers. Filter by district, rent, upfront contribution, rooms and size.' + areaInfo,
+    description: 'Find individual Vienna co-op flats with links, lowest rent first. Set source to builder for developer offers or private_transfer for tenant transfers. Transfers with unknown rent appear last unless a rent cap excludes them. Filter by district, rent, upfront contribution, rooms and size. Pass next_offset back as offset with the same filters until null.' + areaInfo,
     inputSchema: coopSearchFilters, annotations,
   }, input => report(searchCoops(db, input)));
   server.registerTool('compare_coops', {
@@ -78,25 +77,24 @@ function createServer(db: Db, keyHash: string) {
     inputSchema: historyFilter, annotations,
   }, input => report(marketHistory(db, input)));
   server.registerTool('send_feedback', {
-    description: `Send a private message to ${brand} about a listing, bug or feature. Only call when the user explicitly asks to send feedback. Never include chat history or API keys.`,
+    description: `Send a private message to ${brand} about a listing, bug or feature. Only call when the user explicitly asks to send feedback. Never include chat history or API keys. Up to five distinct messages per key per UTC hour.`,
     inputSchema: feedbackInput,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  }, input => sendFeedback(db, keyHash, input));
+  }, async input => {
+    const result = await submitFeedback(db, keyHash, input);
+    if (result.status !== 200) return { isError: true, content: [{ type: 'text', text: result.error }] };
+    return { structuredContent: result.receipt, content: [{ type: 'text', text: `${brand} received your feedback.` }] };
+  });
   return server;
 }
 
 // Stateless HTTP. Check the MCP credential on every request.
 export async function POST(req: Request) {
-  if (!sameOrigin(req)) return error(403, 'Invalid origin');
-  const key = bearer(req);
-  if (!key) return error(401, 'MCP access key required');
-  const db = getDb();
-  if (!db) return error(503, 'Unavailable');
   try {
-    const access = await authorize(db, key);
-    if (access.status === 429) return rateLimited(req, access.retryAt);
-    if (access.status !== 200) return error(access.status, 'Invalid or expired key');
-    const handler = createMcpHandler(() => createServer(db, key.key_hash), { maxRequestBodySize });
+    const access = await mcpAccess(req, 'mcp');
+    if (access instanceof Response) return access;
+    if ('retryAt' in access) return rateLimited(req, access.retryAt);
+    const handler = createMcpHandler(() => createServer(access.db, access.keyHash), { maxRequestBodySize });
     const response = await handler.fetch(req);
     response.headers.set('Cache-Control', 'no-store');
     return response;

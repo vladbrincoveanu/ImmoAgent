@@ -1,27 +1,19 @@
-import { test as base, expect } from '@playwright/test';
-import { MongoClient, ObjectId, type Document } from 'mongodb';
-import { createHash, randomBytes } from 'node:crypto';
+import { expect } from '@playwright/test';
+import { ObjectId, type Document } from 'mongodb';
+import { test as base } from './mcp-fixture';
 import { DISTRICT_CENTROIDS } from '../lib/district-centroids';
 
 const districts = Object.keys(DISTRICT_CENTROIDS);
-const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
 
 const test = base.extend<{ market: {
   add: (ads: Document[]) => Promise<ObjectId[]>;
   call: (name: string, args?: object) => Promise<Document>;
 } }>({
-  market: async ({ request, baseURL }, use) => {
-    test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri), 'local database only');
-    const client = await MongoClient.connect(uri);
-    const homes = client.db('immo').collection('listings');
-    const seats = client.db('immo').collection('mcp_seats');
-    const run = randomBytes(12).toString('hex');
-    const key = 'immo_mcp_' + randomBytes(32).toString('base64url');
+  market: async ({ mcp: { db, run, invoke } }, provide) => {
+    const homes = db.collection('listings');
     const now = new Date();
     try {
-      await seats.insertOne({ reservation: run, state: 'active', paid_until: new Date(Date.now() + 120000),
-        key_hash: createHash('sha256').update(key).digest('hex') });
-      await use({
+      await provide({
         async add(ads) {
           const rows = ads.map(ad => {
             const _id = new ObjectId();
@@ -33,20 +25,13 @@ const test = base.extend<{ market: {
           return rows.map(row => row._id);
         },
         async call(name, args = {}) {
-          const response = await request.post('/api/mcp', { headers: {
-            Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream',
-          }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } });
-          expect(response.status()).toBe(200);
-          const raw = await response.text();
-          const result = JSON.parse(raw.split('\n').find(line => line.startsWith('data:'))?.slice(5) ?? raw).result;
+          const result = await invoke(name, args);
           expect(result.isError, result.isError && result.content[0].text).toBeFalsy();
           return result.structuredContent;
         },
       });
     } finally {
       await homes.deleteMany({ run });
-      await seats.deleteOne({ reservation: run });
-      await client.close();
     }
   },
 });
@@ -76,6 +61,38 @@ test('ID lookup and Vienna-wide totals work above 10,000 homes', async ({ market
     matched_listings: size, listings: [{ listing: link }], next_offset: null,
   });
 });
+
+test('benchmark includes both decimal area boundaries and excludes their neighbours', async ({ market: { add, call } }) => {
+  const args = { district: '1010', area_m2: 63, asking_price_eur: 315000 };
+  const before = (await call('benchmark_apartment', args)).comparable_eur_per_m2.n;
+  await add([53.549, 53.55, 72.45, 72.451].map(area_m2 => ({ area_m2 })));
+  expect((await call('benchmark_apartment', args)).comparable_eur_per_m2.n).toBe(before + 2);
+});
+
+for (const source of ['builder', 'private_transfer']) {
+  test(`co-op pages reach every ${source} offer, including ties and undisclosed rents`, async ({ market: { add, call } }) => {
+    const transfer = source === 'private_transfer';
+    const ad = { is_genossenschaft: true, buyable: false, own_funds: 0, rooms: 12, price_total: 888,
+      ...(transfer && { coop_kind: source, monthly_rent_eur: 888 }) };
+    const ids = await add([
+      ...Array.from({ length: 26 }, () => ad),
+      ...(transfer ? [{ ...ad, price_total: 19000, monthly_rent_eur: null }] : []),
+      { ...ad, image_url: null }, { ...ad, own_funds: null }, { ...ad, listing_status: 'taken' },
+    ]);
+    const args = { source, districts: ['1010'], min_rooms: 12, max_contribution_eur: 0, limit: 25 };
+    const total = transfer ? 27 : 26;
+    const first = await call('search_coops', args);
+    expect(first).toMatchObject({ matched_listings: total, offset: 0, next_offset: 25 });
+    const last = await call('search_coops', { ...args, offset: first.next_offset });
+    expect(last).toMatchObject({ matched_listings: total, offset: 25, next_offset: null });
+    const all = [...first.listings, ...last.listings];
+    const expected = [...ids.slice(0, 26).reverse(), ...ids.slice(26, total)];
+    expect(all.map(item => item.listing.split('/').pop())).toEqual(expected.map(String));
+    expect(all.at(-1).monthly_rent_eur).toBe(transfer ? null : 888);
+    expect(await call('search_coops', { ...args, offset: total, max_monthly_rent_eur: 888 }))
+      .toMatchObject({ matched_listings: 26, next_offset: null, listings: [] });
+  });
+}
 
 test('price cuts count all reductions and break ties by ID at the 25th result', async ({ market: { add, call } }) => {
   const discounts = Array.from({ length: 75 }, (_, i) => 1 + (i * 7) % 10);

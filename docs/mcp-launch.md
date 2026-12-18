@@ -207,11 +207,13 @@ Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`.
 | `compare_districts` | Compare the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. Omit `districts` for all Vienna. |
 | `benchmark_apartment` | Compare €390,000 for 65 m² in 1020 with similarly sized homes. |
 | `price_cuts` | Find the largest asking-price reductions and check how many listings have a recorded previous price. |
-| `search_coops` | Find matching co-op listings with links. Choose `builder` or `private_transfer` and set `max_monthly_rent_eur` or `max_contribution_eur`. A contribution limit requires a disclosed amount. |
+| `search_coops` | Find matching co-op listings with links. Choose `builder` or `private_transfer` and set `max_monthly_rent_eur` or `max_contribution_eur`. A contribution limit requires a disclosed amount. Pass `next_offset` as `offset` with the same filters until it is null. |
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
 | `market_insights` | Show the Market dashboard’s monthly trends, current inventory and buyer timing signals for all Vienna, or filter by postcode and floor area. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
 | `send_feedback` | Send Immo-Wien a correction about a listing, report a bug or suggest a feature. |
+
+Co-op searches return 10 listings by default, up to 25 per page. For example, start with `{"source":"private_transfer","limit":25}`. If the result has `"next_offset":25`, request `{"source":"private_transfer","limit":25,"offset":25}`. Private transfers with unknown rent appear last and drop out when you set a rent limit. Builder offers require a known rent. Live offers can change between pages.
 
 ### Purchase searches
 
@@ -238,6 +240,17 @@ Results use advertised figures. A removed ad does not establish a completed sale
 ### Feedback
 
 Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-wien.xyz/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
+
+Apps can also post the same fields as JSON using the MCP access key. Keep credentials and chat history out of the message. Omit the email unless the user wants a reply. The category defaults to `other`.
+
+```sh
+curl https://immo-wien.xyz/api/mcp/feedback \
+  -H "Authorization: Bearer $MCP_KEY" \
+  -H 'Content-Type: application/json' \
+  --data '{"category":"data","message":"The listing shows the wrong monthly rent."}'
+```
+
+Success returns HTTP 200 with `{"received":true}`. Both channels share the five-message allowance and the key's 60 requests per minute. For HTTP 429, wait the number of seconds in `Retry-After`. Retry a 503 with the same body. Correct invalid fields or malformed JSON (400), missing or expired keys (401), disallowed browser origins (403), bodies over 16 KiB (413), or an incorrect content type (415) before retrying. This endpoint accepts submissions only.
 
 ## Search visibility
 
