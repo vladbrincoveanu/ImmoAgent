@@ -1,0 +1,15 @@
+[extend]
+useDefault = true
+
+# Match the benchmark providers even in shell defaults and unlabelled strings.
+[[rules]]
+id = "minimax-coding-key"
+description = "MiniMax coding plan API key"
+regex = '''\bsk-cp-[A-Za-z0-9_-]{32,}'''
+keywords = ["sk-cp-"]
+
+[[rules]]
+id = "fireworks-api-key"
+description = "Fireworks API key"
+regex = '''\bfw_[A-Za-z0-9_-]{22,}'''
+keywords = ["fw_"]

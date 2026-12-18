@@ -2,14 +2,14 @@
 """
 Token Speed Benchmark — model-agnostic, multi-provider
 Usage:
-    export FIREWORKS_API_KEY=fw_...
-    export MINIMAX_API_KEY=sk-...
+    Set FIREWORKS_API_KEY and/or MINIMAX_API_KEY in the environment.
     python3 token_benchmark.py                          # compare all providers
-    python3 token_benchmark.py fireworks               # test specific provider
+    python3 token_benchmark.py fireworks-k2p5          # test specific provider
     python3 token_benchmark.py minimax                 # test minimax only
 """
 
 import os
+import urllib.error
 import urllib.request
 import json
 import time
@@ -60,12 +60,10 @@ def benchmark(name: str, cfg: dict, max_tokens: int = MAX_TOKENS) -> dict:
     req = urllib.request.Request(
         cfg["url"],
         data=json.dumps(payload).encode(),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
+        headers={"Content-Type": "application/json"},
         method="POST",
     )
+    req.add_unredirected_header("Authorization", f"Bearer {api_key}")
 
     start = time.time()
     try:
@@ -91,7 +89,9 @@ def benchmark(name: str, cfg: dict, max_tokens: int = MAX_TOKENS) -> dict:
                     "tokens": completion_tokens, "tps": tps}
 
     except Exception as e:
-        print(f"  ERROR: {e}")
+        # urllib errors can include the full Authorization header.
+        status = f" {e.code}" if isinstance(e, urllib.error.HTTPError) else ""
+        print(f"  ERROR: {type(e).__name__}{status}")
         return {"provider": name, "model": cfg["model"], "elapsed": 0, "tokens": 0, "tps": 0}
 
 

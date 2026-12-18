@@ -102,6 +102,7 @@ jobs:
       - name: Scan repository for secrets
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
+          GITLEAKS_CONFIG: .gitleaks.toml
           GITHUB_TOKEN: ${{ github.token }}
 
   security_summary:
