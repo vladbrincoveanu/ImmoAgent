@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test utilities for immo-scouter
+Test utilities for Immo-Wien
 Provides functions to load test configuration and set up test environments
 """
 

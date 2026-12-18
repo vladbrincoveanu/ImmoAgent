@@ -1,4 +1,4 @@
-import { site } from '@/lib/site';
+import { brand, site } from '@/lib/site';
 import type { Metadata } from 'next';
 import '@fontsource-variable/outfit';
 import './globals.css';
@@ -10,10 +10,12 @@ import { SiteHeader } from '@/components/SiteHeader';
 export const metadata: Metadata = {
   metadataBase: new URL(site),
   verification: { google: process.env.GOOGLE_SITE_VERIFICATION },
-  title: { default: 'ImmoScouter · Apartments in Vienna', template: '%s · ImmoScouter' },
+  title: { default: `${brand} · Apartments in Vienna`, template: `%s · ${brand}` },
+  applicationName: brand,
   description: 'Search for apartments to buy and co-op flats to rent across all 23 districts of Vienna.',
   openGraph: {
-    title: 'ImmoScouter · Apartments in Vienna',
+    siteName: brand,
+    title: `${brand} · Apartments in Vienna`,
     description: 'Compare purchase prices and co-op rents by district in Vienna.',
     images: ['/vienna.webp'],
     type: 'website',

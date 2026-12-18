@@ -1,8 +1,8 @@
 @echo off
-REM 🏠 Immo-Scouter Setup Script for Windows
-REM This script helps you set up the immo-scouter system quickly
+REM 🏠 Immo-Wien Setup Script for Windows
+REM This script helps you set up the Immo-Wien system quickly
 
-echo 🏠 Welcome to Immo-Scouter Setup!
+echo 🏠 Welcome to Immo-Wien Setup!
 echo ==================================
 
 REM Check if Python is installed

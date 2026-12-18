@@ -135,7 +135,9 @@ test('listing history is opt-in, exportable and erased on withdrawal or deletion
     await expect(page.getByRole('link', { name: title })).toHaveAttribute('href', path);
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: /Download profile/ }).click();
-    const exported = JSON.parse((await import('node:fs')).readFileSync(await (await download).path(), 'utf8'));
+    const profile = await download;
+    expect(profile.suggestedFilename()).toBe('immo-wien.json');
+    const exported = JSON.parse((await import('node:fs')).readFileSync(await profile.path(), 'utf8'));
     expect(exported).toMatchObject({ name: 'Alex', recent: [{ id: String(listing.insertedId) }] });
     expect(JSON.stringify(exported)).not.toContain(digest(token));
     await page.getByRole('button', { name: 'Clear history' }).click();

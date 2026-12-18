@@ -61,7 +61,7 @@ def send_telegram_notification(listing_data, bot_token=None, chat_id=None):
 
 if __name__ == "__main__":
     # Main execution logic
-    print("🏠 Starting Immo Scouter...")
+    print("🏠 Starting Immo-Wien...")
     
     # Scrape from all sources
     all_listings = []

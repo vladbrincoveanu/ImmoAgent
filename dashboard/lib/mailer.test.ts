@@ -16,6 +16,7 @@ describe('alertTestEmail', () => {
 
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('Immo-Wien Alert-Test');
     expect(html).toContain('passende Anzeigen');
     expect(html).not.toContain('Genossenschaft');
   });
@@ -29,6 +30,7 @@ describe('confirmationEmail', () => {
       'https://example.test/confirm?token=a&next="unsafe"',
     );
 
+    expect(html).toContain('Confirm your Immo-Wien alert');
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<script>');
     expect(html).toContain('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;');
@@ -59,6 +61,9 @@ describe('sendMail transport deadlines', () => {
       html: '<p>test</p>',
     })).resolves.toEqual({ ok: true });
 
+    expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({
+      from: { name: 'Immo-Wien', address: 'smtp@example.at' },
+    }));
     expect(mockCreateTransport).toHaveBeenCalledWith(expect.objectContaining({
       connectionTimeout: SMTP_TIMEOUT_MS,
       greetingTimeout: SMTP_TIMEOUT_MS,

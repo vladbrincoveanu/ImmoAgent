@@ -1,5 +1,5 @@
 """
-Cleanup module for immo-scouter.
+Cleanup module for Immo-Wien.
 Contains all database cleanup and maintenance functions.
 """
 
@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import re
 from urllib.parse import urlsplit, parse_qs
 from typing import Dict
+from Domain.brand import BROWSER_AGENT
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds, willhaben_advert_details
 from Application.scraping.energy_certificate import PURCHASE_DETAIL
@@ -126,7 +127,7 @@ SOFT_404_PATTERNS = (
 )
 
 DEFAULT_HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (compatible; ImmoScouter/1.0; +https://github.com/vladbrincoveanu/immo-scouter)'
+    'User-Agent': BROWSER_AGENT
 }
 
 

@@ -1,1 +1,1 @@
-"""CLI scripts for immo-scouter."""
+"""CLI scripts for Immo-Wien."""

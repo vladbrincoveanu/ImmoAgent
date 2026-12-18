@@ -1,7 +1,7 @@
 #!/bin/bash
 # Quick SMTP connection test script
 
-echo "🔌 Testing SMTP Connection for Immo-Scouter"
+echo "🔌 Testing SMTP Connection for Immo-Wien"
 echo "============================================"
 echo ""
 

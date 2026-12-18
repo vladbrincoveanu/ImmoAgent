@@ -1,11 +1,11 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { monthlyEuro } from '@/lib/site';
+import { monthlyEuro, proName } from '@/lib/site';
 
 export function AlertAccess({ onAccess }: { onAccess: () => void }) {
   return <main className="wrap beta manage" id="top" tabIndex={-1} data-testid="alerts-locked">
-    <p className="font-medium">ImmoScouter Pro</p>
+    <p className="font-medium">{proName}</p>
     <h1>Co-op alerts<span>.</span></h1>
     <p>Get new developer rentals or private transfers by email or Telegram. Pro includes MCP search for €{monthlyEuro}/month.</p>
     <a className="beta-button" href="/mcp#access">Explore Pro</a>

@@ -3,9 +3,9 @@ import { getDb, ObjectId } from '@/lib/mongodb';
 import crypto from 'crypto';
 import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
 import { sendMail, confirmationEmail } from '@/lib/mailer';
-import { paidAlerts } from '@/lib/mcp/alert-access';
+import { alertsRequirePro, paidAlerts } from '@/lib/mcp/alert-access';
 import { error, privateHeaders } from '@/lib/mcp/access';
-import { site } from '@/lib/site';
+import { brand, site } from '@/lib/site';
 import { MAX_CONTRIBUTION_EUR, MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { isValidAlertEmail } from './email-validation';
 
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   const alerts = await paidAlerts(db, req);
-  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  if (!alerts) return alertsRequirePro();
   let body: SubscribeBody = {};
   try { body = await req.json(); } catch { body = {}; }
   if (!body || typeof body !== 'object' ||
@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
   };
   try {
     const result = await alerts.create(doc);
-    if (result === 'inactive') return error(402, 'Co-op alerts require ImmoScouter Pro.');
+    if (result === 'inactive') return alertsRequirePro();
     if (result === 'full') return error(409, `You have ${MAX_SAVED_ALERTS} alerts. Delete one to add another.`);
   } catch {
     return error(503, 'Could not confirm the save. Check your alerts before trying again.');
@@ -170,7 +170,7 @@ export async function POST(req: NextRequest) {
   const confirmUrl = `${appUrl}/api/saved-searches/confirm?token=${confirmToken}`;
   const sent = hasEmail && !queued && (await sendMail({
     to: email,
-    subject: 'Confirm your ImmoScouter co-op alert',
+    subject: `Confirm your ${brand} co-op alert`,
     html: confirmationEmail(email, params, confirmUrl),
   })).ok;
 
@@ -201,7 +201,7 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return error(503, 'Database unavailable');
   const alerts = await paidAlerts(db, req);
-  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  if (!alerts) return alertsRequirePro();
   const cursor = req.nextUrl.searchParams.get('cursor');
   if (cursor !== null && !ObjectId.isValid(cursor)) return error(400, 'Invalid alert cursor.');
   const items = await alerts.list(cursor ? new ObjectId(cursor) : null, PAGE_SIZE + 1);
@@ -231,7 +231,7 @@ export async function DELETE(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   const alerts = await paidAlerts(db, req);
-  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  if (!alerts) return alertsRequirePro();
   const id = req.nextUrl.searchParams.get('id') ?? '';
   if (!ObjectId.isValid(id)) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });

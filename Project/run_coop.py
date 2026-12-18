@@ -21,6 +21,7 @@ from Domain.listing import Listing
 from Domain.sources import Source
 from Application.helpers.utils import load_config
 from Application.helpers.vienna_addresses import load_address_index
+from Domain.brand import AGENT
 from Application.scraping import genossenschaft_scraper as coop
 from Application.alert_dispatcher import dispatch, retry_pending
 from Application.alert_matcher import gate_result, keyword_hit, match, rubric_hit
@@ -292,7 +293,7 @@ def channel_dedup_key(listing) -> str:
     return compute_xsrc_fingerprint(listing) or url_hash(listing.url or "")
 
 
-_UA = {"User-Agent": "Mozilla/5.0 (compatible; immo-scouter-coop/1.0; +alerts)"}
+_UA = {"User-Agent": f"Mozilla/5.0 (compatible; {AGENT}; +alerts)"}
 
 
 def _page_hash(text: str) -> str:

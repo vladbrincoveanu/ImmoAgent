@@ -2,10 +2,12 @@ import type { NextRequest, NextResponse } from 'next/server';
 import type { Db, Document, ObjectId } from 'mongodb';
 import { pendingAlertMail } from '@/lib/alert-mail';
 import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
-import { hash, nonce, sameOrigin, seats } from './access';
+import { proName } from '@/lib/site';
+import { error, hash, nonce, sameOrigin, seats } from './access';
 
 const cookie = 'immo_alerts';
 const lifetime = 30 * 86400;
+export const alertsRequirePro = () => error(402, `Co-op alerts require ${proName}.`);
 export const activeSeat = () => ({ state: 'active' as const, paid_until: { $gt: new Date() } });
 
 // A device session cannot rotate MCP credentials or manage Stripe. Keep the

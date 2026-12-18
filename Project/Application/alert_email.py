@@ -8,7 +8,10 @@ asked for it, and inheriting that machinery would mean inheriting its footguns.
 import logging
 import os
 import smtplib
+from email.headerregistry import Address
 from email.message import EmailMessage
+
+from Domain.brand import BRAND
 
 logger = logging.getLogger(__name__)
 
@@ -67,13 +70,13 @@ def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
                      f"{to_addr}")
         return False
 
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = user
-    msg["To"] = to_addr
-    msg.set_content(body)
-
     try:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = Address(display_name=BRAND, addr_spec=user)
+        msg["To"] = to_addr
+        msg.set_content(body)
+
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
             server.starttls()
             server.login(user, password)

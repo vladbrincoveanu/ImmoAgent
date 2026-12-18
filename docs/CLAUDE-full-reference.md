@@ -63,7 +63,7 @@ Default to surfacing uncertainty, not hiding it.
 
 ## Project Overview
 
-Immo-Scouter is a comprehensive real estate scraping and analysis system for Vienna, Austria. It scrapes property listings from multiple sources (Willhaben, ImmoKurier, DerStandard), scores them using configurable buyer profiles, and sends notifications via Telegram.
+Immo-Wien is a comprehensive real estate scraping and analysis system for Vienna, Austria. It scrapes property listings from multiple sources (Willhaben, ImmoKurier, DerStandard), scores them using configurable buyer profiles, and sends notifications via Telegram.
 
 ## Core Commands
 

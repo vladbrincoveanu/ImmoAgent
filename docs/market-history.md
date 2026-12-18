@@ -1,6 +1,6 @@
 # Vienna market history
 
-Open **Market** in the listings navigation. A district selected on Listings or Map carries over. Sign in with your Pro management key or a valid ImmoScouter MCP key. A management key uses the same device session as alerts. A subscriber or operator MCP key opens only the Market dashboard and report for up to seven days on each of the last five signed-in devices. Access ends when the key is replaced or revoked or the subscription expires. Report requests with an MCP session share the key’s rate limit. Signing out of Market or Alerts ends both sessions on this device. Other history routes still require a paid Pro session.
+Open **Market** in the listings navigation. A district selected on Listings or Map carries over. Sign in with your Pro management key or a valid Immo-Wien MCP key. A management key uses the same device session as alerts. A subscriber or operator MCP key opens only the Market dashboard and report for up to seven days on each of the last five signed-in devices. Access ends when the key is replaced or revoked or the subscription expires. Report requests with an MCP session share the key’s rate limit. Signing out of Market or Alerts ends both sessions on this device. Other history routes still require a paid Pro session.
 
 In a connected assistant, ask for `market_insights` to see the same monthly measures and timing signals. [MCP setup and filters](mcp-launch.md#connect-a-client)
 

@@ -1,14 +1,18 @@
 import type { Metadata } from 'next';
+import identity from './brand.json';
 
-export const site = 'https://immo-wien.xyz';
+export const brand = identity.name;
+export const proName = `${brand} Pro`;
+export const site = identity.site;
 export const contact = 'contact@vladbrincoveanu.xyz';
 export const capacity = 50;
 export const monthlyEuro = 19;
 
 export function pageInfo(path: string, title: string, description: string): Metadata {
+  const brandedTitle = `${title} · ${brand}`;
   return {
-    title, description, alternates: { canonical: path },
-    openGraph: { type: 'website', title, description, url: path, images: ['/vienna.webp'] },
+    title: { absolute: brandedTitle }, description, alternates: { canonical: path },
+    openGraph: { type: 'website', siteName: brand, title: brandedTitle, description, url: path, images: ['/vienna.webp'] },
   };
 }
 

@@ -1,4 +1,4 @@
-# Immo-Scouter Domain Glossary
+# Immo-Wien Domain Glossary
 
 ## Core Domain Terms
 

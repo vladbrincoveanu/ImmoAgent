@@ -1,3 +1,4 @@
+import { proName } from '@/lib/site';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
 import { getDb } from './mongodb';
@@ -118,7 +119,7 @@ export async function marketAccess(request: NextRequest, scope: 'history' | 'rep
         if (status === 429) return error(429, 'Retry next minute.');
       }
     }
-    return error(402, 'Market history requires ImmoScouter Pro.');
+    return error(402, `Market history requires ${proName}.`);
   } catch {
     return error(503, 'Could not verify Pro access.');
   }

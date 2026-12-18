@@ -6,12 +6,12 @@ import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { cookies } from 'next/headers';
 import { memberReservation } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
-import { contact, pageInfo, site } from '@/lib/site';
+import { contact, pageInfo, proName, site } from '@/lib/site';
 import './mcp.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageInfo('/mcp', 'Vienna co-op alerts & real estate MCP pricing',
-  'Get Vienna co-op alerts by email or Telegram. Connect your AI assistant to search rentals, compare costs and analyse homes for sale with ImmoScouter Pro.');
+  `Get Vienna co-op alerts by email or Telegram. Connect your AI assistant to search rentals, compare costs and analyse homes for sale with ${proName}.`);
 
 export default async function MCPPage() {
   const db = getDb();
@@ -20,7 +20,7 @@ export default async function MCPPage() {
   return <main className="wrap beta" tabIndex={-1} id="top">
     <section className="beta-pitch">
       <div>
-        <p className="font-medium text-[var(--p-action)] mb-4">ImmoScouter Pro</p>
+        <p className="font-medium text-[var(--p-action)] mb-4">{proName}</p>
         <h1>Co-op alerts<br />and MCP<span>.</span></h1>
         <div className="pro-benefits">
           <h2>Get new offers by email or Telegram</h2>
@@ -33,7 +33,7 @@ export default async function MCPPage() {
       </div>
       <div className="pro-plan">
         {availability ? <>
-          <h2>ImmoScouter Pro</h2>
+          <h2>{proName}</h2>
           <BetaOffer {...availability} />
           <p className="member-links"><a href="/alerts">My alerts</a><a href="/mcp/account">Keys &amp; billing</a></p>
         </> : <>

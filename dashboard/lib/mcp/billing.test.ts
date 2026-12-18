@@ -78,7 +78,10 @@ test('paid invoice emails only the MCP credential and stores its digest with the
   const { db, client, updateOne } = fixture();
   await syncSubscription(db, client, 'sub_1');
   expect(mail).toHaveBeenCalledTimes(1);
-  const { to, html } = mail.mock.calls[0][0];
+  const { to, html, subject, text } = mail.mock.calls[0][0];
+  expect(subject).toBe('Your Immo-Wien Pro MCP key');
+  expect(text).toContain('Connect to Immo-Wien');
+  expect(html).toContain('Add Immo-Wien');
   expect(to).toBe('buyer@example.org');
   const key = html.match(/immo_mcp_[\w-]{43}/)?.[0];
   expect(key).toBeDefined();

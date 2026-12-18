@@ -1,7 +1,8 @@
+import { brand } from '@/lib/site';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { queueAlertMail } from '@/lib/alert-mail';
-import { paidAlerts } from '@/lib/mcp/alert-access';
+import { alertsRequirePro, paidAlerts } from '@/lib/mcp/alert-access';
 import { error } from '@/lib/mcp/access';
 import { alertTestEmail, sendMail, SMTP_TIMEOUT_MS } from '@/lib/mailer';
 import {
@@ -69,7 +70,7 @@ async function sendTelegramProbe(
   const controller = new AbortController();
   const deadline = Date.now() + SMTP_TIMEOUT_MS;
   const text =
-    '✅ Testnachricht von ImmoScouter.\n' +
+    `✅ Testnachricht von ${brand}.\n` +
     `Alert: ${keys.length ? keys.join(', ') : '(alle Treffer)'}\n` +
     'Diese Chat-ID funktioniert — echte Treffer kommen hier an.';
 
@@ -119,7 +120,7 @@ async function sendEmailProbe(email: string, keys: string[]): Promise<ChannelAtt
     const mail = await withDeadline(
       sendMail({
         to: email,
-        subject: 'ImmoScouter Alert-Test',
+        subject: `${brand} Alert-Test`,
         html: alertTestEmail(keys),
       }),
       Date.now() + SMTP_TIMEOUT_MS,
@@ -153,7 +154,7 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   const alerts = await paidAlerts(db, req);
-  if (!alerts) return error(402, 'Co-op alerts require ImmoScouter Pro.');
+  if (!alerts) return alertsRequirePro();
 
   let body: { id?: string } = {};
   try { body = await req.json(); } catch { body = {}; }

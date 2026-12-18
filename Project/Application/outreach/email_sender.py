@@ -21,9 +21,16 @@ from datetime import datetime
 import re
 import email.utils
 from Application.helpers.utils import smart_sleep
+from Domain.brand import BRAND, SITE
 
 
 UNSUBSCRIBE_BASE_URL = "https://immo-scouter.com/unsubscribe"
+
+
+def _add_footer(formatted: Dict[str, Any], url: str) -> None:
+    footer = f'<br><br><small><a href="{url}">Abmelden</a> | <a href="{SITE}">{BRAND}</a></small>'
+    formatted['body_html'] = formatted['body_html'].replace('</body></html>', f'{footer}</body></html>')
+    formatted['body_text'] += f'\n\n---\n{BRAND} · {SITE}\nAbmelden: {url}'
 
 
 def _generate_unsubscribe_token(recipient_email: str) -> str:
@@ -331,11 +338,7 @@ Objektreferenz: {listing_url}
         unsub_token = _generate_unsubscribe_token(contact_email)
         unsub_url = f"{UNSUBSCRIBE_BASE_URL}?token={unsub_token}&email={contact_email}"
 
-        footer_html = f'<br><br><small><a href="{unsub_url}">Unsubscribe</a> | <a href="https://immo-scouter.com">Immo-Scouter</a></small>'
-        footer_text = f'\n\n---\nUnsubscribe: {unsub_url}'
-
-        formatted['body_html'] = formatted['body_html'].replace('</body></html>', f'{footer_html}</body></html>')
-        formatted['body_text'] += footer_text
+        _add_footer(formatted, unsub_url)
 
         message = OutreachMessage(
             to_email=contact_email,
@@ -422,10 +425,7 @@ Objektreferenz: {listing_url}
         """Send one email using an existing SMTP server connection."""
         formatted = self.format_message(listing)
 
-        footer_html = f'<br><br><small><a href="{unsubscribe_url}">Unsubscribe</a> | <a href="https://immo-scouter.com">Immo-Scouter</a></small>'
-        footer_text = f'\n\n---\nUnsubscribe: {unsubscribe_url}'
-        formatted['body_html'] = formatted['body_html'].replace('</body></html>', f'{footer_html}</body></html>')
-        formatted['body_text'] += footer_text
+        _add_footer(formatted, unsubscribe_url)
 
         message = OutreachMessage(
             to_email=contact_email,

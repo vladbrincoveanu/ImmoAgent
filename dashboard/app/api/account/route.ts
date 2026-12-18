@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     if (action === 'export') {
       return NextResponse.json({ name, email, created_at, last_sign_in, history_since, recent: recent ?? [],
         searches: await savedSearches(db, _id) },
-      { headers: { ...privateHeaders, 'Content-Disposition': 'attachment; filename="immoscouter.json"' } });
+      { headers: { ...privateHeaders, 'Content-Disposition': 'attachment; filename="immo-wien.json"' } });
     }
     if (action === 'signout' || action === 'delete') {
       if (action === 'delete') {

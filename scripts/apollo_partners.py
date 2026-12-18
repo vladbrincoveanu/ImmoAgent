@@ -1,4 +1,4 @@
-"""Turn Apollo Organization Lookup pages into a private ImmoScouter referral CSV."""
+"""Turn Apollo Organization Lookup pages into a private Immo-Wien referral CSV."""
 
 import argparse
 import csv

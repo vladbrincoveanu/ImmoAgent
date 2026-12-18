@@ -1,4 +1,4 @@
-# Immo-Scouter
+# Immo-Wien
 
 A comprehensive real estate scraping and analysis system for Vienna, Austria.
 
@@ -11,8 +11,8 @@ A comprehensive real estate scraping and analysis system for Vienna, Austria.
 
 ### Installation
 ```bash
-git clone <repository-url>
-cd immo-scouter
+git clone https://github.com/vladbrincoveanu/ImmoAgent.git
+cd ImmoAgent
 pip install -r Project/requirements.txt
 ```
 

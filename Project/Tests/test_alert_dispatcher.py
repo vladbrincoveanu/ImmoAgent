@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from Application.alert_dispatcher import (  # noqa: E402
     UNVERIFIED_PREFIX, dispatch, retry_pending, url_hash,
 )
-from Application.alert_email import build_alert_email  # noqa: E402
+from Application.alert_email import build_alert_email, send_alert_email_content  # noqa: E402
 from Integration.mongodb_handler import MongoDBHandler  # noqa: E402
 from run_coop import deliver_user_alerts  # noqa: E402
 
@@ -529,6 +529,15 @@ def test_legacy_pending_row_without_chat_id_stays_pending():
     assert sent == []
     assert handler.rows[("legacy", "h1")]["status"] == "pending"
     assert handler.mark_calls == []
+
+
+def test_invalid_smtp_sender_does_not_interrupt_poll(monkeypatch):
+    monkeypatch.setenv("SMTP_USER", "apikey")
+    monkeypatch.setenv("SMTP_PASSWORD", "test")
+    smtp = MagicMock()
+    monkeypatch.setattr("Application.alert_email.smtplib.SMTP", smtp)
+    assert not send_alert_email_content("member@example.com", "Subject", "Body")
+    smtp.assert_not_called()
 
 
 def test_alert_email_body_is_neutral_and_can_flag_unverified_values():

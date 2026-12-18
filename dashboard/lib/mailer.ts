@@ -1,3 +1,4 @@
+import { brand } from '@/lib/site';
 import nodemailer from 'nodemailer';
 
 export const SMTP_TIMEOUT_MS = 5_000;
@@ -33,7 +34,7 @@ export async function sendMail(opts: {
   const t = getTransporter();
   if (!t) return { ok: false, error: 'SMTP not configured (set SMTP_USER + SMTP_PASSWORD)' };
   try {
-    const from = process.env.SMTP_FROM ?? process.env.SMTP_USER ?? 'alerts@immoscouter.com';
+    const from = process.env.SMTP_FROM?.trim() || { name: brand, address: process.env.SMTP_USER! };
     await t.sendMail({ from, to: opts.to, subject: opts.subject, html: opts.html, text: opts.text });
     return { ok: true };
   } catch (err) {
@@ -58,7 +59,7 @@ export function alertTestEmail(keywords: string[]): string {
 
   return `
     <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#16243a">
-      <h2 style="font-size:20px;margin-bottom:8px">ImmoScouter Alert-Test</h2>
+      <h2 style="font-size:20px;margin-bottom:8px">${brand} Alert-Test</h2>
       <p style="color:#5b6b80;font-size:14px">
         Diese Test-E-Mail bestätigt, dass neue passende Anzeigen
         an diese Adresse gesendet werden.
@@ -78,7 +79,7 @@ export function confirmationEmail(email: string, params: Record<string, string>,
 
   return `
     <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#16243a">
-      <h2 style="font-size:20px;margin-bottom:8px">Confirm your ImmoScouter alert</h2>
+      <h2 style="font-size:20px;margin-bottom:8px">Confirm your ${brand} alert</h2>
       <p style="color:#5b6b80;font-size:14px;margin-bottom:16px">
         You signed up for <b>${escapeHtml(email)}</b> to receive listing alerts.
         Click below to confirm and activate your alert.

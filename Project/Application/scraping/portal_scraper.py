@@ -16,6 +16,7 @@ from Application.scraping.purchase_quality import (
     NEWSPAPERS, PORTALS, advertised_agency, auction_ad, detail_link, set_advertised_walk,
 )
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
+from Domain.brand import AGENT, SITE
 from Domain.listing import Listing
 from Domain.location import Coordinates
 from Domain.sources import Source
@@ -122,7 +123,7 @@ class PortalScraper(PurchaseScraper):
         self.mongo = mongo
         self.criteria = criteria
         self.session = requests.Session()
-        self.session.headers['User-Agent'] = 'ImmoAgent/1.0 (+https://github.com/vladbrincoveanu/ImmoAgent)'
+        self.session.headers['User-Agent'] = f'{AGENT} (+{SITE})'
 
     def _get(self, url, **kwargs):
         try:

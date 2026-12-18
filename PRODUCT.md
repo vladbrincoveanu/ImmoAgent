@@ -12,11 +12,11 @@ People comparing properties in Vienna, including people looking for co-op rental
 
 ## Product Purpose
 
-ImmoScouter helps people find available homes and judge cost, location and nearby services before contacting the original advertiser.
+Immo-Wien helps people find available homes and judge cost, location and nearby services before contacting the original advertiser.
 
 ## Positioning
 
-A Vienna property search tool. Developers and outgoing tenants publish offers through different channels. ImmoScouter keeps their terms and links distinct.
+A Vienna property search tool. Developers and outgoing tenants publish offers through different channels. Immo-Wien keeps their terms and links distinct.
 
 ## Operating Context
 
@@ -28,7 +28,7 @@ Searchable listings, district maps, neighborhood information and paid alerts. In
 
 ## Brand Commitments
 
-Keep the existing ImmoScouter identity, plain English labels and source attribution. Use local names for addresses and districts.
+Write the name as Immo-Wien and the subscription as Immo-Wien Pro. Keep plain English labels and source attribution. Use local names for addresses and districts.
 
 ## Evidence on Hand
 

@@ -11,13 +11,13 @@ test('ListingRail sizes to the viewport with count + sort header', async ({ page
   await expect(rail.locator('[data-testid="rail-sort"]')).toBeVisible();
 });
 
-test('Shared header shows ImmoScouter once above map controls', async ({ page }) => {
+test('Shared header shows Immo-Wien once above map controls', async ({ page }) => {
   await page.goto('/dashboard/map');
   const top = page.locator('[data-testid="map-top-bar"]');
   await expect(top).toBeVisible();
   const box = await top.boundingBox();
   expect(box?.height).toBe(69);
-  await expect(page.getByRole('link', { name: 'ImmoScouter' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Immo-Wien' })).toBeVisible();
   await expect(top.getByRole('heading', { name: 'Property Map' })).toBeVisible();
   await expect(top.locator('[data-testid="filters-btn"]')).toBeVisible();
   await expect(top.locator('[data-testid="layers-btn"]')).toBeVisible();
