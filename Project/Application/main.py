@@ -567,7 +567,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
         collection = mongodb_handler.collection
         saved_count = 0
-        duplicate_count = 0
+        updated_count = 0
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -614,10 +614,13 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             listing_dict['content_fingerprint'] = compute_content_fingerprint(listing_dict)
                             listing_dict['_id'] = existing_xsrc['_id']
                             listing_dict = refreshed_listing(existing_xsrc, listing_dict)
-                            if not collection.replace_one(observation_filter(existing_xsrc), listing_dict).matched_count:
+                            if collection.replace_one(observation_filter(existing_xsrc), listing_dict).matched_count:
+                                updated_count += 1
+                                logging.info("Migrated cross-source co-op to bautraeger_direct: %s", xfp)
+                            else:
                                 logging.info("Skipped co-op migration after a concurrent update")
-                        logging.info(f"🚫 Skipping cross-source co-op duplicate: {xfp}")
-                        duplicate_count += 1
+                        else:
+                            logging.info("Skipping cross-source co-op duplicate: %s", xfp)
                         continue
 
             fingerprint = compute_content_fingerprint_v2(listing_dict)
@@ -643,7 +646,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 if not collection.replace_one(observation_filter(existing_by_url), listing_dict).matched_count:
                     logging.info("Skipped listing replacement after a concurrent update")
                     continue
-                duplicate_count += 1
+                updated_count += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
             else:
@@ -660,7 +663,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             or prior_agency != new_agency):
                         existing_by_fingerprint = None
                 if existing_by_fingerprint:
-                    duplicate_count += 1
                     purchase = not listing_dict.get('is_genossenschaft')
                     if purchase or existing_by_fingerprint.get('listing_status') == 'taken':
                         if (listing_dict.get('coop_kind') == 'private_transfer'
@@ -692,7 +694,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     if update_payload:
                         result = collection.update_one(observation_filter(existing_by_fingerprint),
                                                        {"$set": update_payload})
-                        if not result.matched_count:
+                        if result.matched_count:
+                            updated_count += 1
+                        else:
                             logging.info("Skipped repost after a concurrent update")
                     continue
                 try:
@@ -701,14 +705,13 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     # Only a competing insert of this URL is safe to skip.
                     if not collection.find_one({"url": listing.url}, {"_id": 1}):
                         raise
-                    duplicate_count += 1
                     continue
                 listing_dict['_id'] = result.inserted_id
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
 
-        logging.info(f"💾 MongoDB save complete: {saved_count} new, {duplicate_count} updated")
+        logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
         return saved_count
         
     except Exception as exc:

@@ -1,4 +1,5 @@
 """Evidence from an individual property ad, never a district-wide default."""
+import json
 import math
 import re
 import time
@@ -176,10 +177,24 @@ def distinct_purchases(rows):
                    if row.get('ubahn_walk_source') == 'listing' else None)
 
 
+def willhaben_advert_details(soup):
+    """Read the current ad's metadata without loading the crawler or its integrations."""
+    script = soup.find('script', id='__NEXT_DATA__')
+    if not script or not script.string:
+        return {}
+    try:
+        data = json.loads(script.string)
+    except ValueError:
+        return {}
+    for field in ('props', 'pageProps', 'advertDetails'):
+        if not isinstance(data, dict):
+            return {}
+        data = data.get(field)
+    return data if isinstance(data, dict) else {}
+
+
 def advertised_agency(soup, advert=None):
     """Only labelled companies, never a contact person, page footer or portal brand."""
-    import json
-
     def company(value):
         if not isinstance(value, str):
             return None

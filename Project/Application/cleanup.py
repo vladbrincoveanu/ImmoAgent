@@ -6,7 +6,7 @@ Contains all database cleanup and maintenance functions.
 import time
 import logging
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, SoupStrainer
 from collections import defaultdict, Counter
 from itertools import islice
 from queue import Empty, SimpleQueue
@@ -16,7 +16,7 @@ import re
 from urllib.parse import urlsplit, parse_qs
 from typing import Dict
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
-from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds
+from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds, willhaben_advert_details
 from Application.scraping.energy_certificate import PURCHASE_DETAIL
 
 logger = logging.getLogger(__name__)
@@ -160,10 +160,8 @@ def probe_listing(row, http, timeout, *, detail=False):
         finally:
             response.close()
         if wh:
-            from Application.scraping.willhaben_scraper import WillhabenScraper
-            from bs4 import SoupStrainer
             soup = BeautifulSoup(bytes(chunk), 'html.parser', parse_only=SoupStrainer('script', id='__NEXT_DATA__'))
-            advert = WillhabenScraper.get_advert_details(soup)
+            advert = willhaben_advert_details(soup)
             if str(advert.get('id')) != wh[1]:
                 return 'unknown'
             status = (advert.get('advertStatus') or {}).get('id')
