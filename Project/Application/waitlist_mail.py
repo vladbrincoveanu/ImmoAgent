@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import os
+import re
 import smtplib
 import ssl
 import time
@@ -185,6 +186,11 @@ def deliver_one(requests, channel, now, reservations=None):
 
 def deliver_key(seats, now, queue_key):
     """Lease one sealed message. A terminated worker leaves the encrypted mail retryable."""
+    # Match the dashboard's AES-256 requirement before taking a lease or spending a retry.
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", queue_key):
+        logger.error("MCP email paused. MCP_MAIL_QUEUE_KEY must be 64 hex characters.")
+        return False
+    cipher = AESGCM(bytes.fromhex(queue_key))
     lease = uuid4().hex
     queue = KeyMailQueue(seats)
     seat = queue.claim(now, lease)
@@ -195,7 +201,7 @@ def deliver_key(seats, now, queue_key):
     try:
         data = base64.b64decode(seat["key_mail"]["payload"], validate=True)
         aad = f"immoscouter/mcp-mail/v1/{seat['reservation']}/{seat['key_hash']}".encode()
-        message = json.loads(AESGCM(bytes.fromhex(queue_key)).decrypt(data[:12], data[12:], aad))
+        message = json.loads(cipher.decrypt(data[:12], data[12:], aad))
         # A browser rotation removes the lease. A failed renewal suspends the seat.
         if not queue.active(claim, seat["key_hash"]):
             return True

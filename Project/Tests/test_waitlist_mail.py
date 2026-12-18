@@ -44,6 +44,21 @@ def test_key_mail_requires_active_seat_and_removes_ciphertext_after_smtp(monkeyp
     assert "payload" not in update["$set"]["key_mail"]
 
 
+def test_bad_queue_configuration_leaves_keys_unclaimed_and_other_mail_running(monkeypatch, caplog):
+    requests = MagicMock()
+    seats = requests.database["mcp_seats"]
+    seats.find_one_and_update.return_value = None
+    with patch.object(mail, "deliver_one", return_value=False) as other_mail:
+        for value in ("not-hex-" * 8, "ab" * 16, "ab" * 24, "ab" * 33, "ab " * 32):
+            monkeypatch.setenv("MCP_MAIL_QUEUE_KEY", value)
+            mail.drain(requests)
+            assert value not in caplog.text
+        seats.find_one_and_update.assert_not_called()
+        seats.update_one.assert_not_called()
+        assert other_mail.call_count == 10
+        assert "MCP_MAIL_QUEUE_KEY" in caplog.text
+
+
 def test_invalid_or_revoked_key_mail_never_sends(caplog):
     now = datetime.now(timezone.utc)
     key, seat = sealed_seat()
@@ -54,6 +69,10 @@ def test_invalid_or_revoked_key_mail_never_sends(caplog):
         assert mail.deliver_key(seats, now, key)
         assert "InvalidTag" in caplog.text
         seat["reservation"] = "hold"
+        seat["key_hash"] = "replacement"
+        assert mail.deliver_key(seats, now, key)
+        seats.find_one.assert_not_called()
+        seat["key_hash"] = "digest"
         seats.find_one.return_value = None
         assert mail.deliver_key(seats, now, key)
         send.assert_not_called()
