@@ -14,6 +14,15 @@ const ALLOWED_IMAGE_HOSTS = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async redirects() {
+    // Keep existing webhook, MCP and account URLs working on the old host.
+    return ['/', '/de', '/dashboard/:path*', '/coop/:path*', '/mcp'].map(source => ({
+      source,
+      has: [{ type: 'host', value: 'immo-agent-vienna\\.vercel\\.app' }],
+      destination: 'https://immo-wien.xyz' + source,
+      permanent: true,
+    }));
+  },
   images: {
     remotePatterns: ALLOWED_IMAGE_HOSTS.map((hostname) => ({
       protocol: 'https',

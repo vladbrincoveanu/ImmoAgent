@@ -4,6 +4,17 @@ import { randomBytes } from 'node:crypto';
 
 const unique = () => randomBytes(10).toString('hex');
 
+test('legacy public links move to the new host without redirecting API clients', async ({ request }) => {
+  const options = { headers: { Host: 'immo-agent-vienna.vercel.app' }, maxRedirects: 0 };
+  for (const path of ['/', '/de?utm_source=launch', '/dashboard', '/coop/private?bezirk=1100', '/mcp']) {
+    const response = await request.get(path, options);
+    expect(response.status()).toBe(308);
+    expect(response.headers().location).toBe('https://immo-wien.xyz' + path);
+  }
+  const mcp = await request.get('/api/mcp', options);
+  expect(mcp.headers().location).toBeUndefined();
+});
+
 test('German campaign links keep the language, canonical URLs and source distinct', async ({ page, request }) => {
   await page.goto('/?utm_source=Wien_Gruppe&unused=drop');
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-en\.png$/);
@@ -12,12 +23,12 @@ test('German campaign links keep the language, canonical URLs and source distinc
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-de\.png$/);
   await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', /\/coop-de\.png$/);
   await expect(page.locator('main')).toHaveAttribute('lang', 'de-AT');
-  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-agent-vienna.vercel.app/de');
-  await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', 'https://immo-agent-vienna.vercel.app');
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/de');
+  await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', 'https://immo-wien.xyz');
   await expect(page.getByRole('link', { name: 'Pro im Detail' })).toHaveAttribute('href', '/mcp?utm_source=wien_gruppe');
   await expect(page.getByRole('link', { name: 'Pro Suchaufträge und MCP' })).toHaveAttribute('href', '/mcp?utm_source=wien_gruppe');
   await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/?utm_source=wien_gruppe');
-  expect(await (await request.get('/sitemap.xml')).text()).toContain('/de</loc>');
+  expect(await (await request.get('/sitemap.xml')).text()).toContain('<loc>https://immo-wien.xyz/de</loc>');
   await page.goto('/?utm_source=bad%20campaign');
   await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', '/de');
   await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp');

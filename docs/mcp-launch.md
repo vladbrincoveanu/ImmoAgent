@@ -4,7 +4,7 @@ Browsing, maps and saved searches stay free. A €19 monthly subscription covers
 
 ## Start with the waitlist
 
-Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [Pro alerts and MCP](https://immo-agent-vienna.vercel.app/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
+Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [Pro alerts and MCP](https://immo-wien.xyz/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
 
 ## Launch posts
 
@@ -32,7 +32,7 @@ Post
 >
 > Mit Pro bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram. Du legst fest, wie viel Miete und wie viel Eigenmittel für dich infrage kommen. Die Beta kostet 19 € im Monat und hat 50 Plätze. Die Warteliste ist kostenlos und reserviert keinen Platz.
 >
-> [Wiener Wohnungen kostenlos vergleichen](https://immo-agent-vienna.vercel.app/de?utm_source=wien_gruppe)
+> [Wiener Wohnungen kostenlos vergleichen](https://immo-wien.xyz/de?utm_source=wien_gruppe)
 
 ### People moving to Vienna
 
@@ -50,7 +50,7 @@ Post
 >
 > I built ImmoScouter so you can compare both figures for free. With Pro, you can set a limit for each and get new matches by email or Telegram. The beta has 50 spots at €19/month. Joining the waitlist is free and doesn’t reserve a spot.
 >
-> [Compare Vienna co-ops for free](https://immo-agent-vienna.vercel.app/?utm_source=vienna_moving)
+> [Compare Vienna co-ops for free](https://immo-wien.xyz/?utm_source=vienna_moving)
 
 ### MCP users
 
@@ -66,7 +66,7 @@ Post
 >
 > Pro includes MCP access and email or Telegram alerts for €19/month. The beta has 50 spots. Joining the waitlist is free and doesn’t reserve one.
 >
-> [Check whether your assistant can connect](https://immo-agent-vienna.vercel.app/mcp?utm_source=mcp_vienna#connect)
+> [Check whether your assistant can connect](https://immo-wien.xyz/mcp?utm_source=mcp_vienna#connect)
 
 ### Short German follow-up for an alert demo
 
@@ -78,17 +78,17 @@ Use this as a second post where repeat promotion is welcome. Keep the example la
 >
 > Mit ImmoScouter Pro bekommst du neue Treffer per E-Mail oder Telegram. Die Beta kostet 19 € pro Monat. Der Eintrag auf der Warteliste ist kostenlos und reserviert keinen Platz.
 >
-> [Wohnungsalarm ansehen](https://immo-agent-vienna.vercel.app/de?utm_source=wien_alarm)
+> [Wohnungsalarm ansehen](https://immo-wien.xyz/de?utm_source=wien_alarm)
 
 ### Evidence for the posts
 
-The provider feed on 13 December 2026 showed [Favoriten](https://immo-agent-vienna.vercel.app/dashboard/listings/6b1d28e4811a93ed97de1424) at €878.03 a month with a €9,569.12 contribution and [Simmering](https://immo-agent-vienna.vercel.app/dashboard/listings/6b1d290d811a93ed97de1431) at €944.06 with an €18,037.50 contribution. The difference covers the contribution alone. Keep the claim specific to these two listings. The homepage selects current examples independently.
+The provider feed on 13 December 2026 showed [Favoriten](https://immo-wien.xyz/dashboard/listings/6b1d28e4811a93ed97de1424) at €878.03 a month with a €9,569.12 contribution and [Simmering](https://immo-wien.xyz/dashboard/listings/6b1d290d811a93ed97de1431) at €944.06 with an €18,037.50 contribution. The difference covers the contribution alone. Keep the claim specific to these two listings. The homepage selects current examples independently.
 
-The MCP example used `search_coops` with `source=builder`, `max_monthly_rent_eur=950` and `max_contribution_eur=10000`. It returned [Donaustadt](https://immo-agent-vienna.vercel.app/dashboard/listings/6b1d28fb811a93ed97de142a) and Favoriten. Recheck the figures and the date if you refresh the example.
+The MCP example used `search_coops` with `source=builder`, `max_monthly_rent_eur=950` and `max_contribution_eur=10000`. It returned [Donaustadt](https://immo-wien.xyz/dashboard/listings/6b1d28fb811a93ed97de142a) and Favoriten. Recheck the figures and the date if you refresh the example.
 
 ### First week
 
-1. Record each source’s views and unique waitlist emails in the [private demand report](https://immo-agent-vienna.vercel.app/admin/demand) before sharing. Start with one local housing group. Use a separate link for each audience. Keep personal details out of `utm_source`. Use up to 48 letters, digits, hyphens or underscores.
+1. Record each source’s views and unique waitlist emails in the [private demand report](https://immo-wien.xyz/admin/demand) before sharing. Start with one local housing group. Use a separate link for each audience. Keep personal details out of `utm_source`. Use up to 48 letters, digits, hyphens or underscores.
 2. Share the English post where newcomers ask about upfront costs. Share the MCP post in a community that welcomes tool demos. Keep the offer and price the same. If someone replies, ask “What did you have to check by hand the last time you found a promising flat?” Record recurring problems without names.
 3. After seven days per post, subtract the starting counts. Divide new unique signups by new offer views and multiply by 100. The report shows the cumulative ratio. A dash means there are no recorded views. Views count whenever an offer comes into view, including repeat visits and visits to both the landing and pricing pages. Each normalized email counts once, under its first signup source.
 4. Use this ratio to pick the next experiment. With few views, try another permitted placement. With views and few signups, test a sample alert against the cost comparison in the same audience with a fresh source tag. Small samples and different audiences make the comparison directional.
@@ -111,7 +111,7 @@ Repeated signups leave both deliveries untouched. If a provider rejects a send, 
 3. Set server-only `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` and `STRIPE_WEBHOOK_SECRET` together. Prefer a dedicated restricted key. The server reads prices, subscriptions, customers and invoices, creates and retrieves Checkout sessions, and creates customer portal sessions. Production accepts only live server keys (`rk_live_` or `sk_live_`). Local and preview deployments accept only test server keys (`rk_test_` or `sk_test_`). Keep all secrets out of client code, logs, URLs and version control.
 4. For production worker delivery, verify the existing waitlist mailer and its schedule first. Generate a dedicated 32-byte random key as 64 hex characters. Save the same value as `MCP_MAIL_QUEUE_KEY` in GitHub Actions secrets and Vercel's sensitive production variables. Keep it separate from the key below. Drain pending mail before rotating it. For direct delivery, set `SMTP_USER` and `SMTP_PASSWORD` on the dashboard instead. Direct SMTP takes priority and also handles alert confirmations. It defaults to Gmail with STARTTLS on port 587. Use `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` to override the defaults. Port 465 uses TLS from connection start. Use direct delivery to an isolated test mailbox in the sandbox.
 5. Generate a separate `MCP_DELIVERY_SECRET` with `openssl rand -hex 32` for each environment. Keep it stable and backed up. Changing it interrupts pending deliveries and unclaimed browser keys. Checkout stays closed if any required setting is missing.
-6. Test payment, cancellation, a failed renewal, and key replacement in a Stripe sandbox. Verify the email arrives at the Checkout address and can call `tools/list` before the browser claim. Repeat the product, portal and webhook setup in live mode when ready. Set the production values and redeploy. The live webhook path is `https://immo-agent-vienna.vercel.app/api/beta/webhook`.
+6. Test payment, cancellation, a failed renewal, and key replacement in a Stripe sandbox. Verify the email arrives at the Checkout address and can call `tools/list` before the browser claim. Repeat the product, portal and webhook setup in live mode when ready. Set the production values and redeploy. The live webhook path is `https://immo-wien.xyz/api/beta/webhook`.
 7. Check failed webhook deliveries in Stripe and resend after resolving errors. An expired session releases its pending spot through the webhook. A canceled subscription releases its spot. Past-due access is suspended. If issuing a refund that should end access, also cancel the subscription in Stripe.
 
 The 35-minute checkout hold is tied to a random reservation and a browser-only cookie. After Stripe confirms payment, the webhook addresses the MCP key to the paid invoice email, falling back to the Stripe customer email. Waitlist signups never issue keys. Failed direct delivery or queue writes return HTTP 503 so Stripe can retry with the same key.
@@ -134,7 +134,7 @@ The command refuses to print the key to a terminal. The server stores only its S
 
 ## Connect a client
 
-Add a remote Streamable HTTP server pointing to `https://immo-agent-vienna.vercel.app/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key.
+Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key.
 
 | Tool | Example |
 | --- | --- |
@@ -151,15 +151,15 @@ For purchase searches, comparisons and price cuts, the optional `financing` obje
 
 For example, to find photographed homes with a matched entrance, 100% financing and at most €45,000 available for fees, call `search_listings` with `{"verified_only":true,"financing":{"ltv_pct":100,"max_cash_eur":45000}}`.
 
-Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-agent-vienna.vercel.app/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
+Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-wien.xyz/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
 
 Results use advertised figures. A removed ad does not establish a completed sale. Check the sample sizes before interpreting comparisons. The public preview is cached for 15 minutes and uses photographed listings. MCP analysis includes eligible market observations even when a photo is missing.
 
 ## Search visibility
 
-Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-agent-vienna.vercel.app/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
+Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-wien.xyz/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
 
-The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. Change the canonical origin in `dashboard/lib/site.ts` if the site moves to a custom domain.
+The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts` and `Project/Application/waitlist_mail.py` in sync when changing it.
 
 ## Purchase data quality
 

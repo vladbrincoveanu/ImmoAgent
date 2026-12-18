@@ -19,7 +19,7 @@ from pymongo import MongoClient, ReturnDocument
 
 from Integration.mongodb_handler import KeyMailQueue
 
-SITE = "https://immo-agent-vienna.vercel.app"
+SITE = "https://immo-wien.xyz"
 CONTACT = "contact@vladbrincoveanu.xyz"
 RETRY_MINUTES = (2, 10, 30, 120)
 logger = logging.getLogger("waitlist_mail")
@@ -29,7 +29,7 @@ def build_message(signup, channel, sender):
     message = EmailMessage()
     message["From"] = Address(display_name="ImmoScouter", addr_spec=sender)
     message["Reply-To"] = CONTACT
-    message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-agent-vienna.vercel.app>"
+    message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-wien.xyz>"
     if channel == "mcp":
         message["To"] = Address(addr_spec=signup["to"])
         message["Subject"] = signup["subject"]

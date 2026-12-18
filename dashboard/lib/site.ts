@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 
-export const site = 'https://immo-agent-vienna.vercel.app';
+export const site = 'https://immo-wien.xyz';
 export const contact = 'contact@vladbrincoveanu.xyz';
 export const capacity = 50;
 export const monthlyEuro = 19;

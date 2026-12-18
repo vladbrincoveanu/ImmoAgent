@@ -183,20 +183,22 @@ describe('POST /api/saved-searches/alert kinds', () => {
     expect(mockInsertOne).not.toHaveBeenCalled();
   });
 
-  it('uses NEXT_PUBLIC_APP_URL for email confirmation links', async () => {
-    process.env.NEXT_PUBLIC_APP_URL = 'https://immo-agent-vienna.vercel.app';
-    process.env.VERCEL_URL = 'another-deployment.vercel.app';
-    mockSendMail.mockResolvedValue({ ok: true });
-
-    const response = await POST(request({ email: 'user@example.at' }));
-
-    expect(response.status).toBe(201);
-    expect(mockConfirmationEmail).toHaveBeenCalledWith(
-      'user@example.at',
-      {},
-      expect.stringContaining(
-        'https://immo-agent-vienna.vercel.app/api/saved-searches/confirm?token=',
-      ),
-    );
+  it.each([
+    ['preview', 'https://preview.example.org'],
+    ['production', 'https://immo-wien.xyz'],
+  ])('uses the correct confirmation link in %s', async (environment, origin) => {
+    const env = process.env;
+    try {
+      process.env = {
+        ...env, VERCEL_ENV: environment, NEXT_PUBLIC_APP_URL: 'https://preview.example.org',
+        VERCEL_URL: 'another-deployment.vercel.app', SMTP_USER: 'test', SMTP_PASSWORD: 'test',
+      };
+      mockSendMail.mockResolvedValue({ ok: true });
+      const response = await POST(request({ email: 'user@example.at' }));
+      expect(response.status).toBe(201);
+      expect(mockConfirmationEmail).toHaveBeenCalledWith(
+        'user@example.at', {}, expect.stringContaining(origin + '/api/saved-searches/confirm?token='),
+      );
+    } finally { process.env = env; }
   });
 });

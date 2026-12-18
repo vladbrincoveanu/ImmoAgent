@@ -145,7 +145,7 @@ test('Share copies the public search without tokens or private commute and finan
   await page.getByRole('button', { name: 'Copy public link' }).click();
   await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'https://immo-agent-vienna.vercel.app/dashboard?district=1020&max_price=350000&commission_free=true&min_energy_class=A%2B'
+    'https://immo-wien.xyz/dashboard?district=1020&max_price=350000&commission_free=true&min_energy_class=A%2B'
   );
 });
 
@@ -160,5 +160,5 @@ test('mobile sharing offers a selectable public link when clipboard access is un
   const link = dialog.defaultValue();
   await dialog.dismiss();
   await click;
-  expect(link).toBe('https://immo-agent-vienna.vercel.app/coop?bezirk=1220&rooms=2&rooms=3');
+  expect(link).toBe('https://immo-wien.xyz/coop?bezirk=1220&rooms=2&rooms=3');
 });

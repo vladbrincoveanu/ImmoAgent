@@ -99,7 +99,7 @@ def test_mail_goes_to_correct_people_without_forwarding_free_text(monkeypatch):
     assert str(receipt["Reply-To"]) == mail.CONTACT
     assert "haven't been charged" in receipt.get_content()
     assert str(notice["To"]) == mail.CONTACT
-    assert "/admin/demand" in notice.get_content()
+    assert "https://immo-wien.xyz/admin/demand" in notice.get_content()
     assert row["email"] not in notice.as_string()
     assert row["interest"] not in notice.as_string()
     assert receipt["Message-ID"] != notice["Message-ID"]
@@ -199,5 +199,5 @@ def test_german_receipt_links_to_free_comparison_and_preserves_reply_address():
     assert str(message["Reply-To"]) == mail.CONTACT
     assert "Warteliste" in message["Subject"]
     assert "kein Abo" in message.get_content()
-    assert "/de#compare" in message.get_content()
+    assert "https://immo-wien.xyz/de#compare" in message.get_content()
     assert row["interest"] not in message.get_content()
