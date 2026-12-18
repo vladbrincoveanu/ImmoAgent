@@ -17,7 +17,7 @@ export function ApartmentSearch({ german: de = false }: { german?: boolean }) {
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z" />
         </svg>
-        <span>{de ? 'Wohnungssuche' : 'Looking to'}</span>
+        <span>{de ? 'Suche' : 'Looking to'}</span>
         <select value={renting ? 'rent' : 'buy'} onChange={event => setRenting(event.target.value === 'rent')}>
           <option value="buy">{de ? 'Kaufen' : 'Buy'}</option>
           <option value="rent">{de ? 'Genossenschaft mieten' : 'Rent a co-op'}</option>

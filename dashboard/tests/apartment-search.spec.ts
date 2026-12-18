@@ -1,5 +1,16 @@
 import { test, expect } from '@playwright/test';
 
+test('phone visitors can search apartments from the first screen in either language', async ({ page }) => {
+  for (const [path, destination] of [['/', '/dashboard'], ['/de', '/coop']]) {
+    await page.setViewportSize({ width: 375, height: 600 });
+    await page.goto(path);
+    const search = page.getByRole('search');
+    await expect(search).toBeInViewport({ ratio: 1 });
+    await search.getByRole('button').click();
+    await expect(page).toHaveURL(url => url.pathname === destination);
+  }
+});
+
 test('purchase search opens the dashboard with the selected district and price', async ({ page }) => {
   await page.goto('/');
   const search = page.getByRole('search');
@@ -57,7 +68,7 @@ test('landing fits small phones, tablets and desktops and preserves alert confir
   for (const width of [320, 390, 768, 820, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(page.getByRole('link', { name: 'Explore Pro' })).toBeInViewport();
-    await expect(page.getByRole('button', { name: 'Search listings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search listings' })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
 });

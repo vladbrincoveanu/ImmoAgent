@@ -82,19 +82,29 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
       }) }} />
       {!de && <ConfirmBanner status={confirmed} />}
       <main id="top" tabIndex={-1} className="home" lang={lang}>
+        <section className="wrap free-search" id="search">
+          <div className="search-intro">
+            <h1>{de ? 'Wohnungen in Wien' : 'Apartments in Vienna'}</h1>
+            <a href={campaignLink(de ? '/' : '/de', utm_source)} hrefLang={de ? 'en' : 'de-AT'} lang={de ? 'en' : 'de-AT'}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20"/>
+              </svg>
+              {de ? 'English' : 'Deutsch'}
+            </a>
+          </div>
+          <p>{de ? 'Kostenlose Suche' : 'Free search'} · {total != null && total > 0 && <>
+            <span data-testid="active-count">{total.toLocaleString(lang)}</span> {de ? (total === 1 ? 'Angebot' : 'Angebote') : (total === 1 ? 'active listing' : 'active listings')} · </>
+          }{de ? '23 Bezirke · Ergebnisse auf Englisch' : '23 districts'}</p>
+          <ApartmentSearch german={de} />
+        </section>
         <section className="hero wrap" data-enter="">
           <div className="pro-hero">
             <div className="hero-text">
-              <div className="hero-meta">
-                <p className="pro-label">ImmoScouter Pro</p>
-                <a href={campaignLink(de ? '/' : '/de', utm_source)} hrefLang={de ? 'en' : 'de-AT'} lang={de ? 'en' : 'de-AT'}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-                    <circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20"/>
-                  </svg>
-                  {de ? 'English' : 'Deutsch'}
-                </a>
-              </div>
-              <h1>{de ? <>Wohnungsalarm<br />für Wien</> : <>Vienna co-op alerts<br />for your budget</>}<span>.</span></h1>
+              <a className="pro-label" href={mcpLink}>
+                {member ? (de ? 'MCP verbinden' : 'Connect MCP') : (de ? 'Pro im Detail (EN)' : 'Explore Pro & MCP')}
+                <span aria-hidden="true">↗</span>
+              </a>
+              <h2>{de ? <>Wohnungsalarm<br />für Wien</> : <>Vienna co-op alerts<br />for your budget</>}<span>.</span></h2>
               <p className="hero__lead">{de
                 ? 'Wähle einen Bezirk und lege fest, wie hoch Miete und Finanzierungsbeitrag sein dürfen. Wir schicken dir neue Genossenschaftswohnungen und private Weitergaben per E-Mail oder Telegram.'
                 : 'Choose a district and set separate limits for rent and the upfront contribution. Get new co-op listings and private transfers by email or Telegram.'}</p>
@@ -102,7 +112,6 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
                 : <BetaOffer {...availability} compact german={de} />}
               <div className="hero-links">
                 <a href="#compare">{de ? 'Kosten vergleichen' : 'Compare costs free'} <span aria-hidden="true">↓</span></a>
-                <a href={mcpLink}>{member ? (de ? 'MCP verbinden' : 'Connect MCP') : (de ? 'Pro im Detail (EN)' : 'Explore Pro & MCP')}</a>
               </div>
             </div>
             <div className="hero-photo">
@@ -153,15 +162,6 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
                 : 'Browse co-ops, private transfers and homes for sale, use the map and save searches. No payment or signup required.'}</p>
             </details>
           </div>
-        </section>
-        <section className="wrap free-search" id="search">
-          <div>
-            <h2>{de ? 'Wohnungen in Wien suchen' : 'Search Vienna for free'}</h2>
-            <p>{total != null && total > 0 && <>
-              <span data-testid="active-count">{total.toLocaleString(lang)}</span> {de ? (total === 1 ? 'Angebot' : 'Angebote') : (total === 1 ? 'active listing' : 'active listings')} · </>
-            }{de ? '23 Bezirke · Ergebnisse auf Englisch' : '23 districts'}</p>
-          </div>
-          <ApartmentSearch german={de} />
         </section>
       </main>
       <footer className="home-footer" lang={lang}>
