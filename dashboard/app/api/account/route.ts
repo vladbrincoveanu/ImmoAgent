@@ -4,7 +4,8 @@ import { error, hash, privateHeaders, sameOrigin } from '@/lib/mcp/access';
 import { loginAvailable } from '@/lib/operator';
 import { importSearches, savedSearches } from '@/lib/saved-searches';
 import {
-  accountOrigin, accountRequest, accounts, cookieOptions, currentAccount, guestCookie, guestId, profileMarker, sessionCookie, sessionFilter,
+  accountOrigin, accountRequest, accounts, accountTransaction, cookieOptions, currentAccount,
+  guestCookie, guestId, profileMarker, sessionCookie, sessionFilter,
 } from '@/lib/user';
 
 // Only expose the information used by the shared header and listing views.
@@ -46,12 +47,12 @@ export async function POST(req: NextRequest) {
     if (action === 'signout' || action === 'delete') {
       if (action === 'delete') {
         if (data.get('confirm') !== 'DELETE') return redirect('?error=confirm');
-        const deleted = await db.client.withSession(session => session.withTransaction(async () => {
-          const result = await users.deleteOne(owner, { session });
+        const deleted = await accountTransaction(db, async options => {
+          const result = await users.deleteOne(owner, options);
           if (!result.deletedCount) return false;
-          await db.collection('saved_searches').deleteMany({ user_id: _id }, { session });
+          await db.collection('saved_searches').deleteMany({ user_id: _id }, options);
           return true;
-        }, { timeoutMS: 8000 }));
+        });
         if (!deleted) return redirect('?error=session');
       } else {
         await users.updateOne(owner, { $pull: { sessions: { digest: hash(token) } } });

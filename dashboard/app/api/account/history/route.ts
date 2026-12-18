@@ -12,7 +12,9 @@ export async function POST(req: NextRequest) {
   const id = (await req.json().catch(() => null))?.id;
   if (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return error(400, 'Invalid listing.');
   const done = () => new Response(null, { status: 204, headers: privateHeaders });
-  if (!active || req.headers.get('X-Immo-Profile') !== profileMarker(req.cookies)) return done();
+  if (!active || req.headers.get('X-Immo-Profile') !== profileMarker(req.cookies)) {
+    return error(409, 'Account changed.');
+  }
   const listing = await db.collection('listings').findOne({ _id: new ObjectId(id), ...currentListing() },
     { projection: { _id: 1 } });
   if (!listing) return done();

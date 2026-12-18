@@ -90,7 +90,6 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
         if (event.target === dialog.current) close();
       }}
       onClick={event => { if (event.target === dialog.current) close(); }}>
-      {listing && <ListingVisit id={id} />}
       <div className={styles.frame}>
         <header className={styles.toolbar}>
           <button type="button" onClick={close} aria-label={fromMap ? 'Back to map' : 'Back to dashboard'}>
@@ -108,6 +107,7 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
             </a>}
           </>}
         </header>
+        {listing && <ListingVisit id={id} />}
 
         {listing ? (
           <Sections summary={<ListingSummary listing={listing} rental={rental} plan={plan} />}

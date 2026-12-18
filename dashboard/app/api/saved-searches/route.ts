@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     const doc = { _id: new ObjectId(), user_id, name: body.data.name.slice(0, 80), params, created_at: new Date() };
     const searches = db.collection('saved_searches');
     if (account) {
-      if (!await addToAccount(db, req, account._id, session => searches.insertOne(doc, { session }))) {
+      if (!await addToAccount(db, req, account._id, options => searches.insertOne(doc, options))) {
         return error(401, 'Please sign in again.');
       }
     } else await searches.insertOne(doc);

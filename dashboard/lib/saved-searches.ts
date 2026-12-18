@@ -1,7 +1,7 @@
-import type { ClientSession, Db } from 'mongodb';
+import type { Db } from 'mongodb';
 import type { NextRequest } from 'next/server';
 import { filtersFromParams, paramsFromFilters } from './filters';
-import { accounts, currentAccount, guestId, profileMarker, sessionFilter } from './user';
+import { accounts, accountTransaction, type AccountWriteOptions, currentAccount, guestId, profileMarker, sessionFilter } from './user';
 
 export async function searchOwner(db: Db, req: NextRequest) {
   const account = await currentAccount(db, req.cookies);
@@ -25,12 +25,12 @@ export function searchParams(input: unknown) {
 
 export async function importSearches(db: Db, req: NextRequest, guest: string, id: string) {
   const searches = db.collection('saved_searches');
-  return addToAccount(db, req, id, async session => {
-    const rows = await searches.find({ user_id: guest }, { session, projection: { params: 1 } }).toArray();
+  return addToAccount(db, req, id, async options => {
+    const rows = await searches.find({ user_id: guest }, { ...options, projection: { params: 1 } }).toArray();
     if (rows.length) await searches.bulkWrite(rows.map(row => ({ updateOne: {
       filter: { _id: row._id, user_id: guest },
       update: { $set: { user_id: id, params: searchParams(row.params) } },
-    } })), { session });
+    } })), options);
   });
 }
 
@@ -44,13 +44,13 @@ export async function savedSearches(db: Db, user_id: string) {
 
 // Serialize new saves and guest imports with account deletion. A concurrent
 // deletion must not leave orphaned searches for a later signup.
-export async function addToAccount(db: Db, req: NextRequest, id: string, write: (session: ClientSession) => Promise<unknown>) {
+export async function addToAccount(db: Db, req: NextRequest, id: string, write: (options: AccountWriteOptions) => Promise<unknown>) {
   const active = sessionFilter(req.cookies);
   if (!active) return false;
-  return db.client.withSession(session => session.withTransaction(async () => {
-    const owner = await accounts(db).updateOne({ _id: id, ...active }, { $inc: { search_revision: 1 } }, { session });
+  return accountTransaction(db, async options => {
+    const owner = await accounts(db).updateOne({ _id: id, ...active }, { $inc: { search_revision: 1 } }, options);
     if (!owner.matchedCount) return false;
-    await write(session);
+    await write(options);
     return true;
-  }, { timeoutMS: 8000 }));
+  });
 }

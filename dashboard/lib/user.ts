@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Db } from 'mongodb';
+import type { ClientSession, Db } from 'mongodb';
 import type { NextRequest, NextResponse } from 'next/server';
 import { hash, nonce } from './mcp/access';
 import { localHost } from './operator';
@@ -23,6 +23,22 @@ export type Account = {
 };
 
 export const accounts = (db: Db) => db.collection<Account>('web_accounts');
+
+export type AccountWriteOptions = { session: ClientSession; maxTimeMS: number };
+
+// This driver ignores withTransaction's timeoutMS. Limit each command and
+// check the same deadline across retries before allowing the driver to commit.
+export function accountTransaction<T>(db: Db, work: (options: AccountWriteOptions) => Promise<T>) {
+  const limit = 8000;
+  const deadline = Date.now() + limit;
+  return db.client.withSession(session => session.withTransaction(async () => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error('Account transaction timed out');
+    const result = await work({ session, maxTimeMS: remaining });
+    if (Date.now() >= deadline) throw new Error('Account transaction timed out');
+    return result;
+  }, { maxCommitTimeMS: limit }));
+}
 
 // Never let an untrusted browser bookmark ID address an account's searches.
 export function guestId(cookies: Cookies) {

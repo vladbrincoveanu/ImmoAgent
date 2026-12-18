@@ -61,10 +61,19 @@ export function AccountLink({ de, close }: { de: boolean; close: () => void }) {
 export function ListingVisit({ id }: { id: string }) {
   const status = useContext(Context);
   const marker = status?.history && status.marker;
+  const [changed, setChanged] = useState(false);
   useEffect(() => {
+    setChanged(false);
     if (!marker) return;
+    let current = true;
     void fetch('/api/account/history', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Immo-Profile': marker },
-      body: JSON.stringify({ id }), referrerPolicy: 'no-referrer' }).catch(() => {});
+      body: JSON.stringify({ id }), referrerPolicy: 'no-referrer' }).then(res => {
+      // Reloading or retrying here could record this visit under a different account.
+      if (current && res.status === 409) setChanged(true);
+    }).catch(() => {});
+    return () => { current = false; };
   }, [marker, id]);
-  return null;
+  return changed ? <p role="status" className="bg-amber-50 px-4 py-2 text-sm text-amber-950">
+    Your session changed. This listing wasn’t added to your history.
+  </p> : null;
 }

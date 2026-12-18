@@ -101,6 +101,15 @@ test('listing history is opt-in, exportable and erased on withdrawal or deletion
     await page.getByRole('link', { name: 'My profile' }).click();
     await page.getByRole('button', { name: 'Turn on history' }).click();
     await expect(page.getByRole('button', { name: 'Turn off history' })).toBeVisible();
+    // A visit started in another session must never be replayed against this profile.
+    await page.route('**/api/account/history', route => route.continue({
+      headers: { ...route.request().headers(), 'x-immo-profile': digest(random()) },
+    }), { times: 1 });
+    const stale = page.waitForResponse(response => response.url().endsWith('/api/account/history'));
+    await page.goto(path);
+    expect((await stale).status()).toBe(409);
+    await expect(page.getByRole('status').filter({ hasText: 'Your session changed' })).toBeVisible();
+    expect(await history()).toEqual([]);
     await page.goto(path);
     await expect.poll(history).toHaveLength(1);
     await visit();
