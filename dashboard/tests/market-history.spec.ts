@@ -41,10 +41,17 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     await expect(input).toHaveCount(0);
     const cookies = await page.context().cookies();
     const session = cookies.find(c => c.name === 'immo_market');
+    const report = cookies.find(c => c.name === 'immo_market_report');
+    expect(session?.path).toBe('/dashboard/taken');
+    expect(report?.path).toBe(endpoint);
+    expect(report?.httpOnly).toBe(true);
+    const unrelated = await page.context().cookies(['/dashboard', '/api/saved-searches/alert'].map(path => new URL(path, baseURL).href));
+    expect(unrelated.some(c => c.name.startsWith('immo_market'))).toBe(false);
     expect(session?.httpOnly).toBe(true);
     expect(session?.value === key).toBe(false);
     // HTTP cookie dates have whole-second precision. The DB owns the exact cutoff.
     expect(Math.abs(session!.expires - pass!.expires_at.getTime() / 1000)).toBeLessThan(2);
+    expect(Math.abs(report!.expires - pass!.expires_at.getTime() / 1000)).toBeLessThan(2);
     expect(cookies.some(c => c.name === 'immo_alerts')).toBe(false);
     expect((await page.request.get(endpoint)).status()).toBe(200);
     for (const path of [...historyRoutes.slice(1), '/api/saved-searches/alert']) {
@@ -63,6 +70,18 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     await passes.deleteOne({ _id: id });
     await client.close();
   }
+});
+
+test('the district map and sign-in still work without the optional animation', async ({ page }) => {
+  await page.route('**/moments/moments.js', route => route.abort());
+  await page.goto(pageUrl);
+  await expect(page.locator('main svg path')).toHaveCount(23);
+  await expect(page.locator('main svg')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Stadt Wien/ })).toBeVisible();
+  const field = page.getByLabel('Management key or Market key');
+  await field.fill('immo_market_invalid');
+  await field.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: /complete Market key/i })).toBeVisible();
 });
 
 test('a native form submission cannot put a key into the URL or body before hydration', async ({ browser, baseURL }) => {

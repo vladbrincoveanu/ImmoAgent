@@ -9,7 +9,7 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
   const { district } = await searchParams;
   const initialDistrict = typeof district === 'string' ? validateDistrict(district) ?? '' : '';
   const db = getDb();
-  const allowed = db && await canReadReport(db, await cookies()).catch(() => null);
+  const allowed = db && await canReadReport(db, await cookies(), 'page').catch(() => null);
   if (allowed === null) {
     const retry = initialDistrict ? `/dashboard/taken?district=${initialDistrict}` : '/dashboard/taken';
     return <main className="wrap beta manage" id="top" tabIndex={-1}>

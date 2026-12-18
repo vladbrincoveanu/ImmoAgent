@@ -8,7 +8,9 @@ If the operator gave you a seven-day Market key, paste it into the same field on
 
 Operators can run `node dashboard/scripts/market-pass.mjs --stdout` with `MONGODB_URI` set for the intended installation. Pipe the output directly to a private secret store. Each run creates a new key. Keep it out of logs, URLs and version control.
 
-The database holds the key digest and up to five device digests in `market_passes`. Each sign-in creates a new HttpOnly device cookie with the original expiry. The server checks the expiry on every request. MongoDB removes expired records asynchronously. Issuing a pass leaves the subscription and operator MCP records untouched.
+The database holds the key digest and up to five device digests in `market_passes`. Each sign-in creates one device session with the original expiry. Two HttpOnly cookies carry it on the Market page and report API paths. The server checks the expiry on every request. MongoDB removes expired records asynchronously. Issuing a pass leaves the subscription and operator MCP records untouched.
+
+On Vercel, the existing abuse limiter allows 20 Market key verification attempts per network address per hour. This limit applies to sign-in. It does not count dashboard views or filter changes.
 
 ## How to compare places and months
 
