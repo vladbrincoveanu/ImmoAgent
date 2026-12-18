@@ -133,3 +133,70 @@ test.describe('/coop co-op listings page', () => {
     await expect(page).toHaveURL(/\/coop$/);
   });
 });
+
+test('the district map and rent ordering keep the current search and its repeated filters', async ({ page }) => {
+  await page.goto('/coop?feature=Terrasse&feature=Balkon');
+  const offers = page.getByTestId('coop-item');
+  await expect(offers).toHaveCount(2);
+  const sort = page.getByRole('combobox', { name: 'Sort results' });
+  await sort.selectOption('size');
+  await expect(offers.first().getByTestId('coop-rent')).toContainText('€945');
+  await sort.selectOption('rent');
+  await expect(offers.first().getByTestId('coop-rent')).toContainText('€550');
+
+  const map = page.getByRole('complementary', { name: 'District map' });
+  await offers.first().getByRole('link').focus();
+  await expect(map.locator('p')).toHaveText('Hietzing · 1 match');
+  const donaustadt = map.getByRole('button', { name: /Donaustadt/ });
+  await donaustadt.press('Enter');
+  await expect(page.getByTestId('filter-bezirk')).toHaveValue('1220');
+  await expect(page.getByTestId('coop-count')).toHaveText('1 match');
+  await expect(sort).toHaveValue('rent');
+  expect(new URL(page.url()).searchParams.getAll('feature')).toEqual(['Terrasse', 'Balkon']);
+  await map.getByRole('button', { name: 'All districts' }).click();
+  await expect(offers).toHaveCount(2);
+  await page.getByTestId('filter-apply').click();
+  await expect(sort).toHaveValue('rent');
+});
+
+test.describe('co-op searches on touchscreens', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 740 } });
+
+  test('saved filters keep the rent in view and can be reopened', async ({ page }) => {
+    await page.goto('/coop?feature=Balkon');
+    await expect(page.getByTestId('coop-rent')).toBeInViewport();
+    await page.getByRole('button', { name: 'Filters (1)' }).tap();
+    await expect(page.getByRole('checkbox', { name: 'Balcony' })).toBeChecked();
+  });
+
+  test('open the map and choose a district', async ({ page }) => {
+    await page.goto('/coop');
+    await expect(page.getByTestId('coop-rent').first()).toBeInViewport();
+    await page.getByRole('button', { name: 'Map', exact: true }).tap();
+    const map = page.getByRole('complementary', { name: 'District map' });
+    await expect(map.locator('svg path')).toHaveCount(23);
+    await map.locator('g').filter({ hasText: 'Hietzing' }).locator('path').tap();
+    await expect(page.getByTestId('filter-bezirk')).toHaveValue('1130');
+    await expect(page.getByTestId('coop-count')).toHaveText('1 match');
+    await expect(map).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  });
+});
+
+test('searching from a saved co-op link retains and exposes each older filter', async ({ page }) => {
+  await page.goto('/coop?bautraeger=OEVW&rooms=2&rooms=3&area=51-74&area=75-99');
+  const filters = page.getByRole('button', { name: 'Filters (5)' });
+  await expect(filters).toBeVisible();
+  await page.getByTestId('filter-bezirk').selectOption('1220');
+  await page.getByTestId('filter-apply').click();
+  await expect(page.getByTestId('coop-empty')).toBeVisible();
+  const search = new URL(page.url()).searchParams;
+  expect(search.getAll('rooms')).toEqual(['2', '3']);
+  expect(search.getAll('area')).toEqual(['51-74', '75-99']);
+  expect(search.get('bautraeger')).toBe('OEVW');
+  await filters.click();
+  await page.getByRole('checkbox', { name: 'OEVW' }).uncheck();
+  await page.getByTestId('filter-apply').click();
+  await expect(page.getByTestId('coop-dev')).toHaveText('OESW');
+  await expect(page.getByRole('button', { name: 'Filters (4)' })).toBeVisible();
+});

@@ -1,21 +1,10 @@
-import { useEffect, useState } from 'react';
-import { districts } from '@/lib/district-names';
+import { useState } from 'react';
+import { districtLabel, districtName, useDistrictPaths } from '@/components/useDistrictPaths';
 import type { MarketReport } from '@/lib/market-history';
 import s from './market.module.css';
 
-export function districtName(id: string) {
-  return districts[(Number(id) - 1010) / 10] ?? 'Vienna';
-}
+export { districtName };
 
-// Interior label positions on the city's simplified district boundaries. Geometric
-// centroids fall outside several of the narrow inner districts.
-const labels = [
-  [470,432], [610,456], [538,490], [478,500], [436,522], [420,490], [412,458], [422,424],
-  [446,384], [558,688], [674,612], [350,590], [130,548], [108,372], [370,480], [306,412],
-  [256,340], [402,360], [394,246], [498,318], [578,170], [768,356], [310,682],
-];
-type Path = { id: string; d: string };
-type Boundary = { properties: { bezirk: string }; geometry: { coordinates: [number, number][][] } };
 const scale = ['#84221d', '#c7382b', '#e57d69', '#f4bca7', '#fbe2d6'];
 
 function color(days: number) {
@@ -25,24 +14,11 @@ function color(days: number) {
 export function DistrictMap({ data, district = '', choose }: {
   data?: MarketReport['districts']; district?: string; choose?: (district: string) => void;
 }) {
-  const [paths, setPaths] = useState<Path[]>();
   const [hover, setHover] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/vienna-districts.geojson', { signal: controller.signal }).then(r => r.json()).then(geo => {
-      setPaths(geo.features.map(({ properties, geometry }: Boundary) => ({
-        id: properties.bezirk,
-        d: 'M' + geometry.coordinates[0].map(([lon, lat]) =>
-          Math.round((lon - 16.1818) * 2527) + ',' + Math.round((48.3227 - lat) * 3792)).join('L') + 'Z',
-      })));
-    }).catch(() => { if (!controller.signal.aborted) setPaths([]); });
-    return () => controller.abort();
-  }, []);
-
   const selected = hover || district;
   const row = data?.find(z => z.id === selected);
-  const items = paths?.slice().sort((a, b) => Number(a.id === selected) - Number(b.id === selected));
-  if (paths && !paths.length) return <p>Map unavailable. Choose a district from the list.</p>;
+  const items = useDistrictPaths(selected);
+  if (items && !items.length) return <p>Map unavailable. Choose a district from the list.</p>;
   return <div className={s.map}>
     {data && <div className={s.mapHead}>
       <h2>Median time online <span>· 12 full months</span></h2>
@@ -54,8 +30,7 @@ export function DistrictMap({ data, district = '', choose }: {
       {items?.map(({ id, d }) => {
         const zone = data?.find(z => z.id === id);
         const shade = zone && zone.timed >= 5 && zone.days != null ? color(zone.days) : null;
-        const number = (Number(id) - 1000) / 10;
-        const [x, y] = labels[number - 1];
+        const { number, x, y } = districtLabel(id);
         return <g key={id} onMouseEnter={() => setHover(id)} onClick={() => choose?.(district === id ? '' : id)}
           style={{ cursor: choose ? 'pointer' : 'default' }}>
           <path d={d} fill={!data ? '#f6d5ca' : shade == null ? '#e5e5e1' : scale[shade]}

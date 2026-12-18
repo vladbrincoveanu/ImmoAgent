@@ -4,7 +4,8 @@ import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
-import { privateCoopQuery, privateTransferRent } from '@/lib/coop-query';
+import { coopOffers, coopSort } from '@/lib/coop-sort';
+import { privateCoopQuery, privateTransferRent, upfrontContribution } from '@/lib/coop-query';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
@@ -18,7 +19,6 @@ export const dynamic = 'force-dynamic';
 
 export const metadata = pageInfo('/coop/private', 'Private co-op transfers in Vienna', 'Explore Vienna co-op handovers from outgoing tenants by district, monthly rent and upfront costs.');
 
-const ROW_LIMIT = 200;
 const Q_MAX_LEN = 80;
 
 /** User input is interpolated into a Mongo `$regex`, so every metacharacter has
@@ -52,7 +52,9 @@ export default async function PrivateCoopPage({
   const q = first(sp.q).slice(0, Q_MAX_LEN);
   const bezirk = validateDistrict(first(sp.bezirk)) ?? '';
 
+  const sort = coopSort(first(sp.sort), true);
   const db = getDb();
+  let counts: Record<string, number> = {};
   let rows: CoopRow[] = [];
   let dbDown = false;
 
@@ -60,15 +62,11 @@ export default async function PrivateCoopPage({
     dbDown = true;
   } else {
     try {
-      const docs = await db
-        .collection('listings')
-        .find(buildQuery(q, bezirk))
-        // Newest first: on a first-come-first-served feed, the top of the list is
-        // the only part with any value.
-        .sort({ first_seen_at: -1, processed_at: -1 })
-        .limit(ROW_LIMIT)
-        .toArray();
-      rows = docs.map((d) => ({
+      const collection = db.collection('listings');
+      const query = buildQuery(q, bezirk);
+      const offers = await coopOffers(collection, query, sort, true);
+      counts = offers.counts;
+      rows = offers.docs.map((d) => ({
         url: d.url as string,
         title: (d.title as string) ?? null,
         address: (d.address as string) ?? null,
@@ -76,6 +74,7 @@ export default async function PrivateCoopPage({
         rooms: (d.rooms as number) ?? null,
         area_m2: (d.area_m2 as number) ?? null,
         price_total: privateTransferRent(d),
+        own_funds: upfrontContribution(d.own_funds),
         image_url: listingPhoto(d),
         ...surroundings(listingLocation(d)),
       }));
@@ -87,8 +86,8 @@ export default async function PrivateCoopPage({
 
   return (
     <main id="top" tabIndex={-1} className="wrap coop" data-testid="coop-private-page">
-      <CoopSearch transfers q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} />
-      <CoopResults transfers rows={rows} dbUp={!dbDown} />
+      <CoopSearch transfers sort={sort} q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} />
+      <CoopResults transfers sort={sort} district={bezirk} districtCounts={counts} rows={rows} dbUp={!dbDown} />
     </main>
   );
 }

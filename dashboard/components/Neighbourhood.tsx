@@ -31,7 +31,7 @@ export function CoopNeighbourhood({ places, transit }: Props) {
   const [open, setOpen] = useState(false);
   if (!places || !transit) return null;
   return (
-    <div className="mt-3">
+    <div className="coop-local">
       <button type="button" className="w-full text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="flex items-center justify-between gap-2 font-medium">
           {open ? 'Hide neighborhood' : 'Neighborhood'}

@@ -14,7 +14,14 @@ export const EXCLUDE_RESERVED_TRANSFERS = {
 // Older Willhaben records can contain the tenant's one-time fee in price_total.
 // Only verified monthly fields or the advertised rent box can supply this amount.
 export function privateTransferRent(row: Document): number | null {
-  const rent = row.monthly_rent_eur;
+  return monthlyRent(row.monthly_rent_eur);
+}
+
+export function upfrontContribution(amount: unknown): number | null {
+  return typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
+export function monthlyRent(rent: unknown): number | null {
   return typeof rent === 'number' && Number.isFinite(rent) && rent > 0 ? rent : null;
 }
 
