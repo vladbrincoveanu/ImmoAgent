@@ -56,7 +56,7 @@ type FactsProps = { listing: Property; rental: boolean };
 export function ListingSummary({ listing, rental, plan }: FactsProps & { plan?: Financing }) {
   const { price_total: price, rooms, area_m2: area, score, bezirk, image_url: photo } = listing;
   const title = listing.title || listing.entrance_label || listing.address || 'Apartment in Vienna';
-  const district = districts[(Number(bezirk) - 1010) / 10];
+  const district = bezirk ? districts[(Number(bezirk) - 1010) / 10] : null;
   const place = listing.entrance_label || [bezirk, district].filter(Boolean).join(' ');
   const priced = price != null && price > 0;
   return (

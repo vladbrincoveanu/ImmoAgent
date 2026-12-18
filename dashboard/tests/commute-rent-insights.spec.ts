@@ -16,6 +16,16 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
     expect(['transit', 'walk']).toContain(data.recommended.mode);
   });
 
+  test('commute distinguishes a zero coordinate from missing or invalid parameters', async ({ request }) => {
+    const url = '/api/commute?lat=48.21&lon=16.37&dest_lat=0';
+    const response = await request.get(url + '&dest_lon=0');
+    expect(response.ok()).toBeTruthy();
+    expect((await response.json()).destination).toMatchObject({ lat: 0, lon: 0 });
+    for (const suffix of ['', '&dest_lon=', '&dest_lon=181']) {
+      expect((await request.get(url + suffix)).status()).toBe(400);
+    }
+  });
+
   test('destinations endpoint returns 10 presets', async ({ request }) => {
     const res = await request.get('/api/destinations');
     expect(res.ok()).toBeTruthy();

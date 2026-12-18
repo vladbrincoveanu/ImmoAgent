@@ -44,6 +44,7 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await expect(panel.getByRole('link', { name: 'Full page' })).toHaveAttribute('href',
     '/dashboard/listings/' + home._id + '?ltv=90&fees_pct=11&rate=3.8');
   await expect(panel).toContainText('74.7');
+  await expect(panel.getByTestId('directions-link')).toHaveAttribute('href', /maps\/search\//);
   await expect(panel).toContainText('Ground floor');
   await expect(panel).toContainText('LiftNo');
   await expect(panel).toContainText('Balcony or terraceYes');
@@ -98,6 +99,11 @@ test('narrow screens keep the price, room count and original link in view with s
   await expect(march).toContainText('€315,000');
   await panel.getByRole('button', { name: 'Details', exact: true }).press('Enter');
   await expect(panel.getByRole('heading', { name: 'Apartment' })).toBeInViewport({ ratio: 1 });
+  await panel.getByRole('heading', { name: 'Apartment' }).hover();
+  await page.mouse.wheel(0, 10000);
+  await expect(panel.getByRole('button', { name: 'Market' })).toHaveAttribute('aria-current', 'location');
+  await page.mouse.wheel(0, -10000);
+  await expect(panel.getByRole('button', { name: 'Details', exact: true })).toHaveAttribute('aria-current', 'location');
   await panel.getByRole('button', { name: 'Back to dashboard' }).click();
   await expect(panel).toHaveCount(0);
 });
@@ -117,6 +123,48 @@ test('map details return to the selected home, even with missing photos or an in
   await expect(panel).toContainText('Couldn’t confirm availability');
   await panel.getByRole('button', { name: 'Back to map' }).click();
   await expect(trigger).toBeFocused();
+  await expect(page.getByTestId('selected-card')).toContainText(home.title);
+  await page.getByTestId('selected-close').click();
+  await expect(page.getByTestId('selected-card')).toHaveCount(0);
+});
+
+test('closing a loading property cancels its request and keeps the next home selected', async ({ page }) => {
+  await fixtures(page);
+  const next = { ...home, _id: '111111111111111111111113', title: 'Second apartment', bezirk: '02' };
+  await page.route('**/api/listings/top**', r => r.fulfill({ json: { listings: [home, next], inventoryTotal: 2, nextOffset: null } }));
+  await page.route('**/api/listings/' + next._id, r => r.fulfill({ json: next }));
+  await page.route('**/api/listings/' + next._id + '/*', r => r.fulfill({ json: {} }));
+  await page.route('**/api/district-trend/1020', r => r.fulfill({ json: { months: [] } }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(path, async route => {
+    await held;
+    await route.fulfill({ json: home });
+  });
+  await page.goto('/dashboard');
+  const pending = page.waitForRequest(path);
+  await page.getByRole('button', { name: home.title }).click();
+  const first = await pending;
+  const cancelled = page.waitForEvent('requestfailed', req => req === first);
+  const panel = page.getByRole('dialog');
+  await panel.getByRole('button', { name: 'Back to dashboard' }).click();
+  await page.getByRole('button', { name: next.title }).click();
+  await expect(panel.getByRole('heading', { name: next.title })).toBeVisible();
+  release();
+  await cancelled;
+  await expect(panel).toContainText('1020 Leopoldstadt');
+  await expect(panel).not.toContainText(home.title);
+});
+
+test('directions preserve zero coordinates and skip invalid district data', async ({ page }) => {
+  await fixtures(page);
+  await page.route(path, r => r.fulfill({ json: { ...home, bezirk: '9999', coordinate_source: 'exact' } }));
+  await page.goto('/dashboard?dest_lat=0&dest_lon=0');
+  await page.getByRole('button', { name: home.title }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByTestId('directions-link')).toHaveAttribute('href', /destination=0,0&/);
+  await expect(panel).not.toContainText('9999');
+  await expect(panel).toContainText('No district comparison available.');
 });
 
 test('a failed detail request can be retried without losing the result list', async ({ page }) => {

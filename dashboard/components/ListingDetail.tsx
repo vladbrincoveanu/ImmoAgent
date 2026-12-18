@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { financing, financingParams, financingQuery } from '@/lib/financing';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property } from '@/lib/types';
 import { AddressBlock } from './AddressBlock';
 import { BankFinancingPanel } from './BankFinancingPanel';
@@ -44,17 +45,20 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
 
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
     async function load() {
       try {
-        const response = await fetch('/api/listings/' + id + query, { signal: controller.signal });
+        const response = await fetch('/api/listings/' + id + query, { signal });
+        if (signal.aborted) return;
         if (response.status === 404) return setFailure('missing');
         if (!response.ok) throw new Error();
         const data = await response.json();
+        if (signal.aborted) return;
         if (data?._id !== id) throw new Error();
         setAvailable(data.url_is_valid ?? undefined);
-        setListing(data);
+        setListing({ ...data, bezirk: validateDistrict(String(data.bezirk ?? '')) });
       } catch {
-        if (!controller.signal.aborted) setFailure('error');
+        if (!signal.aborted) setFailure('error');
       }
     }
     void load();
@@ -64,16 +68,14 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
   const rental = !!listing?.is_genossenschaft || listing?.coop_kind === 'private_transfer';
   const scenario = financingParams(params);
   const plan = listing?.price_total && listing.price_total > 0 && !rental
-    ? financing(listing.price_total, scenario.ltv ?? 100 - (listing.estimated_down_pct ?? 20), scenario.fees, scenario.rate)
+    ? financing(listing.price_total, scenario.ltv ?? (100 - (listing.estimated_down_pct ?? 20)), scenario.fees, scenario.rate)
     : undefined;
   const source = sourceLink(listing?.url);
   const provider = rental && listing?.coop_kind !== 'private_transfer' ? sourceLink(listing?.builder_url) : null;
   const original = source || provider;
   const address = listing?.entrance_label ?? listing?.address;
-  const lat = Number(params.get('dest_lat'));
-  const lon = Number(params.get('dest_lon'));
-  const destination = Number.isFinite(lat) && Number.isFinite(lon) && lat && lon
-    ? { lat, lon, name: params.get('dest_name') ?? '' } : null;
+  const point = validateCoordinates(params.get('dest_lat'), params.get('dest_lon'));
+  const destination = point && { ...point, name: params.get('dest_name') ?? '' };
 
   function close() {
     dialog.current?.close();
@@ -159,8 +161,11 @@ function Sections({ summary, sections }: { summary: ReactNode; sections: Record<
 
   function trackSection() {
     const pane = scroll.current!;
-    const start = pane.getBoundingClientRect().top + nav.current!.offsetHeight + 2;
-    const atEnd = pane.scrollTop > 0 && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1;
+    // Scroll positions can be fractional while clientHeight and scrollHeight are rounded.
+    const roundingTolerance = 1;
+    const start = nav.current!.getBoundingClientRect().bottom + roundingTolerance;
+    const remaining = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
+    const atEnd = pane.scrollTop > 0 && remaining <= roundingTolerance;
     const visible = labels.filter(label => blocks.current[label]!.getBoundingClientRect().top <= start);
     setCurrent(atEnd ? labels[labels.length - 1] : visible[visible.length - 1] ?? labels[0]);
   }

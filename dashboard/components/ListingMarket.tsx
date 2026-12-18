@@ -72,15 +72,18 @@ export function ListingMarket({ listing }: { listing: ListingDetail }) {
   useEffect(() => {
     if (!listing.bezirk) return;
     const controller = new AbortController();
+    const { signal } = controller;
     const base = '/api/listings/' + listing._id;
-    fetch(base + '/zone-stats', { signal: controller.signal })
+    fetch(base + '/zone-stats', { signal })
       .then(response => response.ok ? response.json() : null)
-      .then(data => setStats(data?.total_in_district > 0 ? data : null))
-      .catch(() => setStats(null));
-    fetch(base + '/comparables', { signal: controller.signal })
+      .then(data => { if (!signal.aborted) setStats(data?.total_in_district > 0 ? data : null); })
+      .catch(() => { if (!signal.aborted) setStats(null); });
+    fetch(base + '/comparables', { signal })
       .then(response => response.ok ? response.json() : null)
-      .then(data => setSimilar((data?.comparables ?? []).filter((row: Comparable) => sourceLink(row.url))))
-      .catch(() => setSimilar([]));
+      .then(data => {
+        if (!signal.aborted) setSimilar((data?.comparables ?? []).filter((row: Comparable) => sourceLink(row.url)));
+      })
+      .catch(() => { if (!signal.aborted) setSimilar([]); });
     return () => controller.abort();
   }, [listing]);
 
