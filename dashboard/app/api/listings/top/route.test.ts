@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { revalidateTag, unstable_cache } from 'next/cache';
 import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
+import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 
 const mockAggregate = jest.fn();
@@ -104,6 +105,26 @@ describe('GET /api/listings/top', () => {
     expect(await (await old).json()).toMatchObject({ total: 0 });
   });
 
+  it('stops after one invalidated retry and allows a subsequent read', async () => {
+    const url = 'http://localhost/api/listings/top';
+    const invalidated = { toArray: async () => {
+      await Promise.resolve();
+      invalidatePurchasePages();
+      return [];
+    } };
+    mockAggregate.mockReturnValueOnce(invalidated).mockReturnValueOnce(invalidated);
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const responses = await Promise.all([getTop(request(url)), getTop(request(url))]);
+      expect(responses.map(r => r.status)).toEqual([500, 500]);
+      expect(mockAggregate).toHaveBeenCalledTimes(2);
+      expect((await getTop(request(url))).status).toBe(200);
+      expect(mockAggregate).toHaveBeenCalledTimes(3);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it.each([
     ['', 40],
     ['sort=score_desc', 40],
@@ -113,6 +134,7 @@ describe('GET /api/listings/top', () => {
     expect(response.status).toBe(200);
     expect(unstable_cache).toHaveBeenCalledWith(expect.any(Function), expect.arrayContaining([limit + '-all']),
       expect.objectContaining({ revalidate: 60 }));
+    expect(mockAggregate.mock.calls[0][1]).toMatchObject({ signal: expect.any(AbortSignal) });
     const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: { rows: object[] } }>;
     expect(pipeline.at(-1)?.$facet?.rows).toContainEqual({ $limit: limit });
   });

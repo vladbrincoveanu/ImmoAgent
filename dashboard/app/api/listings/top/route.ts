@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
           { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
         ] }),
       } },
-    ]).toArray();
+    ], firstPage ? { signal: AbortSignal.timeout(10_000) } : undefined).toArray();
     const listings = page?.rows ?? [];
     // The count precedes the final lookup. Subtract only IDs that disappeared
     // from this page, before applying the score and district-average filters.
