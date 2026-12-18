@@ -4,11 +4,12 @@ from email.utils import parsedate_to_datetime
 from time import sleep
 
 import requests
+from bson import ObjectId
 from pymongo import ReturnDocument
 
 
 INTERVAL_MS = 4000
-MAX_WAITS = 5
+MAX_WAIT_MS = 20_000
 KEY = {'_id': 'willhaben:requests'}
 
 
@@ -31,6 +32,25 @@ def retry_deadline(value):
     return {'$add': ['$$NOW', 3_600_000]}
 
 
+def claim_slot(meta, ticket):
+    """Return zero on a grant, otherwise the time to wait in milliseconds."""
+    # Give the first waiter one second to claim the next slot. A cancelled
+    # worker can delay others only for that second, never extend the deadline.
+    remaining = {'$subtract': ['$until', '$$NOW']}
+    first = {'$ifNull': ['$waiter', ticket]}
+    yield_turn = {'$and': [{'$lte': [remaining, 0]}, {'$ne': [first, ticket]}]}
+    wait = {'$cond': [yield_turn, {'$add': [remaining, min(1000, INTERVAL_MS)]}, remaining]}
+    busy = {'$and': [{'$gt': ['$wait_ms', 0]}, {'$lte': ['$wait_ms', INTERVAL_MS]}]}
+    state = meta.find_one_and_update(KEY, [
+        {'$set': {'wait_ms': {'$max': [0, wait]}}},
+        {'$set': {
+            'until': {'$cond': ['$wait_ms', '$until', {'$add': ['$$NOW', INTERVAL_MS]}]},
+            'waiter': {'$cond': [busy, first, '$$REMOVE']},
+        }},
+    ], upsert=True, return_document=ReturnDocument.AFTER)
+    return state['wait_ms']
+
+
 class WillhabenAdapter(requests.adapters.HTTPAdapter):
     def __init__(self, mongo):
         super().__init__()
@@ -38,20 +58,17 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
 
     def send(self, request, **kwargs):
         meta = self.mongo.source_meta_collection
-        for attempt in range(MAX_WAITS + 1):
-            # One server clock for every runner, including after a slow connection.
-            # An early caller leaves the deadline unchanged and checks again after sleeping.
-            state = meta.find_one_and_update(KEY, [
-                {'$set': {'wait_ms': {'$max': [0, {'$subtract': ['$until', '$$NOW']}]}}},
-                {'$set': {'until': {'$cond': ['$wait_ms', '$until', {'$add': ['$$NOW', INTERVAL_MS]}]}}},
-            ], upsert=True, return_document=ReturnDocument.AFTER)
-            wait = state['wait_ms']
+        ticket = ObjectId()
+        budget = MAX_WAIT_MS
+        while True:
+            wait = claim_slot(meta, ticket)
             if not wait:
                 break
             if wait > INTERVAL_MS:
                 raise WillhabenPaused(f'Willhaben cooldown active for {wait / 1000:.0f}s')
-            if attempt == MAX_WAITS:
+            if wait > budget:
                 raise WillhabenPaused('Willhaben request slots are busy. Deferring this check.')
+            budget -= wait
             sleep(wait / 1000)
         response = super().send(request, **kwargs)
         if response.status_code == 429:

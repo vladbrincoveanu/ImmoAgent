@@ -647,6 +647,61 @@ def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
     send.assert_not_called()
 
 
+def test_short_waits_do_not_exhaust_the_willhaben_time_budget():
+    from Application.scraping.willhaben_rate import WillhabenAdapter
+
+    mongo = MagicMock()
+    mongo.source_meta_collection.find_one_and_update.side_effect = [
+        {'wait_ms': ms} for ms in (4000, 1000, 3000, 1000, 3000, 4000, 0)
+    ]
+    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+         patch('requests.adapters.HTTPAdapter.send') as send:
+        WillhabenAdapter(mongo).send(None)
+    assert sum(c.args[0] for c in wait.call_args_list) == 16
+    send.assert_called_once()
+
+
+def test_willhaben_closes_only_its_own_database_connection():
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
+    shared = MagicMock()
+    with patch('Application.scraping.willhaben_scraper.MongoDBHandler') as handler:
+        borrowed = WillhabenScraper(config={'criteria': {}}, mongo=shared)
+        borrowed.close()
+        shared.close.assert_not_called()
+        handler.assert_not_called()
+        standalone = WillhabenScraper(config={'criteria': {}})
+        standalone.close()
+        handler.return_value.close.assert_called_once()
+
+
+@pytest.mark.integration
+def test_willhaben_first_waiter_keeps_its_turn_when_a_faster_job_wakes_first():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from Application.scraping.willhaben_rate import KEY, claim_slot
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        meta = client.immo_ci['turn_' + str(ObjectId())]
+        try:
+            assert claim_slot(meta, ObjectId()) == 0
+            slow, fast = ObjectId(), ObjectId()
+            assert claim_slot(meta, slow) > 0
+            assert claim_slot(meta, fast) > 0
+            meta.update_one(KEY, {'$currentDate': {'until': True}})
+            assert claim_slot(meta, fast) > 0
+            assert claim_slot(meta, slow) == 0
+            assert claim_slot(meta, fast) > 0
+            # A cancelled job must not hold its turn indefinitely.
+            meta.update_one(KEY, {'$set': {'until': datetime(2000, 1, 1)}})
+            assert claim_slot(meta, ObjectId()) == 0
+        finally:
+            meta.drop()
+
+
 def test_willhaben_project_throttle_stops_without_losing_the_previous_page():
     from Application.scraping.willhaben_scraper import WillhabenScraper
     root = 'https://www.willhaben.at/iad/immobilien/'
