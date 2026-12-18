@@ -21,6 +21,9 @@ test('pricing and contact are discoverable from free search, with public canonic
   await expect(page.locator('.pro-plan h2')).toHaveText('Immo-Wien Pro');
   await expect(page.locator('.pro-plan')).not.toContainText(/\bbeta\b/i);
   await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
+  await page.getByText('How do I send feedback?').click();
+  await expect(page.getByText('POST https://immo-wien.xyz/api/mcp/feedback')).toBeVisible();
+  await expect(page.getByText('send_feedback', { exact: true })).toBeVisible();
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/mcp');
   const xml = await (await request.get('/sitemap.xml')).text();
   expect(xml).toContain('/mcp</loc>');
@@ -109,7 +112,10 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
         headers: { Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream' },
         data: { jsonrpc: '2.0', method: 'notifications/initialized' },
       });
+      const feedback = await request.post('/api/mcp/feedback', { headers: { Authorization: 'Bearer ' + key }, data: {} });
       if (!attempt && Math.floor(Date.now() / 60000) !== window) continue;
+      expect(feedback.status()).toBe(429);
+      expect(Number(feedback.headers()['retry-after'])).toBeGreaterThan(0);
       expect(notification.status()).toBe(429);
       expect(Number(notification.headers()['retry-after'])).toBeGreaterThan(0);
       expect(await notification.text()).toBe('');

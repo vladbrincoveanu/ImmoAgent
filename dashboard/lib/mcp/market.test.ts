@@ -1,5 +1,8 @@
 import { expect, test } from '@jest/globals';
-import { saleFilters, searchFilters } from './market';
+import type { Db, Document } from 'mongodb';
+import { loadMarketReport } from '../market-report';
+import { marketInsights } from './market-insights';
+import { coopSearchFilters, rentFilters, saleFilters, searchFilters } from './market';
 
 test('purchase searches keep their original first page unless the caller chooses an order or offset', () => {
   expect(searchFilters.parse({})).toMatchObject({ sort: 'precision', offset: 0, limit: 10 });
@@ -19,4 +22,28 @@ test('district comparisons and price cuts accept price bounds but reject page se
   expect(saleFilters.safeParse({ min_price_eur: 100000, max_price_eur: 95000 }).success).toBe(false);
   expect(saleFilters.safeParse({ min_price_eur: 100000, max_price_eur: 150000 }).success).toBe(true);
   expect(saleFilters.safeParse({ offset: 0 }).success).toBe(false);
+});
+
+test('only co-op search accepts paging and always requires whole, bounded page sizes', () => {
+  expect(coopSearchFilters.parse({})).toMatchObject({ source: 'builder', offset: 0, limit: 10 });
+  expect(coopSearchFilters.parse({ offset: 25, limit: 25, max_contribution_eur: 0 })).toMatchObject({ offset: 25, limit: 25 });
+  for (const invalid of [{ offset: -1 }, { offset: 0.1 }, { offset: '25' }, { limit: 0 }, { limit: 26 }]) {
+    expect(coopSearchFilters.safeParse(invalid).success).toBe(false);
+  }
+  expect(rentFilters.safeParse({ offset: 25 }).success).toBe(false);
+});
+
+test('district insights restrict the database query while the dashboard keeps citywide map coverage', async () => {
+  const queries: Document[] = [];
+  const aggregate = (pipeline: Document[], options: Document) => {
+    queries.push({ district: pipeline[0].$match.bezirk, options });
+    return [];
+  };
+  const db = { collection: () => ({ aggregate }) } as unknown as Db;
+  await marketInsights(db, { district: '1020', size: 'medium' });
+  await marketInsights(db, { size: 'medium' });
+  await loadMarketReport(db, '1020', 'medium');
+  expect(queries[0]).toMatchObject({ district: '1020', options: { signal: expect.any(AbortSignal) } });
+  expect(queries[1].district.$in).toHaveLength(23);
+  expect(queries[2].district).toEqual(queries[1].district);
 });

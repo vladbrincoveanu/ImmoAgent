@@ -18,6 +18,7 @@ import { listingWithTransit, metroDistance } from '@/lib/transit';
 import { surroundings } from '@/lib/nearby-places';
 import { neighbourhoodFit, limits } from '@/lib/neighbourhood';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
+import { deadline } from './access';
 
 export const district = z.enum(Object.keys(DISTRICT_CENTROIDS) as [string, ...string[]]);
 export const filters = {
@@ -26,6 +27,10 @@ export const filters = {
   min_rooms: z.number().positive().max(30).optional(),
   max_ubahn_walk_minutes: z.number().min(0).max(120).optional()
     .describe('Require an explicit walking time in the ad. Ads without a reported walk are excluded.'),
+};
+const pagination = {
+  offset: z.number().int().min(0).default(0).describe('Zero-based offset. Continue with next_offset and the same filters and sort.'),
+  limit: z.number().int().min(1).max(25).default(10),
 };
 const percentage = z.number().min(0).max(100).multipleOf(0.01);
 export const saleFilters = z.strictObject({
@@ -50,8 +55,7 @@ export const searchFilters = saleFilters.safeExtend({
     .describe('Straight-line metres to a U-Bahn stop from an entrance, street or publisher pin. Excludes unknown distances.'),
   sort: z.enum(['precision', 'price_asc', 'price_desc', 'area_desc']).default('precision')
     .describe('Precision sorts by location confidence then price. Other orders apply across all location types.'),
-  offset: z.number().int().min(0).default(0).describe('Zero-based offset. Continue with next_offset and the same filters and sort.'),
-  limit: z.number().int().min(1).max(25).default(10),
+  ...pagination,
 });
 export const rentFilters = z.strictObject({
   ...filters, max_monthly_rent_eur: z.number().positive().max(50_000).optional(),
@@ -60,7 +64,7 @@ export const rentFilters = z.strictObject({
 export const coopSearchFilters = rentFilters.extend({
   max_contribution_eur: z.number().min(0).max(MAX_CONTRIBUTION_EUR).optional()
     .describe('Require a disclosed upfront contribution at or below this amount.'),
-  limit: z.number().int().min(1).max(25).default(10),
+  ...pagination,
 });
 export const comparable = z.strictObject({
   district, area_m2: z.number().positive().max(2000),
@@ -106,7 +110,7 @@ async function* inventory(db: Db, f: Filter, { photos, location, listingId, sort
   if (_id) {
     // Narrow the initial scan by postcode, then match the ID *after* grouping.
     // Matching only the ID up front could resurrect a superseded repost.
-    const target = await homes.findOne({ _id }, { projection: { bezirk: 1 }, timeoutMS: 4000 });
+    const target = await homes.findOne({ _id }, { projection: { bezirk: 1 }, ...deadline(4000) });
     if (!target || !districts.includes(target.bezirk)) return;
     districts = [target.bezirk];
   }
@@ -161,7 +165,7 @@ async function* inventory(db: Db, f: Filter, { photos, location, listingId, sort
       ubahn_walk_source: 1, ubahn_walk_minutes: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1,
     } },
     ...(sort ? [{ $sort: sort }] : []),
-  ], { timeoutMS: 4000 });
+  ], deadline(15000));
   for await (const u of rows) {
     if (typeof u.bezirk !== 'string' || !positive(u.area_m2)) continue;
     if (transfer) {
@@ -198,6 +202,11 @@ const areaNotes = {
   neighbourhood_note: 'City place points, straight-line metres from the transit origin. Daily transit needs any one mode. Public primary schools only. Confirm the route and entrance. Datenquelle: Stadt Wien – data.wien.gv.at (CC BY 4.0).',
 };
 
+function pageInfo(offset: number, returned: number, matched: number) {
+  const next = offset + returned;
+  return { matched_listings: matched, offset, next_offset: returned > 0 && next < matched ? next : null };
+}
+
 export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) {
   const hits = [];
   for await (const row of inventory(db, f, { photos: true, location: true })) {
@@ -205,18 +214,17 @@ export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) 
     const contribution = present(row.own_funds) ? row.own_funds : null;
     if (!/^[a-f0-9]{24}$/.test(id) || (f.max_contribution_eur != null &&
       (contribution == null || contribution > f.max_contribution_eur))) continue;
-    hits.push({
-      pin: listingLocation(row),
-      listing: site + '/dashboard/listings/' + id, district: row.bezirk,
-      monthly_rent_eur: monthlyRent(row, f.source), contribution_eur: contribution,
-      area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
-      ubahn_walk_minutes: walkMinutes(row),
-    });
+    hits.push({ row, id, rent: monthlyRent(row, f.source), contribution });
   }
-  hits.sort((a, b) => (a.monthly_rent_eur ?? Infinity) - (b.monthly_rent_eur ?? Infinity)
-    || b.listing.localeCompare(a.listing));
-  const listings = hits.slice(0, f.limit).map(withArea);
-  return { source: f.source, matched_listings: hits.length, listings,
+  hits.sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity) || b.id.localeCompare(a.id));
+  const listings = hits.slice(f.offset, f.offset + f.limit).map(({ row, id, rent, contribution }) => withArea({
+    pin: listingLocation(row),
+    listing: site + '/dashboard/listings/' + id, district: row.bezirk,
+    monthly_rent_eur: rent, contribution_eur: contribution,
+    area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
+    ubahn_walk_minutes: walkMinutes(row),
+  }));
+  return { source: f.source, ...pageInfo(f.offset, listings.length, hits.length), listings,
     ...(listings.some(item => item.transit) && areaNotes),
     note: 'A null rent or contribution means the amount is unknown. Confirm costs and availability with the provider.' };
 }
@@ -267,7 +275,7 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
   if (!f.commission_free && page.length) {
     const ids = page.map(({ row }) => row._id);
     const waived = await db.collection(COLLECTIONS.LISTINGS)
-      .distinct('_id', { _id: { $in: ids }, $expr: commissionFreeExpression() }, { timeoutMS: 4000 });
+      .distinct('_id', { _id: { $in: ids }, $expr: commissionFreeExpression() }, deadline(4000));
     for (const id of waived) free.add(String(id));
   }
   const plan = f.financing;
@@ -292,9 +300,8 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
       pin, precision: exact ? 'entrance' : pin.coordinate_source, coordinates: exact ? pin.coordinates : null,
     });
   });
-  const next = f.offset + listings.length;
-  return { candidates, verified_entrances: verified, matched_listings: matched,
-    sort: f.sort, offset: f.offset, next_offset: listings.length > 0 && next < matched ? next : null, listings, source: locationCredit, ...areaNotes,
+  return { candidates, verified_entrances: verified, ...pageInfo(f.offset, listings.length, matched),
+    sort: f.sort, listings, source: locationCredit, ...areaNotes,
     note: 'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
 }
 
@@ -349,8 +356,10 @@ export async function compare(db: Db, f: Filter, publicPreview = false) {
 export async function benchmark(db: Db, f: z.infer<typeof comparable>) {
   const rates = [];
   const filter = saleFilters.parse({ districts: [f.district] });
+  // Decimal areas exactly on either boundary can round outwards on subtraction.
+  const tolerance = (.15 + Number.EPSILON) * f.area_m2;
   for await (const row of inventory(db, filter)) {
-    if (Math.abs(row.area_m2 - f.area_m2) <= .15 * f.area_m2) rates.push(rate(row));
+    if (Math.abs(row.area_m2 - f.area_m2) <= tolerance) rates.push(rate(row));
   }
   const prices = distribution(rates);
   const target = f.asking_price_eur / f.area_m2;
@@ -402,7 +411,7 @@ export async function marketHistory(db: Db, f: z.infer<typeof historyFilter>) {
     ...marketSaleAd, bezirk: f.district,
     $or: [{ listing_status: 'taken' }, { 'relist_events.0': { $exists: true } }],
   }, {
-    timeoutMS: 4000,
+    ...deadline(15000),
     projection: {
       _id: 0, listing_status: 1, taken_at: 1, first_scraped_at: 1, first_seen_estimated: 1, offline_reason: 1,
       area_m2: 1, price_total: 1, price_at_removal: 1, 'relist_events.delisted_at': 1,

@@ -8,13 +8,14 @@ export const areas = {
   all: { $gt: 0 }, small: { $gt: 0, $lt: 50 }, medium: { $gte: 50, $lt: 80 }, large: { $gte: 80 },
 };
 
-// The district map needs all 23 districts, even when the monthly report is filtered.
-export function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas) {
+export function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas, view: 'dashboard' | 'summary' = 'dashboard') {
+  // Only the dashboard needs all 23 districts for the map when filtering by district.
+  const bezirk = view === 'summary' && district ? district : { $in: Object.keys(DISTRICT_CENTROIDS) };
   const rows = db.collection('listings').aggregate([
-    { $match: { ...marketSaleAd, bezirk: { $in: Object.keys(DISTRICT_CENTROIDS) },
+    { $match: { ...marketSaleAd, bezirk,
       price_total: { $gt: 0 }, area_m2: areas[size] } },
     { $match: { $and: purchasePricePerSqmConditions() } },
     { $project: marketProjection },
-  ], { maxTimeMS: 12000 });
+  ], { maxTimeMS: 12000, ...(view === 'summary' && { signal: AbortSignal.timeout(15000) }) });
   return buildMarketReport(rows, district);
 }

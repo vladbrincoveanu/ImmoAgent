@@ -1,7 +1,7 @@
 import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { createHmac } from 'node:crypto';
-import { hash, nonce } from './access';
+import { type deadline, hash, nonce } from './access';
 
 export const source = z.string().regex(/^[a-z0-9_-]{1,48}$/i).default('direct');
 export const campaign = z.strictObject({ source });
@@ -34,17 +34,38 @@ export async function limited(db: Db, request: Request, action: string, max: num
 
 export const hourBucket = (now = Date.now()) => Math.floor(now / 3600000);
 
-export async function hourlyLimit(db: Db, action: string, identity: string, max: number, bucket = hourBucket()) {
-  const counters = db.collection<{ _id: string; count: number; expires: Date }>('mcp_limits');
+async function limitCounters(db: Db, timeout?: ReturnType<typeof deadline>) {
+  const counters = db.collection<{ _id: string; count: number; expires: Date; receipts?: string[] }>('mcp_limits');
   if (!initialized.has(db)) {
-    await counters.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+    await counters.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, timeout);
     initialized.add(db);
   }
+  return counters;
+}
+
+export async function hourlyLimit(db: Db, action: string, identity: string, max: number, bucket = hourBucket()) {
+  const counters = await limitCounters(db);
   const record = await counters.findOneAndUpdate(
     { _id: hash(`${action}/${bucket}/${identity}`) },
     { $inc: { count: 1 }, $setOnInsert: { expires: new Date(Date.now() + 7200000) } },
     { upsert: true, returnDocument: 'after' });
   return (record?.count ?? 0) > max;
+}
+
+// Reserve an inbox ID atomically with the count, including on different server
+// instances. Retries can finish an interrupted write even after the fifth slot.
+export async function reserveFeedback(db: Db, keyHash: string, hour: number, id: string, timeout: ReturnType<typeof deadline>) {
+  const counters = await limitCounters(db, timeout);
+  const count = { $ifNull: ['$count', 0] };
+  const ids = { $ifNull: ['$receipts', []] };
+  const take = { $and: [{ $lt: [count, 5] }, { $not: [{ $in: [id, ids] }] }] };
+  const record = await counters.findOneAndUpdate({ _id: hash(`feedback/${hour}/${keyHash}`) }, [{ $set: {
+    count: { $cond: [take, { $add: [count, 1] }, count] },
+    receipts: { $cond: [take, { $concatArrays: [ids, [id]] }, ids] },
+    expires: new Date((hour + 2) * 3600000),
+  } }], { upsert: true, returnDocument: 'after', ...timeout });
+  if (!record) throw new Error('No feedback reservation returned');
+  return record.receipts?.includes(id);
 }
 
 export function count(db: Db, source: string, event: 'views' | 'checkouts') {
