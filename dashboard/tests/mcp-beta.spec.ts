@@ -18,6 +18,8 @@ test('pricing and contact are discoverable from free search, with public canonic
   await page.getByRole('link', { name: 'Explore Pro' }).click();
   await expect(page).toHaveURL(/mcp\?utm_source=launch/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Co-op alerts');
+  await expect(page.locator('.pro-plan h2')).toHaveText('ImmoScouter Pro');
+  await expect(page.locator('.pro-plan')).not.toContainText(/\bbeta\b/i);
   await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/mcp');
   const xml = await (await request.get('/sitemap.xml')).text();
@@ -43,7 +45,7 @@ test('waitlist records first-touch interest once, protected report and closed ch
     await page.getByLabel('Email address').fill(email);
     await page.locator('#access summary').click();
     await page.locator('textarea').fill('Compare rent');
-    await page.getByRole('button', { name: 'Join the beta waitlist' }).click();
+    await page.getByRole('button', { name: 'Join waitlist', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('on the waitlist');
     const signup = await db.collection('upgrade_requests').findOne({ email });
     expect(signup?.mail.receipt).toMatchObject({ status: 'pending', attempts: 0, due: expect.any(Date) });

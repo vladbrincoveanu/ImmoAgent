@@ -31,7 +31,7 @@ export default async function MCPPage() {
       </div>
       <div className="pro-plan">
         {availability ? <>
-          <h2>{availability.checkout && availability.remaining ? 'Subscribe to Pro' : 'Join the Pro waitlist'}</h2>
+          <h2>ImmoScouter Pro</h2>
           <BetaOffer {...availability} />
           <p className="member-links"><a href="/alerts">My alerts</a><a href="/mcp/account">Keys &amp; billing</a></p>
         </> : <>

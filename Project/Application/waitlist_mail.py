@@ -52,7 +52,7 @@ def build_message(signup, channel, sender):
         if signup.get("language") == "de":
             message["Subject"] = "Du stehst auf der Warteliste für ImmoScouter Pro"
             message.set_content(
-                "Wir melden uns, sobald ein Platz in der Beta frei ist. Du hast kein Abo "
+                "Wir melden uns, sobald du ImmoScouter Pro abonnieren kannst. Du hast kein Abo "
                 "abgeschlossen und keinen Platz reserviert.\n\n"
                 f"Miete und Finanzierungsbeitrag kannst du kostenlos vergleichen.\n{SITE}/de#compare\n\n"
                 "Falls du dich nicht angemeldet hast oder von der Warteliste möchtest, "
@@ -61,7 +61,7 @@ def build_message(signup, channel, sender):
         else:
             message["Subject"] = "You're on the ImmoScouter Pro waitlist"
             message.set_content(
-                "Thanks for joining the ImmoScouter Pro beta waitlist.\n\n"
+                "Thanks for joining the ImmoScouter Pro waitlist.\n\n"
                 "We'll let you know when a paid spot opens. You haven't been charged "
                 "or subscribed to a paid plan. Pro includes co-op alerts and MCP access. Browsing stays free.\n\n"
                 f"Compare monthly rent and upfront contributions for free.\n{SITE}/#compare\n\n"
@@ -75,7 +75,7 @@ def build_message(signup, channel, sender):
         message["To"] = Address(addr_spec=owner)
         message["Subject"] = "New ImmoScouter Pro waitlist signup"
         message.set_content(
-            "Someone joined the ImmoScouter Pro beta waitlist.\n\n"
+            "Someone joined the ImmoScouter Pro waitlist.\n\n"
             f"View their request in the private demand report.\n{SITE}/admin/demand\n"
         )
     return message

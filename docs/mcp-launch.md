@@ -1,14 +1,50 @@
-# ImmoScouter Pro beta
+# ImmoScouter Pro
 
-Browsing, maps and saved searches stay free. A €19 monthly subscription covers email and Telegram co-op alerts, seven read-only MCP tools and a private feedback inbox. At most 50 members can hold spots at once. The limit includes pending checkouts.
+## First customers in Vienna
 
-## Start with the waitlist
+Start with people actively looking for a Genossenschaftswohnung who have a ceiling on both monthly rent and the Finanzierungsbeitrag. Offer to check one search for free. Someone who wants to keep checking those two limits can subscribe to alerts for €19 a month. MCP access comes with the same subscription.
 
-Deploy the dashboard with `MONGODB_URI` and a strong `ADMIN_PASSWORD`. Keep the Stripe variables empty to collect interest without charging anyone. The public page is [Pro alerts and MCP](https://immo-wien.xyz/mcp). Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
+### First post for a Vienna housing group
 
-## Launch posts
+Use this in one group that allows founders to share paid tools. Keep the date in the post. Share the link on its own with the automatic German preview. The older graphics below describe different flats.
 
-Use these drafts after the new pages are live, in communities that allow promotion. Include each tagged link in the caption so the report can credit that post. People who type the address on the graphic will appear as direct traffic. Keep the date with the numbers. The listings may close. Replace the waitlist text when subscriptions open.
+> 34,84 € weniger Miete im Monat, aber 10.227,09 € mehr Finanzierungsbeitrag. Das ist mir bei zwei Wiener Genossenschaftswohnungen mit je zwei Zimmern aufgefallen.
+>
+> Favoriten, 56 m² · 595,34 € Miete · 16.890 € Beitrag
+>
+> Donaustadt, 42,54 m² · 630,18 € Miete · 6.662,91 € Beitrag
+>
+> Mit 700 € Mietbudget wären beide drin gewesen. Mit höchstens 10.000 € für den Beitrag nur die in der Donaustadt. Beide Inserate habe ich am 18. Dezember 2026 verglichen.
+>
+> Ich habe ImmoScouter gebaut, damit du beides kostenlos vergleichen kannst. Wenn du nicht jeden Tag nachschauen willst, schickt dir Pro neue Angebote per E-Mail oder Telegram. Du legst beide Grenzen selbst fest. Das Abo kostet 19 € im Monat und ist monatlich kündbar.
+>
+> [Wiener Genossenschaftswohnungen kostenlos vergleichen](https://immo-wien.xyz/de?utm_source=wien_zwei#compare)
+
+On 18 December 2026, the provider feed and the detail pages showed [Favoriten](https://immo-wien.xyz/dashboard/listings/6b24a10caba53236ae27b3cc) and [Donaustadt](https://immo-wien.xyz/dashboard/listings/6b20c9c312743a15fcfe64e5) at these figures. The difference is between the listed contributions alone. Availability and eligibility can change. The free comparison rotates through current ads.
+
+### When someone asks for help
+
+> Welche Bezirke kommen für dich infrage? Wenn du magst, schick mir privat deine Obergrenzen für Miete und Finanzierungsbeitrag. Ich schaue einmal kostenlos nach und schicke dir die Links, falls ich etwas finde.
+
+Run `search_coops` with `source=builder` and their limits. Check the original ads, remove duplicates and send up to two matches with both amounts and the provider links. If there are none, say so. Ask which constraint they would change before widening the search. Keep personal budgets out of public replies.
+
+If they ask to hear about the next listing, offer the paid alert.
+
+> Du kannst die Suche kostenlos selbst wiederholen. Wenn du lieber eine Nachricht bekommst, sobald neue Angebote dazukommen, kannst du für 19 € im Monat einen Suchauftrag einrichten. Du wählst E-Mail oder Telegram. Fehlt im Inserat eine Angabe, siehst du das im Alarm.
+>
+> [Suchauftrag mit Pro einrichten](https://immo-wien.xyz/de?utm_source=wien_antwort#access)
+
+### English editorial pitch
+
+[The International](https://theinternational.at/about-us) covers Vienna housing for English-speaking residents. Its [contact page](https://theinternational.at/contact) invites a one-sentence pitch. Keep the two source links for a requested follow-up.
+
+**Subject** Why a Vienna co-op with lower rent can require more cash upfront
+
+> I run ImmoScouter, a paid housing alert service, and can show readers how to check the Finanzierungsbeitrag using two Vienna co-op listings where €34.84 less in monthly rent meant €10,227.09 more upfront.
+
+## Other launch posts
+
+Use one tagged link per placement. The graphics below show an older address that redirects to the current site. Link previews use the current domain. Search results and listing details are in English.
 
 ### Vienna housing groups
 
@@ -30,7 +66,7 @@ Post
 >
 > Ich habe ImmoScouter gebaut, damit du beide Beträge vor der Besichtigung vergleichen kannst. Die Suche ist kostenlos. Fehlt der Beitrag im Inserat, frag beim Bauträger nach.
 >
-> Mit Pro bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram. Du legst fest, wie viel Miete und wie viel Eigenmittel für dich infrage kommen. Die Beta kostet 19 € im Monat und hat 50 Plätze. Die Warteliste ist kostenlos und reserviert keinen Platz.
+> Mit Pro bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram. Du legst fest, wie viel Miete und wie viel Eigenmittel für dich infrage kommen. Pro kostet 19 € im Monat und ist monatlich kündbar.
 >
 > [Wiener Wohnungen kostenlos vergleichen](https://immo-wien.xyz/de?utm_source=wien_gruppe)
 
@@ -48,7 +84,7 @@ Post
 >
 > If you’re new to Vienna, look for “Finanzierungsbeitrag” in co-op listings. That’s the contribution you’ll need upfront. In December 2026, a 67.56 m² flat in Favoriten listed €9,569.12. A 52.55 m² flat in Simmering listed €18,037.50. Their monthly rents were just €66.03 apart.
 >
-> I built ImmoScouter so you can compare both figures for free. With Pro, you can set a limit for each and get new matches by email or Telegram. The beta has 50 spots at €19/month. Joining the waitlist is free and doesn’t reserve a spot.
+> I built ImmoScouter so you can compare both figures for free. With Pro, you can set a limit for each and get new matches by email or Telegram. Pro costs €19 a month. You can cancel in your account.
 >
 > [Compare Vienna co-ops for free](https://immo-wien.xyz/?utm_source=vienna_moving)
 
@@ -64,7 +100,7 @@ Post
 >
 > I built ImmoScouter so you can run searches like this from your own assistant. A flat with no published contribution won’t show up under a contribution limit. You can also search private transfers separately.
 >
-> Pro includes MCP access and email or Telegram alerts for €19/month. The beta has 50 spots. Joining the waitlist is free and doesn’t reserve one.
+> Pro includes MCP access and email or Telegram alerts for €19/month. You can cancel in your account.
 >
 > [Check whether your assistant can connect](https://immo-wien.xyz/mcp?utm_source=mcp_vienna#connect)
 
@@ -76,7 +112,7 @@ Use this as a second post where repeat promotion is welcome. Keep the example la
 >
 > Beispiel aus einem Inserat vom Dezember 2026 · Favoriten · 3 Zimmer · 67,56 m² · 878,03 € Miete · 9.569,12 € Finanzierungsbeitrag
 >
-> Mit ImmoScouter Pro bekommst du neue Treffer per E-Mail oder Telegram. Die Beta kostet 19 € pro Monat. Der Eintrag auf der Warteliste ist kostenlos und reserviert keinen Platz.
+> Mit ImmoScouter Pro bekommst du neue Treffer per E-Mail oder Telegram. Das Abo kostet 19 € pro Monat und ist monatlich kündbar.
 >
 > [Wohnungsalarm ansehen](https://immo-wien.xyz/de?utm_source=wien_alarm)
 
@@ -86,15 +122,18 @@ The provider feed on 13 December 2026 showed [Favoriten](https://immo-wien.xyz/d
 
 The MCP example used `search_coops` with `source=builder`, `max_monthly_rent_eur=950` and `max_contribution_eur=10000`. It returned [Donaustadt](https://immo-wien.xyz/dashboard/listings/6b1d28fb811a93ed97de142a) and Favoriten. Recheck the figures and the date if you refresh the example.
 
-### First week
+## First week
 
-1. Record each source’s views and unique waitlist emails in the [private demand report](https://immo-wien.xyz/admin/demand) before sharing. Start with one local housing group. Use a separate link for each audience. Keep personal details out of `utm_source`. Use up to 48 letters, digits, hyphens or underscores.
-2. Share the English post where newcomers ask about upfront costs. Share the MCP post in a community that welcomes tool demos. Keep the offer and price the same. If someone replies, ask “What did you have to check by hand the last time you found a promising flat?” Record recurring problems without names.
-3. After seven days per post, subtract the starting counts. Divide new unique signups by new offer views and multiply by 100. The report shows the cumulative ratio. A dash means there are no recorded views. Views count whenever an offer comes into view, including repeat visits and visits to both the landing and pricing pages. Each normalized email counts once, under its first signup source.
-4. Use this ratio to pick the next experiment. With few views, try another permitted placement. With views and few signups, test a sample alert against the cost comparison in the same audience with a fresh source tag. Small samples and different audiences make the comparison directional.
-5. When checkout opens, compare checkout starts with paid spots and check renewals in Stripe. Waitlist interest alone cannot establish willingness to pay. Checkout starts include abandoned sessions. Paid spots count active subscriptions within their paid period. Connected members have made at least one authenticated MCP request.
+1. **Day 1.** Record the starting counts by source in the [private demand report](https://immo-wien.xyz/admin/demand). Ask for introductions to people actively searching and share the first post in one permitted group. Give each placement its own `utm_source` using up to 48 letters, digits, hyphens or underscores. Keep personal details out of tags.
+2. **Days 2 to 5.** Aim for ten conversations with people who ask for help. Find out what they last checked by hand. Run the free search above. Keep the €19 offer the same. For the first subscriber, offer to help set up one alert and check whether it delivered a useful listing. Never ask for a key or password.
+3. **Day 7.** For each source record new offer views, new checkout starts and the change in active paid subscriptions. Check successful first payments in Stripe. The initial target is one paying customer with a useful alert, then three active subscribers. These are goals. Waitlist requests and abandoned checkouts bring in no revenue.
+4. **Next test.** With few views, try another permitted channel. With views and no starts, show a sample alert and ask what a searcher would need to see before paying. With starts and no purchases, check the payment flow. With payments and no useful alerts, check coverage and setup before spending on promotion.
 
-The report also shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message.
+Offer views include repeat visits and can miss people who go straight to the comparison. The paid count is a snapshot of active subscriptions within their paid period. The connected count tracks authenticated MCP usage. Ask members about alert usefulness separately. Exclude internal checks from the campaign results.
+
+## Waitlist fallback
+
+When checkout is unavailable or all 50 seats are taken, the offer collects interest. Pending checkouts count toward capacity. Joining the waitlist is free and reserves no seat. Use `MONGODB_URI` and a strong `ADMIN_PASSWORD` for the demand report. The report shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message. Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
 
 ## Waitlist mail
 
@@ -106,7 +145,7 @@ Repeated signups leave both deliveries untouched. If a provider rejects a send, 
 
 ## Open Stripe Checkout
 
-1. Use a separate database for test deployments. In Stripe test mode, create a fixed monthly recurring EUR price of €19 for one member. Use a licensed price with quantity one. Enable cards and the Stripe customer portal with subscription cancellation. Disable plan switching and quantity changes for this beta.
+1. Use a separate database for test deployments. In Stripe test mode, create a fixed monthly recurring EUR price of €19 for one member. Use a licensed price with quantity one. Enable cards and the Stripe customer portal with subscription cancellation. Disable plan switching and quantity changes for Pro.
 2. In [Stripe Webhooks](https://docs.stripe.com/billing/subscriptions/webhooks), register `https://YOUR-DEPLOYMENT/api/beta/webhook` using the Stripe SDK’s API version. Select `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`. The destination must be reachable by Stripe.
 3. Set server-only `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` and `STRIPE_WEBHOOK_SECRET` together. Prefer a dedicated restricted key. The server reads prices, subscriptions, customers and invoices, creates and retrieves Checkout sessions, and creates customer portal sessions. Production accepts only live server keys (`rk_live_` or `sk_live_`). Local and preview deployments accept only test server keys (`rk_test_` or `sk_test_`). Keep all secrets out of client code, logs, URLs and version control.
 4. For production worker delivery, verify the existing waitlist mailer and its schedule first. Generate a dedicated 32-byte random key as 64 hex characters. Save the same value as `MCP_MAIL_QUEUE_KEY` in GitHub Actions secrets and Vercel's sensitive production variables. Keep it separate from the key below. Drain pending mail before rotating it. For direct delivery, set `SMTP_USER` and `SMTP_PASSWORD` on the dashboard instead. Direct SMTP takes priority and also handles alert confirmations. It defaults to Gmail with STARTTLS on port 587. Use `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` to override the defaults. Port 465 uses TLS from connection start. Use direct delivery to an isolated test mailbox in the sandbox.
