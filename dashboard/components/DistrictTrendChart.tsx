@@ -16,22 +16,26 @@ interface DistrictTrendChartProps {
 }
 
 export function DistrictTrendChart({ bezirk }: DistrictTrendChartProps) {
-  const [data, setData] = useState<MonthData[] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<MonthData[]>();
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    fetch(`/api/district-trend/${encodeURIComponent(bezirk)}`)
-      .then((r) => r.json())
-      .then((d) => { if (!cancelled) setData(d.months ?? []); })
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    const controller = new AbortController();
+    const { signal } = controller;
+    setData(undefined);
+    fetch(`/api/district-trend/${encodeURIComponent(bezirk)}`, { signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(result => {
+        if (signal.aborted) return;
+        // Only positive asking prices can serve as a baseline for percentage changes.
+        const months: MonthData[] = Array.isArray(result?.months) ? result.months : [];
+        setData(months.filter(month => Number.isFinite(month?.avg_price) && month.avg_price > 0));
+      })
+      .catch(() => { if (!signal.aborted) setData([]); });
+    return () => controller.abort();
   }, [bezirk]);
 
-  if (loading) return <div className="text-xs text-muted">Loading trend…</div>;
-  if (!data || data.length < 2) return null;
+  if (!data) return <div className="text-xs text-muted">Loading trend…</div>;
+  if (data.length < 2) return null;
 
   const maxPrice = Math.max(...data.map((m) => m.avg_price));
 

@@ -130,6 +130,31 @@ test('narrow screens keep the price, room count and original link in view with s
   await expect(panel).toHaveCount(0);
 });
 
+test('district trends need at least two months with positive prices', async ({ page }) => {
+  await fixtures(page);
+  const trend = '**/api/district-trend/1010';
+  const zero = { ym: '2026-02', count: 3, avg_price: 0 };
+  await page.route(trend, route => route.fulfill({ json: { months: [
+    zero, { ym: '2026-03', count: 4, avg_price: 320000 }, { ym: '2026-04', count: 5, avg_price: 400000 },
+  ] } }));
+  await page.route(trend, route => route.fulfill({ json: { months: [
+    zero, { ...zero, ym: '2026-03' },
+  ] } }), { times: 1 });
+  await page.goto('/dashboard');
+  const card = page.getByRole('button', { name: home.title });
+  const panel = page.getByRole('dialog', { name: 'Property details' });
+  await card.click();
+  await panel.getByRole('button', { name: 'Market' }).click();
+  await expect(panel.getByTestId('district-comparison')).toBeVisible();
+  await expect(panel.getByText('Loading trend…')).toHaveCount(0);
+  await expect(panel.getByTestId('district-trend-chart')).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await card.click();
+  await expect(panel.getByTestId('district-trend-pct')).toContainText('+25.0%');
+  await expect(panel.getByTestId('bar-2026-02')).toHaveCount(0);
+});
+
 test('map details return to the selected home, even with missing photos or an inconclusive availability check', async ({ page }) => {
   await fixtures(page);
   await page.route(path, r => r.fulfill({ json: { ...home, image_url: null, score_breakdown: null } }));
