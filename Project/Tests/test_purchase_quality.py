@@ -851,14 +851,24 @@ def test_derstandard_reads_apartment_sale_and_rejects_promoted_unrelated_ads():
     sale = {'@type': 'RealEstateListing', 'url': url, 'name': 'Altbau', 'mainEntity': home,
             'offers': {'priceCurrency': 'EUR', 'price': '350000', 'businessFunction': {'@id': 'gr#Sell'}}}
 
-    def parse():
-        html = (f'<script type="application/ld+json">{json.dumps(sale)}</script>'
+    def parse(preview=''):
+        html = (f'<meta property="og:image" content="{preview}">'
+                f'<script type="application/ld+json">{json.dumps(sale)}</script>'
                 '<div class="sc-metadata-item"><span class="sc-metadata-label">Baujahr</span>'
                 '<span class="sc-metadata-value">1912</span></div>')
         return DerStandardScraper.structured_sale(BeautifulSoup(html, 'html.parser'), url)
 
     data = parse()
     assert (data['price_total'], data['area_m2'], data['rooms'], data['year_built']) == (350000, 58.4, 2.5, 1912)
+    asset = 'https://i.prod.mp-dst.onyx60.com/plain/immoimporte/home.jpg/~/'
+    gallery = asset + 'first/format:jpg/rs:fit:1200:900:1'
+    preview = asset + 'second/format:jpg/rs:fill:1200:630:1'
+    sale['image'] = [gallery]
+    assert parse(preview)['image_url'] == preview
+    sale['image'] = gallery
+    assert parse()['image_url'] == gallery
+    assert parse(preview.replace('home.jpg', 'other.jpg'))['image_url'] == gallery
+    assert parse(preview.replace('https:', 'http:'))['image_url'] == gallery
     for target, key, wrong in [(home, '@type', 'House'), (home['address'], 'postalCode', 2232),
                                (sale, 'url', url + '4'), (sale['offers'], 'businessFunction', {'@id': 'gr#LeaseOut'})]:
         original = target[key]

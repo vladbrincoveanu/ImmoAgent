@@ -203,6 +203,14 @@ class DerStandardScraper(PurchaseScraper):
                     details[label.get_text(strip=True)] = value.get_text(strip=True)
             year = details.get('Baujahr') or home.get('yearBuilt')
             photos = data.get('image') or []
+            photo = photos if isinstance(photos, str) else next(iter(photos), None)
+            # The signed JSON-LD rendition can return 403. Use the publisher's
+            # share URL only when it names the very same gallery asset.
+            preview = soup.find('meta', property='og:image')
+            if preview and isinstance(photo, str) and photo.startswith('https://'):
+                asset, separator, _ = photo.partition('/~/')
+                if separator and preview.get('content', '').startswith(asset + separator):
+                    photo = preview['content']
             return {
                 'title': data.get('name'), 'bezirk': postcode,
                 'address': ', '.join(filter(None, [address.get('streetAddress'), postcode + ' Wien'])),
@@ -216,7 +224,7 @@ class DerStandardScraper(PurchaseScraper):
                 'hwb_value': number(details.get('Heizwärmebedarf (HWB) kWh/m2 im Jahr')),
                 'fgee_value': number(details.get('Gesamtenergieeffizienz-Faktor (fGEE)')),
                 'year_built': int(year) if re.fullmatch(r'\d{4}', str(year)) else None,
-                'image_url': photos if isinstance(photos, str) else next(iter(photos), None),
+                'image_url': photo,
             }
         return None
 

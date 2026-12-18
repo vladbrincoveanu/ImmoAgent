@@ -8,6 +8,7 @@ Covers the three tiers the dashboard depends on:
 """
 import os
 import sys
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -131,20 +132,13 @@ def test_offer_page_without_any_photo_yields_none():
 # poll, forever, and nothing surfaces it because a missing photo is a
 # placeholder tile rather than an error. "" is that terminal marker.
 
-class _FakeCollection:
-    def __init__(self):
-        self.replaced = None
-
-    def replace_one(self, _filter, doc):
-        self.replaced = doc
-
-
 def _preserving(existing: dict, incoming: dict) -> dict:
     from Integration.mongodb_handler import MongoDBHandler
     handler = MongoDBHandler.__new__(MongoDBHandler)  # no connection needed
-    handler.collection = _FakeCollection()
-    MongoDBHandler._replace_preserving_state(handler, existing, incoming)
-    return handler.collection.replaced
+    handler.collection = Mock()
+    handler.collection.replace_one.return_value.matched_count = 1
+    assert handler._replace_preserving_state(existing, incoming)
+    return handler.collection.replace_one.call_args.args[1]
 
 
 def test_empty_sentinel_survives_a_re_scrape():
@@ -171,8 +165,6 @@ def test_a_freshly_scraped_value_beats_the_stored_one():
 # mygewo offer pages carry no unit photo, so `resolve_offer_details` stored "" for
 # every unit and /coop rendered a placeholder on every row. The photo lives on the
 # builder's own page instead. Shapes below are real, sampled 2026-07-30.
-
-from unittest.mock import patch  # noqa: E402
 
 from Application.scraping.genossenschaft_scraper import (  # noqa: E402
     resolve_builder_image,
@@ -218,8 +210,14 @@ def test_builder_image_falls_back_to_content_img_when_no_og():
     with patch("Application.scraping.genossenschaft_scraper.fetch",
                return_value=_GESIBA):
         got = resolve_builder_image("https://www.gesiba.at/immobilien/wohnungen/detail")
-    assert got is not None and got.endswith("/wohnzimmer.jpg")
-    assert "logo" not in got
+    assert got == "https://www.gesiba.at/media/objekte/010001418110016/wohnzimmer.jpg"
+
+
+def test_root_relative_share_image_uses_the_publishing_site():
+    html = '<meta property="og:image" content="/o/imgformat/123/photo">'
+    assert _og_image(html) == "https://mygewo.at/o/imgformat/123/photo"
+    with patch("Application.scraping.genossenschaft_scraper.fetch", return_value=html):
+        assert resolve_builder_image("https://www.gwsg.at/detail/1") == "https://www.gwsg.at/o/imgformat/123/photo"
 
 
 def test_builder_image_none_when_only_icons():
