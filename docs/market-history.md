@@ -6,6 +6,8 @@ Open **Market** in the listings navigation. A district selected on Listings or M
 
 Choose a district and floor area before comparing prices. One expensive development can change the mix of advertised homes. The map uses the selected size across all 23 districts and summarizes the last 12 complete Vienna calendar months. Districts with fewer than five timed removals stay neutral.
 
+Market includes purchase ads for homes on leased land or with indefinite tenancies. Listings and Map hide those homes by default, so a district search can show fewer homes than Market tracks.
+
 Select a month in the chart or month menu. Full months have a previous-month and a year-earlier reference. The striped bar represents the month in progress and has no full-month comparison. The report reads 25 months of events to cover these references. The stored history has no age cutoff.
 
 - **New ads** counts first discoveries. A return starts a new interval and counts separately as a relisting.

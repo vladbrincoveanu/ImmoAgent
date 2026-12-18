@@ -972,6 +972,7 @@ def test_history_survives_cleanup_and_multiple_same_url_returns():
         url = 'https://fixture.invalid/repost'
         try:
             rows.insert_many([dict(url=url, first_scraped_at=first, processed_at=first, price_total=315000,
+                                   agency_name='Wien Haus GmbH', special_features=['Baurecht'],
                                    area_m2=60, score=75, sent_to_telegram=True, source_enum='derstandard'),
                               dict(url=None, processed_at=first, score=10)])
             assert handler.mark_listing_taken(url)
@@ -984,6 +985,7 @@ def test_history_survives_cleanup_and_multiple_same_url_returns():
             assert rows.find_one({'url': None})['url_is_valid'] is False
             for i in range(2):
                 ad = Listing(url, Source.DERSTANDARD, title='Flat', bezirk='1020', area_m2=60,
+                             special_features=None if i == 0 else [],
                              price_total=300000 - 10000 * i, processed_at=time.time() + 1)
                 ad.validated_url = url
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', rows.name)
@@ -991,6 +993,8 @@ def test_history_survives_cleanup_and_multiple_same_url_returns():
                 assert current['first_scraped_at'] == first
                 assert current['price_at_scrape'] == 315000
                 assert current['sent_to_telegram'] and current['url_is_valid']
+                assert current['special_features'] == (['Baurecht'] if i == 0 else [])
+                assert current['agency_name'] == current['relist_events'][i]['agency_name'] == 'Wien Haus GmbH'
                 assert current['relist_events'][i]['delisted_at'] == taken
                 assert current['relist_events'][i]['price_at_relist'] == ad.price_total
                 assert current['times_relisted'] == i + 1 and current['taken_at'] is None
