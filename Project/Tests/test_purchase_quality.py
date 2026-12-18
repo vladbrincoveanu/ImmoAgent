@@ -851,14 +851,24 @@ def test_derstandard_reads_apartment_sale_and_rejects_promoted_unrelated_ads():
     sale = {'@type': 'RealEstateListing', 'url': url, 'name': 'Altbau', 'mainEntity': home,
             'offers': {'priceCurrency': 'EUR', 'price': '350000', 'businessFunction': {'@id': 'gr#Sell'}}}
 
-    def parse():
-        html = (f'<script type="application/ld+json">{json.dumps(sale)}</script>'
+    def parse(preview=''):
+        html = (f'<meta property="og:image" content="{preview}">'
+                f'<script type="application/ld+json">{json.dumps(sale)}</script>'
                 '<div class="sc-metadata-item"><span class="sc-metadata-label">Baujahr</span>'
                 '<span class="sc-metadata-value">1912</span></div>')
         return DerStandardScraper.structured_sale(BeautifulSoup(html, 'html.parser'), url)
 
     data = parse()
     assert (data['price_total'], data['area_m2'], data['rooms'], data['year_built']) == (350000, 58.4, 2.5, 1912)
+    asset = 'https://i.prod.mp-dst.onyx60.com/plain/immoimporte/home.jpg/~/'
+    gallery = asset + 'first/format:jpg/rs:fit:1200:900:1'
+    preview = asset + 'second/format:jpg/rs:fill:1200:630:1'
+    sale['image'] = [gallery]
+    assert parse(preview)['image_url'] == preview
+    sale['image'] = gallery
+    assert parse()['image_url'] == gallery
+    assert parse(preview.replace('home.jpg', 'other.jpg'))['image_url'] == gallery
+    assert parse(preview.replace('https:', 'http:'))['image_url'] == gallery
     for target, key, wrong in [(home, '@type', 'House'), (home['address'], 'postalCode', 2232),
                                (sale, 'url', url + '4'), (sale['offers'], 'businessFunction', {'@id': 'gr#LeaseOut'})]:
         original = target[key]
@@ -1374,6 +1384,53 @@ def test_secondary_upsert_rejects_unverified_returns(evidence):
         incoming['processed_at'] = now + 86400
     assert not handler.upsert_listing_with_history(incoming)
     rows.update_one.assert_not_called()
+
+
+def test_verified_photo_survives_only_the_same_ad_and_broken_image():
+    from Integration.mongodb_handler import refreshed_listing
+
+    broken = 'https://cache.willhaben.at/mmo/old.jpg'
+    verified = 'https://images.example.org/flat.jpg'
+    ad = dict(url='https://example.org/ad/1', image_url=verified, replaced_image_url=broken)
+    for image in (broken, None, '', verified):
+        ad = refreshed_listing(ad, dict(url=ad['url'], image_url=image))
+        assert ad['image_url'] == verified and ad['replaced_image_url'] == broken
+
+    fresh = 'https://cache.willhaben.at/mmo/new.jpg'
+    changed = refreshed_listing(ad, dict(url=ad['url'], image_url=fresh))
+    assert changed['image_url'] == fresh and not changed.get('replaced_image_url')
+    repost = handle_fingerprint_match(dict(ad, listing_status='taken'),
+                                      dict(url='https://example.org/ad/2', image_url=fresh), reactivate=True)
+    assert repost['image_url'] == fresh and repost['replaced_image_url'] is None
+
+
+@pytest.mark.integration
+def test_photo_repair_cannot_overwrite_a_newer_image_or_change_listing_history():
+    from uuid import uuid4
+    from Integration.mongodb_handler import observation_filter
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    db = MongoDBHandler(uri=uri, db_name='immo_ci', collection_name='photos_' + uuid4().hex,
+                        maintain_indexes=False)
+    try:
+        ad = dict(url='https://example.org/ad/1', price_total=390000, processed_at=time.time(),
+                  image_url='https://example.org/broken.jpg', sent_to_telegram=True)
+        db.collection.insert_one(ad)
+        verified = 'https://images.example.org/flat.jpg'
+        for invalid in (ad['image_url'], 'http://example.org/a.jpg', 'https://[bad', 'https://example.org'):
+            assert not db.repair_listing_photo(ad, invalid)
+        assert not db.repair_listing_photo(dict(ad, url='https://example.org/ad/2'), verified)
+        assert db.repair_listing_photo(ad, verified)
+        assert db.get_listing(ad['url']) == dict(ad, image_url=verified, replaced_image_url=ad['image_url'])
+        assert not db.repair_listing_photo(ad, 'https://example.org/other.jpg')
+        assert not db.collection.replace_one(observation_filter(ad), ad).matched_count
+        db.collection.update_one({'_id': ad['_id']}, {'$set': {'listing_status': 'taken'}})
+        assert not db.repair_listing_photo(db.get_listing(ad['url']), 'https://example.org/other.jpg')
+    finally:
+        db.collection.drop()
+        db.close()
 
 
 def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():

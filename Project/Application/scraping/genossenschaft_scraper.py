@@ -9,7 +9,7 @@ import re
 import struct
 import requests
 from typing import List, Optional, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 from bs4 import BeautifulSoup
 from Domain.brand import AGENT
 from Domain.listing import Listing
@@ -318,23 +318,23 @@ _IMAGE_KEYS = ("image", "images", "image_url", "main_image", "title_image",
 _IMAGE_EXT_RE = re.compile(r"\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)", re.I)
 
 
-def _normalize_image_url(v) -> Optional[str]:
+def _normalize_image_url(v, page_url: str = _MYGEWO_BASE) -> Optional[str]:
     """A raw payload value → an absolute image URL, or None.
 
     Accepts a bare string, a {url:…}/{src:…} dict, or a list of either (first
     usable entry wins), because the shape is unknown until mygewo ships one.
-    Site-relative paths are absolutised against mygewo; anything that is neither
+    Resolve site-relative paths on the page that published them. Anything that is neither
     http(s) nor root-relative (e.g. a bare storage key) is rejected rather than
     guessed at — a broken <img> src is worse than the placeholder."""
     if isinstance(v, (list, tuple)):
         for item in v:
-            got = _normalize_image_url(item)
+            got = _normalize_image_url(item, page_url)
             if got:
                 return got
         return None
     if isinstance(v, dict):
         for k in ("url", "src", "path", "href"):
-            got = _normalize_image_url(v.get(k))
+            got = _normalize_image_url(v.get(k), page_url)
             if got:
                 return got
         return None
@@ -346,7 +346,7 @@ def _normalize_image_url(v) -> Optional[str]:
     if s.startswith("http://") or s.startswith("https://"):
         return s
     if s.startswith("/"):
-        return _MYGEWO_BASE + s
+        return urljoin(page_url, s)
     return None
 
 
@@ -359,7 +359,7 @@ def _image_from_unit(u: dict) -> Optional[str]:
     return None
 
 
-def _og_image(html: str) -> Optional[str]:
+def _og_image(html: str, page_url: str = _MYGEWO_BASE) -> Optional[str]:
     """The offer page's share image (og:image / twitter:image), else the first
     real <img> that looks like a photo rather than an icon or logo."""
     soup = BeautifulSoup(html, "html.parser")
@@ -367,7 +367,7 @@ def _og_image(html: str) -> Optional[str]:
         tag = (soup.find("meta", attrs={"property": prop})
                or soup.find("meta", attrs={"name": prop}))
         if tag:
-            got = _normalize_image_url(tag.get("content"))
+            got = _normalize_image_url(tag.get("content"), page_url)
             if got:
                 return got
     for img in soup.find_all("img", src=True):
@@ -376,7 +376,7 @@ def _og_image(html: str) -> Optional[str]:
             continue
         if not _IMAGE_EXT_RE.search(src) and "/image" not in src.lower():
             continue
-        got = _normalize_image_url(src)
+        got = _normalize_image_url(src, page_url)
         if got:
             return got
     return None
@@ -729,7 +729,7 @@ def resolve_builder_image(builder_url: Optional[str]) -> Optional[str]:
     except Exception as e:
         logger.warning(f"builder-page fetch failed for {builder_url}: {e}")
         return None
-    return _og_image(html)
+    return _og_image(html, builder_url)
 
 
 def resolve_builder_url(offer_url: str) -> Optional[str]:

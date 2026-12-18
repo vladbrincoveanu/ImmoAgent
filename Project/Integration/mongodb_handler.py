@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Dict, Any, Iterator, Optional, List, Tuple
+from urllib.parse import urlsplit
 
 import pymongo
 from bson.errors import BSONError
@@ -193,8 +194,8 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
 
 
 def observation_filter(row: Dict) -> Dict:
-    """A scraper replacement must not race a withdrawal or a newer observation."""
-    return {key: row.get(key) for key in ('_id', 'processed_at', 'url_is_valid', 'listing_status', 'taken_at',
+    """Reject writes racing a withdrawal, photo repair or newer observation."""
+    return {key: row.get(key) for key in ('_id', 'processed_at', 'image_url', 'url_is_valid', 'listing_status', 'taken_at',
                                           'transfer_checked_at', 'availability_checked_at', 'first_scraped_at')}
 
 
@@ -219,6 +220,17 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False
     observed = observation_seconds(incoming.get('processed_at'))
     recorded_at = datetime.fromtimestamp(observed, timezone.utc) if observed else datetime.now(timezone.utc)
     update: Dict[str, Any] = {}
+
+    # A publisher can keep advertising a deleted image. Keep the verified
+    # replacement until the same ad supplies a different photo or is reposted.
+    broken = existing.get('replaced_image_url')
+    same_ad = existing.get('url') == incoming.get('url')
+    if broken and existing.get('image_url') and (same_ad or reactivate):
+        image = incoming.get('image_url')
+        if same_ad and (not image or image in (broken, existing['image_url'])):
+            update.update(image_url=existing['image_url'], replaced_image_url=broken)
+        else:
+            update.update(image_url=image, replaced_image_url=None)
 
     old_price = existing.get('price_total')
     new_price = incoming.get('price_total')
@@ -771,6 +783,21 @@ class MongoDBHandler:
         except Exception as e:
             logging.error(f"❌ mark_listing_taken error for {url}: {e}")
             return False
+
+    def repair_listing_photo(self, row: Dict, verified_url: str) -> bool:
+        """Replace only the failed photo observed on this active ad. Never renew the price."""
+        try:
+            photo = urlsplit(verified_url)
+        except ValueError:
+            return False
+        if (photo.scheme != 'https' or not photo.hostname or not photo.path or photo.username is not None
+                or not row.get('image_url') or verified_url == row['image_url']
+                or row.get('listing_status') == 'taken' or row.get('url_is_valid') is False):
+            return False
+        query = {**observation_filter(row), 'url': row['url']}
+        return self.collection.update_one(query, {'$set': {
+            'image_url': verified_url, 'replaced_image_url': row['image_url'],
+        }}).modified_count == 1
 
     def update_listing_coordinates(self, url: str, geocoded_listing: Dict) -> bool:
         """Update a listing's coordinates after geocoding."""
