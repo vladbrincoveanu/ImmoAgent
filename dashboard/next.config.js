@@ -16,7 +16,8 @@ const ALLOWED_IMAGE_HOSTS = [
 const nextConfig = {
   async redirects() {
     // Keep existing webhook, MCP and account URLs working on the old host.
-    return ['/', '/de', '/dashboard/:path*', '/coop/:path*', '/mcp'].map(source => ({
+    // Match each base path explicitly so Vercel never interpolates an empty segment.
+    return ['/', '/de', '/dashboard', '/dashboard/:path+', '/coop', '/coop/:path+', '/mcp'].map(source => ({
       source,
       has: [{ type: 'host', value: 'immo-agent-vienna\\.vercel\\.app' }],
       destination: 'https://immo-wien.xyz' + source,

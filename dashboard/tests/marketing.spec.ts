@@ -6,7 +6,10 @@ const unique = () => randomBytes(10).toString('hex');
 
 test('legacy public links move to the new host without redirecting API clients', async ({ request }) => {
   const options = { headers: { Host: 'immo-agent-vienna.vercel.app' }, maxRedirects: 0 };
-  for (const path of ['/', '/de?utm_source=launch', '/dashboard', '/coop/private?bezirk=1100', '/mcp']) {
+  for (const path of [
+    '/', '/de?utm_source=launch', '/dashboard', '/dashboard/map?district=1100&rooms=2',
+    '/coop', '/coop/private?bezirk=1100', '/mcp',
+  ]) {
     const response = await request.get(path, options);
     expect(response.status()).toBe(308);
     expect(response.headers().location).toBe('https://immo-wien.xyz' + path);
