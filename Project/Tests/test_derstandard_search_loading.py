@@ -130,13 +130,6 @@ def test_selenium_rejects_nonempty_waf_challenge_page(monkeypatch):
     ids=["render-timeout", "webdriver-error", "invalid-session"],
 )
 def test_search_scrape_retries_http_after_selenium_failure(monkeypatch, selenium_error):
-    class FakeAnalyzer:
-        def __init__(self, **_kwargs):
-            pass
-
-        def is_available(self):
-            return False
-
     class FakeResponse:
         status_code = 200
         text = '<html><body><a href="/detail/987654">Listing</a></body></html>'
@@ -145,14 +138,6 @@ def test_search_scrape_retries_http_after_selenium_failure(monkeypatch, selenium
         def raise_for_status(self):
             pass
 
-    monkeypatch.setattr(
-        "Application.scraping.derstandard_scraper.StructuredAnalyzer",
-        FakeAnalyzer,
-    )
-    monkeypatch.setattr(
-        "Application.scraping.derstandard_scraper.ViennaGeocoder",
-        lambda: object(),
-    )
     monkeypatch.setattr(
         "Application.scraping.derstandard_scraper.MongoDBHandler",
         lambda **_kwargs: object(),
@@ -423,6 +408,7 @@ def test_http_fallback_marks_source_unavailable_after_forbidden_retries(
     assert scraper.session.calls == 3
     assert delays == [2, 4]
     assert scraper.source_available is False
+    assert scraper.blocked is True
     assert "DerStandard source unavailable" in caplog.text
 
 
@@ -444,7 +430,7 @@ def test_main_reports_unavailable_derstandard_without_success_log(monkeypatch, c
     monkeypatch.setattr(main, "DerStandardScraper", UnavailableScraper)
 
     with caplog.at_level(logging.INFO):
-        listings, source, source_available = main.scrape_derstandard({}, max_pages=1)
+        listings, source, source_available, _ = main.scrape_derstandard({}, max_pages=1)
 
     assert listings == []
     assert source == "derstandard"
@@ -471,7 +457,7 @@ def test_main_reports_partial_derstandard_results_when_source_degrades(monkeypat
     monkeypatch.setattr(main, "DerStandardScraper", DegradedScraper)
 
     with caplog.at_level(logging.INFO):
-        listings, source, source_available = main.scrape_derstandard({}, max_pages=1)
+        listings, source, source_available, _ = main.scrape_derstandard({}, max_pages=1)
 
     assert len(listings) == 1
     assert source == "derstandard"

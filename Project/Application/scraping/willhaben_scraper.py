@@ -2,7 +2,6 @@ import requests
 import json
 import time
 import re
-import math
 from urllib.parse import urlparse, urlencode, parse_qs, urlunparse
 from datetime import datetime
 from typing import Dict, List, Optional, Any, Tuple
@@ -11,20 +10,17 @@ from dataclasses import dataclass
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
-from Application.scraping.purchase_scan import search_pages
+from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.purchase_quality import set_advertised_walk
 from Domain.location import Coordinates
 from Domain.sources import Source
-from Application.analyzer import StructuredAnalyzer
-from Application.bank_scoring import compute_bank_score
-from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
-from Integration.telegram_bot import TelegramBot
-from Application.helpers.geocoding import ViennaGeocoder
+from Integration.mongodb_handler import MongoDBHandler
 from Application.helpers.mortgage import MortgageCalculator
 import logging
-from Application.helpers.utils import calculate_ubahn_proximity, format_currency, get_walking_times, estimate_betriebskosten, smart_sleep
+from Application.helpers.utils import get_walking_times, estimate_betriebskosten, smart_sleep
 from Application.scraping.energy_certificate import advertised_energy
 from Application.scraping.field_extractors import (
+    apply_bank_score,
     extract_lift_present, extract_facade_renovated,
     extract_parifizierung_complete, extract_roof_renovated,
     extract_kitchen_included, extract_window_type,
@@ -67,66 +63,18 @@ class Amenity:
     distance_m: float
     type: str
 
-class WillhabenScraper:
+class WillhabenScraper(PurchaseScraper):
     def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json", telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None):
         self.session = requests.Session()
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
         self.session.headers.update(self.headers)
-        self.geocoder = ViennaGeocoder()
         self.mortgage_calc = MortgageCalculator()
         
-        # Handle config parameter
-        if config:
-            # Initialize Structured analyzer with config FIRST
-            self.structured_analyzer = StructuredAnalyzer(
-                api_key=config.get('openai_api_key'),
-                model=config.get('openai_model', 'gpt-4o-mini')
-            )
-            # If config is provided, use it to initialize everything
-            self.criteria = config.get('criteria', {})
-            if self.criteria:
-                print(f"📋 Loaded criteria from config: {len(self.criteria)} rules")
-            else:
-                print(f"⚠️  No criteria found in config.json. Filtering will be disabled.")
-                self.criteria = {}
-            
-            print(f"🧠 Structured analyzer available: {'✅' if self.structured_analyzer.is_available() else '❌'}")
-            
-            # Initialize Telegram bot if config provided (main channel for properties)
-            self.telegram_bot = None
-            telegram_config = config.get('telegram', {})
-            if telegram_config.get('telegram_main', {}).get('bot_token') and telegram_config.get('telegram_main', {}).get('chat_id'):
-                main_config = telegram_config['telegram_main']
-                self.telegram_bot = TelegramBot(
-                    main_config['bot_token'],
-                    main_config['chat_id']
-                )
-            
-            # Initialize MongoDB handler
-            mongo_uri = config.get('mongodb_uri') or "mongodb://localhost:27017/"
-            self.mongo = MongoDBHandler(uri=mongo_uri)
-            
-        else:
-            # Legacy initialization
-            self.criteria = self.load_criteria(criteria_path)
-            
-            # Initialize Telegram bot if config provided
-            self.telegram_bot = None
-            if telegram_config and telegram_config.get('bot_token') and telegram_config.get('chat_id'):
-                self.telegram_bot = TelegramBot(
-                    telegram_config['bot_token'],
-                    telegram_config['chat_id']
-                )
-            
-            # Initialize MongoDB handler
-            mongo_uri = mongo_uri or "mongodb://localhost:27017/"
-            self.mongo = MongoDBHandler(uri=mongo_uri)
-            
-            # Initialize Structured analyzer with defaults
-            self.structured_analyzer = StructuredAnalyzer()
-        
+        self.criteria = config.get('criteria', {}) if config else self.load_criteria(criteria_path)
+        self.mongo = MongoDBHandler(uri=(config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
+
     def load_criteria(self, criteria_path: str) -> Dict:
         """Load criteria from JSON file"""
         try:
@@ -349,6 +297,7 @@ class WillhabenScraper:
                 return response
                 
             except RuntimeError:
+                self.blocked = True
                 self.source_available = False
                 raise
             except requests.exceptions.Timeout:
@@ -539,12 +488,7 @@ class WillhabenScraper:
                 listing.betriebskosten_estimated = True
 
             # Bank scoring — Belehnungswert estimate stored at scrape time
-            _bank = compute_bank_score(listing)
-            listing.belehnungswert_factor   = _bank.belehnungswert_factor
-            listing.estimated_down_pct      = _bank.estimated_down_pct
-            listing.estimated_down_pct_kimv = _bank.estimated_down_pct_kimv
-            listing.estimated_equity_eur    = _bank.estimated_equity_eur
-            listing.bank_score_confidence   = _bank.bank_score_confidence
+            apply_bank_score(listing)
 
             # Ensure source fields are strings, not Enum objects
             if hasattr(listing.source, 'value'):
@@ -560,25 +504,6 @@ class WillhabenScraper:
         except Exception as e:
             logging.error(f"Error scraping {url}: {e}")
             return None
-
-    def clean_heating_type(self, heating_type: Optional[str]) -> Optional[str]:
-        """Clean heating type to extract the base type"""
-        if not heating_type:
-            return None
-        
-        # Extract base heating type (e.g., "Gas" from "Gasheizung")
-        if 'gas' in heating_type.lower():
-            return 'Gas'
-        elif 'öl' in heating_type.lower() or 'oil' in heating_type.lower():
-            return 'Öl'
-        elif 'fernwärme' in heating_type.lower():
-            return 'Fernwärme'
-        elif 'elektro' in heating_type.lower():
-            return 'Elektro'
-        elif 'wärmepumpe' in heating_type.lower():
-            return 'Wärmepumpe'
-        else:
-            return heating_type.strip()
 
     def calculate_manual_monthly_rate(self, purchase_price: float, down_payment: Optional[float], soup: BeautifulSoup) -> Optional[float]:
         """
@@ -1208,21 +1133,6 @@ class WillhabenScraper:
             return f'{street}, {code} Wien'
         return scoped
 
-    def extract_special_comment(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract special comments or conditions"""
-        selectors = [
-            '.special-conditions',
-            '.additional-info',
-            '.property-notes'
-        ]
-        
-        for selector in selectors:
-            elem = soup.select_one(selector)
-            if elem:
-                return elem.get_text().strip()
-        
-        return None
-
     def extract_monatsrate(self, soup: BeautifulSoup) -> Optional[float]:
         """Extract monthly rate"""
         selectors = [
@@ -1634,124 +1544,10 @@ class WillhabenScraper:
         
         return district_times.get(bezirk, 15)
 
-    def get_amenities(self, bezirk: str, address: str) -> Tuple[List[Dict], Optional[int]]:
-        """Get nearby amenities and calculate school proximity using real distance calculations"""
-        coords = self.geocoder.geocode_address(address)
-        amenities: List[Dict] = []
-        school_walk_minutes: Optional[int] = None
-        
-        if coords:
-            print(f"📍 Geocoded address: {address} -> {coords.lat:.4f}, {coords.lon:.4f}")
-            
-            # Calculate actual walking time to nearest school using Vienna schools data
-            school_walk_minutes = self.geocoder.get_walking_distance_to_nearest_school(coords)
-            
-            # Optionally, you can still get other amenities using Overpass API
-            # For now, we focus on schools as requested
-            
-        else:
-            print(f"❌ Could not geocode address: {address}")
-            
-        return amenities, school_walk_minutes
-
-    def get_real_ubahn_walk_minutes(self, address: str) -> Optional[int]:
-        """Calculate real walking minutes to nearest U-Bahn station using static data"""
-        if not address:
-            return None
-            
-        try:
-            # Extract district from address - handle multiple formats
-            district = None
-            
-            # Try format: "1220 Wien" (4-digit code)
-            district_match = re.search(r'(\d{4})\s*Wien', address)
-            if district_match:
-                district = district_match.group(1)
-            else:
-                # Try format: "22. Bezirk" (2-digit with dot)
-                bezirk_match = re.search(r'(\d+)\.\s*Bezirk', address)
-                if bezirk_match:
-                    district_num = bezirk_match.group(1)
-                    # Convert 2-digit to 4-digit format
-                    district_map = {
-                        '1': '1010', '2': '1020', '3': '1030', '4': '1040', '5': '1050',
-                        '6': '1060', '7': '1070', '8': '1080', '9': '1090', '10': '1100',
-                        '11': '1110', '12': '1120', '13': '1130', '14': '1140', '15': '1150',
-                        '16': '1160', '17': '1170', '18': '1180', '19': '1190', '20': '1200',
-                        '21': '1210', '22': '1220', '23': '1230'
-                    }
-                    district = district_map.get(district_num)
-            
-            if not district:
-                return None
-            
-            # Use static U-Bahn data for the district
-            if district in self.geocoder.ubahn_stations:
-                stations = self.geocoder.ubahn_stations[district]
-                if stations:
-                    # For now, return a reasonable estimate based on district
-                    # In a full implementation, you'd geocode the address and calculate real distances
-                    district_times = {
-                        '1010': 3, '1020': 5, '1030': 6, '1040': 4, '1050': 5,
-                        '1060': 4, '1070': 3, '1080': 4, '1090': 5, '1100': 8,
-                        '1120': 6, '1130': 10, '1140': 8, '1150': 6, '1160': 7,
-                        '1190': 12, '1210': 10, '1220': 15
-                    }
-                    return district_times.get(district, 10)
-            
-            return None
-            
-        except Exception as e:
-            print(f"Error calculating U-Bahn distance: {e}")
-            return None
-
-    def get_real_school_walk_minutes(self, address: str) -> Optional[int]:
-        """Calculate real walking minutes to nearest school using static data"""
-        if not address:
-            return None
-            
-        try:
-            # Extract district from address - handle multiple formats
-            district = None
-            
-            # Try format: "1220 Wien" (4-digit code)
-            district_match = re.search(r'(\d{4})\s*Wien', address)
-            if district_match:
-                district = district_match.group(1)
-            else:
-                # Try format: "22. Bezirk" (2-digit with dot)
-                bezirk_match = re.search(r'(\d+)\.\s*Bezirk', address)
-                if bezirk_match:
-                    district_num = bezirk_match.group(1)
-                    # Convert 2-digit to 4-digit format
-                    district_map = {
-                        '1': '1010', '2': '1020', '3': '1030', '4': '1040', '5': '1050',
-                        '6': '1060', '7': '1070', '8': '1080', '9': '1090', '10': '1100',
-                        '11': '1110', '12': '1120', '13': '1130', '14': '1140', '15': '1150',
-                        '16': '1160', '17': '1170', '18': '1180', '19': '1190', '20': '1200',
-                        '21': '1210', '22': '1220', '23': '1230'
-                    }
-                    district = district_map.get(district_num)
-            
-            if not district:
-                return None
-            
-            # Use static school data - return reasonable estimate based on district
-            district_times = {
-                '1010': 5, '1020': 6, '1030': 7, '1040': 5, '1050': 6,
-                '1060': 5, '1070': 4, '1080': 5, '1090': 6, '1100': 8,
-                '1120': 7, '1130': 10, '1140': 8, '1150': 7, '1160': 8,
-                '1190': 12, '1210': 10, '1220': 12
-            }
-            return district_times.get(district, 8)
-            
-        except Exception as e:
-            print(f"Error calculating school distance: {e}")
-            return None
-
     def scrape_search_agent_page(self, alert_url: str, max_pages: int = 3) -> List[Listing]:
-        """Scrape listings from a Willhaben search agent page."""
-        all_listings: List[Listing] = []
+        return self.scrape_search_results(alert_url, max_pages)
+
+    def listing_pages(self, alert_url, max_pages):
         def fetch(page):
             parsed = urlparse(alert_url)
             query = parse_qs(parsed.query, keep_blank_values=True)
@@ -1767,62 +1563,14 @@ class WillhabenScraper:
             return [link for link in self.extract_listing_urls(soup)
                     if '/d/eigentumswohnung/wien/' in link or '/d/neubauprojekt/wien/' in link]
 
-        for page, listing_urls in search_pages(self, 'willhaben', max_pages, fetch):
-            try:
-                # Expand neubauprojekt project pages into individual unit URLs
-                expanded_urls: List[str] = []
-                for listing_url in listing_urls:
-                    if self.is_project_url(listing_url):
-                        unit_urls = self.expand_project_to_units(listing_url)
-                        print(f"🏗️  Expanding project {listing_url} → {len(unit_urls)} units")
-                        expanded_urls.extend(unit_urls)
-                    else:
-                        expanded_urls.append(listing_url)
-
-                for listing_url in dict.fromkeys(expanded_urls):
-                    if not self.source_available:
-                        break
-                    if '/d/eigentumswohnung/wien/' not in listing_url:
-                        continue
-                    if self.detail_checks.on_cooldown(self.mongo, listing_url):
-                        print(f"⏭️  Skipping recently processed: {listing_url}")
-                        continue
-                    
-                    # Add delay between requests to avoid rate limiting
-                    smart_sleep(1.0)  # 1 second delay between listing requests
-                    
-                    listing = self.scrape_single_listing(listing_url)
-                    if not listing:
-                        print(f"❌ Failed to scrape: {listing_url}")
-                        continue
-                    
-                    if self.meets_criteria(listing):
-                        print(f"✅ MATCHES CRITERIA: {listing_url}")
-                        all_listings.append(listing)
-                        
-                        listing_dict = self._ensure_serializable(listing)
-
-                        valid, reason = is_valid_listing_data(listing_dict)
-                        if not valid:
-                            logging.info(f"🚫 Willhaben: skipping — {reason}")
-                            continue
-
-                        if self.mongo.insert_listing(listing_dict):
-                             print(f"💾 Saved to MongoDB: {listing_url}")
-                             # Note: Telegram notifications are now handled centrally in main.py
-                        else:
-                            print(f"⚠️  Already exists in MongoDB: {listing_url}")
-                    else:
-                        print(f"❌ Does not match criteria: {listing_url}")
-
-            except Exception as exc:
-                self.source_available = False
-                logging.error("Willhaben page %s failed (%s)", page, type(exc).__name__)
-                break
-
-        print(f"\n🎯 SUMMARY:")
-        print(f"✅ Matching listings found: {len(all_listings)}")
-        return all_listings
+        for page, links in search_pages(self, 'willhaben', max_pages, fetch):
+            units = []
+            for link in links:
+                if self.is_project_url(link):
+                    units.extend(self.expand_project_to_units(link))
+                else:
+                    units.append(link)
+            yield page, [url for url in units if '/d/eigentumswohnung/wien/' in url]
 
     def _ensure_serializable(self, data):
         """Ensure all data is JSON serializable for MongoDB"""
@@ -1841,44 +1589,6 @@ class WillhabenScraper:
             # Convert anything else to string
             return str(data)
 
-    def meets_criteria(self, listing: Listing) -> bool:
-        """Check if a Listing object meets the defined criteria."""
-        if not self.criteria:
-            # No criteria defined, so all listings meet the criteria.
-            return True
-
-        # Price
-        if 'price_min' in self.criteria and listing.price_total and listing.price_total < self.criteria['price_min']:
-            return False
-        if 'price_max' in self.criteria and listing.price_total and listing.price_total > self.criteria['price_max']:
-            return False
-
-        # Area
-        if 'area_m2_min' in self.criteria and listing.area_m2 and listing.area_m2 < self.criteria['area_m2_min']:
-            return False
-        if 'area_m2_max' in self.criteria and listing.area_m2 and listing.area_m2 > self.criteria['area_m2_max']:
-            return False
-
-        # Rooms
-        if 'rooms_min' in self.criteria and listing.rooms and listing.rooms < self.criteria['rooms_min']:
-            return False
-        if 'rooms_max' in self.criteria and listing.rooms and listing.rooms > self.criteria['rooms_max']:
-            return False
-        
-        # Bezirk
-        if 'bezirk' in self.criteria and listing.bezirk and listing.bezirk not in self.criteria['bezirk']:
-            return False
-
-        # Year built
-        if 'year_built_min' in self.criteria and listing.year_built and listing.year_built < self.criteria['year_built_min']:
-            return False
-        
-        # Price per m2
-        if 'price_per_m2_max' in self.criteria and listing.price_per_m2 and listing.price_per_m2 > self.criteria['price_per_m2_max']:
-            return False
-
-        return True
-
     def close(self):
         """Close all connections and cleanup resources"""
         if hasattr(self, 'mongo') and self.mongo:
@@ -1888,40 +1598,4 @@ class WillhabenScraper:
 
     def __del__(self):
         """Destructor to ensure connections are closed"""
-        self.close() 
-
-    def parse_infrastructure_distances(self, soup: BeautifulSoup) -> Dict[str, Dict[str, Any]]:
-        """Parse the 'Infrastruktur / Entfernungen' section and extract amenities and distances"""
-        infra = {}
-        try:
-            # Find the section by heading or keyword
-            headings = soup.find_all(text=re.compile(r'Infrastruktur\s*/\s*Entfernungen', re.IGNORECASE))
-            for heading in headings:
-                # Look for the next sibling or parent containing the details
-                parent = heading.parent
-                # Try to find the next ul or table
-                details = None
-                for tag in [parent, parent.find_next('ul'), parent.find_next('table'), parent.find_next('div')]:
-                    if tag and (tag.name == 'ul' or tag.name == 'table' or tag.name == 'div'):
-                        details = tag
-                        break
-                if details:
-                    text = details.get_text(separator='\n', strip=True)
-                else:
-                    # Fallback: get text after heading
-                    text = parent.get_text(separator='\n', strip=True)
-                # Parse lines like 'U-Bahn <3150m', 'Schule <250m', etc.
-                for line in text.split('\n'):
-                    m = re.match(r'([\wäöüÄÖÜß\s\-/]+)\s*<([\d,]+)m', line)
-                    if m:
-                        amenity = m.group(1).strip()
-                        dist = m.group(2).replace(',', '.')
-                        try:
-                            dist_m = float(dist)
-                        except Exception:
-                            dist_m = None
-                        infra[amenity] = {"distance_m": dist_m, "raw": line}
-            return infra
-        except Exception as e:
-            print(f"Error parsing infrastructure distances: {e}")
-            return {}
+        self.close()

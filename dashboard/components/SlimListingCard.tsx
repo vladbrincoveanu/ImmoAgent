@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { eur } from '@/lib/financing';
 import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
-import { formatPrice } from '@/lib/utils';
+import { formatPrice, SOURCE_LABELS } from '@/lib/utils';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 
 interface SlimListingCardProps {
@@ -52,7 +52,9 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
         </span>}
         <TransitDistances transit={listing.transit} variant="compact" />
         <span className="map-line map-location">
-          <span>{bezirk && `${bezirk} · `}{locationLabel[listing.coordinate_source]}</span>
+          <span>{bezirk && `${bezirk} · `}{locationLabel[listing.coordinate_source]}
+            {!is_genossenschaft && SOURCE_LABELS[listing.source_enum] && ` · ${SOURCE_LABELS[listing.source_enum]}`}
+          </span>
           {selected && <span className="map-mobile-action">View details →</span>}
         </span>
       </span>

@@ -1,4 +1,5 @@
 import { ENERGY_GRADES } from '@/lib/energy-grade';
+import { SOURCE_LABELS, selectedSources } from '@/lib/utils';
 import type { Requirements } from '@/lib/filters';
 
 // URLs store opt-ins. A checked “Hide” box means the opt-in is absent.
@@ -11,6 +12,7 @@ export function HomeRequirements({ value, change }: {
   value: Requirements & { genossenschaft: boolean };
   change: (patch: Partial<Requirements>) => void;
 }) {
+  const selected = selectedSources(value.sources);
   return <>
     <label>Min rooms
       <input type="number" step="any" min="0" placeholder="Any" value={value.minRooms}
@@ -45,6 +47,24 @@ export function HomeRequirements({ value, change }: {
           onChange={event => change({ commissionFree: event.target.checked })} />
         <span>Commission-free only <span className="block text-xs">(Provisionsfrei)</span></span>
       </label>
+      <div role="group" aria-label="Listing websites" className="col-span-full">
+        <div className="flex items-center justify-between gap-2 text-sm font-medium">
+          <span>Listing websites</span>
+          {selected.length ? <button type="button" className="underline underline-offset-4"
+            onClick={() => change({ sources: '' })}>All websites</button>
+            : <span className="text-muted font-normal">All websites</span>}
+        </div>
+        <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-3">
+          {Object.entries(SOURCE_LABELS).map(([id, name]) => (
+            <label key={id} className="flex items-center gap-2 min-h-11 cursor-pointer">
+              <input type="checkbox" checked={selected.includes(id)}
+                onChange={event => change({ sources: (event.target.checked
+                  ? [...selected, id] : selected.filter(item => item !== id)).join(',') })} />
+              {name}
+            </label>
+          ))}
+        </div>
+      </div>
     </>}
   </>;
 }

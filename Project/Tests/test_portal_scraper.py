@@ -1,0 +1,282 @@
+"""Small HTML samples keep the live Vienna publishers out of CI."""
+import sys
+import time
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+from bs4 import BeautifulSoup
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from Application import main
+from Application.rating_calculator import calculate_floor_level, calculate_potential_growth_rating
+from Application.scraping.field_extractors import apply_bank_score
+from Application.scraping.portal_scraper import PortalScraper, number, parse_ad
+from Application.scraping.purchase_quality import NEWSPAPERS, PORTALS, detail_link
+from Domain.listing import Listing
+from Domain.sources import Source
+from Integration.mongodb_handler import MongoDBHandler
+
+AD = '/immobilien/helle-wohnung-HB7PYR'
+NEWS = """
+<h1>2 Zimmer mit Balkon</h1>
+<div class="js-map-single" data-center='{"lat":48.27,"lon":16.4}'></div>
+<div class="col-expose-details">
+  <div class="col-label">Adresse</div><div class="col-value">1210 Floridsdorf</div>
+  <div class="col-label">Immobilientyp</div><div class="col-value">Wohnung, Terrasse</div>
+  <div class="col-label">Kaufpreis</div><div class="col-value">€ 349.500,00</div>
+  <div class="col-label">Zimmer</div><div class="col-value">2,5</div>
+  <div class="col-label">Wohnfläche</div><div class="col-value">62,5 m<sup>2</sup></div>
+  <div class="col-label">Heizwärmebedarf</div><div class="col-value">30.5 kWh/m<sup>2</sup>a</div>
+  <div class="col-label">Gesamtenergieeffizienz-Faktor</div><div class="col-value">0,87</div>
+  <div class="col-label">Klasse Heizwärmebedarf</div><div class="col-value">B</div>
+  <div class="col-label">Provision für Käufer</div><div class="col-value">3%</div>
+</div>"""
+FMH = """
+<h1>Neue Wohnung</h1><div id="objektdetailContainer">
+<img class="sliderGal" src="//media.findmyhome.at/apartment.jpg"><table>
+<tr><td>Immobilienart:</td><td>Wohnung - Eigentum</td></tr>
+<tr><td>Anschrift:</td><td>Neugasse 1, 1070 Wien</td></tr>
+<tr><td>Zimmer:</td><td>3.0</td></tr>
+<tr><td>Fläche:</td><td>75,5 m²</td></tr>
+<tr><td>Kaufpreis:</td><td>450.000 €</td></tr>
+</table></div>"""
+
+
+def response(url, body, status=200):
+    result = requests.Response()
+    result.status_code, result.url = status, url
+    result._content = ('<meta charset="utf-8">' + body).encode()
+    return result
+
+
+@pytest.mark.parametrize('source', NEWSPAPERS)
+def test_newspaper_discovery_and_verified_detail_share_one_parser(source):
+    base = PORTALS[source][0]
+    url = detail_link(source, AD)
+    assert url.startswith('https://' + NEWSPAPERS[source] + '/')
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    scraper = PortalScraper(source, mongo, {})
+    links = ''.join(f'<a href="{href}"></a>' for href in (
+        AD, AD + '?ref=home', '//other.invalid' + AD, 'https://[bad', '/kaufen/wohnung/wien'))
+    with patch.object(scraper.session, 'get', side_effect=[response(base, links), response(url, NEWS)]) as get, \
+         patch('Application.scraping.purchase_scan.smart_sleep'):
+        ad, = scraper.scrape_search_results(base, 1)
+    assert get.call_count == 2 and get.call_args.kwargs['allow_redirects'] is False
+    mongo.recently_scraped_urls.assert_called_once_with([url])
+    mongo.insert_listing.assert_not_called()
+    assert ad.url == ad.validated_url == url and ad.source == Source(source)
+    assert (ad.bezirk, ad.price_total, ad.area_m2, ad.rooms) == ('1210', 349500, 62.5, 2.5)
+    assert ad.coordinate_source == 'publisher' and ad.coordinates.lat == 48.27
+    assert ad.energy_class == 'B' and ad.hwb_class_verified and ad.maklerprovision_pct == 3
+    assert (ad.hwb_value, ad.fgee_value) == (30.5, 0.87)
+    assert ad.estimated_equity_eur == round(ad.price_total * ad.estimated_down_pct / 100)
+    assert ad.bank_score_confidence == 'medium'
+
+
+def test_bank_estimate_preserves_explicit_fields_and_fills_gaps_from_text():
+    ad = Listing(detail_link('tips', AD), Source.TIPS, price_total=300000, lift_present=False,
+                 roof_renovated=True, window_type='holz-alu')
+    apply_bank_score(ad, 'Aufzug, Kunststofffenster und Einbauküche')
+    assert ad.lift_present is False and ad.roof_renovated is True
+    assert ad.window_type == 'holz-alu' and ad.kitchen_included is True
+    assert ad.estimated_equity_eur == round(ad.price_total * ad.estimated_down_pct / 100)
+
+
+def test_search_skips_a_rental_and_keeps_the_verified_purchase():
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    links = f'<a href="{AD}"></a><a href="{AD}2"></a>'
+    sale = detail_link('tips', AD + '2')
+    pages = [response(PORTALS['tips'][0], links), response(detail_link('tips', AD), NEWS.replace('Kaufpreis', 'Miete')),
+             response(sale, NEWS)]
+    with patch('requests.Session.get', side_effect=pages), patch('Application.scraping.purchase_scan.smart_sleep'):
+        ads, source, healthy, blocked = main.scrape_portal('tips', mongo, {'quick_scan': True}, 1)
+    assert source == 'tips' and healthy and not blocked
+    assert [ad.validated_url for ad in ads] == [sale]
+
+
+def test_retry_fetches_each_first_party_detail_once_under_its_canonical_url():
+    url = detail_link('tips', AD)
+    scraper = PortalScraper('tips', MagicMock(), {})
+    scraper.mongo.claim_partial_purchases.return_value = [
+        'https://other.invalid' + AD, 'https://[bad', AD, PORTALS['tips'][0], url + '/?ref=home#images', url + '?a=1',
+    ]
+    ads = []
+    with patch.object(main, 'smart_sleep'), patch.object(scraper.session, 'get', return_value=response(url, NEWS)) as get:
+        main.retry_partial_purchases(scraper, 'tips', ads)
+    get.assert_called_once_with(url, timeout=15, allow_redirects=False)
+    assert [ad.validated_url for ad in ads] == [url]
+    assert detail_link('ohne_makler', '/immobilie/123') == 'https://www.ohne-makler.at/immobilie/123/'
+
+
+def test_findmyhome_relative_photo_and_decimal_rooms():
+    url = detail_link('findmyhome', '/1234567')
+    ad = parse_ad('findmyhome', url, BeautifulSoup(FMH, 'html.parser'))
+    assert (ad.price_total, ad.area_m2, ad.rooms) == (450000, 75.5, 3)
+    assert ad.image_url == 'https://media.findmyhome.at/apartment.jpg'
+    assert ad.address == 'Neugasse 1, 1070 Wien'
+    assert not parse_ad('findmyhome', url, BeautifulSoup(FMH.replace('Eigentum', 'Miete'), 'html.parser'))
+
+
+def test_wohnnet_and_ohne_makler_use_labelled_living_area():
+    html = """<h1>Altbau</h1><ol class="breadcrumb"><li>1190 Wien</li><li>Ad</li></ol>
+        <section id="attributes-1"><div class="row">
+        <div class="text-nowrap">Wohnen</div><div>72,25 m²</div>
+        <div class="text-nowrap">Kaufpreis</div><div>€ 470.000</div></div></section>"""
+    url = detail_link('wohnnet', '/immobilien/wohnung-kauf-wien-123')
+    home = parse_ad('wohnnet', url, BeautifulSoup(html, 'html.parser'))
+    assert home.area_m2 == 72.25 and home.price_total == 470000
+    html = """<div><h1>Altbau</h1><a>1190 Wien</a></div>
+        <table><tr><td>Objektart</td><td>Wohnung</td></tr>
+        <tr><td>Kaufpreis</td><td>320.000 €</td></tr></table>
+        <b>66 m²</b><span>Wohnfläche</span><b>3</b><span>Zimmer</span>"""
+    url = detail_link('ohne_makler', '/immobilie/123/')
+    home = parse_ad('ohne_makler', url, BeautifulSoup(html, 'html.parser'))
+    assert (home.price_total, home.area_m2, home.rooms) == (320000, 66, 3)
+    assert number('€ 345.000 bis € 380.000') is None
+
+
+@pytest.mark.parametrize('before,after', [
+    ('1210', '2110'), ('Kaufpreis', 'Miete'), ('Wohnung, Terrasse', 'Haus'),
+    ('2 Zimmer', 'Versteigerung'), ('2 Zimmer', 'Anzeige wurde entfernt'),
+])
+def test_unrelated_and_withdrawn_ads_do_not_enter_purchases(before, after):
+    url = detail_link('tips', AD)
+    scraper = PortalScraper('tips', MagicMock(), {})
+    with patch.object(scraper.session, 'get', return_value=response(url, NEWS.replace(before, after))) as get:
+        assert scraper.scrape_single_listing(url) is None
+        assert scraper.scrape_single_listing('https://other.invalid' + AD) is None
+        get.assert_called_once()
+        get.return_value = response(url, NEWS, 302)
+        assert scraper.scrape_single_listing(url) is None
+
+
+@pytest.mark.parametrize('source,params', [
+    ('wohnnet', {'seite': 2}), ('findmyhome', {'entry': 20}), ('tips', {'page': 2}), ('ohne_makler', None)
+])
+def test_paging_uses_publisher_offsets(source, params):
+    base = PORTALS[source][0]
+    path = {'wohnnet': '/immobilien/wohnung-kauf-wien-123', 'findmyhome': '/1234567',
+            'ohne_makler': '/immobilie/123/'}.get(source, AD)
+    scraper = PortalScraper(source, MagicMock(), {})
+    with patch('Application.scraping.portal_scraper.smart_sleep'), \
+         patch.object(scraper.session, 'get', return_value=response(base, f'<a href="{path}"></a>')) as get:
+        assert list(scraper.listing_pages(base, 5)) == [(1, [detail_link(source, path)])]
+    assert get.call_count == (2 if params else 1)
+    assert get.call_args.kwargs['params'] == (params or {})
+
+
+def test_quick_scan_stops_on_rate_limit_no_backlog_or_next_page():
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    base = PORTALS['tips'][0]
+    links = f'<a href="{AD}"></a><a href="{AD}2"></a>'
+    with patch('Application.scraping.purchase_scan.smart_sleep'), \
+         patch('requests.Session.get', side_effect=[response(base, links), response(base, '', 429)]) as get:
+        assert main.scrape_portal('tips', mongo, {'quick_scan': True}, 1) == ([], 'tips', False, True)
+    assert get.call_count == 2
+    mongo.claim_partial_purchases.assert_not_called()
+    mongo.stale_purchase_urls.assert_not_called()
+
+
+def test_daily_cache_does_one_lookup_and_keeps_incomplete_or_expired_ads_pending():
+    handler = object.__new__(MongoDBHandler)
+    handler.collection = MagicMock()
+    now = time.time()
+    handler.collection.find.return_value = [
+        dict(url='current', processed_at=now, price_total=300000, area_m2=70),
+        dict(url='missing', processed_at=now, area_m2=70),
+        dict(url='stale', processed_at=now - 86401, price_total=300000, area_m2=70),
+    ]
+    urls = ['current', 'missing', 'stale']
+    assert handler.recently_scraped_urls(urls) == {'current'}
+    handler.collection.find.assert_called_once()
+    assert handler.collection.find.call_args.args[0]['url'] == {'$in': urls}
+
+
+def test_only_explicit_blocks_can_warn_when_two_other_publishers_have_coverage(caplog):
+    mongo = MagicMock()
+    mongo.has_purchase_observation.return_value = True
+    healthy = dict(source_available=True, listings=[])
+    blocked = dict(source_available=False, blocked=True, listings=[])
+    results = {'tips': healthy, 'derstandard': blocked}
+    with pytest.raises(RuntimeError):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+    results['wohnnet'] = healthy
+    main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+    assert 'Incomplete purchase coverage: derstandard' in caplog.text
+    with pytest.raises(RuntimeError):
+        main.check_purchase_coverage(mongo, results, 100000)
+    with pytest.raises(RuntimeError, match='willhaben'):
+        main.check_purchase_coverage(mongo, {**results, 'willhaben': blocked}, 100000, allow_blocked='derstandard')
+    with pytest.raises(RuntimeError, match='derstandard'):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='tips')
+    ad = Listing('https://immobilien.derstandard.at/detail/1', Source.DERSTANDARD, price_total=300000, area_m2=70)
+    results['derstandard'] = dict(blocked, listings=[ad])
+    with pytest.raises(RuntimeError, match='derstandard'):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+    results['derstandard'] = dict(blocked, blocked=False)
+    with pytest.raises(RuntimeError):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+    results['derstandard'] = healthy
+    mongo.has_purchase_observation.side_effect = [True, False, True]
+    with pytest.raises(RuntimeError):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+
+
+def test_source_selection_and_depth():
+    assert main.parse_args(['--sources', 'tips,wohnnet,tips']).sources == ['tips', 'wohnnet']
+    assert main.parse_args(['--immo-kurier-only']).sources == ['immo_kurier']
+    assert main.parse_args(['--ohne-makler-only']).sources == ['ohne_makler']
+    assert main.parse_args(['--allow-blocked', 'derstandard']).allow_blocked == 'derstandard'
+    for args in (['--allow-blocked'], ['--allow-blocked', 'unknown'], ['--sources', 'unknown'], ['--max-pages', '0'],
+                 ['--quick-scan', '--deep-scan'], ['--purchase-refresh', '--genossenschaft-only']):
+        with pytest.raises(SystemExit):
+            main.parse_args(args)
+
+
+def test_rating_handles_optional_and_text_fields(caplog):
+    assert calculate_floor_level({'floor': '2. Stock'}) == 2
+    assert calculate_floor_level({'floor': '11. OG'}) == 11
+    calculate_potential_growth_rating({'condition': None, 'bezirk': '1070'})
+    assert not caplog.records
+
+
+def test_warm_page_with_an_unpriced_development_skips_it_without_failing_discovery():
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = {detail_link('tips', AD)}
+    links = f'''<a href="{AD}"></a><div class="card">
+        <a href="{AD}2"></a><div class="fw-bold">Preis auf Anfrage</div></div>'''
+    with patch('requests.Session.get', return_value=response(PORTALS['tips'][0], links)) as get:
+        assert main.scrape_portal('tips', mongo, {'quick_scan': True}, 1) == ([], 'tips', True, False)
+    assert get.call_count == 1
+    mongo.recently_scraped_urls.assert_called_once_with([detail_link('tips', AD)])
+
+
+def test_single_timeout_continues_but_repeated_failure_stops_the_publisher():
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    links = ''.join(f'<a href="{AD}{i}"></a>' for i in range(5))
+    base = PORTALS['tips'][0]
+    second = detail_link('tips', AD + '1')
+    pages = [response(base, links), requests.Timeout(), response(second, NEWS),
+             requests.Timeout(), requests.ConnectionError()]
+    with patch('requests.Session.get', side_effect=pages) as get, patch('Application.scraping.purchase_scan.smart_sleep'):
+        ads, source, healthy, blocked = main.scrape_portal('tips', mongo, {'quick_scan': True}, 1)
+    assert source == 'tips' and [ad.url for ad in ads] == [second]
+    assert not healthy and not blocked and get.call_count == len(pages)
+
+
+def test_common_buyer_limits_are_inclusive():
+    rules = {'districts': ['1210'], 'rooms_min': 2.5, 'price_max': 349500, 'area_m2_min': 62.5}
+    scraper = PortalScraper('tips', MagicMock(), rules)
+    home = parse_ad('tips', detail_link('tips', AD), BeautifulSoup(NEWS, 'html.parser'))
+    assert scraper.meets_criteria(home)
+    home.rooms = 2
+    assert not scraper.meets_criteria(home)
+    home.rooms, home.bezirk = 3, '1220'
+    assert not scraper.meets_criteria(home)

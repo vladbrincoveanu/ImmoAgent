@@ -8,7 +8,7 @@ import { validateDistrict, validateSort, validateMinScore, validateLimit } from 
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { listingWithTransit } from '@/lib/transit';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const config = require('../../../../config.json');
 
@@ -95,6 +95,7 @@ export async function GET(request: NextRequest) {
     }
 
     const listings = await db.collection('listings').aggregate<WithId<Document>>([
+      ...sourceStages(searchParams),
       ...(genossenschaft ? [{ $match: filter }] : purchaseStages(filter)),
       { $sort: sortBy }, { $limit: limit },
     ]).toArray();
@@ -134,7 +135,7 @@ export async function GET(request: NextRequest) {
         _id: l._id.toString(),
         title: l.title,
         url: l.url,
-        source_enum: l.source_enum,
+        source_enum: l.source_enum ?? l.source,
         bezirk: l.bezirk,
         price_total,
         ...purchaseFacts(l),

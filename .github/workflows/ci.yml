@@ -66,6 +66,7 @@ jobs:
             Project/Tests/test_energy_certificate.py \
             Project/Tests/test_backfill_hwb.py \
             Project/Tests/test_purchase_quality.py \
+            Project/Tests/test_portal_scraper.py \
             tests/test_taken_listings.py \
             Project/Tests/test_geocode_precision.py \
             Project/Tests/test_transfer_rents.py \

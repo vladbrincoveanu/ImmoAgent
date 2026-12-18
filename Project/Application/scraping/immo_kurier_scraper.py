@@ -2,32 +2,21 @@ import requests
 import json
 import time
 import re
-import math
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
-from Application.scraping.purchase_scan import search_pages
+from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.purchase_quality import set_advertised_details, auction_ad, removed_redirect
 from Domain.sources import Source
-from Application.analyzer import StructuredAnalyzer
-from Application.bank_scoring import compute_bank_score
-from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
-from Integration.telegram_bot import TelegramBot
-from Application.helpers.mortgage import MortgageCalculator
+from Integration.mongodb_handler import MongoDBHandler
 from Application.scraping.energy_certificate import advertised_energy
-from Application.scraping.field_extractors import (
-    extract_lift_present, extract_facade_renovated,
-    extract_parifizierung_complete, extract_roof_renovated,
-    extract_kitchen_included, extract_window_type,
-    extract_sonderumlage_risk, extract_doppelmakler,
-)
-from Application.helpers.geocoding import ViennaGeocoder
+from Application.scraping.field_extractors import apply_bank_score
 import logging
-from Application.helpers.utils import calculate_ubahn_proximity, format_currency, get_walking_times, estimate_betriebskosten, load_config, smart_sleep
+from Application.helpers.utils import get_walking_times, estimate_betriebskosten, load_config
 
 DIBEO_BASE_URL = "https://www.dibeo.at"
 
@@ -38,7 +27,7 @@ class Amenity:
     type: str
 
 
-class ImmoKurierScraper:
+class ImmoKurierScraper(PurchaseScraper):
     def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json", telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None):
         self.config = config if config is not None else load_config()
         self.base_url = self.config.get('immo_kurier', {}).get('base_url', DIBEO_BASE_URL)
@@ -47,53 +36,10 @@ class ImmoKurierScraper:
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
         self.session.headers.update(self.headers)
-        self.geocoder = ViennaGeocoder()
-        self.mortgage_calc = MortgageCalculator()
         
-        # Handle config parameter
-        if self.config:
-            # Initialize Structured analyzer with config FIRST
-            self.structured_analyzer = StructuredAnalyzer(
-                api_key=self.config.get('openai_api_key'),
-                model=self.config.get('openai_model', 'gpt-4o-mini')
-            )
-            # If config is provided, use it to initialize everything
-            self.criteria = self.config.get('criteria', {})
-            if self.criteria:
-                print(f"📋 Loaded criteria from config: {len(self.criteria)} rules")
-            else:
-                print(f"⚠️  No criteria found in config.json. Filtering will be disabled.")
-                self.criteria = {}
-            
-            print(f"🧠 Structured analyzer available: {'✅' if self.structured_analyzer.is_available() else '❌'}")
-            
-            # Initialize Telegram bot if config provided (main channel for properties)
-            self.telegram_bot = None
-            telegram_config = self.config.get('telegram', {})
-            if telegram_config.get('telegram_main', {}).get('bot_token') and telegram_config.get('telegram_main', {}).get('chat_id'):
-                main_config = telegram_config['telegram_main']
-                self.telegram_bot = TelegramBot(
-                    main_config['bot_token'],
-                    main_config['chat_id']
-                )
-            
-            # Initialize MongoDB handler
-            mongo_uri = self.config.get('mongodb_uri') or "mongodb://localhost:27017/"
-            self.mongo = MongoDBHandler(uri=mongo_uri)
-            
-        else:
-            # Legacy initialization (should not happen, but fallback)
-            self.criteria = self.load_criteria(criteria_path)
-            self.telegram_bot = None
-            if telegram_config and telegram_config.get('bot_token') and telegram_config.get('chat_id'):
-                self.telegram_bot = TelegramBot(
-                    telegram_config['bot_token'],
-                    telegram_config['chat_id']
-                )
-            mongo_uri = mongo_uri or "mongodb://localhost:27017/"
-            self.mongo = MongoDBHandler(uri=mongo_uri)
-            self.structured_analyzer = StructuredAnalyzer()
-        
+        self.criteria = self.config.get('criteria', {}) if self.config else self.load_criteria(criteria_path)
+        self.mongo = MongoDBHandler(uri=(self.config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
+
     def load_criteria(self, criteria_path: str) -> Dict:
         """Load criteria from JSON file"""
         try:
@@ -104,39 +50,21 @@ class ImmoKurierScraper:
             return {}
 
     def extract_listing_urls(self, soup: BeautifulSoup) -> List[str]:
-        """Extract listing URLs from search results page"""
+        """Restrict detail requests to the configured legacy site and Dibeo."""
         urls = []
-        
-        # Multiple selectors for different page layouts
-        selectors = [
-            'a[href*="/expose/"]',
-            'a[data-href*="/expose/"]',
-            'a[href*="/immobilien/"]',
-            '.ci-search-result__link[href*="/immobilien/"]',
-            '.stretched-link[href*="/immobilien/"]',
-            'a[data-href*="/immobilien/"]'
-        ]
-        
-        for selector in selectors:
-            links = soup.select(selector)
-            for link in links:
-                href = link.get('href') or link.get('data-href')
-                if not href or not isinstance(href, str):
-                    continue
-                if '/expose/' not in href and '/immobilien/' not in href:
-                    continue
-                base_url = DIBEO_BASE_URL if '/expose/' in href else self.base_url
-                urls.append(urljoin(base_url, href))
-        
-        # Remove duplicates while preserving order
-        seen = set()
-        unique_urls = []
-        for url in urls:
-            if url not in seen:
-                seen.add(url)
-                unique_urls.append(url)
-        
-        return unique_urls
+        legacy = getattr(self, 'base_url', DIBEO_BASE_URL).rstrip('/')
+        for link in soup.select('a[href], a[data-href], .stretched-link[href], .ci-search-result__link[href]'):
+            href = link.get('href') or link.get('data-href')
+            if not isinstance(href, str):
+                continue
+            base = DIBEO_BASE_URL if '/expose/' in href else legacy
+            try:
+                url = urljoin(base, href)
+            except ValueError:
+                continue
+            if url.startswith((DIBEO_BASE_URL + '/expose/', legacy + '/immobilien/')):
+                urls.append(url)
+        return list(dict.fromkeys(urls))
 
     @staticmethod
     def _json_ld_objects(soup: BeautifulSoup):
@@ -225,40 +153,6 @@ class ImmoKurierScraper:
             }
         return None
 
-    def extract_from_json_data(self, soup: BeautifulSoup) -> Dict[str, Any]:
-        """Extract data from any JSON structure in the HTML (if available)"""
-        try:
-            # Look for any script tags with JSON data
-            script_tags = soup.find_all('script')
-            for script in script_tags:
-                if script.string and ('window.' in script.string or 'var ' in script.string):
-                    # Try to extract any structured data
-                    script_content = str(script.string)
-                    
-                    # Look for common patterns
-                    patterns = [
-                        r'price["\']?\s*:\s*["\']?([^"\']+)["\']?',
-                        r'area["\']?\s*:\s*["\']?([^"\']+)["\']?',
-                        r'rooms["\']?\s*:\s*["\']?([^"\']+)["\']?',
-                        r'address["\']?\s*:\s*["\']?([^"\']+)["\']?'
-                    ]
-                    
-                    extracted_data = {}
-                    for pattern in patterns:
-                        matches = re.findall(pattern, script_content, re.IGNORECASE)
-                        if matches:
-                            # Extract the first match
-                            extracted_data[pattern.split('[')[0]] = matches[0]
-                    
-                    if extracted_data:
-                        return extracted_data
-            
-            return {}
-            
-        except Exception as e:
-            print(f"Error extracting from JSON data: {e}")
-            return {}
-
     def scrape_single_listing(self, url: str) -> Optional[Listing]:
         """Scrape a single listing and return a Listing object"""
         try:
@@ -266,15 +160,13 @@ class ImmoKurierScraper:
                 return None
             response = self.session.get(url, headers=self.headers, timeout=20)
             if response.status_code in (403, 429):
+                self.blocked = True
                 self.source_available = False
                 return None
             response.raise_for_status()
             if removed_redirect(response.url):
                 return None
             soup = BeautifulSoup(response.content, 'html.parser')
-
-            # Extract data from any JSON structures first
-            json_data = self.extract_from_json_data(soup)
 
             # Create a Listing object
             certificate = advertised_energy(soup)
@@ -326,17 +218,6 @@ class ImmoKurierScraper:
             listing.floor_level = self.extract_floor_level(soup)
             listing.balcony_terrace = self.extract_balcony_terrace(soup)
 
-            # New fields for bank_loan_ready profile
-            _full_text = soup.get_text().lower()
-            listing.lift_present = extract_lift_present(_full_text)
-            listing.facade_renovated = extract_facade_renovated(_full_text)
-            listing.parifizierung_complete = extract_parifizierung_complete(_full_text)
-            listing.roof_renovated = extract_roof_renovated(_full_text)
-            listing.kitchen_included = extract_kitchen_included(_full_text)
-            listing.window_type = extract_window_type(_full_text)
-            listing.sonderumlage_risk = extract_sonderumlage_risk(_full_text)
-            listing.doppelmakler = extract_doppelmakler(_full_text)
-
             # Handle Betriebskosten - extract if available, estimate if not
             extracted_betriebskosten = self.extract_betriebskosten(soup)
             if extracted_betriebskosten:
@@ -349,12 +230,7 @@ class ImmoKurierScraper:
                 listing.betriebskosten_breakdown = betriebskosten_breakdown
                 listing.betriebskosten_estimated = True
 
-            _bank = compute_bank_score(listing)
-            listing.belehnungswert_factor   = _bank.belehnungswert_factor
-            listing.estimated_down_pct      = _bank.estimated_down_pct
-            listing.estimated_down_pct_kimv = _bank.estimated_down_pct_kimv
-            listing.estimated_equity_eur    = _bank.estimated_equity_eur
-            listing.bank_score_confidence   = _bank.bank_score_confidence
+            apply_bank_score(listing, soup.get_text())
 
             # Ensure source fields are strings, not Enum objects
             if hasattr(listing.source, 'value'):
@@ -1167,158 +1043,14 @@ class ImmoKurierScraper:
         
         return round(total, 2)
 
-    def meets_criteria(self, listing: Listing) -> bool:
-        """Check if listing meets the defined criteria"""
-        if not self.criteria:
-            return True
-        
-        try:
-            # Price criteria
-            if 'price_max' in self.criteria and listing.price_total:
-                if listing.price_total > self.criteria['price_max']:
-                    return False
-            
-            # Price per m² criteria
-            if 'price_per_m2_max' in self.criteria and listing.price_per_m2:
-                if listing.price_per_m2 > self.criteria['price_per_m2_max']:
-                    return False
-            
-            # Area criteria
-            if 'area_m2_min' in self.criteria and listing.area_m2:
-                if listing.area_m2 < self.criteria['area_m2_min']:
-                    return False
-            
-            # Rooms criteria
-            if 'rooms_min' in self.criteria and listing.rooms:
-                if listing.rooms < self.criteria['rooms_min']:
-                    return False
-            
-            # District criteria
-            if 'districts' in self.criteria and listing.bezirk:
-                if listing.bezirk not in self.criteria['districts']:
-                    return False
-            
-            # Year built criteria
-            if 'year_built_min' in self.criteria and listing.year_built:
-                if listing.year_built < self.criteria['year_built_min']:
-                    return False
-            
-            return True
-            
-        except Exception as e:
-            logging.error(f"Error checking criteria: {e}")
-            return True  # Default to accepting if there's an error
-
-    def scrape_search_results(self, search_url: str, max_pages: int = 3) -> List[Listing]:
-        """Scrape Immo Kurier search results and return a list of Listing objects."""
-        all_listings: List[Listing] = []
-        valid_count = 0
-        invalid_count = 0
-        saved_count = 0
-        
-        logging.info(f"🔍 Starting Immo Kurier scraping: {search_url}")
-        
+    def listing_pages(self, search_url, max_pages):
         def fetch(page):
             separator = '&' if '?' in search_url else '?'
             response = self.session.get(f"{search_url}{separator}page={page}", headers=self.headers, timeout=20)
             response.raise_for_status()
             return self.extract_listing_urls(BeautifulSoup(response.content, 'html.parser'))
 
-        for page, listing_urls in search_pages(self, 'immo_kurier', max_pages, fetch):
-            try:
-                for i, listing_url in enumerate(listing_urls, 1):
-                    logging.info(f"🔍 Scraping listing {i}/{len(listing_urls)}: {listing_url}")
-                    if self.detail_checks.on_cooldown(self.mongo, listing_url):
-                        continue
-                    listing = self.scrape_single_listing(listing_url)
-                    if not self.source_available:
-                        break
-                    if listing:
-                        # Check if listing meets criteria
-                        if self.meets_criteria(listing):
-                            valid_count += 1
-                            all_listings.append(listing)
-                            
-                            # Calculate score using structured analyzer
-                            if self.structured_analyzer and self.structured_analyzer.is_available():
-                                try:
-                                    analysis_result = self.structured_analyzer.analyze_listing(listing.__dict__)
-                                    # Store the full analysis dict for reference
-                                    listing.structured_analysis = analysis_result
-                                    # Use confidence as a fallback numeric score
-                                    score = analysis_result.get('confidence', 0.0)
-                                    # If you have a better scoring function, use it here
-                                    listing.score = score if isinstance(score, (int, float)) else 0.0
-                                    logging.info(f"📊 Score: {listing.score}/100")
-                                except Exception as e:
-                                    logging.error(f"Error calculating score: {e}")
-                                    listing.score = 50  # Default score
-                            else:
-                                listing.score = 50  # Default score
-                            
-                            # Save to MongoDB
-                            if self.mongo:
-                                try:
-                                    # Convert listing to dict for MongoDB
-                                    listing_dict = listing.__dict__.copy()
-
-                                    valid, reason = is_valid_listing_data(listing_dict)
-                                    if not valid:
-                                        logging.info(f"🚫 ImmoKurier: skipping — {reason}")
-                                        continue
-
-                                    if self.mongo.insert_listing(listing_dict):
-                                        saved_count += 1
-                                        logging.info(f"💾 Saved to MongoDB")
-                                    else:
-                                        logging.info(f"💾 Listing already exists in MongoDB")
-                                except Exception as e:
-                                    logging.error(f"Error saving to MongoDB: {e}")
-                            
-                            # Send to Telegram if score is high enough
-                            # (NO LONGER: property notifications are sent only from main.py)
-                            # score_threshold = 40  # Default threshold
-                            # if self.config and 'telegram' in self.config:
-                            #     score_threshold = self.config['telegram'].get('min_score_threshold', 40)
-                            # if listing.score > score_threshold and self.telegram_bot:
-                            #     try:
-                            #         self.telegram_bot.send_listing(listing)
-                            #         logging.info(f"📱 Sent to Telegram (score: {listing.score})")
-                            #     except Exception as e:
-                            #         logging.error(f"Error sending to Telegram: {e}")
-                            
-                            logging.info(f"✅ MATCHES CRITERIA: {listing.title}")
-                            price_str = f"€{listing.price_total:,.0f}" if listing.price_total else "N/A"
-                            logging.info(f"   💰 Price: {price_str}")
-                            area_str = f"{listing.area_m2}m²" if listing.area_m2 else "N/A"
-                            logging.info(f"   📐 Area: {area_str}")
-                            logging.info(f"   🏠 Rooms: {listing.rooms or 'N/A'}")
-                            logging.info(f"   📍 District: {listing.bezirk or 'N/A'}")
-                        else:
-                            invalid_count += 1
-                            logging.info(f"❌ Does not meet criteria: {listing.title if listing.title else 'Unknown'}")
-                    else:
-                        invalid_count += 1
-                        logging.info(f"❌ Failed to scrape listing")
-                    
-                    smart_sleep(0.5)  # Be nice to the server
-                    
-            except Exception as e:
-                self.source_available = False
-                logging.error(f"❌ Error scraping search results page {page}: {e}")
-                break
-        
-        # Count high-score listings
-        score_threshold = 40  # Default threshold
-        if self.config and 'telegram' in self.config:
-            score_threshold = self.config['telegram'].get('min_score_threshold', 40)
-        
-        high_score_count = sum(1 for listing in all_listings if hasattr(listing, 'score') and listing.score > score_threshold)
-        
-        logging.info(f"✅ Immo Kurier scraping complete: {valid_count} valid, {invalid_count} invalid, {saved_count} saved to MongoDB")
-        logging.info(f"📊 Score summary: {high_score_count}/{len(all_listings)} listings with score > {score_threshold}")
-        
-        return all_listings
+        return search_pages(self, 'immo_kurier', max_pages, fetch)
 
     def close(self):
         """Close the session"""
@@ -1327,4 +1059,4 @@ class ImmoKurierScraper:
 
     def __del__(self):
         """Cleanup when object is destroyed"""
-        self.close() 
+        self.close()

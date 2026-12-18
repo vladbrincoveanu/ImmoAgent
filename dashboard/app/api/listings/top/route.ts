@@ -1,4 +1,4 @@
-import { purchaseStages, walkMinutes } from '@/lib/purchase-quality';
+import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { loadListingById } from '@/lib/listing-queries';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
@@ -8,7 +8,7 @@ import { validateDistrict, validateSort, validateMinScore, validateLimit, valida
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { listingWithArea } from '@/lib/nearby-places';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const config = require('../../../../config.json');
 
@@ -85,6 +85,7 @@ export async function GET(request: NextRequest) {
     // Both feeds require photos before counting and paginating. District
     // averages still use all eligible sales, including those without photos.
     const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
+    const websites = sourceStages(searchParams);
     const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });
     const selection = genossenschaft ? [] : [buyerFilter];
     const [page] = await db.collection('listings').aggregate<{
@@ -92,6 +93,7 @@ export async function GET(request: NextRequest) {
     }>([
       // Narrow both feeds before grouping or applying buyer preferences.
       ...(district ? [{ $match: { bezirk: district } }] : []),
+      ...websites,
       ...inventory,
       { $facet: {
         rows: [
@@ -102,7 +104,7 @@ export async function GET(request: NextRequest) {
           ...loadListingById('_id'),
         ],
         count: [...selection, { $count: 'n' }],
-        ...(!genossenschaft && { zones: [
+        ...(!genossenschaft && !websites.length && { zones: [
           { $match: hasDistrict },
           { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
         ] }),
@@ -117,7 +119,11 @@ export async function GET(request: NextRequest) {
     const inventoryTotal = counted - missingRows;
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
-    const zoneAvgMap = new Map((page?.zones ?? []).map(z => [z._id, z.avg_price]));
+    const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
+    const zones = websites.length && districts.length
+      ? await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(districtPriceStages(districts)).toArray()
+      : page?.zones ?? [];
+    const zoneAvgMap = new Map(zones.map(z => [z._id, z.avg_price]));
 
     const PRICE_PER_SQM = (config?.PRICE_PER_SQM as number | undefined) ?? 7000;
 
@@ -141,7 +147,7 @@ export async function GET(request: NextRequest) {
         _id: l._id.toString(),
         title: l.title,
         url: l.url,
-        source_enum: l.source_enum,
+        source_enum: l.source_enum ?? l.source,
         bezirk: l.bezirk,
         price_total,
         ...purchaseFacts(l),

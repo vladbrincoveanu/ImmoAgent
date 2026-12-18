@@ -9,13 +9,12 @@ from Domain.sources import Source
 
 
 class TestSaveListingsUrlReplace(unittest.TestCase):
-    @patch('Application.main.pymongo.MongoClient')
     @patch('Integration.mongodb_handler.MongoDBHandler')
-    def test_replace_preserves_taken_status_and_pushes_price_history(self, mock_handler_cls, mock_client_cls):
+    def test_replace_preserves_taken_status_and_pushes_price_history(self, mock_handler_cls):
         from Application.main import save_listings_to_mongodb
 
         mock_collection = MagicMock()
-        mock_client_cls.return_value.__getitem__.return_value.__getitem__.return_value = mock_collection
+        mock_handler_cls.return_value.collection = mock_collection
         mock_collection.find_one.return_value = {
             "_id": "xyz", "url": "https://www.willhaben.at/same-url",
             "listing_status": "taken", "taken_at": "2026-08-01T00:00:00",

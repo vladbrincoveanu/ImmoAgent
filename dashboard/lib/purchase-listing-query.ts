@@ -1,4 +1,5 @@
 import type { Document } from 'mongodb';
+import { selectedSources } from './utils';
 import { commissionFreeExpression, isCommissionFree } from './commission-free';
 import { energyGrade, energyGradeParam, energyGradeQuery } from './energy-grade';
 import { purchaseTenureConditions } from './purchase-tenure';
@@ -24,6 +25,16 @@ export function purchaseDisclosures(commissionFree?: boolean, minimumGrade?: str
   if (commissionFree) conditions.push({ $expr: commissionFreeExpression() });
   if (minimumGrade) conditions.push(energyGradeQuery(minimumGrade));
   return conditions;
+}
+
+// Filter before grouping. A newer repost on another site must not hide a selected ad.
+export function sourceStages(params: URLSearchParams) {
+  const sources = selectedSources(params.get('sources'));
+  if (!sources.length || params.get('genossenschaft') === 'true') return [];
+  return [{ $match: { $or: [
+    { source_enum: { $in: sources } },
+    { source_enum: null, source: { $in: sources } },
+  ] } }];
 }
 
 // Apply buyer preferences to the most recent observation, before limiting results.

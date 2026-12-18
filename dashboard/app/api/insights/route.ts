@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { validateDistrict, validateMinScore } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { purchasePreferences, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
+import { purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
   if (maxPrice) (match as { price_total: unknown }).price_total = { $gt: 0, $lte: maxPrice };
 
   try {
+    const inventory = [...sourceStages(searchParams), ...purchaseStages(match)];
     const [agg] = await db.collection('listings').aggregate<{
       _id: null;
       count: number;
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
       unfinanceable_count: number;
       district_count: number;
     }>([
-      ...purchaseStages(match),
+      ...inventory,
       {
         $addFields: {
           effective_score: { $ifNull: [`$scores.${profile}`, '$score'] },
@@ -100,7 +101,7 @@ export async function GET(request: NextRequest) {
       for (const z of zoneAvgs) zoneAvgMap[z._id] = z.avg_price;
 
       const allListings = await db.collection('listings').aggregate([
-        ...purchaseStages(match),
+        ...inventory,
         { $project: { price_total: 1, bezirk: 1, ubahn_walk_minutes: 1, ubahn_walk_source: 1 } },
       ]).toArray();
       for (const l of allListings) {

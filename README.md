@@ -33,7 +33,7 @@ Copy `config.json.default` to `config.json` and update with your settings:
 
 ## 🔧 Environment Variables for GitHub Actions
 
-The application supports loading configuration from environment variables, perfect for GitHub Actions:
+The purchase jobs need MongoDB. The separate Top 5 reports also need the main Telegram credentials.
 
 ### Required Environment Variables
 | Variable | Description | Example |
@@ -57,53 +57,34 @@ The application supports loading configuration from environment variables, perfe
 | `MINIO_SECRET_KEY` | MinIO secret key | `minioadmin` |
 | `MINIO_BUCKET_NAME` | MinIO bucket name | `immo-images` |
 
-### GitHub Actions Workflow Example
-```yaml
-name: Run Immo-Scouter
+### Vienna purchase websites
 
-on:
-  schedule:
-    - cron: '0 8 * * *'  # Run daily at 8 AM
-  workflow_dispatch:  # Allow manual trigger
+Open **Filters → Listing websites** on the dashboard or the map. Choose one or more sites and apply the filters. **All websites** clears that restriction. Shared links and saved searches keep the selection. Website selection happens before grouping matching ads, so a newer copy on a different site cannot hide your choice. Co-op rentals have their own feed.
 
-jobs:
-  run-scraper:
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11'
-        
-    - name: Install dependencies
-      run: |
-        cd Project
-        pip install -r requirements.txt
-        
-    - name: Run Immo-Scouter
-      env:
-        MONGODB_URI: ${{ secrets.MONGODB_URI }}
-        TELEGRAM_MAIN_BOT_TOKEN: ${{ secrets.TELEGRAM_MAIN_BOT_TOKEN }}
-        TELEGRAM_MAIN_CHAT_ID: ${{ secrets.TELEGRAM_MAIN_CHAT_ID }}
-        TELEGRAM_BOT_VIENNA_TOKEN: ${{ secrets.TELEGRAM_BOT_VIENNA_TOKEN }}
-        TELEGRAM_BOT_VIENNA_CHAT_ID: ${{ secrets.TELEGRAM_BOT_VIENNA_CHAT_ID }}
-      run: |
-        cd Project
-        python run.py --send-to-telegram
-        
-    - name: Run Top5 Report
-      env:
-        MONGODB_URI: ${{ secrets.MONGODB_URI }}
-        TELEGRAM_MAIN_BOT_TOKEN: ${{ secrets.TELEGRAM_MAIN_BOT_TOKEN }}
-        TELEGRAM_MAIN_CHAT_ID: ${{ secrets.TELEGRAM_MAIN_CHAT_ID }}
-      run: |
-        cd Project
-        python run_top5.py
+| Website | CLI and URL value | First-page checks |
+| --- | --- | --- |
+| [Dibeo (Kurier)](https://www.dibeo.at/obj/wie/b?category=WOHNUNG&legalForm=KAUF) | `immo_kurier` | Hourly |
+| [wohnnet](https://www.wohnnet.at/immobilien/wohnungen-kaufen/wien/) | `wohnnet` | Hourly |
+| [FindMyHome](https://www.findmyhome.at/immo/wohnung-kaufen/wien) | `findmyhome` | Hourly |
+| [OÖNachrichten](https://immobilien.nachrichten.at/kaufen/wohnung/wien) | `nachrichten` | Hourly |
+| [Salzburger Nachrichten](https://immo.sn.at/kaufen/wohnung/wien) | `immo_sn` | Hourly |
+| [Tips Immobilien](https://immobilien.tips.at/kaufen/wohnung/wien) | `tips` | Hourly |
+| [ohne-makler](https://www.ohne-makler.at/immobilien/wohnung-kaufen/wien/) | `ohne_makler` | Hourly |
+| Willhaben | `willhaben` | Existing full runs only |
+| derStandard | `derstandard` | Existing full runs only. Access can be blocked |
+
+The website filter controls what you see. To choose which scrapers run, use `--sources`. These commands write to the configured MongoDB database.
+
+```bash
+python Project/run.py --purchase-refresh --quick-scan --sources wohnnet,findmyhome,tips
+python Project/run.py --purchase-refresh --max-pages 2 --ohne-makler-only
 ```
+
+[Hourly discovery](.github/workflows/purchase-quick.yml) checks one search page per listed hourly site at 05:47 through 20:47 UTC daily. It uses only `MONGODB_URI`. The [full job](.github/workflows/scrapeJob.yml) runs at 06:17, 11:17, 15:17 and 18:17 UTC on weekdays and at 09:17 UTC on Saturdays. It handles older ads and reports. Both workflows share a [concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency). Start times can slip. A quick check does not reset the full job's recovery timer.
+
+Each publisher gets one sequential stream of requests. A batch lookup skips recently checked, complete active ads for 24 hours. Full runs revisit the first two pages, rotate deeper pages and retry incomplete or stale ads. The new sites default to at most six pages per full pass. The separate daily job checks withdrawals. Public access and publisher limits may change. See the [audit and measurements](docs/purchase-audit.md) before increasing the rate.
+
+Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. The hourly job requires all seven publishers. Full jobs use `--allow-blocked derstandard` to warn only when derStandard explicitly blocks access, returns no eligible ads and at least two other sites have current inventory. Any other missing site, empty search, failed write or stale inventory fails the check. A warm first page can pass without new writes. A full recovery needs a fresh write.
 
 ## 🏠 Buyer Profiles
 
@@ -134,8 +115,8 @@ python Project/run_top5.py --buyer-persona=owner_occupier
 python Project/run_top5.py --buyer-profile=budget_buyer
 
 # Scan deeper or faster
-python Project/run.py --deep-scan     # up to 20 pages/source (configurable)
-python Project/run.py --quick-scan    # skim ~4 pages/source for a quick refresh
+python Project/run.py --deep-scan     # use the configured deep page budget
+python Project/run.py --quick-scan    # first purchase page only
 ```
 
 ## 📊 Usage
@@ -144,7 +125,7 @@ python Project/run.py --quick-scan    # skim ~4 pages/source for a quick refresh
 ```bash
 cd Project
 
-# Run all scrapers (now ~12 pages/source by default)
+# Run all configured scrapers
 python run.py
 
 # Run with Telegram notifications
@@ -186,7 +167,7 @@ Dashboard uses Next.js API routes under `dashboard/app/api/`. The legacy Flask `
 
 ## 🔍 Features
 
-- **Multi-source scraping**: Willhaben, ImmoKurier, DerStandard
+- [Nine purchase sources and website filters](#vienna-purchase-websites)
 - **Intelligent scoring**: AI-powered property evaluation
 - **Telegram integration**: Real-time notifications
 - **Buyer profiles**: Customized scoring for different buyer types

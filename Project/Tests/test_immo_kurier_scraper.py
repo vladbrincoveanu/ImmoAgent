@@ -14,6 +14,9 @@ SEARCH_HTML = """
 <html><body>
   <a href="/expose/2262075">Apartment</a>
   <a data-href="https://www.dibeo.at/expose/2262076">Apartment 2</a>
+  <a href="https://offsite.invalid/expose/123">Advertisement</a>
+  <a href="//www.dibeo.at.invalid/immobilien/123">Another origin</a>
+  <a href="https://[bad">Malformed</a>
   <a href="/assets/logo.svg">Logo</a>
 </body></html>
 """

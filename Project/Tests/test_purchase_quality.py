@@ -136,8 +136,8 @@ def test_daily_cooldown_excludes_incomplete_expired_and_future_purchases():
     handler.collection = MagicMock()
     url = 'https://fixture.invalid/ad'
     now = time.time()
-    row = {'price_total': 259000, 'processed_at': now}
-    handler.collection.find_one.return_value = row
+    row = {'url': url, 'price_total': 259000, 'processed_at': now}
+    handler.collection.find.return_value = [row]
     assert not handler.recently_scraped(url)
     row['area_m2'] = 85
     for stamp in (now, now * 1000, datetime.fromtimestamp(now, timezone.utc)):
@@ -179,9 +179,9 @@ def test_both_purchase_write_paths_store_high_precision_as_seconds(scale):
                  price_total=240000, area_m2=70)
     assert handler.insert_listing(vars(ad))
     assert handler.collection.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
-    with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main.pymongo, 'MongoClient') as client, \
+    with patch('Integration.mongodb_handler.MongoDBHandler') as writer, \
             patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
-        target = client.return_value.__getitem__.return_value.__getitem__.return_value
+        target = writer.return_value.collection
         target.find_one.return_value = None
         assert main.save_listings_to_mongodb([ad], 'mongodb://fake/') == 1
         assert target.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
@@ -346,18 +346,18 @@ def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
 def test_scheduled_refresh_does_not_report_success_when_offline(monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['run.py', '--require-fresh-purchases'])
     with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
-         patch.object(main, 'test_system_components', return_value={'mongodb': False}):
+         patch.object(main, 'MongoDBHandler', return_value=MagicMock(collection=None)):
         with pytest.raises(RuntimeError, match='MongoDB'):
             main.main()
 
 
 def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypatch):
-    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images'])
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images', '--sources', 'willhaben,immo_kurier,derstandard'])
     fake = MagicMock()
     fake.has_purchase_observation.return_value = False
     with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
          patch.object(main, 'MongoDBHandler', return_value=fake), \
-         patch.object(main, 'test_system_components') as probe, \
+         patch.object(main.TelegramBot, 'test_connection') as probe, \
          patch.object(main, 'deep_cleanup_database') as cleanup, \
          patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben')), \
          patch.object(main, 'scrape_immo_kurier', return_value=([], 'immo_kurier')), \
@@ -366,6 +366,7 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
          patch.object(main, 'revalidate_scraped_source') as sweep:
         with pytest.raises(RuntimeError, match='No current purchase'):
             main.main()
+        fake.collection.insert_one.assert_not_called()
         for unused in [probe, cleanup, coops, sweep]:
             unused.assert_not_called()
 
@@ -507,7 +508,7 @@ def test_partial_purchase_can_recover_after_leaving_search_results():
                 assert main.scrape_willhaben(config, 1)[0] == []  # Still reserved.
                 scraper.scrape_single_listing.assert_called_once_with(url)
                 partials.update_one({'url': url}, {'$set': {'next_retry_at': yesterday}})
-                recovered, _, _ = main.scrape_willhaben(config, 1)
+                recovered, _, _, _ = main.scrape_willhaben(config, 1)
                 assert recovered == [updated]
                 assert main.scrape_willhaben(config, 1)[0] == []
                 assert scraper.scrape_single_listing.call_count == 2
@@ -554,7 +555,7 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert 'missing price or area' in caplog.text
             assert listings.find_one({'url': url})['price_total'] == 220000
             assert not handler.has_purchase_observation(ad.processed_at, [url])
-            with patch('Integration.mongodb_handler.MongoDBHandler'), patch('requests.sessions.Session.request') as fetch:
+            with patch('requests.sessions.Session.request') as fetch:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
                 fetch.assert_not_called()
             stored = listings.find_one({'url': url})
@@ -574,7 +575,7 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert not handler.has_purchase_observation(ad.processed_at, ['unrelated'])
             handler.mark_listing_taken(url)
             ad.processed_at = int(ad.processed_at * 1000)
-            with patch('Integration.mongodb_handler.MongoDBHandler'), patch.object(main, 'validate_url') as validate:
+            with patch.object(main, 'validate_url') as validate:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
                 validate.assert_not_called()
             assert not handler.recently_scraped(url)
@@ -582,7 +583,7 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert withdrawn['listing_status'] == 'taken'
             assert withdrawn['processed_at'] == ad.processed_at / 1000
             ad.processed_at = withdrawn['taken_at'] + timedelta(seconds=1)
-            with patch('Integration.mongodb_handler.MongoDBHandler'), patch('requests.sessions.Session.request') as fetch:
+            with patch('requests.sessions.Session.request') as fetch:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
                 fetch.assert_not_called()
             refreshed = listings.find_one({'url': url})
@@ -738,12 +739,12 @@ def test_cooldown_does_not_hide_failed_discovery_or_repeat_the_failed_detail():
     from Application.scraping.purchase_scan import DetailChecks
 
     scraper = MagicMock(source_available=True, rotate_pages=True, detail_checks=DetailChecks())
-    scraper.mongo.recently_scraped.side_effect = [True, False]
+    scraper.mongo.recently_scraped_urls.side_effect = [{'cached'}, set()]
     scraper.mongo.claim_partial_purchases.return_value = []
     scraper.mongo.stale_purchase_urls.return_value = []
-    assert scraper.detail_checks.on_cooldown(scraper.mongo, 'cached')
+    assert list(scraper.detail_checks.pending(scraper.mongo, ['cached'])) == []
     assert main._finish_search(scraper, 'derstandard', [])[2]
-    assert not scraper.detail_checks.on_cooldown(scraper.mongo, 'failed')
+    assert list(scraper.detail_checks.pending(scraper.mongo, ['failed'])) == ['failed']
     assert not main._finish_search(scraper, 'derstandard', [])[2]
     scraper.mongo.stale_purchase_urls.assert_called_with('derstandard', {'failed'})
 
@@ -868,18 +869,22 @@ def test_derstandard_keeps_location_in_the_listing_out_of_diagnostics(caplog, ca
     scraper.config = {}
     scraper.criteria = {}
     scraper.mongo = MagicMock()
-    scraper.mongo.recently_scraped.return_value = False
+    scraper.mongo.recently_scraped_urls.return_value = set()
     scraper.detail_checks = DetailChecks()
     scraper.search_url = 'https://immobilien.derstandard.at/suche/wien/kaufen-wohnung'
     url = 'https://immobilien.derstandard.at/detail/123456'
     home = Listing(url, Source.DERSTANDARD, title='Private fixture title', address='Testgasse 123',
                    bezirk='1170', price_total=300000, area_m2=70, rooms=3, processed_at=time.time())
-    scraper.iter_listing_urls = MagicMock(return_value=iter([url]))
+    scraper.source_available = True
+    scraper.listing_pages = MagicMock(return_value=[(1, [url])])
     scraper.scrape_single_listing = MagicMock(return_value=home)
-    with patch.object(portal, 'DerStandardScraper', return_value=scraper), patch.object(portal, 'smart_sleep'), \
+    with patch.object(portal, 'DerStandardScraper', return_value=scraper), patch('Application.scraping.purchase_scan.smart_sleep'), \
          caplog.at_level(logging.INFO):
+        found, = scraper.scrape_search_results(scraper.search_url, max_pages=1)
+        scraper.detail_checks = DetailChecks()
         portal.test_derstandard_scraper()
-    written = scraper.mongo.insert_listing.call_args.args[0]
+    scraper.mongo.insert_listing.assert_not_called()
+    written = vars(found)
     assert written['bezirk'] == '1170' and written['address'] == 'Testgasse 123'
     main.print_listing_summary(written)
     output = caplog.text + capsys.readouterr().out
@@ -907,7 +912,7 @@ def test_willhaben_never_parses_removed_detail_or_project(status):
 
 
 def test_recovery_saves_healthy_portals_before_reporting_missing_source(monkeypatch):
-    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images'])
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images', '--sources', 'willhaben,immo_kurier,derstandard'])
     sample = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER,
                      price_total=300000, area_m2=70, rooms=3, processed_at=time.time())
     mongo = MagicMock()
@@ -922,5 +927,22 @@ def test_recovery_saves_healthy_portals_before_reporting_missing_source(monkeypa
          patch.object(main, 'save_listings_to_mongodb', return_value=1) as save:
         with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
             main.main()
-        save.assert_called_once_with([sample])
+        save.assert_called_once_with([sample], raise_on_error=True)
         details.assert_not_called()
+
+
+def test_tracked_partial_resolves_only_after_the_canonical_ad_is_saved():
+    canonical = 'https://www.findmyhome.at/1234567'
+    raw = canonical + '/?ref=search'
+    handler = object.__new__(MongoDBHandler)
+    handler.db = MagicMock()
+    partials = handler.db['partial_purchases']
+    observed = datetime.now(timezone.utc)
+    row = {'_id': 1, 'url': raw, 'observed_at': observed}
+    partials.find_one_and_update.side_effect = [row, None, row, None]
+    handler.has_purchase_observation = MagicMock(side_effect=[False, True])
+    assert list(handler.claim_partial_purchases('findmyhome', [])) == [canonical]
+    partials.update_one.assert_not_called()
+    assert not list(handler.claim_partial_purchases('findmyhome', []))
+    assert canonical in handler.has_purchase_observation.call_args.args[1]
+    assert 'resolved_at' in partials.update_one.call_args.args[1]['$set']

@@ -2,10 +2,13 @@ import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 
+const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+const localDatabase = /^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri);
+
 test('commission and HWB filters agree across pagination, the drawer and the map', async ({ request, baseURL, page }) => {
-  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
-  const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
-  const homes = db.db().collection('listings');
+  test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
   const run = randomUUID();
   const now = Math.floor(Date.now() / 1000);
   const ad = (suffix: string, extra = {}) => ({
@@ -79,6 +82,62 @@ test('commission and HWB filters agree across pagination, the drawer and the map
     await drawer.getByRole('button', { name: 'Reset' }).click();
     await expect(drawer.getByRole('checkbox', { name: /Commission-free only/i })).not.toBeChecked();
     await expect(drawer.getByLabel('Energy class (HWB)')).toHaveValue('');
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
+});
+
+test('choose websites before grouping reposts on the list, map and insights', async ({ request, baseURL, page }) => {
+  test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  const ad = {
+    run, title: run, bezirk: '1010', address: 'Schottengasse 1', rooms: 3, area_m2: 70,
+    price_total: 290000, processed_at: Date.now() / 1000, score: 90, image_url: '/vienna-small.webp',
+  };
+  const filter = 'district=1010&max_price=299000';
+  try {
+    await homes.insertMany([
+      { ...ad, url: run + '/1', source_enum: 'wohnnet', processed_at: ad.processed_at - 100 },
+      { ...ad, url: run + '/2', source_enum: 'willhaben' },
+      { ...ad, title: run + ' second', url: run + '/3', source: 'findmyhome', score: 85 },
+      { ...ad, title: run + ' Baurechtswohnung', url: run + '/4', source_enum: 'wohnnet' },
+    ]);
+    const query = filter + '&sources=wohnnet,findmyhome';
+    const list = await (await request.get('/api/listings/top?' + query + '&limit=1')).json();
+    expect(list).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ source_enum: 'wohnnet' }] });
+    const map = await (await request.get('/api/listings/map?' + query)).json();
+    expect(map.listings.map((item: { source_enum: string }) => item.source_enum)).toEqual(['wohnnet', 'findmyhome']);
+    expect(await (await request.get('/api/insights?' + filter + '&sources=wohnnet')).json()).toMatchObject({ total: 1 });
+
+    const leasehold = await request.get('/api/listings/top?' + filter + '&sources=wohnnet&include_leasehold=true');
+    expect(await leasehold.json()).toMatchObject({ inventoryTotal: 2 });
+
+    await page.goto('/dashboard?' + filter);
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    const sites = page.getByRole('group', { name: 'Listing websites' });
+    await expect(sites.getByRole('checkbox')).toHaveCount(9);
+    await sites.getByLabel('wohnnet').check();
+    await sites.getByLabel('FindMyHome').check();
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(/sources=wohnnet%2Cfindmyhome/);
+    await expect(page.locator('.listing-card')).toHaveCount(2);
+    await expect(page.locator('.listing-card').first()).toContainText('wohnnet');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByTestId('filters-btn').click();
+    await expect(sites.getByLabel('wohnnet')).toBeChecked();
+    await sites.getByLabel('FindMyHome').uncheck();
+    await page.getByTestId('filter-apply').click();
+    await expect(page.getByTestId('slim-listing-card')).toHaveCount(1);
+    await expect(page.getByTestId('slim-listing-card')).toContainText('wohnnet');
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/dashboard?' + query);
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    await sites.getByRole('button', { name: 'All websites' }).click();
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(new RegExp(filter + '$'));
   } finally {
     await homes.deleteMany({ run });
     await db.close();

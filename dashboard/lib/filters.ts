@@ -1,3 +1,4 @@
+import { selectedSources } from './utils';
 import { energyGradeParam } from './energy-grade';
 import { percent } from './financing';
 import { DEFAULT_PROFILE, isValidProfile } from './profile';
@@ -22,6 +23,7 @@ export type FilterState = {
   includeIndefinitelyRented: boolean;
   includeLeasehold: boolean;
   minEnergyClass: string;
+  sources: string;
   showUnfinanceable: boolean;
   ltv: string;
   fees: string;
@@ -52,6 +54,7 @@ export function filtersFromParams(searchParams: URLSearchParams, pathname?: stri
     commissionFree: !genossenschaft && searchParams.get('commission_free') === 'true',
     includeIndefinitelyRented: !genossenschaft && searchParams.get('include_indefinitely_rented') === 'true',
     includeLeasehold: !genossenschaft && searchParams.get('include_leasehold') === 'true',
+    sources: genossenschaft ? '' : selectedSources(searchParams.get('sources')).join(','),
     minEnergyClass: genossenschaft ? '' : energyGradeParam(searchParams.get('min_energy_class')) ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
     ltv: percent(searchParams.get('ltv'))?.toString() ?? '',
@@ -70,13 +73,14 @@ export function filtersFromParams(searchParams: URLSearchParams, pathname?: stri
 }
 
 export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' | 'commissionFree' | 'minEnergyClass'
-  | 'includeIndefinitelyRented' | 'includeLeasehold'>;
+  | 'includeIndefinitelyRented' | 'includeLeasehold' | 'sources'>;
 
 export function setHomeRequirements(params: URLSearchParams, filters: Requirements & { genossenschaft?: boolean }) {
   if (filters.minRooms) params.set('min_rooms', filters.minRooms);
   if (filters.minArea) params.set('min_area', filters.minArea);
   if (filters.minYear) params.set('min_year', filters.minYear);
   if (filters.genossenschaft) return;
+  if (filters.sources) params.set('sources', filters.sources);
   if (filters.commissionFree) params.set('commission_free', 'true');
   if (filters.includeIndefinitelyRented) params.set('include_indefinitely_rented', 'true');
   if (filters.includeLeasehold) params.set('include_leasehold', 'true');
