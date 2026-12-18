@@ -635,6 +635,30 @@ def test_willhaben_respects_both_retry_after_formats_and_defaults_to_an_hour():
         assert retry_deadline(bad) == {'$add': ['$$NOW', 3_600_000]}
 
 
+@pytest.mark.parametrize("config, expected", [
+    ({"rotate_pages": True}, ['slot', 7, 'slot', 'slot']),
+    ({"rotate_pages": True, "quick_scan": True}, ['slot'] * 3),
+    ({"criteria": {}}, ['slot'] * 3),
+])
+def test_only_full_willhaben_scans_wait_between_requests_before_joining_the_queue(config, expected):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from Application.scraping import willhaben_rate
+
+    scraper = WillhabenScraper(config=config, mongo=MagicMock())
+    adapter = scraper.session.get_adapter('https://www.willhaben.at/')
+    events = []
+    with patch.object(willhaben_rate, 'monotonic', return_value=100) as now, \
+         patch.object(willhaben_rate, 'sleep', side_effect=events.append), \
+         patch.object(willhaben_rate, 'claim_slot', side_effect=lambda *_: events.append('slot') or 0), \
+         patch('requests.adapters.HTTPAdapter.send'):
+        adapter.send(None)
+        now.return_value = 103
+        adapter.send(None)
+        now.return_value = 120
+        adapter.send(None)
+    assert events == expected
+
+
 def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
     from Application.scraping.willhaben_rate import WillhabenAdapter, WillhabenPaused
 
