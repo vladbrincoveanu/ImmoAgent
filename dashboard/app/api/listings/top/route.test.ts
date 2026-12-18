@@ -76,6 +76,18 @@ describe('GET /api/listings/top', () => {
     expect($facet.zones[1]).toHaveProperty('$group');
   });
 
+  it('sorts only keys and IDs before loading a deep page of listings', async () => {
+    await getTop(request('http://localhost/api/listings/top?offset=19900&sort=score_desc'));
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: { rows: object[] } }>;
+    const rows = pipeline.at(-1)?.$facet?.rows;
+    expect(rows?.slice(1, 6)).toEqual([
+      { $project: { score: 1, processed_at: 1 } }, // MongoDB includes _id by default.
+      { $sort: { score: -1, processed_at: -1, _id: 1 } },
+      { $skip: 19900 }, { $limit: 100 },
+      { $lookup: expect.objectContaining({ localField: '_id', foreignField: '_id' }) },
+    ]);
+  });
+
   it('combines the district and price cap with the co-op eligibility checks', async () => {
     const conditions = await conditionsFor(
       'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);

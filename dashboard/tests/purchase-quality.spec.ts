@@ -1,6 +1,32 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
+import { purchaseStages } from '../lib/purchase-quality';
+
+test('citywide purchase deduplication fits in memory without disk spill', async ({ baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
+  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const homes = client.db().collection('listings');
+  const run = randomBytes(10).toString('hex');
+  try {
+    const rows = Array.from({ length: 110 }, (_, i) => ({
+      testRun: run, url: `https://fixture.invalid/${run}/${i}`, title: `Flat ${i}`, bezirk: '1100',
+      price_total: 300000, area_m2: 75, rooms: 3, processed_at: new Date(),
+    }));
+    await homes.insertMany(rows);
+    // Exceed the 100 MiB group limit without storing large documents in the test database.
+    const result = await homes.aggregate([
+      { $match: { testRun: run } },
+      { $set: { description: { $concat: ['$title', 'x'.repeat(1024 * 1024)] } } },
+      ...purchaseStages({}),
+      { $count: 'total' },
+    ], { allowDiskUse: false }).next();
+    expect(result?.total).toBe(rows.length);
+  } finally {
+    await homes.deleteMany({ testRun: run });
+    await client.close();
+  }
+});
 
 test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks', async ({ request, baseURL, page }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
