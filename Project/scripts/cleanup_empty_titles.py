@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Cleanup migration script: remove listings with empty titles or sub-threshold price/m².
+Cleanup migration script: hide listings with empty titles or sub-threshold price/m².
 Also re-scrapes candidates to recover from transient failures.
 
 Usage:
     python scripts/cleanup_empty_titles.py       # dry-run (print count only)
-    python scripts/cleanup_empty_titles.py --confirm  # actual delete
+    python scripts/cleanup_empty_titles.py --confirm  # hide from search
 """
 import argparse
 import logging
@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 CLEANUP_QUERY = {
     # The purchase price floor and title requirement do not apply to rentals.
+    'url_is_valid': {'$ne': False},
+    'listing_status': {'$ne': 'taken'},
     'coop_kind': {'$ne': 'private_transfer'},
     'coop_source': {'$ne': 'bautraeger_direct'},
     '$or': [
@@ -66,7 +68,7 @@ def rescrape_listing(url: str, source_enum: str) -> Optional[Dict]:
 
 
 def process_listing(listing: Dict, dry_run: bool, scrapers: dict) -> Optional[Tuple[str, str]]:
-    """Process one listing. Returns (url, reason) tuple if deleted, None if kept."""
+    """Process one listing. Returns (url, reason) tuple if hidden, None if kept."""
     url = listing.get('url', '')
     title = listing.get('title', '')
     price_per_m2 = listing.get('price_per_m2')
@@ -79,7 +81,7 @@ def process_listing(listing: Dict, dry_run: bool, scrapers: dict) -> Optional[Tu
             logger.info(f"✅ Re-scraped successfully, updating: {url}")
             return None  # Keep
 
-    # Delete reasons
+    # Reasons to hide
     if not title or title in ('', None):
         return (url, "empty title")
     if price_per_m2 is not None and price_per_m2 < 2500:
@@ -91,7 +93,7 @@ def process_listing(listing: Dict, dry_run: bool, scrapers: dict) -> Optional[Tu
 
 def main():
     parser = argparse.ArgumentParser(description='Cleanup listings with empty titles or bad price data')
-    parser.add_argument('--confirm', action='store_true', help='Actually delete (default is dry-run)')
+    parser.add_argument('--confirm', action='store_true', help='Hide from search (default is dry-run)')
     parser.add_argument('--workers', type=int, default=5, help='Parallel workers (default 5)')
     args = parser.parse_args()
 
@@ -122,7 +124,7 @@ def main():
         except Exception as e:
             logger.debug(f"Could not init {name} scraper: {e}")
 
-    to_delete: List[str] = []
+    to_hide: List[str] = []
     audit_entries: List[str] = []
 
     def process_one(candidate: Dict) -> Optional[Tuple[str, str]]:
@@ -134,7 +136,7 @@ def main():
             result = future.result()
             if result:
                 url, reason = result
-                to_delete.append(url)
+                to_hide.append(url)
                 audit_entries.append(f"{url} — {reason}")
 
     # Audit log
@@ -147,12 +149,12 @@ def main():
         logger.info(f"Audit log: {log_path}")
 
     if not args.confirm:
-        logger.info(f"[DRY RUN] Would delete {len(to_delete)} listings")
+        logger.info(f"[DRY RUN] Would hide {len(to_hide)} listings")
         return
 
-    if to_delete:
-        result = mongo.collection.delete_many({**CLEANUP_QUERY, 'url': {'$in': to_delete}})
-        logger.info(f"Deleted {result.deleted_count}/{len(to_delete)} listings")
+    if to_hide:
+        hidden = mongo.hide_invalid({**CLEANUP_QUERY, 'url': {'$in': to_hide}})
+        logger.info(f"Hidden {hidden}/{len(to_hide)} listings")
 
 if __name__ == '__main__':
     main()

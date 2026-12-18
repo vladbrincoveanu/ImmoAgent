@@ -1,11 +1,12 @@
+import { marketAccess } from '@/lib/market-access';
+import { privateHeaders } from '@/lib/mcp/access';
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/lib/mongodb';
 import { coerceDateExpr } from '@/lib/mongo-date';
 import { EXCLUDE_RESERVED_TRANSFERS } from '@/lib/coop-query';
 
 export async function GET(request: NextRequest) {
-  const db = getDb();
-  if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
+  const db = await marketAccess(request);
+  if (db instanceof Response) return db;
 
   const { searchParams } = new URL(request.url);
   const days = Math.min(parseInt(searchParams.get('days') || '30'), 365);
@@ -16,7 +17,8 @@ export async function GET(request: NextRequest) {
 
     // A pending reservation is neither available nor a completed withdrawal.
     // Keep every taken record, even if it still carries an old reservation flag.
-    const active = { ...EXCLUDE_RESERVED_TRANSFERS, listing_status: { $ne: 'taken' } };
+    const active = { ...EXCLUDE_RESERVED_TRANSFERS, listing_status: { $ne: 'taken' },
+      url_is_valid: { $ne: false }, purchase_reserved: { $ne: true } };
     const counted = { $or: [active, { listing_status: 'taken' }] };
     const totalActive = await db.collection('listings').countDocuments(active);
     const totalTaken = await db.collection('listings').countDocuments({
@@ -130,7 +132,7 @@ export async function GET(request: NextRequest) {
         count_with_changes: alterationExamples.length,
         examples: alterationExamples
       }
-    });
+    }, { headers: privateHeaders });
   } catch (err) {
     console.error('[/api/stats/taken]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });

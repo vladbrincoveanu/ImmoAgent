@@ -148,7 +148,57 @@ def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = Fals
     return True, ""
 
 
-def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
+def start_history(row: Dict) -> None:
+    """Capture our observation independently of the publisher's posting date."""
+    observed = observation_seconds(row.get('processed_at')) or time.time()
+    row['first_scraped_at'] = min(observation_seconds(row.get('first_scraped_at')) or observed, observed)
+    row['price_at_scrape'] = row.get('price_at_scrape') or row.get('price_total')
+
+
+def history_fields(existing: Dict, incoming: Dict) -> Dict:
+    """First observation and opening ask are immutable, even across a full replace."""
+    history = existing.get('price_history') or []
+    first = existing.get('first_scraped_at')
+    prior = existing.get('processed_at')
+    opening = history[0].get('price_total') if history else None
+    return {
+        'first_scraped_at': first or prior or incoming.get('first_scraped_at') or time.time(),
+        'first_seen_estimated': existing.get('first_seen_estimated', not first),
+        'price_at_scrape': existing.get('price_at_scrape') or opening or existing.get('price_total')
+                           or incoming.get('price_total'),
+    }
+
+
+def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Dict:
+    replacement = preserve_delivery_state(existing, incoming)
+    # A fresh search hit can change the advertised price without proving a return.
+    # Preserve the last price and advertiser of the closed interval separately.
+    if existing.get('listing_status') == 'taken' and not reactivate:
+        replacement['price_at_removal'] = existing.get('price_at_removal') or existing.get('price_total')
+        replacement['agency_name'] = existing.get('agency_name')
+    replacement.update(history_fields(existing, incoming))
+    for field in ('listing_status', 'taken_at', 'offline_reason', 'availability_checked_at',
+                  'availability_result', 'purchase_reserved', 'price_history', 'times_relisted', 'relist_events',
+                  'transfer_status', 'transfer_checked_at'):
+        if field in existing:
+            replacement[field] = existing[field]
+    if not replacement.get('agency_name') and existing.get('agency_name'):
+        replacement['agency_name'] = existing['agency_name']
+    changes = handle_fingerprint_match(existing, incoming, reactivate=reactivate)
+    replacement.update(changes)
+    if reactivate:
+        replacement.update(purchase_reserved=False, listing_status='active', url_is_valid=True,
+                           taken_at=None, offline_reason=None, availability_checked_at=None, availability_result=None)
+    return replacement
+
+
+def observation_filter(row: Dict) -> Dict:
+    """A scraper replacement must not race a withdrawal or a newer observation."""
+    return {key: row.get(key) for key in ('_id', 'processed_at', 'url_is_valid', 'listing_status', 'taken_at',
+                                          'transfer_checked_at', 'availability_checked_at', 'first_scraped_at')}
+
+
+def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=True) -> Dict:
     """
     Build the $set payload for an existing_by_fingerprint match (main.py's
     save loop). Replaces a bare `continue` (silent skip) with an actual update:
@@ -156,7 +206,8 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
     matched doc was 'taken'. Returns a dict of fields to $set — does not
     write to Mongo itself (caller does the update_one).
     """
-    recorded_at = datetime.now(timezone.utc)
+    observed = observation_seconds(incoming.get('processed_at'))
+    recorded_at = datetime.fromtimestamp(observed, timezone.utc) if observed else datetime.now(timezone.utc)
     update: Dict[str, Any] = {}
 
     old_price = existing.get('price_total')
@@ -167,13 +218,17 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
         update['price_history'] = price_history
         update['price_total'] = new_price
 
-    if existing.get('listing_status') == 'taken':
+    if reactivate and existing.get('listing_status') == 'taken':
         taken_at = existing.get('taken_at')
         withdrawn = timestamp_seconds(taken_at)
         days_off_market = max(0, int((recorded_at.timestamp() - withdrawn) // 86400)) if withdrawn else 0
         relist_events = list(existing.get('relist_events', []))
         relist_events.append({
             'delisted_at': taken_at,
+            'reason': existing.get('offline_reason'),
+            'price_at_removal': existing.get('price_at_removal') or old_price,
+            'prior_url': existing.get('url'),
+            'agency_name': existing.get('agency_name'),
             'republished_at': recorded_at,
             'days_off_market': days_off_market,
             'price_at_relist': new_price if new_price is not None else old_price,
@@ -182,6 +237,12 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict) -> Dict:
         update['times_relisted'] = existing.get('times_relisted', 0) + 1
         update['listing_status'] = 'active'
         update['taken_at'] = None
+        update['price_at_removal'] = None
+        update['offline_reason'] = None
+        update['url_is_valid'] = True
+        update['purchase_reserved'] = False
+        update['availability_checked_at'] = None
+        update['availability_result'] = None
 
     return update
 
@@ -316,6 +377,7 @@ class MongoDBHandler:
     def insert_listing(self, listing: Dict) -> bool:
         listing_data = dict(listing)
         listing_data.pop('validated_url', None)
+        start_history(listing_data)
         if not listing_data.get('is_genossenschaft') and auction_ad(listing_data.get('url'), listing_data.get('title')):
             return False
         price_val = listing_data.get('price_total')
@@ -393,9 +455,15 @@ class MongoDBHandler:
         the scrape can't know: delivery state and the detail-page-resolved
         builder/image fields. Fresh resolved values win, while an existing empty
         string remains the terminal sentinel for a resolved-but-empty result."""
-        replacement = preserve_delivery_state(existing, listing)
+        checked = observation_seconds(listing.get('processed_at'))
+        withdrawn = timestamp_seconds(existing.get('taken_at'))
+        # A newly advertised developer unit is a new cycle. Private transfers
+        # have a separate status verifier and can remain reserved for weeks.
+        returned = (listing.get('coop_source') == 'bautraeger_direct' and existing.get('listing_status') == 'taken'
+                    and checked is not None and withdrawn is not None and checked > withdrawn)
+        replacement = refreshed_listing(existing, listing, reactivate=returned)
         replacement['_id'] = existing['_id']
-        self.collection.replace_one({"_id": existing['_id']}, replacement)
+        self.collection.replace_one(observation_filter(existing), replacement)
 
     def upsert_coop_listing(self, listing: Dict) -> str:
         """Upsert a co-op listing WITHOUT the price>0 gate (co-op units often
@@ -408,6 +476,7 @@ class MongoDBHandler:
         "inserted" | "updated" | "duplicate" | "invalid" | "error"."""
         listing_data = dict(listing)
         listing_data.pop('validated_url', None)
+        start_history(listing_data)
         if self.collection is None:
             return "error"
         valid, reason = is_valid_listing_data(listing_data)
@@ -515,91 +584,32 @@ class MongoDBHandler:
             listing['unit_fingerprint'] = None
 
         try:
-            from datetime import datetime
-            now = datetime.utcnow()
-
             existing = self.collection.find_one({
                 "content_fingerprint": fingerprint,
                 "source_enum": listing.get('source_enum', listing.get('source'))
             })
 
-            if existing:
-                old_price = existing.get('price_total')
-                price_history = existing.get('price_history', [])
-
-                if old_price and old_price != price_val:
-                    price_history.append({
-                        'price_total': old_price,
-                        'recorded_at': now
-                    })
-
-                update_set = {
-                    'price_total': price_val,
-                    'price_history': price_history,
-                    'processed_at': listing.get('processed_at', now.timestamp()),
-                    'unit_fingerprint': listing.get('unit_fingerprint'),
-                }
-                if existing.get('price_at_scrape') is None:
-                    update_set['price_at_scrape'] = old_price or price_val
-
-                # Relist detection: only fires for a same-source match on a
-                # previously-taken doc. A cross-source fingerprint match on an
-                # *active* doc from a different source is a plain new insert
-                # elsewhere in this function, never a relist event here -
-                # matching only happens by (content_fingerprint, source_enum),
-                # so `existing` is always same-source by construction.
-                if existing.get('listing_status') == 'taken':
-                    taken_at = existing.get('taken_at')
-                    days_off_market = None
-                    if taken_at:
-                        try:
-                            delta = now - taken_at
-                            days_off_market = delta.days
-                        except TypeError:
-                            days_off_market = None
-                    relist_events = existing.get('relist_events', [])
-                    relist_events.append({
-                        'delisted_at': taken_at,
-                        'republished_at': now,
-                        'days_off_market': days_off_market,
-                        'price_at_relist': price_val,
-                    })
-                    update_set['relist_events'] = relist_events
-                    update_set['times_relisted'] = existing.get('times_relisted', 0) + 1
-                    update_set['listing_status'] = 'active'
-
-                self.collection.update_one(
-                    {"_id": existing["_id"]},
-                    {"$set": update_set}
-                )
-                return True
-
-            listing['first_scraped_at'] = listing.get('processed_at') or now.timestamp()
-            listing['price_at_scrape'] = price_val
-            listing['price_history'] = []
-            listing['listing_status'] = 'active'
-
-            self.collection.insert_one(listing)
-            return True
-
-        except pymongo.errors.DuplicateKeyError:
-            existing = self.collection.find_one({"url": listing.get('url')})
-            if existing:
-                old_price = existing.get('price_total')
-                price_history = existing.get('price_history', [])
-                if old_price and old_price != price_val:
-                    price_history.append({'price_total': old_price, 'recorded_at': datetime.utcnow()})
-                self.collection.update_one(
-                    {"_id": existing["_id"]},
-                    {"$set": {
-                        'price_total': price_val,
-                        'price_history': price_history,
-                        'processed_at': listing.get('processed_at', datetime.utcnow().timestamp()),
-                        'price_at_scrape': existing.get('price_at_scrape') or old_price or price_val,
-                        'listing_status': 'active'
-                    }}
-                )
-            return True
+            if not existing:
+                start_history(listing)
+                listing['price_history'] = []
+                listing['listing_status'] = 'active'
+                try:
+                    self.collection.insert_one(listing)
+                    return True
+                except pymongo.errors.DuplicateKeyError:
+                    existing = self.collection.find_one({"url": listing.get('url')})
+                    if not existing:
+                        return False
+            observed = observation_seconds(listing.get('processed_at')) or time.time()
+            if existing.get('taken_at') and observed <= (timestamp_seconds(existing['taken_at']) or float('inf')):
+                return False
+            update = {
+                **history_fields(existing, listing),
+                **handle_fingerprint_match(existing, listing),
+                'price_total': price_val, 'processed_at': observed,
+                'unit_fingerprint': listing.get('unit_fingerprint'),
+            }
+            return bool(self.collection.update_one(observation_filter(existing), {"$set": update}).matched_count)
         except Exception as e:
             logging.error(f"❌ upsert_listing_with_history error: {e}")
             return False
@@ -612,6 +622,7 @@ class MongoDBHandler:
             query["source_enum"] = {"$in": source_filter}
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
+            "availability_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
         }))
 
     @staticmethod
@@ -676,7 +687,7 @@ class MongoDBHandler:
         now = datetime.now(timezone.utc)
         fields = {"transfer_checked_at": now, "transfer_status": status}
         if status in ("sold", "expired"):
-            fields.update(listing_status="taken", url_is_valid=False, taken_at=now)
+            fields.update(listing_status="taken", url_is_valid=False, taken_at=now, offline_reason=status)
         if rent is not None:
             if isinstance(rent, bool) or not math.isfinite(rent) or rent <= 0:
                 raise ValueError("Invalid monthly rent")
@@ -688,10 +699,17 @@ class MongoDBHandler:
             "monthly_rent_eur": row.get("monthly_rent_eur"),
         }, {"$set": fields}).modified_count == 1
 
+    def hide_invalid(self, criteria: Dict) -> int:
+        """Quarantine data errors without inferring a withdrawal or deleting history."""
+        return self.collection.update_many(
+            {**criteria, "coop_kind": {"$ne": "private_transfer"}, "url_is_valid": {"$ne": False}},
+            {"$set": {"url_is_valid": False, "invalidated_at": datetime.now(timezone.utc)}}
+        ).modified_count
+
     def invalidate_bad_prices(self) -> int:
         """Validate purchases and rentals with the same context used on insert."""
         candidates = self.collection.find(
-            {"url": {"$exists": True, "$nin": [None, ""]}},
+            {"url": {"$exists": True, "$nin": [None, ""]}, "url_is_valid": {"$ne": False}},
             {"price_total": 1, "area_m2": 1, "coop_source": 1, "coop_kind": 1,
              "buyable": 1, "processed_at": 1},
         ).limit(1000)
@@ -703,6 +721,20 @@ class MongoDBHandler:
                     {"$set": {"url_is_valid": False, "invalidated_at": datetime.now(timezone.utc)}}
                 ).modified_count
         return changed
+
+    def record_availability(self, batch) -> int:
+        """Store only results for the exact snapshot read by the worker. Never advance processed_at."""
+        operations = []
+        for row, state, checked in batch:
+            fields = {'availability_checked_at': checked, 'availability_result': state}
+            if state in ('sold', 'removed'):
+                fields.update(listing_status='taken', taken_at=checked, offline_reason=state, url_is_valid=False)
+            if state in ('active', 'reserved'):
+                fields['purchase_reserved'] = state == 'reserved'
+            query = {key: row.get(key) for key in ('_id', 'url', 'processed_at', 'builder_url', 'availability_checked_at')}
+            query.update(listing_status={'$ne': 'taken'}, coop_kind={'$ne': 'private_transfer'})
+            operations.append(pymongo.UpdateOne(query, {'$set': fields}))
+        return self.collection.bulk_write(operations, ordered=False).modified_count
 
     def mark_listing_taken(self, url: str, *, processed_at=...) -> bool:
         """Mark a listing as taken (offline/404)."""
@@ -716,6 +748,7 @@ class MongoDBHandler:
                 {"$set": {
                     "listing_status": "taken",
                     "taken_at": datetime.utcnow(),
+                    "offline_reason": "removed",
                     "url_is_valid": False
                 }}
             )
@@ -751,7 +784,7 @@ class MongoDBHandler:
         try:
             partials = self.db['partial_purchases']
             if not getattr(self, '_partial_indexes_ready', False):
-                # Only a confirmed, persisted observation can start record expiry.
+                # Only a confirmed, persisted observation can start retry-record expiry.
                 partials.create_index('resolved_at', expireAfterSeconds=7 * 86400)
                 partials.create_index([('source_enum', 1), ('next_retry_at', 1)])
                 self._partial_indexes_ready = True
@@ -760,7 +793,9 @@ class MongoDBHandler:
             now = datetime.now(timezone.utc)
             partial.update(source_enum=getattr(source, 'value', source), reason=reason,
                            observed_at=now, next_retry_at=now + timedelta(days=1))
-            partials.replace_one({'_id': url_hash(url)}, partial, upsert=True)
+            partials.update_one({'_id': url_hash(url)}, {
+                '$set': partial, '$setOnInsert': {'first_scraped_at': now.timestamp()}, '$unset': {'resolved_at': ''},
+            }, upsert=True)
         except (PyMongoError, BSONError, OverflowError) as exc:
             logger.warning("Could not stage partial purchase for %s (%s)", source, type(exc).__name__)
 
@@ -774,7 +809,7 @@ class MongoDBHandler:
             row = partials.find_one_and_update(
                 {'source_enum': source, 'next_retry_at': {'$lte': now}},
                 {'$set': {'next_retry_at': next_retry}}, sort=[('next_retry_at', 1)],
-                projection={'url': 1, 'observed_at': 1})
+                projection={'url': 1, 'observed_at': 1, 'first_scraped_at': 1})
             if not row:
                 return
             # A subsequent run confirms persistence after either a normal scrape or a retry.
@@ -783,6 +818,12 @@ class MongoDBHandler:
             if not url:
                 continue
             if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [url], source=source):
+                first = timestamp_seconds(row.get('first_scraped_at') or row['observed_at'])
+                if first:
+                    # Carry the earliest partial discovery before expiring its retry record.
+                    self.collection.update_one({'url': url, 'source_enum': source, '$or': [
+                        {'first_scraped_at': None}, {'first_scraped_at': {'$gt': first, '$lt': 1e12}},
+                    ]}, {'$set': {'first_scraped_at': first}})
                 partials.update_one(
                     {'_id': row['_id'], 'observed_at': row['observed_at'], 'next_retry_at': next_retry},
                     {'$set': {'resolved_at': now}, '$unset': {'next_retry_at': ''}})
@@ -1691,6 +1732,7 @@ class MongoDBHandler:
             "processed_at": {"$gte": cutoff_timestamp},
             "listing_status": {"$ne": "taken"},
             "url_is_valid": {"$ne": False},
+            "purchase_reserved": {"$ne": True},
         }
 
         if min_score > 0:

@@ -163,3 +163,41 @@ def distinct_purchases(rows):
         seen.add(key)
         yield dict(row, ubahn_walk_minutes=row.get('ubahn_walk_minutes')
                    if row.get('ubahn_walk_source') == 'listing' else None)
+
+
+def advertised_agency(soup, advert=None):
+    """Only labelled companies, never a contact person, page footer or portal brand."""
+    import json
+
+    def company(value):
+        if not isinstance(value, str):
+            return None
+        name = ' '.join(value.split())
+        if 2 <= len(name) <= 100 and not re.search(r'@|https?://|\d{6}', name, re.I):
+            return name
+        return None
+
+    for key in ('advertiserInfo', 'contactDetails', 'advertiser'):
+        info = (advert or {}).get(key)
+        if isinstance(info, dict) and (name := company(info.get('companyName'))):
+            return name
+    tag = soup.select_one('[data-testid="contact-box-company-name"], [itemprop="seller"] [itemprop="legalName"], '
+                          '[itemprop="broker"] [itemprop="legalName"]')
+    if tag and (name := company(tag.get('content') or tag.get_text(' ', strip=True))):
+        return name
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(script.string or '')
+        except ValueError:
+            continue
+        nodes = data.get('@graph', [data]) if isinstance(data, dict) else data
+        for node in nodes if isinstance(nodes, list) else []:
+            if not isinstance(node, dict):
+                continue
+            offer = node.get('offers')
+            for item in (node, offer if isinstance(offer, dict) else {}):
+                seller = item.get('seller') or item.get('broker')
+                if isinstance(seller, dict) and seller.get('@type') in ('Organization', 'RealEstateAgent'):
+                    if name := company(seller.get('legalName') or seller.get('name')):
+                        return name
+    return None

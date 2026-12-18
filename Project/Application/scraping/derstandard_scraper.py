@@ -23,7 +23,7 @@ from Application.scraping.field_extractors import apply_bank_score
 from Domain.listing import Listing
 from Application.helpers.listing_validator import same_detail_page, validated_detail_url
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
-from Application.scraping.purchase_quality import set_advertised_details
+from Application.scraping.purchase_quality import advertised_agency, set_advertised_details
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Application.helpers.utils import smart_sleep
 from Application.buyer_profiles import GLOBAL_VALIDATION
@@ -749,6 +749,7 @@ class DerStandardScraper(PurchaseScraper):
             )
 
             listing.validated_url = validated_url
+            listing.agency_name = advertised_agency(soup)
             # NEW APPROACH: Extract data from embedded JSON in script tags
             try:
                 property_data = self.structured_sale(soup, actual_url)

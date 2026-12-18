@@ -13,3 +13,12 @@ describe('manual listing checks', () => {
     for (const status of [403, 405, 429, 503]) expect(sourceAvailable({ status, url })).toBeNull();
   });
 });
+
+it('matches only a publisher expiration for the requested Willhaben ad', () => {
+  const ad = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/1020/post-123/';
+  const url = 'https://www.willhaben.at/iad/search?fromExpiredAdId=123';
+  expect(sourceAvailable({ status: 200, url }, ad)).toBe(false);
+  expect(sourceAvailable({ status: 200, url: url + '4' }, ad)).toBeNull();
+  expect(sourceAvailable({ status: 200, url: url.replace('willhaben.at', 'example.org') }, ad)).toBeNull();
+  expect(sourceAvailable({ status: 404, url: 'https://example.org/broken' }, ad)).toBeNull();
+});

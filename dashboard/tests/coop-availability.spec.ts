@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 
@@ -127,13 +128,22 @@ test('the Pro example never presents a private transfer fee as rent', async ({ p
   await expect(page.locator('.pro-example')).not.toContainText('€19,000');
 });
 
-test('taken co-op rows remain included in availability statistics', async ({ page }) => {
-  const statsResponse = await page.request.get('/api/stats/taken');
-  expect(statsResponse.ok()).toBeTruthy();
-  const statsPayload = await statsResponse.json();
-  const fixtureStats = statsPayload.by_source.find(
-    (entry: { source: string }) => entry.source === FIXTURE_LABEL,
-  );
-
-  expect(fixtureStats).toMatchObject({ active: 2, taken: 2 });
+test('taken co-op rows remain included in Pro availability statistics', async ({ page, context, baseURL }) => {
+  const seats = client!.db('immo').collection('mcp_seats');
+  const token = randomBytes(32).toString('base64url');
+  const expires = new Date(Date.now() + 120000);
+  try {
+    await seats.insertOne({ reservation: FIXTURE_LABEL, state: 'active', paid_until: expires,
+      alert_sessions: [{ digest: createHash('sha256').update(token).digest('hex'), expires }] });
+    await context.addCookies([{ name: 'immo_alerts', value: token, url: baseURL! }]);
+    const statsResponse = await page.request.get('/api/stats/taken');
+    expect(statsResponse.ok()).toBeTruthy();
+    const statsPayload = await statsResponse.json();
+    const fixtureStats = statsPayload.by_source.find(
+      (entry: { source: string }) => entry.source === FIXTURE_LABEL,
+    );
+    expect(fixtureStats).toMatchObject({ active: 2, taken: 2 });
+  } finally {
+    await seats.deleteOne({ reservation: FIXTURE_LABEL });
+  }
 });

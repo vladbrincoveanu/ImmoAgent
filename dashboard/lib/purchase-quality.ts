@@ -12,6 +12,7 @@ export function currentPurchase(now = Date.now()) {
   return {
     ...ACTIVE_LISTING_QUERY,
     ...ordinarySale,
+    purchase_reserved: { $ne: true },
     $or: [
       { processed_at: { $gte: cutoff / 1000, $lte: now / 1000 + 300 } },
       { processed_at: { $gte: cutoff, $lte: now + 300000 } },
@@ -21,7 +22,7 @@ export function currentPurchase(now = Date.now()) {
 }
 
 // The two syndicators publish auction estimates even under ordinary sale titles.
-const ordinarySale = {
+export const ordinarySale = {
   is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' },
   $nor: [
     { url: /\/expose\/(123zwangsversteigerung|asyndrom)\//i },
@@ -31,11 +32,20 @@ const ordinarySale = {
 
 // A transient HEAD failure says nothing about availability. A withdrawn
 // Dibeo ad can redirect to a directory with a successful HTTP response.
-export function sourceAvailable(response: Pick<Response, 'url' | 'status'>): boolean | null {
-  if (response.status === 404 || response.status === 410) return false;
+export function sourceAvailable(response: Pick<Response, 'url' | 'status'>, requested?: string): boolean | null {
+  if (response.status === 404 || response.status === 410) return requested && response.url !== requested ? null : false;
   if (response.status !== 200) return null;
   const url = new URL(response.url);
-  return !(['www.dibeo.at', 'dibeo.at'].includes(url.hostname) && url.searchParams.has('entityRemoved', '1'));
+  if (['www.dibeo.at', 'dibeo.at'].includes(url.hostname) && url.searchParams.has('entityRemoved', '1')) return false;
+  if (requested && url.href !== requested) {
+    const source = new URL(requested);
+    const id = source.pathname.match(/-(\d+)\/?$/)?.[1];
+    const willhaben = ['www.willhaben.at', 'willhaben.at'];
+    if (id && willhaben.includes(source.hostname) && willhaben.includes(url.hostname)
+        && url.pathname.startsWith('/iad/') && url.searchParams.getAll('fromExpiredAdId').join() === id) return false;
+    if (url.hostname !== source.hostname || url.pathname !== source.pathname) return null;
+  }
+  return true;
 }
 
 // Keep existing co-op detail views available through the shared ID routes.

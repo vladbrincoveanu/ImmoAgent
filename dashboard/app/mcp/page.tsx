@@ -25,6 +25,8 @@ export default async function MCPPage() {
         <div className="pro-benefits">
           <h2>Get new offers by email or Telegram</h2>
           <p>Choose your district, rent and upfront contribution. Set separate alerts for housing providers and private transfers.</p>
+          <h2><a className="beta-link" href="/dashboard/taken">Compare Vienna’s property market</a></h2>
+          <p>Track asking prices, price cuts and time online by district and agency each month.</p>
           <h2>Search with your AI assistant</h2>
           <p>Compare contributions across flats, open the listings and check price drops on homes for sale. Alerts work without AI.</p>
         </div>

@@ -4,7 +4,7 @@ import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-WORKFLOWS = {'scrapeJob.yml': 12, 'daily-revalidation.yml': 26}
+WORKFLOWS = {'scrapeJob.yml': 12, 'daily-revalidation.yml': 6}
 QUEUE_STATES = {'queued', 'pending', 'requested', 'waiting'}
 RETRY_DELAY = timedelta(hours=2)
 

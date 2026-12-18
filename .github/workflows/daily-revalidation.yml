@@ -1,11 +1,11 @@
-name: Daily Listing Revalidation
+name: Listing availability
 
 permissions:
   contents: read
 
 on:
   schedule:
-    - cron: '43 5 * * *'  # 05:43 UTC daily
+    - cron: '43 1,5,9,13,17,21 * * *'  # Every four hours UTC
   workflow_dispatch:       # Manual trigger
 
 concurrency:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   revalidate:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,15 +28,23 @@ jobs:
         run: |
           cd Project
           pip install -r requirements.txt
-      - name: Run daily revalidation
+      - name: Check due listings
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
         run: |
           cd Project
-          python -c "
-          from Application.cleanup import daily_revalidation
+          python -u - <<'PYTHON'
+          import os
+          from Application.cleanup import scheduled_revalidation
           from Integration.mongodb_handler import MongoDBHandler
-          m = MongoDBHandler()
-          result = daily_revalidation(m)
-          print('Checked:', result['checked'], ', Newly taken:', result['newly_taken'])
-          "
+          db = MongoDBHandler(uri=os.environ['MONGODB_URI'], maintain_indexes=False)
+          try:
+              stats = scheduled_revalidation(db)
+              print(dict(stats))
+              if stats['due'] and not stats['saved']:
+                  raise SystemExit('No availability checkpoints written')
+              if stats['checked'] < stats['due'] or stats['blocked'] or stats['unknown']:
+                  print('::warning::Incomplete coverage. Outstanding listings rotate into the next run.')
+          finally:
+              db.close()
+          PYTHON

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
-from Application.scraping.purchase_quality import set_advertised_walk
+from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk
 from Domain.location import Coordinates
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler
@@ -389,6 +389,7 @@ class WillhabenScraper(PurchaseScraper):
                 url, soup, final_url=response.url, status_code=response.status_code)
             if not listing.validated_url:
                 return None
+            listing.agency_name = advertised_agency(soup, advert)
             set_advertised_walk(listing, f"{listing.title or ''} {self.extract_listing_description(soup)}")
             if listing.bezirk:
                 _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
