@@ -31,7 +31,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
   const key = 'immo_owner_' + randomBytes(32).toString('base64url');
   const current = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna', year: 'numeric', month: '2-digit' }).format();
   const ad = { reservation, title: 'Market fixture', bezirk: '1010', area_m2: 60, price_total: 270000,
-    price_at_scrape: 300000, processed_at: Date.now() - 1000, source_enum: 'willhaben', agency_name: 'Sample agency' };
+    price_at_scrape: 300000, processed_at: Date.now() - 1000, source_enum: 'immo_sn', agency_name: 'Sample agency' };
   const removals = [1, 2, 3].flatMap(delta => Array.from({ length: 5 }, (_, i) => ({
     ...ad, title: 'Historic apartment ' + i, price_at_scrape: 300000 + 6000 * delta, listing_status: 'taken',
     offline_reason: i === 0 ? 'sold' : 'removed', first_scraped_at: new Date(monthOffset(current, -delta) + '-01T12:00Z'),
@@ -58,6 +58,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
       expect((await page.request.get(endpoint + query)).status()).toBe(400);
     }
     expect((await page.request.get(endpoint, { headers: { Origin: 'https://example.org' } })).status()).toBe(403);
+    await expect(page.getByRole('rowheader', { name: 'Salzburger Nachrichten' })).toBeVisible();
     await page.getByRole('button', { name: 'Agencies' }).click();
     const agency = page.getByRole('row').filter({ hasText: 'Sample agency' });
     await expect(agency).toContainText('-1 d');

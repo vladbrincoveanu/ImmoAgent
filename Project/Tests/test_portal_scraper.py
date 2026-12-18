@@ -22,6 +22,7 @@ from Integration.mongodb_handler import MongoDBHandler
 AD = '/immobilien/helle-wohnung-HB7PYR'
 NEWS = """
 <h1>2 Zimmer mit Balkon</h1>
+<div itemprop="broker"><span itemprop="legalName">Wien Muster GmbH</span></div>
 <div class="js-map-single" data-center='{"lat":48.27,"lon":16.4}'></div>
 <div class="col-expose-details">
   <div class="col-label">Adresse</div><div class="col-value">1210 Floridsdorf</div>
@@ -70,6 +71,7 @@ def test_newspaper_discovery_and_verified_detail_share_one_parser(source):
     mongo.insert_listing.assert_not_called()
     assert ad.url == ad.validated_url == url and ad.source == Source(source)
     assert (ad.bezirk, ad.price_total, ad.area_m2, ad.rooms) == ('1210', 349500, 62.5, 2.5)
+    assert ad.agency_name == 'Wien Muster GmbH'
     assert ad.coordinate_source == 'publisher' and ad.coordinates.lat == 48.27
     assert ad.energy_class == 'B' and ad.hwb_class_verified and ad.maklerprovision_pct == 3
     assert (ad.hwb_value, ad.fgee_value) == (30.5, 0.87)

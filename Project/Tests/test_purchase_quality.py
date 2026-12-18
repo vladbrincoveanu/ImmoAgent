@@ -4,7 +4,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 import requests
@@ -296,7 +296,7 @@ def test_ordinary_auction_title_and_removed_dibeo_redirect():
     ]):
         for expected in [0, 0, 1]:
             assert mark_taken_listings(mongo)['newly_taken'] == expected
-    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123', processed_at=None)
+    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123', checked_at=ANY, expected_processed_at=None)
 
 
 def test_missed_schedule_guard():
@@ -700,7 +700,7 @@ def test_derstandard_cleanup_requires_visible_removal_evidence_and_checks_snapsh
         assert mark_taken_listings(mongo)['newly_taken'] == 0
         fetch.return_value.iter_content.return_value = [b'<h1>Diese Anzeige wurde entfernt</h1>']
         assert mark_taken_listings(mongo)['newly_taken'] == 1
-        mongo.mark_listing_taken.assert_called_once_with(url, processed_at=123)
+        mongo.mark_listing_taken.assert_called_once_with(url, checked_at=ANY, expected_processed_at=123)
 
 
 @pytest.mark.integration
@@ -731,8 +731,14 @@ def test_old_purchases_rotate_without_renewing_failed_observations_or_overwritin
             first = rows.find_one({'url': 'first'})
             assert first['processed_at'] == old and first['price_total'] == 300000
             rows.update_one({'url': 'first'}, {'$set': {'processed_at': now}})
-            assert not handler.mark_listing_taken('first', processed_at=old)
-            assert handler.mark_listing_taken('second', processed_at=old)
+            checked = datetime.fromtimestamp(now - 90, timezone.utc)
+            assert not handler.mark_listing_taken('first', checked_at=checked, expected_processed_at=old)
+            assert handler.mark_listing_taken('second', checked_at=checked, expected_processed_at=old)
+            closed = rows.find_one({'url': 'second'})
+            assert closed['processed_at'] == old
+            assert closed['taken_at'] == closed['availability_checked_at'] == checked.replace(tzinfo=None)
+            rows.update_one({'url': 'first'}, {'$set': {'availability_checked_at': checked + timedelta(seconds=5)}})
+            assert not handler.mark_listing_taken('first', checked_at=checked, expected_processed_at=now)
             assert handler.has_purchase_observation(now - 1, source='willhaben')
             assert not handler.has_purchase_observation(now - 1, source='derstandard')
         finally:
@@ -829,6 +835,8 @@ def test_cleanup_preserves_rentals_and_history_during_source_outages():
                               dict(base, url='sale', source='derstandard', source_enum='derstandard', price_total=300000)])
             with patch('Application.cleanup.requests.head') as head:
                 deep_cleanup_database(handler)
+                # Even a broad purchase cleanup must leave both rental sources alone.
+                assert handler.hide_invalid({'price_total': {'$lt': 1000}}) == 0
                 comprehensive_cleanup_all_listings(handler, verify_urls=False)
                 head.assert_not_called()
                 for response in [requests.Timeout(), MagicMock(status_code=403), MagicMock(status_code=429)]:
@@ -1028,6 +1036,17 @@ def test_sweep_prioritises_current_ads_but_rotates_oldest_checks():
     assert [r['url'].split('/')[-1] for r, _ in queue] == ['4', '3', '2', 'old', '1', '0']
 
 
+def test_sweep_tolerates_earlier_checks_in_the_next_run():
+    from Application.cleanup import due_checks
+
+    now = time.time()
+    rows = [dict(url=f'https://example.org/{i}', processed_at=now - age * 86400,
+                 availability_checked_at=now - hours * 3600)
+            for i, (age, hours) in enumerate([(0, 2.9), (0, 3), (8, 22.9), (8, 23)])]
+    (_, queue), = due_checks(rows, now)
+    assert [row for row, _ in queue] == [rows[1], rows[3]]
+
+
 def test_willhaben_status_must_belong_to_this_exact_ad():
     from Application.cleanup import probe_listing
     url = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/1020/flat-4242/'
@@ -1040,13 +1059,18 @@ def test_willhaben_status_must_belong_to_this_exact_ad():
     resp.url = resp.url.replace('4242', '123')
     assert probe_listing(row, http, 5, detail=True) == 'unknown'
     resp.url = url
-    for ad_id, status, expected in [(123, 'sold', 'unknown'), (4242, 'sold', 'sold'), (4242, 'reserved', 'reserved'),
-                                    (4242, 'active', 'active')]:
+    observations = [
+        (123, 'sold', 1, 'unknown'), (4242, 'sold', 1, 'sold'), (4242, 'reserved', 5, 'reserved'),
+        (4242, 'active', 0, 'active'), (4242, 'active', 5, 'unknown'), (4242, None, 5, 'unknown'),
+        (4242, 'expired', 1, 'removed'), (4242, 'removed', 1, 'removed'),
+    ]
+    for ad_id, status, disposed, expected in observations:
         import json
-        data = {'props': {'pageProps': {'advertDetails': {'id': ad_id, 'advertStatus': {'id': status}}}}}
+        advert = {'id': ad_id, 'advertStatus': {'id': status}, 'disposed': disposed}
+        data = {'props': {'pageProps': {'advertDetails': advert}}}
         resp.iter_content.return_value = [f'<script id="__NEXT_DATA__">{json.dumps(data)}</script>'.encode()]
         assert probe_listing(row, http, 5, detail=True) == expected
-    assert resp.close.call_count == 6
+    assert resp.close.call_count == 2 + len(observations)
 
 
 @pytest.mark.integration

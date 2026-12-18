@@ -98,7 +98,8 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
         stats['checked'] += 1
         url = doc.get('url')
         if verify_urls and url and probe_listing(doc, requests, 3) in OFFLINE:
-            stats['broken_urls'] += int(mongo_handler.mark_listing_taken(url, processed_at=doc.get('processed_at')))
+            stats['broken_urls'] += int(mongo_handler.mark_listing_taken(
+                url, checked_at=datetime.now(timezone.utc), expected_processed_at=doc.get('processed_at')))
         elif not url or not is_valid_listing_data(doc, require_purchase_fields=not doc.get('is_genossenschaft'))[0]:
             stats['invalid_data'] += mongo_handler.hide_invalid({"_id": doc["_id"], "processed_at": doc.get("processed_at")})
     return stats
@@ -167,6 +168,10 @@ def probe_listing(row, http, timeout, *, detail=False):
             status = (advert.get('advertStatus') or {}).get('id')
             if status in ('sold', 'reserved'):
                 return status
+            if status in ('expired', 'removed'):
+                return 'removed'
+            # A reservation can also carry a nonzero disposed flag. A missing
+            # or inconsistent publisher status cannot establish a withdrawal.
             return 'active' if status == 'active' and not advert.get('disposed') else 'unknown'
         soup = BeautifulSoup(chunk.decode('utf-8', errors='ignore'), 'html.parser')
         text = soup.get_text(' ', strip=True).lower()
@@ -220,7 +225,8 @@ def mark_taken_listings(mongo_handler, source_filter=None, timeout=5, rate_limit
             blocked_hosts.add(host)
             logger.warning("Pausing revalidation of %s after an access block", host)
         elif state in OFFLINE:
-            changed = mongo_handler.mark_listing_taken(row['url'], processed_at=row.get('processed_at'))
+            changed = mongo_handler.mark_listing_taken(
+                row['url'], checked_at=datetime.now(timezone.utc), expected_processed_at=row.get('processed_at'))
             stats['newly_taken' if changed else 'already_taken'] += 1
     return stats
 

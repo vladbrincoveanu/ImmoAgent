@@ -11,7 +11,9 @@ from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
 from Application.scraping.energy_certificate import verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
-from Application.scraping.purchase_quality import NEWSPAPERS, PORTALS, auction_ad, detail_link, set_advertised_walk
+from Application.scraping.purchase_quality import (
+    NEWSPAPERS, PORTALS, advertised_agency, auction_ad, detail_link, set_advertised_walk,
+)
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Domain.listing import Listing
 from Domain.location import Coordinates
@@ -94,6 +96,7 @@ def parse_ad(source, url, soup):
     )
     listing = Listing(
         url=url, source=Source(source), title=title, bezirk=district[1], address=location,
+        agency_name=advertised_agency(soup),
         coordinates=pin, coordinate_source='publisher' if pin else None,
         price_total=number(fields['Kaufpreis']), area_m2=number(area), rooms=number(fields.get('Zimmer', '')),
         year_built=int(year) if re.fullmatch(r'(?:1[5-9]|20)\d{2}', year) else None,

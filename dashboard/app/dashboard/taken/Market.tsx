@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
+import { SOURCE_LABELS } from '@/lib/utils';
 import { MemberSignIn } from '@/components/AlertAccess';
 import { buyingSignals, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
 import { DistrictMap, districtName } from './DistrictMap';
@@ -15,8 +16,7 @@ const euro = (n: number | null) => n == null ? '—' : '€' + number.format(Mat
 const monthName = (key: string, short = false) => new Date(key + '-01T12:00Z').toLocaleString('en-GB',
   { month: short ? 'short' : 'long', year: short ? undefined : 'numeric', timeZone: 'Europe/Vienna' });
 const days = (n: number | null) => n == null ? '—' : n < 1 ? '<1 day' : n === 1 ? '1 day' : number.format(n) + ' days';
-const portals: Record<string, string> = { willhaben: 'Willhaben', derstandard: 'derStandard', immo_kurier: 'Dibeo / Immo Kurier' };
-const portal = (id: string) => Object.hasOwn(portals, id) ? portals[id] : id;
+const portal = (id: string) => Object.hasOwn(SOURCE_LABELS, id) ? SOURCE_LABELS[id] : id;
 const measures = {
   days: 'Time online', soldDays: 'Time to sold', ask: 'Opening €/m²', added: 'New ads', offline: 'Went offline', reducedPct: 'Price cuts',
 };

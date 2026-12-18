@@ -198,6 +198,16 @@ def observation_filter(row: Dict) -> Dict:
                                           'transfer_checked_at', 'availability_checked_at', 'first_scraped_at')}
 
 
+def availability_fields(state: str, checked_at: datetime) -> Dict:
+    """Use the time the portal answered for both the check and any withdrawal."""
+    fields = {'availability_checked_at': checked_at, 'availability_result': state}
+    if state in ('sold', 'removed'):
+        fields.update(listing_status='taken', taken_at=checked_at, offline_reason=state, url_is_valid=False)
+    if state in ('active', 'reserved'):
+        fields['purchase_reserved'] = state == 'reserved'
+    return fields
+
+
 def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False) -> Dict:
     """
     Build the $set payload for an existing_by_fingerprint match (main.py's
@@ -712,9 +722,12 @@ class MongoDBHandler:
         }, {"$set": fields}).modified_count == 1
 
     def hide_invalid(self, criteria: Dict) -> int:
-        """Quarantine data errors without inferring a withdrawal or deleting history."""
+        """Quarantine bad purchase data without applying purchase rules to rentals."""
+        # A builder offer still needs a canonical URL. Its monthly rent and
+        # listing fields are checked separately by the developer feed.
+        eligible = {"$or": [{"coop_source": {"$ne": "bautraeger_direct"}}, {"url": {"$in": [None, ""]}}]}
         return self.collection.update_many(
-            {**criteria, "coop_kind": {"$ne": "private_transfer"}, "url_is_valid": {"$ne": False}},
+            {"$and": [criteria, eligible], "coop_kind": {"$ne": "private_transfer"}, "url_is_valid": {"$ne": False}},
             {"$set": {"url_is_valid": False, "invalidated_at": datetime.now(timezone.utc)}}
         ).modified_count
 
@@ -738,31 +751,22 @@ class MongoDBHandler:
         """Store only results for the exact snapshot read by the worker. Never advance processed_at."""
         operations = []
         for row, state, checked in batch:
-            fields = {'availability_checked_at': checked, 'availability_result': state}
-            if state in ('sold', 'removed'):
-                fields.update(listing_status='taken', taken_at=checked, offline_reason=state, url_is_valid=False)
-            if state in ('active', 'reserved'):
-                fields['purchase_reserved'] = state == 'reserved'
+            fields = availability_fields(state, checked)
             query = {key: row.get(key) for key in ('_id', 'url', 'processed_at', 'builder_url', 'availability_checked_at')}
             query.update(listing_status={'$ne': 'taken'}, coop_kind={'$ne': 'private_transfer'})
             operations.append(pymongo.UpdateOne(query, {'$set': fields}))
         return self.collection.bulk_write(operations, ordered=False).modified_count
 
-    def mark_listing_taken(self, url: str, *, processed_at=...) -> bool:
-        """Record removal now. The last price observation guards against a concurrent scrape."""
+    def mark_listing_taken(self, url: str, *, checked_at: Optional[datetime] = None,
+                           expected_processed_at=...) -> bool:
+        """Use the check time for removal. Match the price snapshot to guard against a concurrent scrape."""
         try:
-            query = {"url": url, "listing_status": {"$ne": "taken"}}
-            if processed_at is not ...:
-                query['processed_at'] = processed_at
-            result = self.collection.update_one(
-                query,
-                {"$set": {
-                    "listing_status": "taken",
-                    "taken_at": datetime.now(timezone.utc),
-                    "offline_reason": "removed",
-                    "url_is_valid": False
-                }}
-            )
+            checked = checked_at if checked_at is not None else datetime.now(timezone.utc)
+            query = {"url": url, "listing_status": {"$ne": "taken"}, "coop_kind": {"$ne": "private_transfer"},
+                     "$or": [{"availability_checked_at": None}, {"availability_checked_at": {"$lte": checked}}]}
+            if expected_processed_at is not ...:
+                query['processed_at'] = expected_processed_at
+            result = self.collection.update_one(query, {"$set": availability_fields('removed', checked)})
             return result.modified_count > 0
         except Exception as e:
             logging.error(f"❌ mark_listing_taken error for {url}: {e}")

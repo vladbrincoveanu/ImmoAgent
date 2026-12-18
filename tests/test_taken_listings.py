@@ -1,4 +1,5 @@
 import sys, os
+from unittest.mock import ANY
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'Project'))
 
 def test_mark_taken_listings_head_404():
@@ -18,7 +19,7 @@ def test_mark_taken_listings_head_404():
         result = mark_taken_listings(mock_mongo, source_filter=['willhaben'])
 
     assert result['newly_taken'] == 1
-    mock_mongo.mark_listing_taken.assert_called_once_with('https://example.com/404', processed_at=None)
+    mock_mongo.mark_listing_taken.assert_called_once_with('https://example.com/404', checked_at=ANY, expected_processed_at=None)
 
 def test_mark_taken_listings_head_200_derstandard_soft404():
     """DerStandard 200 with soft 404 body marks listing as taken"""
@@ -97,7 +98,7 @@ def test_mark_taken_listings_probes_builder_url_but_marks_canonical_url():
     assert result['newly_taken'] == 1
     assert mock_head.call_count == 1
     assert [call.args[0] for call in mock_head.call_args_list] == [builder_url]
-    mock_mongo.mark_listing_taken.assert_called_once_with(canonical_url, processed_at=None)
+    mock_mongo.mark_listing_taken.assert_called_once_with(canonical_url, checked_at=ANY, expected_processed_at=None)
 
 print("✅ Tests written")
 
@@ -115,7 +116,7 @@ def test_revalidation_pauses_a_rate_limited_host_but_keeps_other_sites():
         stats = mark_taken_listings(mongo)
     assert [c.args[0] for c in head.call_args_list] == ['https://one.test/1', 'https://two.test/3']
     assert stats['checked'] == 2
-    mongo.mark_listing_taken.assert_called_once_with('https://two.test/3', processed_at=None)
+    mongo.mark_listing_taken.assert_called_once_with('https://two.test/3', checked_at=ANY, expected_processed_at=None)
 
 
 if __name__ == '__main__':
