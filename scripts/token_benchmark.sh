@@ -1,28 +1,36 @@
 #!/bin/bash
 # Token Speed Benchmark — curl-based, model-agnostic
-# Usage: ./token_benchmark.sh [PROVIDER] [MODEL] [API_KEY]
+# Usage: ./token_benchmark.sh [PROVIDER] [MODEL]
 #
-# Providers: fireworks (default), minimax
+# Set FIREWORKS_API_KEY or MINIMAX_API_KEY in the environment.
 #
 # Examples:
-#   ./token_benchmark.sh fireworks "accounts/fireworks/routers/kimi-k2p5-turbo" "fw_YOUR_KEY"
-#   ./token_benchmark.sh minimax "MiniMax-Text-01" "YOUR_MINIMAX_KEY"
+#   ./token_benchmark.sh fireworks "accounts/fireworks/routers/kimi-k2p5-turbo"
+#   ./token_benchmark.sh minimax "MiniMax-M3"
 #   ./token_benchmark.sh  # uses defaults: fireworks + kimi-k2p5-turbo
 
-set -e
+set +x
+set -eo pipefail
+
+if (( $# > 2 )); then
+    echo "Use FIREWORKS_API_KEY or MINIMAX_API_KEY instead of a key argument." >&2
+    exit 1
+fi
 
 PROVIDER="${1:-fireworks}"
-MODEL="${2:-accounts/fireworks/routers/kimi-k2p5-turbo}"
-API_KEY="${3:-fw_REDACTED}"
 MAX_TOKENS=500
 PROMPT="Write exactly 400 words about distributed systems architecture. Be detailed and technical."
 
 case "$PROVIDER" in
   fireworks)
     BASE_URL="https://api.fireworks.ai/inference"
+    MODEL="${2:-accounts/fireworks/routers/kimi-k2p5-turbo}"
+    API_KEY="${FIREWORKS_API_KEY:?Set FIREWORKS_API_KEY in the environment}"
     ;;
   minimax)
-    BASE_URL="https://api.minimax.io/anthropic"
+    BASE_URL="https://api.minimax.io"
+    MODEL="${2:-MiniMax-M3}"
+    API_KEY="${MINIMAX_API_KEY:?Set MINIMAX_API_KEY in the environment}"
     ;;
   *)
     echo "Unknown provider: $PROVIDER"
@@ -30,6 +38,18 @@ case "$PROVIDER" in
     exit 1
     ;;
 esac
+
+unset FIREWORKS_API_KEY MINIMAX_API_KEY
+export -n API_KEY
+if [[ "$API_KEY" == *$'\n'* || "$API_KEY" == *$'\r'* ]]; then
+    echo "API key must be a single line." >&2
+    exit 1
+fi
+
+# Read the header from stdin to keep it out of curl's process arguments.
+api_curl() {
+    printf 'Authorization: Bearer %s\n' "$API_KEY" | curl -q -H @- "$@"
+}
 
 echo "=========================================="
 echo "Token Speed Benchmark"
@@ -56,9 +76,8 @@ JSON
 
 START=$(date +%s.%N)
 
-RESPONSE=$(curl -s -w "\nTTFB:%{time_starttransfer}s\nTOTAL:%{time_total}s" \
+RESPONSE=$(api_curl -s -w "\nTTFB:%{time_starttransfer}s\nTOTAL:%{time_total}s" \
   -X POST "$BASE_URL/v1/chat/completions" \
-  -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d "$JSON_PAYLOAD")
 
@@ -97,33 +116,29 @@ STREAM_JSON=$(cat <<JSON
 JSON
 )
 
-TTFT_CAPTURED=false
-TOKEN_COUNT=0
-START_TTFT=$(date +%s.%N)
+measure_stream() {
+    local chunk_count=0 line delta end_ttft ttft
+    while IFS= read -r line; do
+        [[ "$line" == data:* ]] || continue
+        [[ "$line" != "data: [DONE]" ]] || continue
+        delta=$(jq -r '.choices[0].delta.content // empty' <<<"${line#data:}" 2>/dev/null || true)
+        [[ -n "$delta" ]] || continue
+        if (( chunk_count == 0 )); then
+            end_ttft=$(date +%s.%N)
+            ttft=$(echo "$end_ttft - $START_TTFT" | bc)
+            echo "Time to 1st token: ${ttft}s"
+        fi
+        ((++chunk_count))
+    done
+    echo "Streaming content chunks received: ${chunk_count}"
+}
 
-curl -s -N \
+START_TTFT=$(date +%s.%N)
+api_curl -s -N \
   -X POST "$BASE_URL/v1/chat/completions" \
-  -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -H "Accept: text/event-stream" \
-  -d "$STREAM_JSON" 2>&1 | while IFS= read -r line; do
-    if [[ "$line" == data:* ]]; then
-        CONTENT=$(echo "$line" | sed 's/^data: //')
-        if [[ "$CONTENT" != "[DONE]" ]]; then
-            DELTA=$(echo "$CONTENT" | jq -r '.choices[0].delta.content // empty' 2>/dev/null || echo "")
-            if [ -n "$DELTA" ]; then
-                ((TOKEN_COUNT++))
-                if [ "$TTFT_CAPTURED" = false ]; then
-                    END_TTFT=$(date +%s.%N)
-                    TTFT=$(echo "$END_TTFT - $START_TTFT" | bc)
-                    echo "Time to 1st token: ${TTFT}s"
-                    TTFT_CAPTURED=true
-                fi
-            fi
-        fi
-    fi
-done
+  -d "$STREAM_JSON" | measure_stream
 
-echo "Streaming tokens received: ${TOKEN_COUNT}"
 echo ""
 echo "Done."
