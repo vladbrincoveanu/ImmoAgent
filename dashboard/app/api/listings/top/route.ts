@@ -92,6 +92,7 @@ export async function GET(request: NextRequest) {
     const websites = sourceStages(searchParams);
     const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });
     const selection = genossenschaft ? [] : [buyerFilter];
+    const signal = AbortSignal.timeout(10_000);
     const [page] = await db.collection('listings').aggregate<{
       rows: WithId<Document>[]; count: { n: number }[]; zones?: { _id: string; avg_price: number }[];
     }>([
@@ -113,7 +114,7 @@ export async function GET(request: NextRequest) {
           { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
         ] }),
       } },
-    ], firstPage ? { signal: AbortSignal.timeout(10_000) } : undefined).toArray();
+    ], { signal }).toArray();
     const listings = page?.rows ?? [];
     // The count precedes the final lookup. Subtract only IDs that disappeared
     // from this page, before applying the score and district-average filters.
@@ -125,7 +126,8 @@ export async function GET(request: NextRequest) {
     // Co-op rents have no district sales benchmark.
     const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
     const zones = websites.length && districts.length
-      ? await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(districtPriceStages(districts)).toArray()
+      ? await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
+          districtPriceStages(districts), { signal }).toArray()
       : page?.zones ?? [];
     const zoneAvgMap = new Map(zones.map(z => [z._id, z.avg_price]));
 

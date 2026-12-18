@@ -105,24 +105,32 @@ describe('GET /api/listings/top', () => {
     expect(await (await old).json()).toMatchObject({ total: 0 });
   });
 
-  it('stops after one invalidated retry and allows a subsequent read', async () => {
+  it('shares one live fallback when both attempts to cache a page are invalidated', async () => {
     const url = 'http://localhost/api/listings/top';
     const invalidated = { toArray: async () => {
       await Promise.resolve();
       invalidatePurchasePages();
-      return [];
+      return [{ rows: [{ _id: 'withdrawn' }], count: [{ n: 1 }] }];
     } };
     mockAggregate.mockReturnValueOnce(invalidated).mockReturnValueOnce(invalidated);
-    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const responses = await Promise.all([getTop(request(url)), getTop(request(url))]);
-      expect(responses.map(r => r.status)).toEqual([500, 500]);
-      expect(mockAggregate).toHaveBeenCalledTimes(2);
-      expect((await getTop(request(url))).status).toBe(200);
-      expect(mockAggregate).toHaveBeenCalledTimes(3);
-    } finally {
-      error.mockRestore();
+    const responses = await Promise.all([getTop(request(url)), getTop(request(url))]);
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ listings: [], total: 0 });
     }
+    expect(mockAggregate).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares one database deadline between filtered listings and district averages', async () => {
+    mockAggregate.mockReturnValueOnce({ toArray: async () => [
+      { rows: [{ _id: 'home', bezirk: '1020' }], count: [{ n: 1 }] },
+    ] });
+    const response = await getTop(request('http://localhost/api/listings/top?sources=willhaben'));
+    expect(response.status).toBe(200);
+    expect(mockAggregate).toHaveBeenCalledTimes(2);
+    const options = mockAggregate.mock.calls[0][1] as { signal: AbortSignal };
+    expect(options).toMatchObject({ signal: expect.any(AbortSignal) });
+    expect(mockAggregate.mock.calls[1][1]).toHaveProperty('signal', options.signal);
   });
 
   it.each([

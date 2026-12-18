@@ -5,7 +5,9 @@ import { DEFAULT_PROFILE } from './profile';
 const tag = 'first-purchase-page';
 type Page = { listings: Document[]; total: number; inventoryTotal: number; nextOffset: number | null };
 type Snapshot = { page: Page; loadedAt: number };
-const pending = new Map<string, Promise<Snapshot | null>>();
+const pending = new Map<string, Promise<Page>>();
+let revision = 0;
+class PageInvalidated extends Error {}
 
 // Only known defaults can share a page. New filters bypass the cache automatically.
 export function isCacheablePurchasePage(params: URLSearchParams) {
@@ -19,6 +21,7 @@ export function isCacheablePurchasePage(params: URLSearchParams) {
 }
 
 export function invalidatePurchasePages() {
+  revision++;
   pending.clear();
   revalidateTag(tag);
 }
@@ -27,13 +30,10 @@ export async function firstPurchasePage(limit: number, financeableOnly: boolean,
   const key = limit + (financeableOnly ? '-financeable' : '-all');
 
   // Next shares completed results. Also share simultaneous misses on this server.
-  function readOnce(): Promise<Snapshot | null> {
+  function readOnce(): Promise<Page> {
     const active = pending.get(key);
     if (active) return active;
-    const query = load().then(page => {
-      if (pending.get(key) !== query) return null;
-      return { page, loadedAt: Date.now() };
-    }).finally(() => {
+    const query = load().finally(() => {
       if (pending.get(key) === query) pending.delete(key);
     });
     pending.set(key, query);
@@ -42,13 +42,22 @@ export async function firstPurchasePage(limit: number, financeableOnly: boolean,
 
   async function fill(): Promise<Snapshot> {
     // Retry once if a withdrawal or Refresh invalidated the in-flight read.
-    const snapshot = await readOnce() ?? await readOnce();
-    if (!snapshot) throw new Error('Purchase page invalidated twice during load');
-    return snapshot;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const start = revision;
+      const page = await readOnce();
+      if (start === revision) return { page, loadedAt: Date.now() };
+    }
+    throw new PageInvalidated('Purchase page invalidated twice during load');
   }
 
   const cached = unstable_cache(fill, [tag, key], { revalidate: 60, tags: [tag] });
-  const snapshot = await cached();
-  // After a quiet period, wait for the background refresh instead of showing old ads.
-  return Date.now() - snapshot.loadedAt > 300_000 ? (await fill()).page : snapshot.page;
+  try {
+    const snapshot = await cached();
+    // After a quiet period, wait for the background refresh instead of showing old ads.
+    return Date.now() - snapshot.loadedAt > 300_000 ? (await fill()).page : snapshot.page;
+  } catch (error) {
+    if (!(error instanceof PageInvalidated)) throw error;
+    // Keep the live fallback outside unstable_cache so it cannot repopulate a cleared page.
+    return readOnce();
+  }
 }
