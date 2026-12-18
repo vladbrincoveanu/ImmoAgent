@@ -24,8 +24,6 @@ class TestSaveListingsDedup(unittest.TestCase):
              "title": "Test flat", "bezirk": "1100", "address": "Musterstraße 1, 1100 Wien",
              "area_m2": 70.0, "rooms": 3, "unit_number": "5",
              "energy_class": "A", "hwb_class_verified": True, "is_provisionsfrei": True, "maklerprovision_pct": 0,
-             "purchase_description": "Pachtgrund", "special_features": ["Baurecht"],
-             "available_from": "Unbefristet vermietet", "availability_status": "rented_unbefristet",
              "price_total": 200000, "price_history": [], "relist_events": [],
              "times_relisted": 0, "coordinates": {"lat": 48.2, "lon": 16.3}},
         ]
@@ -52,15 +50,31 @@ class TestSaveListingsDedup(unittest.TestCase):
         self.assertEqual(set_payload['price_history'][-1]['price_total'], 200000)
         # A fresh ad can change the fee or omit the old certificate.
         self.assertEqual(set_payload['description'], '3 % Provision')
-        self.assertIsNone(set_payload['purchase_description'])
-        self.assertEqual(set_payload['special_features'], [])
-        self.assertIsNone(set_payload['available_from'])
-        self.assertIsNone(set_payload['availability_status'])
         self.assertEqual(set_payload['maklerprovision_pct'], 3)
         self.assertFalse(set_payload['is_provisionsfrei'])
         self.assertEqual(set_payload['hwb_value'], 61)
         self.assertIsNone(set_payload['energy_class'])
         self.assertFalse(set_payload['hwb_class_verified'])
+
+    @patch('Application.main.pymongo.MongoClient')
+    @patch('Integration.mongodb_handler.MongoDBHandler')
+    def test_partial_refresh_keeps_purchase_evidence_on_same_url_and_repost(self, _, mock_client_cls):
+        collection = mock_client_cls.return_value.__getitem__.return_value.__getitem__.return_value
+        facts = dict(title="Test flat", bezirk="1100", rooms=3, area_m2=70, price_total=210000)
+        evidence = dict(purchase_description="Pachtgrund", special_features=["Baurecht"],
+                        available_from="Unbefristet vermietet", availability_status="rented_unbefristet")
+        existing = dict(_id="abc", listing_status="taken", taken_at=None, **facts, **evidence)
+        ad = Listing(url="https://www.dibeo.at/expose/123", source=Source.IMMO_KURIER,
+                     processed_at=1767225600, available_from="", **facts)
+        ad.validated_url = ad.url
+        for repost in (False, True):
+            with self.subTest(repost=repost):
+                collection.find_one.side_effect = [None, existing] if repost else [existing]
+                Application.main.save_listings_to_mongodb([ad], mongo_uri="mongodb://fake/")
+                saved = (collection.update_one.call_args.args[1]['$set'] if repost
+                         else collection.replace_one.call_args.args[1])
+                self.assertEqual({key: saved[key] for key in evidence}, evidence)
+                self.assertIsNone(saved["description"])
 
 
 if __name__ == '__main__':

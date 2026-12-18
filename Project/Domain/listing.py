@@ -101,5 +101,6 @@ class Listing:
     # DerStandard and ImmoKurier ad bodies for purchase search. The legacy
     # description field also feeds unrelated notification exclusion rules.
     purchase_description: Optional[str] = None
+    availability_status: Optional[str] = None
     # Validated against the detail response during this scrape. Never restore from storage.
     validated_url: Optional[str] = field(default=None, init=False, repr=False, compare=False)

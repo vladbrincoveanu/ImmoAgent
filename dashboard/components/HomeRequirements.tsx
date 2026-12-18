@@ -1,6 +1,7 @@
 import { ENERGY_GRADES } from '@/lib/energy-grade';
 import type { Requirements } from '@/lib/filters';
 
+// URLs store opt-ins. A checked “Hide” box means the opt-in is absent.
 const exclusions = [
   { field: 'includeIndefinitelyRented', label: 'Hide indefinitely rented homes', german: 'Unbefristet vermietet' },
   { field: 'includeLeasehold', label: 'Hide homes on leased land', german: 'Baurecht, Pachtgrund' },

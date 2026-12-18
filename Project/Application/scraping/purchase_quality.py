@@ -76,8 +76,31 @@ def set_advertised_details(listing, soup):
     if not description:
         description = soup.select_one('meta[name="description"]')
     body = (description.get('content') or description.get_text(' ', strip=True)) if description else ''
-    listing.purchase_description = body or None
+    listing.purchase_description = body.strip() or None
     set_advertised_walk(listing, f"{listing.title or ''} {body}")
+
+
+def purchase_tenure_fields(existing, incoming):
+    """Merge a partial scrape only after the URL or exact repost has matched."""
+    def text(row, field):
+        value = row.get(field)
+        return value.strip() if isinstance(value, str) else ''
+
+    body = text(incoming, 'purchase_description')
+    if not body and not text(incoming, 'description'):
+        # Keep the last body for tenure matching only. Copying it into description
+        # would also revive old commission claims and change notification rules.
+        body = text(existing, 'purchase_description') or text(existing, 'description')
+
+    availability = ('available_from', 'availability_status')
+    # A new availability statement supersedes the older status and vice versa.
+    source = incoming if any(text(incoming, field) for field in availability) else existing
+    return {
+        'purchase_description': body or None,
+        'special_features': incoming.get('special_features') or existing.get('special_features') or [],
+        'available_from': text(source, 'available_from') or None,
+        'availability_status': text(source, 'availability_status') or None,
+    }
 
 
 def purchase_key(row):

@@ -17,7 +17,8 @@ from Application import main
 from Application.cleanup import mark_taken_listings
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_quality import (
-    auction_ad, distinct_purchases, removed_redirect, set_advertised_details, set_advertised_walk, timestamp_seconds,
+    auction_ad, distinct_purchases, purchase_tenure_fields, removed_redirect, set_advertised_details,
+    set_advertised_walk, timestamp_seconds,
 )
 from Domain.listing import Listing
 from Domain.sources import Source
@@ -233,6 +234,24 @@ def test_advertised_details_ignore_related_ads():
     assert ad.purchase_description == 'Pachtgrund. U2 in 8 Gehminuten'
     assert ad.description is None
     assert ad.ubahn_walk_minutes == 8
+
+
+def test_missing_ad_body_keeps_tenure_without_reviving_old_commission_claims():
+    existing = {'description': 'Provisionsfrei! Unbefristet vermietet.'}
+    incoming = {'purchase_description': '  ', 'description': None}
+    fallback = purchase_tenure_fields(existing, incoming)
+    assert fallback['purchase_description'] == existing['description']
+    assert 'description' not in fallback
+    # Willhaben supplies the next ad body in description instead.
+    assert purchase_tenure_fields(fallback, {'description': 'Bestandsfrei'})['purchase_description'] is None
+
+
+def test_new_purchase_details_replace_previous_tenure_evidence():
+    previous = dict(purchase_description='Pachtgrund', special_features=['Baurecht'],
+                    availability_status='rented_unbefristet')
+    fresh = dict(purchase_description='Eigengrund', special_features=['Balkon'], available_from='Sofort')
+    assert purchase_tenure_fields(previous, fresh) == {**fresh, 'availability_status': None}
+    assert purchase_tenure_fields(fresh, {'availability_status': 'vacant'})['available_from'] is None
 
 
 def test_top_picks_filter_auctions_and_keep_separate_units():
