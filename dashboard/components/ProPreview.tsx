@@ -65,12 +65,27 @@ export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean 
   );
 }
 
-// Pair neighbours by rent so the first comparison has the smallest rent gap.
-// Only actual, priced builder listings are eligible. No sample data in the comparison.
+// Use the same decimal rounding as the displayed amounts, including half cents.
+const euros = new Intl.NumberFormat('en-GB', { useGrouping: false, maximumFractionDigits: 2 });
+
+// The feed is newest first. Return a copy of the newest listing for each
+// cost combination, with rent and funds rounded to cents so the gaps match
+// the table. The original listings retain their full precision.
+function distinctCosts(flats: Flat[]) {
+  const costs = new Map<string, Flat>();
+  for (const flat of flats) {
+    const rent = Number(euros.format(flat.rent));
+    const funds = Number(euros.format(flat.funds));
+    const key = `${rent}:${funds}`;
+    if (!costs.has(key)) costs.set(key, { ...flat, rent, funds });
+  }
+  return [...costs.values()];
+}
+
 export function CostComparison({ flats, german: de }: { flats: Flat[]; german: boolean }) {
   const [index, setIndex] = useState(0);
   const { money, district, size } = format(de);
-  const sorted = [...flats].sort((a, b) => a.rent - b.rent);
+  const sorted = distinctCosts(flats).sort((a, b) => a.rent - b.rent);
   const pairs = sorted.slice(1).map((flat, i) => [sorted[i], flat])
     .sort(([a, b], [c, d]) => (b.rent - a.rent) - (d.rent - c.rent));
   const pair = pairs[index] ?? pairs[0];
