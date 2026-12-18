@@ -58,6 +58,7 @@ export function DistrictMap({ data, district = '', choose }: {
         const [x, y] = labels[number - 1];
         return <g key={id} onMouseEnter={() => setHover(id)} onClick={() => choose?.(district === id ? '' : id)}
           style={{ cursor: choose ? 'pointer' : 'default' }}>
+          {!data && <title>{districtName(id)}</title>}
           <path d={d} fill={!data ? '#f6d5ca' : shade == null ? '#e5e5e1' : scale[shade]}
             stroke={selected === id ? 'var(--p-ink)' : 'white'} strokeWidth={selected === id ? 6 : 3} strokeLinejoin="round" />
           <text x={x} y={y} dy=".34em" textAnchor="middle" fill={shade != null && shade < 2 ? 'white' : '#3a241e'}

@@ -24,21 +24,21 @@
   color: var(--p-muted); font-size: 14px; font-weight: 480;
 }
 .pro-label:hover { text-decoration: underline; text-underline-offset: 4px; }
-.hero-text h2 span { color: var(--p-action); }
+:where(.home) .hero-text h2 span { color: var(--p-action); }
 .hero__lead { color: var(--p-muted); font-size: clamp(18px, 1.45vw, 21px); max-width: 45ch; text-wrap: pretty; line-height: 1.48; }
-.hero-text #access, .hero-text > .beta-button { margin-top: clamp(22px, 2.4vw, 36px); }
-.hero-text .beta-rate { margin-bottom: 16px; }
-.hero-text .beta-rate strong { font-size: 30px; }
-.hero-text .beta-form {
+:where(.home) .hero-text #access, :where(.home) .hero-text > .beta-button { margin-top: clamp(22px, 2.4vw, 36px); }
+:where(.home) .hero-text .beta-rate { margin-bottom: 16px; }
+:where(.home) .hero-text .beta-rate strong { font-size: 30px; }
+:where(.home) .hero-text .beta-form {
   grid-template-columns: minmax(0, 1fr) auto;
   max-width: 484px;
   gap: 10px;
 }
-.hero-text .beta-form :is(label, input) { min-width: 0; margin: 0; height: 100%; }
-.hero-text .beta-form .beta-button { grid-column: 2; padding-inline: 20px; }
-.hero-text .beta-form .beta-button:first-child { grid-column: 1 / -1; width: fit-content; }
-.hero-text .beta-form p { grid-column: 1 / -1; }
-.hero-text .beta-form .fine { font-size: 14px; }
+:where(.home) .hero-text .beta-form :is(label, input) { min-width: 0; margin: 0; height: 100%; }
+:where(.home) .hero-text .beta-form .beta-button { grid-column: 2; padding-inline: 20px; }
+:where(.home) .hero-text .beta-form .beta-button:first-child { grid-column: 1 / -1; width: fit-content; }
+:where(.home) .hero-text .beta-form p { grid-column: 1 / -1; }
+:where(.home) .hero-text .beta-form .fine { font-size: 14px; }
 .hero-links, .compare-links { gap: 6px 24px; flex-wrap: wrap; font-size: 16px; font-weight: 500; margin-top: 16px; }
 .hero-links a, .compare-links a, .example-foot a, .cost-pair button {
   display: inline-flex; align-items: center; gap: 7px; min-height: 44px;
@@ -69,7 +69,7 @@
 
 .comparison { background: #f6f5f1; padding-block: clamp(32px, 4vw, 60px); }
 .home h2 { font-size: clamp(29px, 2.8vw, 42px); font-weight: 520; letter-spacing: -.04em; line-height: 1.1; text-wrap: balance; }
-.hero-text h2 { font-size: clamp(32px, 4vw, 56px); line-height: 1.04; margin-block: 10px 18px; }
+:where(.home) .hero-text h2 { font-size: clamp(32px, 4vw, 56px); line-height: 1.04; margin-block: 10px 18px; }
 .comparison p, .pro-info p { color: var(--p-muted); font-size: 18px; max-width: 48ch; margin-top: 14px; line-height: 1.5; text-wrap: pretty; }
 .cost-pair, .pro-info { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(32px, 6vw, 88px); }
 .cost-pair strong { color: var(--p-ink); white-space: nowrap; font-weight: 580; }
@@ -103,24 +103,24 @@
 .home-footer a:last-child { margin-left: auto; font-size: 14px; color: #c1c1bc; }
 .home-footer a:hover { text-decoration: underline; }
 @media (max-width: 1000px) {
-  .hero-text .beta-form .beta-button { padding-inline: 14px; }
+  :where(.home) .hero-text .beta-form .beta-button { padding-inline: 14px; }
   .example-body, .example-foot { margin-inline: 8px; }
   .cost-pair { column-gap: 32px; }
 }
 @media (max-width: 820px) {
   .pro-hero, .cost-pair, .pro-info { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .pro-hero { padding-block: 20px 32px; }
-  .hero-text h2 { margin-block: 6px 12px; }
+  :where(.home) .hero-text h2 { margin-block: 6px 12px; }
   .hero-links, .compare-links { gap: 2px 18px; }
   .hero-photo { min-height: 392px; padding: 14px; }
-  .hero-text .hero__lead { font-size: 16px; max-width: 58ch; }
+  :where(.home) .hero-text .hero__lead { font-size: 16px; max-width: 58ch; }
   .example-modes button { font-size: 14px; }
   .home-footer a:last-child { margin-left: 0; }
   .pro-info h2 { margin-bottom: 4px; }
 }
 @media (max-width: 500px) {
-  .hero-text .beta-form .beta-button { padding-inline: 12px; }
-  .hero-text .beta-form input { padding-inline: 10px; font-size: 16px; }
+  :where(.home) .hero-text .beta-form .beta-button { padding-inline: 12px; }
+  :where(.home) .hero-text .beta-form input { padding-inline: 10px; font-size: 16px; }
   .example-body dd { font-size: 19px; }
   .example-body small, .example-body dt, .example-foot { font-size: 13px; }
   .cost-pair a, .cost-pair td { font-size: 16px; }
@@ -228,15 +228,15 @@
   .apartment-search button { margin-top: 8px; height: 52px; }
 }
 @media (max-width: 370px) {
-  .hero-text .beta-form { grid-template-columns: 1fr; }
-  .hero-text .beta-form .beta-button { grid-column: 1; }
+  :where(.home) .hero-text .beta-form { grid-template-columns: 1fr; }
+  :where(.home) .hero-text .beta-form .beta-button { grid-column: 1; }
   .apartment-search { padding-inline: 8px; }
   .apartment-search label { grid-template-columns: auto minmax(0, 1fr); }
   .apartment-search label svg { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .home [data-enter] .hero-text { animation: arrive 480ms var(--ease); }
+  .home [data-enter] :where(.home) .hero-text { animation: arrive 480ms var(--ease); }
   .home [data-enter] img { animation: settle 950ms var(--ease); }
 }
 @media (prefers-reduced-motion: reduce) {

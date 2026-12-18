@@ -125,17 +125,28 @@
 .method summary { font-size: 1.125rem; font-weight: 500; }
 .method[open] { padding-bottom: 36px; }
 .credit { padding-block: 12px; color: var(--p-muted); font-size: .875rem; }
-.entry { min-height: calc(100svh - var(--nav) - 70px); display: grid; align-items: center; }
-.locked { display: grid; align-items: start; grid-template-columns: 1fr 1fr; gap: 8%; padding-block: 48px; }
+.page:has(> .entry) { margin-top: calc(-1 * var(--nav)); }
+.entry { min-height: 100svh; padding-top: var(--nav); display: grid; align-items: center; }
+.locked { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding-block: 40px; }
 .locked > div:first-child { padding-bottom: 0; }
-.entry .locked h1 { font-size: 3.5rem; }
-.entry .locked h2 { margin: 36px 0 16px; font-size: 1.375rem; }
-.locked p { max-width: 48ch; margin-block: 20px; }
+.entry .locked h1 { font-size: clamp(2.5rem, 4vw, 3.5rem); }
+.locked p { max-width: 46ch; margin-block: 20px 36px; text-wrap: pretty; }
+.guestMap { --ink: #85352e; --mo-light: #ffe4d5; }
+.guestMap .credit { border: 0; padding-block: 4px 0; text-align: center; }
 .locked .map { width: 100%; background: transparent; padding: 0; }
 .locked svg { max-height: none; margin-block: 0; }
-.locked form { margin-bottom: 16px; }
-.locked form button:hover { background: #373737; }
-.locked a:last-child { display: inline-flex; align-items: center; min-height: 44px; }
+.locked path { fill: #f5cfc2; fill-opacity: .84; }
+.locked g:hover path { fill: #efa78e; }
+.locked form button { background: var(--p-action); font-weight: 550; }
+.locked form button:not(:disabled):hover { background: #b7231a; }
+.locked form button:disabled { opacity: .7; cursor: wait; }
+.keyLinks { max-width: 452px; margin-top: 12px; display: flex; flex-wrap: wrap; column-gap: 20px; justify-content: space-between; }
+.keyLinks a { display: inline-flex; align-items: center; min-height: 44px; font-size: 1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .locked { animation: arrive .4s var(--ease); }
+  .locked form button:not(:disabled):hover { transform: translateY(-2px); }
+}
+@keyframes arrive { from { opacity: .65; transform: translateY(8px); } }
 .loading, .empty { padding: 40px 0; min-height: 360px; }
 .loading { background: var(--subtle); border-radius: 10px; padding: 32px; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
@@ -153,7 +164,8 @@
   .map { width: 100%; }
   .heading { padding-block: 24px; }
   .locked { grid-template-columns: 1fr; gap: 32px; }
-  .locked .map { max-width: 440px; justify-self: center; }
+  .locked > div { width: 100%; max-width: 540px; justify-self: center; }
+  .locked form, .keyLinks { max-width: none; }
   .numbers, .record dl { grid-template-columns: repeat(3, 1fr); }
   .table thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
   .table tbody, .table tr, .table td, .table th { display: block; }
@@ -168,7 +180,12 @@
 @media (max-width: 640px) {
   .page h2 { font-size: 1.375rem; }
   .heading h1 { font-size: 1.875rem; }
-  .entry .locked h1 { font-size: 2.5rem; }
+  .locked { padding-block: 24px 12px; gap: 16px; }
+  .locked p { margin-block: 16px 24px; }
+  .keyLinks { column-gap: 12px; margin-top: 8px; }
+  .keyLinks a { font-size: .9375rem; }
+  .guestMap { --mo-light: transparent; --ink: transparent; }
+  .guestMap .credit { font-size: .8125rem; }
   .filters { display: grid; width: 100%; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px; }
   .filters label { min-width: 0; }
   .page select { padding-inline: 8px 26px; background-position: right 6px center; }
@@ -185,7 +202,7 @@
   .references { padding-top: 10px; font-size: .8125rem; }
   .references b { margin-left: 0; display: block; }
   .mapHead h2 { font-size: 1.125rem; }
-  .map svg { max-height: 240px; }
+  .overview .map svg { max-height: 240px; }
   .section { padding-block: 30px; }
   .numbers, .record dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .numbers dd:first-of-type { font-size: 1.5rem; }

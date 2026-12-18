@@ -1,6 +1,14 @@
 # Vienna market history
 
-Open **Market** in the listings navigation. A district selected on Listings or Map carries over. The dashboard and its historical data routes require an active paid Pro session. Signing in uses the same management key and device cookie as alerts.
+Open **Market** in the listings navigation. A district selected on Listings or Map carries over. Pro members use the same management key and device session as alerts.
+
+## Temporary Market access
+
+If the operator gave you a seven-day Market key, paste it into the same field on [Market](https://immo-wien.xyz/dashboard/taken). It opens the dashboard and its report only. The other history endpoints, alerts, billing and MCP remain separate. The key expires seven days after issue, including on devices already signed in.
+
+Operators can run `node dashboard/scripts/market-pass.mjs --stdout` with `MONGODB_URI` set for the intended installation. Pipe the output directly to a private secret store. Each run creates a new key. Keep it out of logs, URLs and version control.
+
+The database holds the key digest and up to five device digests in `market_passes`. Each sign-in creates a new HttpOnly device cookie with the original expiry. The server checks the expiry on every request. MongoDB removes expired records asynchronously. Issuing a pass leaves the subscription and operator MCP records untouched.
 
 ## How to compare places and months
 

@@ -22,6 +22,19 @@ const measures = {
 };
 type Metric = keyof typeof measures;
 
+const mapCredit = <a href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">District boundaries · Stadt Wien · CC BY 4.0</a>;
+
+// Mount only on the guest map. Client navigation can return to this page
+// without a document load, so release pointer listeners when it disappears.
+function guestMap(root: HTMLDivElement) {
+  const moduleUrl = '/moments/moments.js';
+  const mounted = import(/* webpackIgnore: true */ moduleUrl).then(async effects => {
+    await effects.mountAll(root);
+    return effects;
+  }).catch(() => null);
+  return () => { void mounted.then(effects => effects?.unmountAll(root)); };
+}
+
 function value(m: Month, key: Metric) {
   const n = m[key];
   if (n == null) return '—';
@@ -230,16 +243,24 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
   const current = report?.months.at(-1);
   return <main className={s.page} id="top" tabIndex={-1}>
     {!access ? <section className={s.entry} data-enter="">
-      <div className={`wrap ${s.locked}`}>
-        <div className="beta">
-          <h1>Vienna property market<span>.</span></h1>
-          <p>Compare asking prices, price cuts and time online across Vienna’s 23 districts with ImmoScouter Pro.</p>
-          <a className="beta-button" href="/mcp#access">Get ImmoScouter Pro</a>
-          <h2>Already a member?</h2>
-          <MemberSignIn label="Open market dashboard" onAccess={() => setAccess(true)} />
-          <a className="beta-link" href="/mcp/account">Claim your keys after checkout</a>
+      <div className="wrap">
+        <div className={`hero-text ${s.locked}`}>
+          <div className="beta">
+            <h1>Vienna property market<span>.</span></h1>
+            <p>Compare asking prices, price cuts and time online across Vienna’s 23 districts with ImmoScouter Pro.</p>
+            <MemberSignIn market label="Open market dashboard" onAccess={() => setAccess(true)} />
+            <div className={s.keyLinks}>
+              <a className="beta-link" href="/mcp/account">Claim your keys</a>
+              <a className="beta-link" href="/mcp#access">Get ImmoScouter Pro</a>
+            </div>
+          </div>
+          <div className={s.guestMap} ref={guestMap}>
+            <div data-moment="cursor-spotlight" data-moment-opts='{"rest":[0.44,0.54],"radius":280}'>
+              <DistrictMap district={district} />
+            </div>
+            <div className={s.credit}>{mapCredit}</div>
+          </div>
         </div>
-        <DistrictMap />
       </div>
     </section> : <div className="wrap">
         <header className={s.heading}>
@@ -277,6 +298,6 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
             <Method report={report} />
           </>}
       </div>}
-      <footer className={`wrap ${s.credit}`}><a href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">District boundaries · Stadt Wien · CC BY 4.0</a></footer>
+      {access && <footer className={`wrap ${s.credit}`}>{mapCredit}</footer>}
   </main>;
 }
