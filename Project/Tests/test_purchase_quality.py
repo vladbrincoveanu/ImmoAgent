@@ -1376,6 +1376,53 @@ def test_secondary_upsert_rejects_unverified_returns(evidence):
     rows.update_one.assert_not_called()
 
 
+def test_verified_photo_survives_only_the_same_ad_and_broken_image():
+    from Integration.mongodb_handler import refreshed_listing
+
+    broken = 'https://cache.willhaben.at/mmo/old.jpg'
+    verified = 'https://images.example.org/flat.jpg'
+    ad = dict(url='https://example.org/ad/1', image_url=verified, replaced_image_url=broken)
+    for image in (broken, None, '', verified):
+        ad = refreshed_listing(ad, dict(url=ad['url'], image_url=image))
+        assert ad['image_url'] == verified and ad['replaced_image_url'] == broken
+
+    fresh = 'https://cache.willhaben.at/mmo/new.jpg'
+    changed = refreshed_listing(ad, dict(url=ad['url'], image_url=fresh))
+    assert changed['image_url'] == fresh and not changed.get('replaced_image_url')
+    repost = handle_fingerprint_match(dict(ad, listing_status='taken'),
+                                      dict(url='https://example.org/ad/2', image_url=fresh), reactivate=True)
+    assert repost['image_url'] == fresh and repost['replaced_image_url'] is None
+
+
+@pytest.mark.integration
+def test_photo_repair_cannot_overwrite_a_newer_image_or_change_listing_history():
+    from uuid import uuid4
+    from Integration.mongodb_handler import observation_filter
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    db = MongoDBHandler(uri=uri, db_name='immo_ci', collection_name='photos_' + uuid4().hex,
+                        maintain_indexes=False)
+    try:
+        ad = dict(url='https://example.org/ad/1', price_total=390000, processed_at=time.time(),
+                  image_url='https://example.org/broken.jpg', sent_to_telegram=True)
+        db.collection.insert_one(ad)
+        verified = 'https://images.example.org/flat.jpg'
+        for invalid in (ad['image_url'], 'http://example.org/a.jpg', 'https://[bad', 'https://example.org'):
+            assert not db.repair_listing_photo(ad, invalid)
+        assert not db.repair_listing_photo(dict(ad, url='https://example.org/ad/2'), verified)
+        assert db.repair_listing_photo(ad, verified)
+        assert db.get_listing(ad['url']) == dict(ad, image_url=verified, replaced_image_url=ad['image_url'])
+        assert not db.repair_listing_photo(ad, 'https://example.org/other.jpg')
+        assert not db.collection.replace_one(observation_filter(ad), ad).matched_count
+        db.collection.update_one({'_id': ad['_id']}, {'$set': {'listing_status': 'taken'}})
+        assert not db.repair_listing_photo(db.get_listing(ad['url']), 'https://example.org/other.jpg')
+    finally:
+        db.collection.drop()
+        db.close()
+
+
 def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
     from Integration.mongodb_handler import observation_filter
     now = time.time()
