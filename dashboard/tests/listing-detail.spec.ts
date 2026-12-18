@@ -54,20 +54,27 @@ test('listing details put the photo, costs and provider first, with an aerial fa
     { ...home, url, minio_image_path: '/vienna-small.webp', lift_present: true, floor: 0,
       special_features: ['Balkon'], free_area_m2: 5.2, kitchen_included: false },
     { ...home, url: url + '/no-photo', image_url: 'https://mygewo.at/data/pub/prospect/img/interessentenweb_slider_1.png' },
-    { run, url: url + '/transfer', title: 'Private listing', bezirk: '1100', is_genossenschaft: true,
+    { run, url: url + '/transfer', bezirk: '1100', is_genossenschaft: true,
       coop_kind: 'private_transfer', price_total: 26000, coordinate_source: 'publisher',
       coordinates: { lat: 48.17, lon: 16.36 }, image_url: '/missing-photo.jpg' },
   ]);
   await page.route('**/missing-photo.jpg', route => route.fulfill({ status: 404 }));
-  await page.route('https://maps.wien.gv.at/wmts/**', route =>
-    route.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' }));
+  let tileRequests = 0;
+  await page.route('https://maps.wien.gv.at/wmts/**', route => {
+    tileRequests++;
+    return route.fulfill({
+      path: 'public/vienna-small.webp', contentType: 'image/webp', headers: { 'cache-control': 'no-store' },
+    });
+  });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 390, height: 844 });
   const path = '/dashboard/listings/' + insertedIds[0];
   await page.goto(path + '?ltv=90&district=1100&token=private');
   const main = page.getByRole('main');
+  const overview = main.getByRole('region', { name: 'Listing overview' });
   const image = main.getByRole('button', { name: 'Enlarge listing photo' });
-  await expect(image.locator('img')).toHaveAttribute('src', '/vienna-small.webp');
+  await expect(overview.locator('img')).toHaveAttribute('src', '/vienna-small.webp');
+  await expect(overview.locator('img')).toBeInViewport({ ratio: 1 });
   await expect(main.getByRole('heading', { level: 1 })).toHaveText('Inzersdorfer Straße 60');
   await expect(main.getByTestId('address-detail')).toContainText('1100 Wien · Favoriten');
   await expect(main.getByText('2 rooms')).toBeInViewport();
@@ -84,7 +91,6 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(provider).toBeInViewport();
   const original = main.getByRole('link', { name: /Original listing/ });
   await expect(original).toHaveAttribute('href', url);
-  const overview = main.getByRole('region', { name: 'Listing overview' });
   const dashboard = overview.getByRole('link', { name: 'Back to Dashboard' });
   await expect(dashboard).toHaveAttribute('href', '/dashboard');
   await expect(overview).toContainText('01.02.2027');
@@ -111,19 +117,29 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   const aerial = main.getByRole('button', { name: 'Enlarge aerial view' });
   await expect(aerial).toContainText('Aerial view · Stadt Wien');
   await expect(main.getByTestId('directions-link')).toHaveAttribute('href', /query=48\.1727\d*,16\.3645/);
+  const tiles = overview.locator('img[src*="maps.wien.gv.at/wmts/"]');
+  await expect(tiles).toHaveCount(9);
+  await expect(tiles.nth(4)).toBeInViewport();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await aerial.click();
+  await expect(page.getByRole('dialog').locator('img')).toHaveCount(9);
+  expect(await tiles.count()).toBe(9);
   await page.getByRole('button', { name: 'Close image' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(aerial).toBeFocused();
+  expect(tileRequests).toBe(9);
   await main.getByText('Map data and sources').click();
   await expect(main.getByText(/Entrance coordinates/)).toBeVisible();
-  await expect(main.getByText(/Stop data · Wiener Linien/)).toBeVisible();
+  await expect(main.getByRole('link', { name: /Stop data · Wiener Linien/ })).toBeVisible();
   await page.route('https://maps.wien.gv.at/wmts/**', route => route.abort());
   await page.reload();
   await expect(aerial).toHaveCount(0);
   await expect(provider).toBeVisible();
   await expect(main.getByRole('link', { name: 'Back to co-ops' })).toBeVisible();
+  await checkOverview(page, overview);
 
   await page.goto('/dashboard/listings/' + insertedIds[2]);
+  await expect(overview.getByRole('heading', { level: 1 })).toHaveText('Apartment in Favoriten');
   await expect(main.getByText('Rent on request')).toBeVisible();
   await expect(main.getByText('Not disclosed')).toBeVisible();
   await expect(main).not.toContainText('26,000');

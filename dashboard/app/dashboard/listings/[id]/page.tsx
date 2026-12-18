@@ -98,7 +98,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   // editorial headlines in the details so they can't push actions off screen.
   const generated = builder && address && (listing.coop_kind === 'mygewo' || headline.startsWith(address + ' – '))
   const useHeadline = !generated && headline && headline.length <= 48
-  const title = useHeadline ? headline : street || (builder ? 'Co-op flat' : 'Apartment') + ' in ' + (district || 'Vienna')
+  const fallbackTitle = `${builder ? 'Co-op flat' : 'Apartment'} in ${district || 'Vienna'}`
+  const title = useHeadline ? headline : street || fallbackTitle
   const location = [street && !title.includes(street) && street, city, district && !title.includes(district) && district]
     .filter(Boolean).join(' · ')
   const rentalType = transfer ? 'Private transfer' : 'Co-op rental'

@@ -33,17 +33,14 @@
 .tools a, .tools button { min-height: 44px; color: var(--p-ink); }
 .tools a:hover, .tools button:hover, .facts a:hover, .specs a:hover { color: var(--p-action); }
 .page svg { flex: none; }
-.media, .enlarge, .aerialFull {
+.media, .aerial {
   position: relative;
   overflow: hidden;
   background: var(--p-surface);
 }
 .media, .enlarge { border-radius: 16px; }
 .media { aspect-ratio: 4 / 3; width: 100%; max-height: 56svh; }
-.enlarge, .enlarge > img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.enlarge > img[data-small] { object-fit: scale-down; background: white; }
-.enlarge, .aerialFull { container-type: size; }
-.enlarge { position: absolute; inset: 0; cursor: zoom-in; }
+.enlarge { position: absolute; inset: 0; width: 100%; height: 100%; cursor: zoom-in; background: transparent; }
 .enlarge:focus-visible { outline-offset: -4px; }
 .tiles {
   position: absolute;
@@ -80,7 +77,9 @@
 .expandIcon { bottom: 16px; }
 .enlarge:hover .expandIcon, .viewer button:hover { color: var(--p-action); }
 .viewer {
-  position: fixed;
+  position: absolute;
+  display: grid;
+  place-items: center;
   inset: 0;
   background: transparent;
   margin: auto;
@@ -89,15 +88,21 @@
   max-width: none;
   max-height: none;
   padding: 0;
+  border: 0;
 }
-.viewer[open] { display: grid; place-items: center; }
+/* The closed dialog displays the preview behind the enlarge button. */
+.viewer:not([open]) { pointer-events: none; }
+.viewer:not([open]) > img { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.viewer:not([open]) > img[data-small] { object-fit: scale-down; background: white; }
+.aerial { container-type: size; width: 100%; height: 100%; }
+.viewer[open] { position: fixed; }
 .viewer::backdrop { background: rgb(12 12 11 / .94); }
 :global(body):has(.viewer[open]) { overflow: hidden; }
 .viewer button { top: max(16px, env(safe-area-inset-top)); z-index: 1; }
-.viewer > img { width: 100%; max-height: 94dvh; object-fit: contain; }
-.aerialFull { width: min(100%, 94dvh); aspect-ratio: 1; }
+.viewer[open] > img { width: 100%; height: auto; max-height: 94dvh; object-fit: contain; }
+.viewer[open] .aerial { width: min(100%, 94dvh); height: auto; aspect-ratio: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .viewer[open] > :is(img, .aerialFull) { animation: reveal .2s var(--ease); }
+  .viewer[open] > :is(img, .aerial) { animation: reveal .2s var(--ease); }
   @keyframes reveal { from { opacity: .8; transform: scale(.97); } }
 }
 
