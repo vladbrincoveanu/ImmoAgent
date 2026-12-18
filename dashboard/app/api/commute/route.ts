@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { validateCoordinates } from '@/lib/validators';
 import stationsByDistrict from '@/data/ubahn_coordinates.json';
 
 export const dynamic = 'force-dynamic';
@@ -24,20 +25,15 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const listingLat = Number(searchParams.get('lat') ?? 0);
-  const listingLon = Number(searchParams.get('lon') ?? 0);
-  const destLat = Number(searchParams.get('dest_lat') ?? 0);
-  const destLon = Number(searchParams.get('dest_lon') ?? 0);
+  const listing = validateCoordinates(searchParams.get('lat'), searchParams.get('lon'));
+  const destination = validateCoordinates(searchParams.get('dest_lat'), searchParams.get('dest_lon'));
   const destName = searchParams.get('dest_name') ?? 'Destination';
 
-  if (!listingLat || !listingLon || !destLat || !destLon) {
-    return NextResponse.json({ error: 'Missing lat/lon for listing or destination' }, { status: 400 });
+  if (!listing || !destination) {
+    return NextResponse.json({ error: 'Missing or invalid listing or destination coordinates' }, { status: 400 });
   }
 
   try {
-    const listing = { lat: listingLat, lon: listingLon };
-    const destination = { lat: destLat, lon: destLon };
-
     // Find nearest U-Bahn to listing
     let nearestToListing: typeof stations[number] | null = null;
     let minListingDist = Infinity;
@@ -85,7 +81,7 @@ export async function GET(request: NextRequest) {
     const recommendedMode: 'transit' | 'walk' = recommendTransit ? 'transit' : 'walk';
 
     return NextResponse.json({
-      destination: { name: destName, lat: destLat, lon: destLon },
+      destination: { name: destName, ...destination },
       walk: { minutes: walkOnlyMin, km: Math.round(walkOnlyKm * 100) / 100 },
       transit: transitMin != null ? { minutes: transitMin, route: transitRoute } : null,
       recommended: { minutes: recommendedMin, mode: recommendedMode },

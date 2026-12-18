@@ -8,6 +8,15 @@ const VALID_DISTRICTS = new Set([
 
 const VALID_SORT_OPTIONS: SortOption[] = ['score_desc', 'price_asc', 'price_desc', 'date_desc', 'area_desc'];
 
+export function validateCoordinates(latitude: string | null, longitude: string | null) {
+  // A missing or blank parameter would otherwise convert to zero.
+  if (!latitude?.trim() || !longitude?.trim()) return null;
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
 export function validateDistrict(input: string | null): string | null {
   if (!input || input.trim() === '') return null;
   const trimmed = input.trim();

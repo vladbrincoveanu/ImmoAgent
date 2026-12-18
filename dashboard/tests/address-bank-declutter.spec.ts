@@ -65,9 +65,9 @@ test.describe('Address + directions + bank financing + map declutter', () => {
       const panel = page.locator('[data-testid="bank-financing-panel"]');
       if (await panel.count() > 0) {
         await expect(panel).toBeVisible();
-        await expect(page.locator('[data-testid="bank-rate-bawag"]')).toContainText('€/mo');
-        await expect(page.locator('[data-testid="bank-rate-erste-bank"]')).toContainText('€/mo');
-        await expect(page.locator('[data-testid="bank-rate-raiffeisen"]')).toContainText('€/mo');
+        for (const bank of ['bawag', 'erste-bank', 'raiffeisen']) {
+          await expect(panel.getByTestId('bank-rate-' + bank)).toContainText(/€[\d,]+\/mo/);
+        }
         return;
       }
       await page.keyboard.press('Escape');

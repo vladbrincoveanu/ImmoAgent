@@ -1,6 +1,8 @@
 'use client';
 
-import type { Financing } from '@/lib/financing';
+import { eur, type Financing } from '@/lib/financing';
+import { Facts } from './PropertyFacts';
+import styles from './ListingDetail.module.css';
 import React, { useMemo } from 'react';
 
 interface InvestmentMetricsPanelProps {
@@ -75,53 +77,38 @@ export function InvestmentMetricsPanel({
       paybackYears: paybackYears === Infinity ? '∞' : paybackYears.toFixed(1),
       cash: Math.round(cash),
       sensitivities,
-      isPositiveCashFlow: cashFlow > 0,
     };
   }, [priceTotal, areaM2, bezirk, plan, monthlyRentOverride]);
 
   if (!metrics) return null;
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-4" data-testid="investment-metrics-panel">
-      <h4 className="text-sm font-semibold text-gray-800 mb-2">
-        Investment metrics · {metrics.cash.toLocaleString('de-AT')} € upfront
-      </h4>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <Metric label="Monthly rent" value={`${metrics.monthlyRent.toLocaleString('de-AT')} €`} tone="neutral" />
-        <Metric label="Cap rate" value={`${metrics.capRate}%`} tone={Number(metrics.capRate) >= 4 ? 'good' : 'warn'} />
-        <Metric label="Cash flow / yr" value={`${metrics.cashFlow.toLocaleString('de-AT')} €`} tone={metrics.isPositiveCashFlow ? 'good' : 'warn'} />
-        <Metric label="Cash-on-cash" value={metrics.cashOnCash == null ? '—' : `${metrics.cashOnCash}%`} tone={Number(metrics.cashOnCash) >= 5 ? 'good' : 'warn'} />
-        <Metric label="NOI / yr" value={`${metrics.noi.toLocaleString('de-AT')} €`} tone="neutral" />
-        <Metric label="Payback" value={`${metrics.paybackYears} yr`} tone="neutral" />
-        <Metric label="Gross yield" value={`${metrics.grossYield}%`} tone="neutral" />
-        <Metric label="Loan payments / yr" value={`${metrics.annualDebtService.toLocaleString('de-AT')} €`} tone="neutral" />
-      </div>
-      <div className="mt-3 pt-3 border-t border-gray-100">
-        <p className="text-[10px] uppercase tracking-wide text-muted font-semibold mb-1">Sensitivity to rent changes</p>
-        <div className="grid grid-cols-5 gap-1 text-[10px]">
-          {metrics.sensitivities.map((s) => (
-            <div
-              key={s.rentPct}
-              className={`text-center rounded p-1 ${
-                Number(s.cashOnCash) > 0 ? 'bg-green-50' : 'bg-red-50'
-              }`}
-              data-testid={`sensitivity-${s.rentPct}`}
-            >
-              <div className="font-semibold">{s.rentPct > 0 ? '+' : ''}{s.rentPct}%</div>
-              <div className="text-[9px] text-muted">{s.cashOnCash == null ? '—' : s.cashOnCash + '%'}</div>
-            </div>
+    <div data-testid="investment-metrics-panel">
+      <h3>Investment estimates</h3>
+      <p className={styles.note}>Based on {eur(metrics.cash)} upfront and {eur(metrics.monthlyRent)} in monthly rent.</p>
+      <Facts rows={[
+        ['Gross yield', metrics.grossYield + '%'],
+        ['Cap rate', metrics.capRate + '%'],
+        ['Cash flow per year', eur(metrics.cashFlow)],
+        ['Cash-on-cash return', metrics.cashOnCash == null ? '—' : metrics.cashOnCash + '%'],
+        ['Net operating income per year', eur(metrics.noi)],
+        ['Loan payments per year', eur(metrics.annualDebtService)],
+        ['Payback period', metrics.paybackYears + ' years'],
+      ]} />
+      <h4>How rent changes the return</h4>
+      <table className={styles.table}>
+        <thead><tr><th>Rent change</th><th>Annual cash flow</th><th>Cash-on-cash</th></tr></thead>
+        <tbody>
+          {metrics.sensitivities.map(row => (
+            <tr key={row.rentPct} data-testid={'sensitivity-' + row.rentPct}>
+              <th scope="row">{row.rentPct > 0 ? '+' : ''}{row.rentPct}%</th>
+              <td>{eur(row.cashFlow)}</td>
+              <td className={row.cashOnCash == null ? undefined : Number(row.cashOnCash) >= 0 ? styles.positive : styles.negative}>
+                {row.cashOnCash == null ? '—' : row.cashOnCash + '%'}
+              </td>
+            </tr>
           ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Metric({ label, value, tone }: { label: string; value: string; tone: 'good' | 'warn' | 'neutral' }) {
-  const cls = tone === 'good' ? 'text-green-700' : tone === 'warn' ? 'text-red-700' : 'text-gray-800';
-  return (
-    <div>
-      <p className="text-[10px] uppercase text-muted tracking-wide font-semibold">{label}</p>
-      <p className={`text-sm font-semibold ${cls}`}>{value}</p>
+        </tbody>
+      </table>
     </div>
   );
 }

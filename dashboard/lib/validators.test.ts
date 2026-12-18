@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
 import {
+  validateCoordinates,
   validateDistrict,
   validateSort,
   validateMinScore,
@@ -7,6 +8,22 @@ import {
   validateObjectId,
   validateStatus,
 } from './validators';
+
+describe('validateCoordinates', () => {
+  it('distinguishes explicit zeroes from absent coordinates', () => {
+    expect(validateCoordinates('0', '0')).toEqual({ lat: 0, lon: 0 });
+    expect(validateCoordinates(null, '0')).toBeNull();
+    expect(validateCoordinates('0', '   ')).toBeNull();
+  });
+
+  it('checks both geographic bounds and rejects non-numeric inputs', () => {
+    expect(validateCoordinates('-90', '180')).toEqual({ lat: -90, lon: 180 });
+    expect(validateCoordinates('91', '16')).toBeNull();
+    expect(validateCoordinates('48', '-181')).toBeNull();
+    expect(validateCoordinates('NaN', '16')).toBeNull();
+    expect(validateCoordinates('48', 'Infinity')).toBeNull();
+  });
+});
 
 describe('validateDistrict', () => {
   it('returns valid district strings unchanged', () => {

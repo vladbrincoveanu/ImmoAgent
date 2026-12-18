@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { eur, monthlyPayment } from '@/lib/financing';
+import styles from './ListingDetail.module.css';
 
 // Austrian bank LTV bands and interest rates (2026 indicative).
 // Source: BAWAG/Erste/Raiffeisen public rate sheets (illustrative).
@@ -13,14 +15,12 @@ interface BankTier {
 
 interface Bank {
   name: string;
-  color: string;
   tiers: BankTier[];
 }
 
 const BANKS: Bank[] = [
   {
     name: 'BAWAG',
-    color: 'bg-red-50 border-red-200 text-red-800',
     tiers: [
       { ltvMax: 0.6, fixedRate: 2.9, variableMargin: 0.6, processingFeePct: 0.5 },
       { ltvMax: 0.8, fixedRate: 3.3, variableMargin: 0.9, processingFeePct: 0.5 },
@@ -30,7 +30,6 @@ const BANKS: Bank[] = [
   },
   {
     name: 'Erste Bank',
-    color: 'bg-amber-50 border-amber-200 text-amber-800',
     tiers: [
       { ltvMax: 0.6, fixedRate: 2.8, variableMargin: 0.55, processingFeePct: 0.5 },
       { ltvMax: 0.8, fixedRate: 3.2, variableMargin: 0.85, processingFeePct: 0.5 },
@@ -40,7 +39,6 @@ const BANKS: Bank[] = [
   },
   {
     name: 'Raiffeisen',
-    color: 'bg-blue-50 border-blue-200 text-blue-800',
     tiers: [
       { ltvMax: 0.6, fixedRate: 2.95, variableMargin: 0.65, processingFeePct: 0.5 },
       { ltvMax: 0.8, fixedRate: 3.35, variableMargin: 0.9, processingFeePct: 0.5 },
@@ -49,13 +47,6 @@ const BANKS: Bank[] = [
     ],
   },
 ];
-
-function calcMonthly(loan: number, ratePct: number, years: number): number {
-  if (loan <= 0 || ratePct <= 0) return 0;
-  const r = ratePct / 100 / 12;
-  const n = years * 12;
-  return (loan * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
-}
 
 interface BankFinancingPanelProps {
   priceTotal: number | null;
@@ -74,54 +65,39 @@ export function BankFinancingPanel({ priceTotal, downPaymentPct = 20, years = 25
   const rows = BANKS.map((b) => {
     const tier = b.tiers.find((t) => ltv <= t.ltvMax) || b.tiers[b.tiers.length - 1];
     const rate = tier.fixedRate;
-    const monthly = Math.round(calcMonthly(loan, rate, years));
+    const monthly = Math.round(monthlyPayment(loan, rate, years));
     const fee = Math.round(loan * (tier.processingFeePct / 100));
     return { bank: b, tier, rate, monthly, fee };
   });
 
-  const cheapest = rows.reduce((a, b) => (a.monthly <= b.monthly ? a : b));
-  const best = rows.findIndex((r) => r.bank.name === cheapest.bank.name);
+  const lowest = Math.min(...rows.map(row => row.monthly));
 
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-4" data-testid="bank-financing-panel">
-      <div className="flex items-center justify-between mb-2">
-        <h4 className="text-sm font-semibold text-gray-800">
-          Illustrative bank scenarios · {downPaymentPct}% down
-        </h4>
-        <button
-          type="button"
-          onClick={() => setShowFull(!showFull)}
-          className="text-xs text-blue-600 hover:underline"
-        >
-          {showFull ? 'Hide' : 'Compare all 3'}
-        </button>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-        {rows.map((r, i) => (
-          <div
-            key={r.bank.name}
-            className={`rounded-md border p-2 ${r.bank.color} ${i === best ? 'ring-2 ring-green-400' : ''}`}
-            data-testid={`bank-rate-${r.bank.name.toLowerCase().replace(/\s+/g, '-')}`}
-          >
-            <p className="font-semibold text-sm">
-              {r.bank.name} {i === best && <span className="text-[10px]">✓ best</span>}
-            </p>
-            <p className="text-[11px] opacity-80">≤{Math.round(r.tier.ltvMax * 100)}% LTV</p>
-            <p className="text-base font-bold mt-1">
-              {r.monthly.toLocaleString('de-AT')} €/mo
-            </p>
-            {showFull && (
-              <>
-                <p className="text-[11px]">Rate: {r.rate.toFixed(2)}% · {years}yr fix</p>
-                <p className="text-[11px]">Fee: {r.fee.toLocaleString('de-AT')} €</p>
-              </>
-            )}
-          </div>
-        ))}
-      </div>
-      <p className="text-[10px] text-muted mt-2">
-        Loan: {Math.round(loan).toLocaleString('de-AT')} € · Equity: {Math.round(equity).toLocaleString('de-AT')} €. Example rates only. Processing fees are part of the upfront allowance.
-      </p>
+    <div data-testid="bank-financing-panel">
+      <h3>Bank comparison</h3>
+      <p className={styles.note}>Illustrative 20-year fixed rates. Payments assume the same rate over the full {years}-year term with {downPaymentPct}% down.</p>
+      <table className={styles.table}>
+        <thead><tr><th>Bank</th><th>Rate</th><th>Payment</th></tr></thead>
+        <tbody>
+          {rows.map(({ bank, tier, rate, monthly, fee }) => (
+            <tr key={bank.name} data-testid={'bank-rate-' + bank.name.toLowerCase().replace(/\s+/g, '-')}>
+              <th scope="row">{bank.name}{showFull && <small>Up to {Math.round(tier.ltvMax * 100)}% LTV</small>}</th>
+              <td>{rate.toFixed(2)}%</td>
+              <td className={monthly === lowest ? styles.positive : undefined}>
+                {eur(monthly)}/mo
+                {monthly === lowest && <small>Lowest payment</small>}
+                {showFull && <small>{eur(fee)} fee</small>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button type="button" className={styles.more} onClick={() => setShowFull(!showFull)} aria-expanded={showFull}>
+        {showFull ? 'Hide fees and limits' : 'Show fees and limits'}
+      </button>
+      {showFull && <p className={styles.note}>
+        Loan of {eur(loan)} with {eur(equity)} in equity. Processing fees are part of the upfront allowance.
+      </p>}
     </div>
   );
 }

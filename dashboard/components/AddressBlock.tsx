@@ -49,6 +49,7 @@ export function AddressBlock({
           <p className="text-xs text-muted mt-0.5">
             <span className={isExact ? 'text-emerald-700' : 'text-neutral-600'}>
               {locationLabel[coordinateSource ?? 'none']}
+              {(coordinateSource === 'publisher' || coordinateSource === 'street') && ' · Confirm the address'}
             </span>
             {isExact && coordinates && (
               <span className="text-gray-500 ml-2 font-mono">

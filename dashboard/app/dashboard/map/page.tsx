@@ -244,8 +244,8 @@ function MapPage() {
   }, []);
 
   const handleViewDetails = useCallback((id: string) => {
+    // Keep the selected card mounted so the dialog can return focus to it.
     setDetailId(id);
-    setSelectedListingId(null);
   }, []);
 
   return (
@@ -355,7 +355,7 @@ function MapPage() {
         )}
       </div>
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
-      {detailId && <ListingDetail id={detailId} onClose={handleCloseDetail} />}
+      {detailId && <ListingDetail id={detailId} onClose={() => setDetailId(null)} />}
     </main>
   );
 }
