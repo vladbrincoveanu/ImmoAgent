@@ -1,11 +1,11 @@
 #!/bin/bash
 
-# 🏠 Immo-Scouter Setup Script
-# This script helps you set up the immo-scouter system quickly
+# 🏠 Immo-Wien Setup Script
+# This script helps you set up the Immo-Wien system quickly
 
 set -e
 
-echo "🏠 Welcome to Immo-Scouter Setup!"
+echo "🏠 Welcome to Immo-Wien Setup!"
 echo "=================================="
 
 # Check if Python is installed

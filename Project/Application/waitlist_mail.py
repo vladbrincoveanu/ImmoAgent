@@ -17,9 +17,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pymongo import MongoClient, ReturnDocument
 
+from Domain.brand import BRAND, SITE
 from Integration.mongodb_handler import KeyMailQueue
 
-SITE = "https://immo-wien.xyz"
 CONTACT = "contact@vladbrincoveanu.xyz"
 RETRY_MINUTES = (2, 10, 30, 120)
 logger = logging.getLogger("waitlist_mail")
@@ -27,7 +27,7 @@ logger = logging.getLogger("waitlist_mail")
 
 def build_message(signup, channel, sender):
     message = EmailMessage()
-    message["From"] = Address(display_name="ImmoScouter", addr_spec=sender)
+    message["From"] = Address(display_name=BRAND, addr_spec=sender)
     message["Reply-To"] = CONTACT
     message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-wien.xyz>"
     if channel == "mcp":
@@ -38,30 +38,30 @@ def build_message(signup, channel, sender):
     elif channel in ("confirmation", "probe"):
         message["To"] = Address(addr_spec=signup["email"])
         if channel == "confirmation":
-            message["Subject"] = "Confirm your ImmoScouter co-op alert"
+            message["Subject"] = f"Confirm your {BRAND} co-op alert"
             message.set_content(
                 "Follow this link to activate your Vienna co-op email alert.\n\n"
                 f"{SITE}/api/saved-searches/confirm?token={signup['confirm_token']}\n\n"
                 "If you did not request this, ignore this email."
             )
         else:
-            message["Subject"] = "Your ImmoScouter alert test"
+            message["Subject"] = f"Your {BRAND} alert test"
             message.set_content(f"Your email alert is set up. Manage it at {SITE}/alerts")
     elif channel == "receipt":
         message["To"] = Address(addr_spec=signup["email"])
         if signup.get("language") == "de":
-            message["Subject"] = "Du stehst auf der Warteliste für ImmoScouter Pro"
+            message["Subject"] = f"Du stehst auf der Warteliste für {BRAND} Pro"
             message.set_content(
-                "Wir melden uns, sobald du ImmoScouter Pro abonnieren kannst. Du hast kein Abo "
+                f"Wir melden uns, sobald du {BRAND} Pro abonnieren kannst. Du hast kein Abo "
                 "abgeschlossen und keinen Platz reserviert.\n\n"
                 f"Miete und Finanzierungsbeitrag kannst du kostenlos vergleichen.\n{SITE}/de#compare\n\n"
                 "Falls du dich nicht angemeldet hast oder von der Warteliste möchtest, "
                 "antworte auf diese E-Mail.\n"
             )
         else:
-            message["Subject"] = "You're on the ImmoScouter Pro waitlist"
+            message["Subject"] = f"You're on the {BRAND} Pro waitlist"
             message.set_content(
-                "Thanks for joining the ImmoScouter Pro waitlist.\n\n"
+                f"Thanks for joining the {BRAND} Pro waitlist.\n\n"
                 "We'll let you know when a paid spot opens. You haven't been charged "
                 "or subscribed to a paid plan. Pro includes co-op alerts and MCP access. Browsing stays free.\n\n"
                 f"Compare monthly rent and upfront contributions for free.\n{SITE}/#compare\n\n"
@@ -73,9 +73,9 @@ def build_message(signup, channel, sender):
         # the Sent copy. Allow direct delivery to the owner's inbox.
         owner = os.getenv("WAITLIST_OWNER_EMAIL", "").strip() or CONTACT
         message["To"] = Address(addr_spec=owner)
-        message["Subject"] = "New ImmoScouter Pro waitlist signup"
+        message["Subject"] = f"New {BRAND} Pro waitlist signup"
         message.set_content(
-            "Someone joined the ImmoScouter Pro waitlist.\n\n"
+            f"Someone joined the {BRAND} Pro waitlist.\n\n"
             f"View their request in the private demand report.\n{SITE}/admin/demand\n"
         )
     return message

@@ -1,5 +1,6 @@
 'use client';
 
+import { brand } from '@/lib/site';
 import { AccountLink } from './AccountStatus';
 import Link from 'next/link';
 import { ThemeToggle } from './ThemeToggle';
@@ -61,7 +62,7 @@ export function SiteHeader() {
           <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
             <path d="M1 12 13 3v26H1zm15-9 7 5.25V29h-7zm10 7.5 5 3.75V29h-5z" />
           </svg>
-          ImmoScouter
+          {brand}
         </Link>
         <button ref={toggle} type="button" className="nav__toggle" aria-expanded={open}
           aria-controls="site-links" aria-label={de ? (open ? 'Menü schließen' : 'Menü öffnen') : (open ? 'Close menu' : 'Open menu')}

@@ -18,7 +18,7 @@ test('pricing and contact are discoverable from free search, with public canonic
   await page.getByRole('link', { name: 'Explore Pro' }).click();
   await expect(page).toHaveURL(/mcp\?utm_source=launch/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Co-op alerts');
-  await expect(page.locator('.pro-plan h2')).toHaveText('ImmoScouter Pro');
+  await expect(page.locator('.pro-plan h2')).toHaveText('Immo-Wien Pro');
   await expect(page.locator('.pro-plan')).not.toContainText(/\bbeta\b/i);
   await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/mcp');
@@ -210,7 +210,8 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect((await context.request.get(alerts)).status()).toBe(200);
     expect((await request.post('/api/beta/account', { headers: auth(key), data: { action: 'alerts' } })).status()).toBe(401);
     expect((await call(managementKey, 'tools/list')).status()).toBe(401);
-    expect((await invoke(key, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name).toBe('immo-scouter-vienna');
+    expect((await invoke(key, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo)
+      .toMatchObject({ name: 'immo-scouter-vienna', title: 'Immo-Wien' });
     const { tools } = await invoke(key, 'tools/list');
     expect(tools).toHaveLength(9);
     expect(tools.some((t: { name: string }) => t.name === 'market_insights')).toBe(true);

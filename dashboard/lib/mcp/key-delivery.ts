@@ -2,7 +2,7 @@ import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { sendMail } from '@/lib/mailer';
-import { site } from '@/lib/site';
+import { brand, proName, site } from '@/lib/site';
 import { hash, nonce, seats } from './access';
 
 function directMail() {
@@ -48,16 +48,16 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
   try {
     const to = recipient.parse(email);
     const message = {
-      to, subject: 'Your ImmoScouter Pro MCP key',
+      to, subject: `Your ${proName} MCP key`,
       text: [
-        'Payment confirmed. Connect to ImmoScouter via Streamable HTTP.',
+        `Payment confirmed. Connect to ${brand} via Streamable HTTP.`,
         'Server URL\n' + site + '/api/mcp',
         'Bearer token\n' + key,
         'Save the token in your client’s secret settings. Keep it out of chat prompts.',
         'For alerts and billing, save your separate management key in the checkout browser within 24 hours.\n' + site + '/mcp/account',
       ].join('\n\n'),
       html: `<h2>Your MCP key is ready</h2>
-        <p>Payment confirmed. Add ImmoScouter to your assistant using Streamable HTTP.</p>
+        <p>Payment confirmed. Add ${brand} to your assistant using Streamable HTTP.</p>
         <p>Server URL<br><code>${site}/api/mcp</code></p>
         <p>Bearer token<br><code style="overflow-wrap:anywhere">${key}</code></p>
         <p>For a custom header, use <code>Authorization</code> with <code>Bearer</code>, one space and your token.</p>

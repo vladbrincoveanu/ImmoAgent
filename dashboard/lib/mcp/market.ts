@@ -1,7 +1,7 @@
 import { marketSaleAd, purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality';
 import { ObjectId, type Db } from 'mongodb';
 import { z } from 'zod';
-import { site } from '@/lib/site';
+import { brand, site } from '@/lib/site';
 import { commissionFreeExpression } from '@/lib/commission-free';
 import { plausiblePurchaseRate, purchaseDisclosures } from '@/lib/purchase-listing-query';
 import { energyGrade, ENERGY_GRADES } from '@/lib/energy-grade';
@@ -45,7 +45,7 @@ export const saleFilters = z.strictObject({
   { message: 'min_price_eur must not exceed max_price_eur', path: ['min_price_eur'] });
 export const searchFilters = saleFilters.safeExtend({
   verified_only: z.boolean().default(false).describe('Require an advertised house number matched to one city entrance'),
-  listing_id: z.string().regex(/^[a-f0-9]{24}$/).optional().describe('ID from an ImmoScouter listing link'),
+  listing_id: z.string().regex(/^[a-f0-9]{24}$/).optional().describe(`ID from an ${brand} listing link`),
   max_ubahn_distance_m: z.number().int().min(0).max(50000).optional()
     .describe('Straight-line metres to a U-Bahn stop from an entrance, street or publisher pin. Excludes unknown distances.'),
   sort: z.enum(['precision', 'price_asc', 'price_desc', 'area_desc']).default('precision')

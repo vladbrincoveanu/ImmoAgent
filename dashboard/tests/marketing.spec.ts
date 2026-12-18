@@ -18,14 +18,33 @@ test('legacy public links move to the new host without redirecting API clients',
   expect(mcp.headers().location).toBeUndefined();
 });
 
+test('English and German campaign links identify Immo-Wien on the page and in social previews', async ({ page }) => {
+  for (const [path, lang] of [['/', 'en'], ['/de', 'de']]) {
+    await page.goto(path);
+    await expect(page.getByRole('link', { name: 'Immo-Wien', exact: true })).toBeVisible();
+    await expect(page).toHaveTitle(/ · Immo-Wien$/);
+    await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'Immo-Wien');
+    for (const [attr, prefix] of [['property', 'og'], ['name', 'twitter']]) {
+      await expect(page.locator(`meta[${attr}="${prefix}:title"]`)).toHaveAttribute('content', / · Immo-Wien$/);
+      await expect(page.locator(`meta[${attr}="${prefix}:image"]`)).toHaveAttribute('content', `https://immo-wien.xyz/immo-wien-${lang}.png`);
+    }
+    const card = await page.request.get(`/immo-wien-${lang}.png`);
+    expect(card.headers()['content-type']).toBe('image/png');
+    const oldCard = await page.request.get(`/coop-${lang}.png`);
+    expect((await oldCard.body()).equals(await card.body())).toBe(true);
+    const app = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
+    expect(app.name).toBe('Immo-Wien');
+  }
+});
+
 test('German campaign links keep the language, canonical URLs and source distinct', async ({ page, request }) => {
   await page.goto('/?utm_source=Wien_Gruppe&unused=drop');
   await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-en\.png$/);
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/immo-wien-en\.png$/);
   await page.getByRole('link', { name: 'Deutsch' }).click();
   await expect(page).toHaveURL(/\/de\?utm_source=wien_gruppe$/);
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-de\.png$/);
-  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', /\/coop-de\.png$/);
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/immo-wien-de\.png$/);
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', /\/immo-wien-de\.png$/);
   await expect(page.locator('main')).toHaveAttribute('lang', 'de-AT');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/de');
   await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', 'https://immo-wien.xyz');

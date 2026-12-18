@@ -12,18 +12,18 @@ import { memberReservation } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
 import { purchaseStages } from '@/lib/purchase-quality';
-import { contact, monthlyEuro, pageInfo, site } from '@/lib/site';
+import { brand, contact, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
 import './mcp/mcp.css';
 import './home.css';
 
 export function landingMetadata(de: boolean) {
   const meta = de
     ? pageInfo('/de', 'Genossenschaftswohnungen in Wien | Miete und Finanzierungsbeitrag',
-      'Vergleiche Miete und Finanzierungsbeitrag kostenlos. Mit ImmoScouter Pro bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram.')
+      `Vergleiche Miete und Finanzierungsbeitrag kostenlos. Mit ${proName} bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram.`)
     : pageInfo('/', 'Vienna co-op apartments | Compare rent and upfront costs',
-      'Find a Genossenschaftswohnung in Vienna. Compare co-op rents and upfront contributions for free. Pro includes email and Telegram alerts and MCP access.');
+      `Find a Genossenschaftswohnung in Vienna. Compare co-op rents and upfront contributions for free. ${proName} includes email and Telegram alerts and MCP access.`);
   const image = {
-    url: de ? '/coop-de.png' : '/coop-en.png', width: 1200, height: 630,
+    url: de ? '/immo-wien-de.png' : '/immo-wien-en.png', width: 1200, height: 630,
     alt: de ? 'Wohnungsalarm für Wien. Miete und Finanzierungsbeitrag kostenlos vergleichen.'
       : 'Vienna co-op alerts. Compare monthly rent and upfront contributions for free.',
   };
@@ -74,11 +74,11 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
-        '@context': 'https://schema.org', '@type': 'WebApplication', name: 'ImmoScouter',
+        '@context': 'https://schema.org', '@type': 'WebApplication', name: brand,
         url: site + (de ? '/de' : '/'), applicationCategory: 'LifestyleApplication', operatingSystem: 'Any',
         description: landingMetadata(de).description, offers: [
           { '@type': 'Offer', name: de ? 'Wohnungssuche' : 'Search', price: 0, priceCurrency: 'EUR' },
-          ...(canBuy ? [{ '@type': 'Offer', name: 'ImmoScouter Pro', price: monthlyEuro, priceCurrency: 'EUR', url: site + '/mcp' }] : []),
+          ...(canBuy ? [{ '@type': 'Offer', name: proName, price: monthlyEuro, priceCurrency: 'EUR', url: site + '/mcp' }] : []),
         ],
       }) }} />
       {!de && <ConfirmBanner status={confirmed} />}
@@ -168,7 +168,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
       <footer className="home-footer" lang={lang}>
         <div className="wrap">
           <a href={mcpLink}>{de ? 'Pro und Preise' : 'Pro & pricing'}</a>
-          <a href={`mailto:${contact}?subject=ImmoScouter`}>{contact}</a>
+          <a href={`mailto:${contact}?subject=${brand}`}>{contact}</a>
           <LegalLinks de={de} />
           <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">{de ? 'Foto von Hervé Papaux auf Unsplash' : 'Photo by Hervé Papaux on Unsplash'}</a>
         </div>

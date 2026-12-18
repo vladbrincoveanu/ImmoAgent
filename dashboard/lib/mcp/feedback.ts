@@ -1,3 +1,4 @@
+import { brand } from '@/lib/site';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { hash } from './access';
@@ -29,7 +30,7 @@ export async function sendFeedback(db: Db, keyHash: string, input: z.infer<typeo
       }
       await inbox.updateOne({ _id }, { $setOnInsert: { ...input, created_at } }, { upsert: true });
     }
-    return { structuredContent: { received: true }, content: [{ type: 'text' as const, text: 'ImmoScouter received your feedback.' }] };
+    return { structuredContent: { received: true }, content: [{ type: 'text' as const, text: `${brand} received your feedback.` }] };
   } catch {
     return fail('Could not confirm delivery. Please try again later.');
   }

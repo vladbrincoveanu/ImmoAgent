@@ -11,6 +11,7 @@ import requests
 from typing import List, Optional, Tuple
 from urllib.parse import quote
 from bs4 import BeautifulSoup
+from Domain.brand import AGENT
 from Domain.listing import Listing
 from Domain.location import Coordinates
 from Domain.sources import Source
@@ -21,7 +22,7 @@ from Application.scraping.field_extractors import (
 
 logger = logging.getLogger(__name__)
 
-_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; immo-scouter/1.0)"}
+_HEADERS = {"User-Agent": f"Mozilla/5.0 (compatible; {AGENT})"}
 
 # mygewo.at is itself the aggregator of ~30 Vienna Bauträger (ÖVW, ARWAG, BWSG,
 # Neues Leben, …) — one server-rendered search page carries every developer's

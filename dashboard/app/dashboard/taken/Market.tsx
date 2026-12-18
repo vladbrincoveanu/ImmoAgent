@@ -1,5 +1,6 @@
 'use client';
 
+import { proName } from '@/lib/site';
 import { useEffect, useRef, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
@@ -261,11 +262,11 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
         <div className={`hero-text ${s.locked}`}>
           <div className="beta">
             <h1>Vienna property market<span>.</span></h1>
-            <p>Compare asking prices, price cuts and time online across Vienna’s 23 districts with ImmoScouter Pro.</p>
+            <p>Compare asking prices, price cuts and time online across Vienna’s 23 districts with {proName}.</p>
             <MemberSignIn market label="Open market dashboard" onAccess={() => setAccess(true)} />
             <div className={s.keyLinks}>
               <a className="beta-link" href="/mcp/account">Claim your keys</a>
-              <a className="beta-link" href="/mcp#access">Get ImmoScouter Pro</a>
+              <a className="beta-link" href="/mcp#access">Get {proName}</a>
             </div>
           </div>
           <GuestMap district={district} />

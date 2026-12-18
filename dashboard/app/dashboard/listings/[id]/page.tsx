@@ -14,7 +14,7 @@ import { listingWithArea } from '@/lib/nearby-places'
 import { currentListing } from '@/lib/purchase-quality'
 import { privateTransferRent } from '@/lib/coop-query'
 import { cache } from 'react'
-import { pageInfo } from '@/lib/site'
+import { brand, pageInfo } from '@/lib/site'
 import { indexableListing } from '@/lib/indexable-listings'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props) {
     { _id: listing._id, ...indexableListing }, { projection: { _id: 1 } }
   )) return { robots: { index: false }, alternates: null }
   return pageInfo('/dashboard/listings/' + listing._id, String(listing.title).slice(0, 100),
-    `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ImmoScouter.`)
+    `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ${brand}.`)
 }
 
 const amount = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 })

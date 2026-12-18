@@ -7,7 +7,7 @@ from Application.buyer_profiles import print_all_profiles, print_profile_summary
 
 def main():
     """Show all available buyer profiles"""
-    print("🏠 Immo-Scouter Buyer Profiles")
+    print("🏠 Immo-Wien Buyer Profiles")
     print("=" * 60)
     print("Choose a buyer profile to customize property scoring based on your needs.\n")
     

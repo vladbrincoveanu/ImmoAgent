@@ -4,7 +4,7 @@
 #
 # What it does:
 #   1. Allow egress to api.minimax.io in the sbx proxy policy
-#   2. Read the API key from immo-scouter/.claude/settings.local.json
+#   2. Read the API key from .claude/settings.local.json
 #   3. Store it as an sbx secret for the claude service
 #   4. Print the one-liner the user runs to launch
 
@@ -14,7 +14,7 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SETTINGS="$PROJECT_DIR/.claude/settings.local.json"
 
 if [ ! -f "$SETTINGS" ]; then
-    echo "ERROR: $SETTINGS not found. Run from immo-scouter project root." >&2
+    echo "ERROR: $SETTINGS not found. Run from the Immo-Wien project root." >&2
     exit 1
 fi
 

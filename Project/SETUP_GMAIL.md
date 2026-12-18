@@ -12,7 +12,7 @@
    - Or: Google Account → Security → 2-Step Verification → App passwords
 2. Select app: **Mail**
 3. Select device: **Other (Custom name)**
-4. Enter name: `Immo-Scouter` (or any name you like)
+4. Enter name: `Immo-Wien` (or any name you like)
 5. Click **Generate**
 6. **Copy the 16-character password** (it looks like: `abcd efgh ijkl mnop`)
    - ⚠️ You'll only see this once! Save it immediately.
@@ -24,7 +24,7 @@ Always use environment variables or secrets management.
 
 **Option A: Create .env file (recommended for local development)**
 ```bash
-cd /Users/vladbrincoveanu/Desktop/Startup/immo-scouter
+cd "$(git rev-parse --show-toplevel)"
 
 # Create .env file (this file is already in .gitignore - safe!)
 cat > .env << 'EOF'
@@ -75,7 +75,7 @@ Make sure `config.json` has `smtp_password: null` (not your actual password):
 ## Step 5: Test SMTP Connection
 
 ```bash
-cd /Users/vladbrincoveanu/Desktop/Startup/immo-scouter
+cd "$(git rev-parse --show-toplevel)"
 python3 Project/run_outreach.py --test-smtp
 ```
 

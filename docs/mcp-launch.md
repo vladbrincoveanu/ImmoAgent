@@ -1,4 +1,4 @@
-# ImmoScouter Pro
+# Immo-Wien Pro
 
 ## First customers in Vienna
 
@@ -16,7 +16,7 @@ Use this in one group that allows founders to share paid tools. Keep the date in
 >
 > Mit 700 € Mietbudget wären beide drin gewesen. Mit höchstens 10.000 € für den Beitrag nur die in der Donaustadt. Beide Inserate habe ich am 18. Dezember 2026 verglichen.
 >
-> Ich habe ImmoScouter gebaut, damit du beides kostenlos vergleichen kannst. Wenn du nicht jeden Tag nachschauen willst, schickt dir Pro neue Angebote per E-Mail oder Telegram. Du legst beide Grenzen selbst fest. Das Abo kostet 19 € im Monat und ist monatlich kündbar.
+> Ich habe Immo-Wien gebaut, damit du beides kostenlos vergleichen kannst. Wenn du nicht jeden Tag nachschauen willst, schickt dir Pro neue Angebote per E-Mail oder Telegram. Du legst beide Grenzen selbst fest. Das Abo kostet 19 € im Monat und ist monatlich kündbar.
 >
 > [Wiener Genossenschaftswohnungen kostenlos vergleichen](https://immo-wien.xyz/de?utm_source=wien_zwei#compare)
 
@@ -40,7 +40,7 @@ If they ask to hear about the next listing, offer the paid alert.
 
 **Subject** Why a Vienna co-op with lower rent can require more cash upfront
 
-> I run ImmoScouter, a paid housing alert service, and can show readers how to check the Finanzierungsbeitrag using two Vienna co-op listings where €34.84 less in monthly rent meant €10,227.09 more upfront.
+> I run Immo-Wien, a paid housing alert service, and can show readers how to check the Finanzierungsbeitrag using two Vienna co-op listings where €34.84 less in monthly rent meant €10,227.09 more upfront.
 
 ### Find Vienna referral partners with Apollo
 
@@ -64,17 +64,17 @@ The [script](../scripts/apollo_partners.py) runs offline. It skips missing or in
 
 Check each organization's own site for Vienna housing guidance or a relevant editorial brief. Skip freight movers and visa-only services. Keep the evidence, contact route and CSV private. An Apollo match alone gives no permission to contact anyone. For an introduction where the adviser has asked for an example, try this question.
 
-> When you help someone compare Vienna co-ops, do you ask for a maximum rent and a separate limit for the Finanzierungsbeitrag? I built ImmoScouter to check both. Would the free comparison be useful in your next housing session?
+> When you help someone compare Vienna co-ops, do you ask for a maximum rent and a separate limit for the Finanzierungsbeitrag? I built Immo-Wien to check both. Would the free comparison be useful in your next housing session?
 
 Share only the relevant language link for an agreed placement. Match its source to the [first-week report](#first-week). A reader can see the comparison without scrolling to the Pro offer, so an offer view measures something different from a link click.
 
 ## Other launch posts
 
-Use one tagged link per placement. The graphics below show an older address that redirects to the current site. Link previews use the current domain. Search results and listing details are in English.
+Use one tagged link per placement. Use **Immo-Wien** for the service and **Immo-Wien Pro** for the subscription on LinkedIn, X and other channels. Link to `immo-wien.xyz` for English or `immo-wien.xyz/de` for German. Run `node scripts/build-share-cards.mjs` from `dashboard/` to rebuild both languages from the [brand settings](../dashboard/lib/brand.json). Search results and listing details are in English.
 
 ### Vienna housing groups
 
-Attach the [German comparison graphic](marketing/vienna-de.png) to a feed post. The German landing page also has a [landscape preview](../dashboard/public/coop-de.png) for link shares. Search results and listing details are in English.
+Attach the [German comparison graphic](marketing/vienna-de.png) to a feed post. The German landing page also has a [landscape preview](../dashboard/public/immo-wien-de.png) for link shares. Search results and listing details are in English.
 
 Suggested alt text in German
 
@@ -90,7 +90,7 @@ Post
 >
 > Simmering · 2 Zimmer · 52,55 m² · 944,06 € Miete · 18.037,50 € Beitrag
 >
-> Ich habe ImmoScouter gebaut, damit du beide Beträge vor der Besichtigung vergleichen kannst. Die Suche ist kostenlos. Fehlt der Beitrag im Inserat, frag beim Bauträger nach.
+> Ich habe Immo-Wien gebaut, damit du beide Beträge vor der Besichtigung vergleichen kannst. Die Suche ist kostenlos. Fehlt der Beitrag im Inserat, frag beim Bauträger nach.
 >
 > Mit Pro bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram. Du legst fest, wie viel Miete und wie viel Eigenmittel für dich infrage kommen. Pro kostet 19 € im Monat und ist monatlich kündbar.
 >
@@ -98,7 +98,7 @@ Post
 
 ### People moving to Vienna
 
-Attach the [English comparison graphic](marketing/vienna-en.png) or share the link with its [landscape preview](../dashboard/public/coop-en.png).
+Attach the [English comparison graphic](marketing/vienna-en.png) or share the link with its [landscape preview](../dashboard/public/immo-wien-en.png).
 
 Suggested alt text in English
 
@@ -110,7 +110,7 @@ Post
 >
 > If you’re new to Vienna, look for “Finanzierungsbeitrag” in co-op listings. That’s the contribution you’ll need upfront. In December 2026, a 67.56 m² flat in Favoriten listed €9,569.12. A 52.55 m² flat in Simmering listed €18,037.50. Their monthly rents were just €66.03 apart.
 >
-> I built ImmoScouter so you can compare both figures for free. With Pro, you can set a limit for each and get new matches by email or Telegram. Pro costs €19 a month. You can cancel in your account.
+> I built Immo-Wien so you can compare both figures for free. With Pro, you can set a limit for each and get new matches by email or Telegram. Pro costs €19 a month. You can cancel in your account.
 >
 > [Compare Vienna co-ops for free](https://immo-wien.xyz/?utm_source=vienna_moving)
 
@@ -118,13 +118,13 @@ Post
 
 > “Find Vienna co-ops from housing providers with rent up to €950 a month and an upfront contribution up to €10,000. Show me the listing links and the contribution for each flat.”
 >
-> I ran that search through ImmoScouter’s MCP server on 13 December 2026. Two flats met both limits.
+> I ran that search through Immo-Wien’s MCP server on 13 December 2026. Two flats met both limits.
 >
 > Donaustadt · 2 rooms · €630.18/month · €6,662.91 upfront
 >
 > Favoriten · 3 rooms · €878.03/month · €9,569.12 upfront
 >
-> I built ImmoScouter so you can run searches like this from your own assistant. A flat with no published contribution won’t show up under a contribution limit. You can also search private transfers separately.
+> I built Immo-Wien so you can run searches like this from your own assistant. A flat with no published contribution won’t show up under a contribution limit. You can also search private transfers separately.
 >
 > Pro includes MCP access and email or Telegram alerts for €19/month. You can cancel in your account.
 >
@@ -138,7 +138,7 @@ Use this as a second post where repeat promotion is welcome. Keep the example la
 >
 > Beispiel aus einem Inserat vom Dezember 2026 · Favoriten · 3 Zimmer · 67,56 m² · 878,03 € Miete · 9.569,12 € Finanzierungsbeitrag
 >
-> Mit ImmoScouter Pro bekommst du neue Treffer per E-Mail oder Telegram. Das Abo kostet 19 € pro Monat und ist monatlich kündbar.
+> Mit Immo-Wien Pro bekommst du neue Treffer per E-Mail oder Telegram. Das Abo kostet 19 € pro Monat und ist monatlich kündbar.
 >
 > [Wohnungsalarm ansehen](https://immo-wien.xyz/de?utm_source=wien_alarm)
 
@@ -159,7 +159,7 @@ Offer views include repeat visits and can miss people who go straight to the com
 
 ## Waitlist fallback
 
-When checkout is unavailable or all 50 seats are taken, the offer collects interest. Pending checkouts count toward capacity. Joining the waitlist is free and reserves no seat. Use `MONGODB_URI` and a strong `ADMIN_PASSWORD` for the demand report. The report shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message. Contact goes to [ImmoScouter](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
+When checkout is unavailable or all 50 seats are taken, the offer collects interest. Pending checkouts count toward capacity. Joining the waitlist is free and reserves no seat. Use `MONGODB_URI` and a strong `ADMIN_PASSWORD` for the demand report. The report shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message. Contact goes to [Immo-Wien](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
 
 ## Waitlist mail
 
@@ -171,7 +171,7 @@ Repeated signups leave both deliveries untouched. If a provider rejects a send, 
 
 ## Open Stripe Checkout
 
-1. Use a separate database for test deployments. In Stripe test mode, create a fixed monthly recurring EUR price of €19 for one member. Use a licensed price with quantity one. Enable cards and the Stripe customer portal with subscription cancellation. Disable plan switching and quantity changes for Pro.
+1. Use a separate database for test deployments. In Stripe test mode, use **Immo-Wien Pro** as the product name and create a fixed monthly recurring EUR price of €19 for one member. Use a licensed price with quantity one. Enable cards and the Stripe customer portal with subscription cancellation. Disable plan switching and quantity changes for Pro.
 2. In [Stripe Webhooks](https://docs.stripe.com/billing/subscriptions/webhooks), register `https://YOUR-DEPLOYMENT/api/beta/webhook` using the Stripe SDK’s API version. Select `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`. The destination must be reachable by Stripe.
 3. Set server-only `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` and `STRIPE_WEBHOOK_SECRET` together. Prefer a dedicated restricted key. The server reads prices, subscriptions, customers and invoices, creates and retrieves Checkout sessions, and creates customer portal sessions. Production accepts only live server keys (`rk_live_` or `sk_live_`). Local and preview deployments accept only test server keys (`rk_test_` or `sk_test_`). Keep all secrets out of client code, logs, URLs and version control.
 4. For production worker delivery, verify the existing waitlist mailer and its schedule first. Generate a dedicated 32-byte random key as 64 hex characters. Save the same value as `MCP_MAIL_QUEUE_KEY` in GitHub Actions secrets and Vercel's sensitive production variables. Keep it separate from the key below. Drain pending mail before rotating it. For direct delivery, set `SMTP_USER` and `SMTP_PASSWORD` on the dashboard instead. Direct SMTP takes priority and also handles alert confirmations. It defaults to Gmail with STARTTLS on port 587. Use `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` to override the defaults. Port 465 uses TLS from connection start. Use direct delivery to an isolated test mailbox in the sandbox.
@@ -211,7 +211,7 @@ Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`.
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
 | `market_insights` | Show the Market dashboard’s monthly trends, current inventory and buyer timing signals for all Vienna, or filter by postcode and floor area. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
-| `send_feedback` | Send ImmoScouter a correction about a listing, report a bug or suggest a feature. |
+| `send_feedback` | Send Immo-Wien a correction about a listing, report a bug or suggest a feature. |
 
 ### Purchase searches
 

@@ -1,3 +1,4 @@
+import { brand } from '@/lib/site';
 import { McpServer, createMcpHandler, isJSONRPCNotification, isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
 import { insightFilters, marketInsights } from '@/lib/mcp/market-insights';
@@ -42,7 +43,7 @@ async function report(result: Promise<object>) {
 }
 
 function createServer(db: Db, keyHash: string) {
-  const server = new McpServer({ name: 'immo-scouter-vienna', version: '1.0.0' });
+  const server = new McpServer({ name: 'immo-scouter-vienna', title: brand, version: '1.0.0' });
   const areaInfo = ' Where a location is available, compare nearby transit, parks, pharmacies, public primary schools and playgrounds. Distances are straight-line estimates.';
   server.registerTool('search_listings', {
     description: 'Find photographed Vienna apartments for sale or check a listing_id without a district. Pass next_offset back as offset with the same filters and sort until null. By default verified entrances come first, then streets, then other approximations. Use max_ubahn_distance_m for proximity when advertised walks are missing. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates.' + areaInfo,
@@ -77,7 +78,7 @@ function createServer(db: Db, keyHash: string) {
     inputSchema: historyFilter, annotations,
   }, input => report(marketHistory(db, input)));
   server.registerTool('send_feedback', {
-    description: 'Send a private message to ImmoScouter about a listing, bug or feature. Only call when the user explicitly asks to send feedback. Never include chat history or API keys.',
+    description: `Send a private message to ${brand} about a listing, bug or feature. Only call when the user explicitly asks to send feedback. Never include chat history or API keys.`,
     inputSchema: feedbackInput,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, input => sendFeedback(db, keyHash, input));

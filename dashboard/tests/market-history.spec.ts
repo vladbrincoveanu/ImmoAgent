@@ -134,7 +134,7 @@ test('the signed-out screen keeps the map attribution and key form together', as
 test('a guest or forged device receives no market or historical data', async ({ context, page, baseURL }) => {
   await context.addCookies([{ name: 'immo_alerts', value: 'forged', url: baseURL! }]);
   await page.goto(pageUrl);
-  await expect(page.getByRole('link', { name: 'Get ImmoScouter Pro' })).toHaveAttribute('href', '/mcp#access');
+  await expect(page.getByRole('link', { name: 'Get Immo-Wien Pro' })).toHaveAttribute('href', '/mcp#access');
   await expect(page.getByRole('heading', { name: 'Monthly trends' })).toHaveCount(0);
   for (const path of historyRoutes) {
     const response = await page.request.get(path + '?reservation=forged');

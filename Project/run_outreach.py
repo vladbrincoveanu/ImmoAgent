@@ -222,8 +222,8 @@ def main():
     # Send test email if requested
     if args.send_test_email:
         print(f"📧 Sending test email to {args.send_test_email}...")
-        test_subject = "Test Email from Immo-Scouter"
-        test_body_text = """This is a test email from Immo-Scouter.
+        test_subject = "Test Email from Immo-Wien"
+        test_body_text = """This is a test email from Immo-Wien.
 
 If you receive this email, it means your email sending configuration is working correctly!
 

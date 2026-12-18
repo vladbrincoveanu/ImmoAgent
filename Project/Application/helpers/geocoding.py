@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+from Domain.brand import AGENT
 from Domain.location import Coordinates, Amenity
 from .utils import get_project_root, DataLoader, smart_sleep
 from .landmark_extractor import extract_landmark_hint
@@ -19,7 +20,7 @@ def _rate_limited_get(session, url, **kwargs) -> requests.Response:
     _nominatim_lock.acquire()
     try:
         kwargs.setdefault('headers', {})
-        kwargs['headers']['User-Agent'] = 'ImmoScouter/1.0 (real-estate-scraper; contact@vladbrincoveanu.com)'
+        kwargs['headers']['User-Agent'] = f'{AGENT} (real-estate-scraper; contact@vladbrincoveanu.com)'
         response = session.get(url, **kwargs)
         if response.status_code == 429:
             sleep_time = int(response.headers.get('Retry-After', 2))
@@ -34,7 +35,7 @@ class ViennaGeocoder:
     def __init__(self):
         self.session = requests.Session()
         self.session.headers.update({
-            'User-Agent': 'ImmoScouter/1.0 (real-estate-scraper; contact@vladbrincoveanu.com)'
+            'User-Agent': f'{AGENT} (real-estate-scraper; contact@vladbrincoveanu.com)'
         })
 
         retry_strategy = Retry(

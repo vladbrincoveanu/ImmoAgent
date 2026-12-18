@@ -1,3 +1,4 @@
+import { brand, proName } from '@/lib/site';
 import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { getDb, ObjectId } from '@/lib/mongodb';
@@ -98,7 +99,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <a className={styles.browse} href="/dashboard">Browse listings <span aria-hidden="true">→</span></a>
         </>}
         <section>
-          <h2>ImmoScouter Pro</h2>
+          <h2>{proName}</h2>
           <p>Pro uses a separate management key. Your Google sign-in and sign-out only affect your search profile.</p>
           <div className={styles.links}><a href="/alerts">My alerts</a><a href="/mcp/account">Keys &amp; billing</a></div>
         </section>
@@ -122,7 +123,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {account && <>
           <section>
             <h2>Recently viewed</h2>
-            <p>{account.history_since ? 'History is on. ' : 'History is off. '}You can keep the last 20 listings you open on ImmoScouter. Turning history off clears the list on all devices.</p>
+            <p>{account.history_since ? 'History is on. ' : 'History is off. '}You can keep the last 20 listings you open on {brand}. Turning history off clears the list on all devices.</p>
             <div className={styles.links}>
               <Action name={account.history_since ? 'disable' : 'enable'}>
                 <button>Turn {account.history_since ? 'off' : 'on'} history</button>

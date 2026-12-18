@@ -8,10 +8,11 @@ import logging
 from urllib.parse import urlparse
 import requests
 from PIL import Image
+from Domain.brand import BROWSER_AGENT
 import uuid
 
 DEFAULT_HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (compatible; ImmoScouter/1.0; +https://github.com/vladbrincoveanu/immo-scouter)'
+    'User-Agent': BROWSER_AGENT
 }
 
 class MinIOHandler:

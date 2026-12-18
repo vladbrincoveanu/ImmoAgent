@@ -14,6 +14,12 @@ const ALLOWED_IMAGE_HOSTS = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Older posts may still request the original card URLs.
+  async rewrites() {
+    return ['de', 'en'].map(lang => ({
+      source: `/coop-${lang}.png`, destination: `/immo-wien-${lang}.png`,
+    }));
+  },
   async redirects() {
     // Keep existing webhook, MCP and account URLs working on the old host.
     // Match each base path explicitly so Vercel never interpolates an empty segment.

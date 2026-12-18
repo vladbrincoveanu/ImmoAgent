@@ -15,7 +15,7 @@ from Application import waitlist_mail as mail
 def sealed_seat():
     key = os.urandom(32)
     iv = os.urandom(12)
-    message = {"to": "buyer@example.org", "subject": "Your ImmoScouter Pro MCP key",
+    message = {"to": "buyer@example.org", "subject": "Your Immo-Wien Pro MCP key",
                "text": "test-key", "html": "<p>test-key</p>"}
     sealed = mail.AESGCM(key).encrypt(iv, json.dumps(message).encode(), b"immoscouter/mcp-mail/v1/hold/digest")
     return key.hex(), {"_id": 7, "reservation": "hold", "key_hash": "digest",
@@ -95,6 +95,9 @@ def test_mail_goes_to_correct_people_without_forwarding_free_text(monkeypatch):
     row = signup()
     receipt = mail.build_message(row, "receipt", "sender@example.org")
     notice = mail.build_message(row, "owner", "sender@example.org")
+    assert receipt["From"].addresses[0].display_name == "Immo-Wien"
+    assert receipt["Subject"] == "You're on the Immo-Wien Pro waitlist"
+    assert "Immo-Wien Pro" in receipt.get_content()
     assert str(receipt["To"]) == row["email"]
     assert str(receipt["Reply-To"]) == mail.CONTACT
     assert "haven't been charged" in receipt.get_content()
@@ -199,7 +202,8 @@ def test_german_receipt_links_to_free_comparison_and_preserves_reply_address():
     message = mail.build_message(row, "receipt", "sender@example.org")
     assert str(message["To"]) == row["email"]
     assert str(message["Reply-To"]) == mail.CONTACT
-    assert "Warteliste" in message["Subject"]
+    assert "Warteliste für Immo-Wien Pro" in message["Subject"]
+    assert "Immo-Wien Pro" in message.get_content()
     assert "beta" not in message.get_content().lower()
     assert "kein Abo" in message.get_content()
     assert "https://immo-wien.xyz/de#compare" in message.get_content()

@@ -787,7 +787,7 @@ def parse_args(argv=None):
 def main(args=None):
     load_address_index()
     args = args or parse_args()
-    logging.info("Starting Immo-Scouter")
+    logging.info("Starting Immo-Wien")
     recovery = args.purchase_refresh
     require_inventory = args.require_fresh_purchases
     refresh_started = time.time()
@@ -1062,7 +1062,7 @@ def main(args=None):
             raise RuntimeError("No current purchase observations in the last day")
         check_purchase_coverage(mongo, scraping_results, refresh_started, allow_blocked=args.allow_blocked)
 
-    logging.info("\n✅ Integrated Immo-Scouter Main Job Completed")
+    logging.info("\n✅ Integrated Immo-Wien Main Job Completed")
     logging.info("=" * 60)
 
     dev_bot_token = os.getenv('TELEGRAM_DEV_BOT_TOKEN')
