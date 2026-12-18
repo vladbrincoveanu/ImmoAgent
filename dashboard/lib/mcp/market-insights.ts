@@ -1,0 +1,35 @@
+import type { Db } from 'mongodb';
+import { z } from 'zod';
+import { buyingSignals, fullMarketMonths } from '@/lib/market-history';
+import { loadMarketReport } from '@/lib/market-report';
+import { district } from './market';
+
+export const insightFilters = z.strictObject({
+  district: district.optional().describe('Vienna postcode. Omit for all Vienna.'),
+  size: z.enum(['all', 'small', 'medium', 'large']).default('all')
+    .describe('Floor area in m². Small is under 50, medium is 50 to under 80, large is 80 or more.'),
+});
+
+export async function marketInsights(db: Db, { district, size }: z.infer<typeof insightFilters>) {
+  const report = await loadMarketReport(db, district ?? null, size);
+  const months = report.months.slice(-13);
+  const signals = buyingSignals(fullMarketMonths(report.months));
+  // Keep the tool bounded and free of ad text, seller names and individual records.
+  return {
+    district: district ?? null, size, tracked: report.tracked, active: report.active,
+    median_asking_eur_per_m2: report.liveAsk, active_below_opening: report.lower,
+    active_with_opening_price: report.knownOpening, checked_last_24h: report.checked,
+    months: months.map(m => ({
+      month: m.month, partial: m.month === report.current, new_ads: m.added, relisted: m.relisted,
+      median_opening_eur_per_m2: m.ask, priced: m.priced, offline: m.offline,
+      median_days_online: m.days, timed: m.timed, marked_sold: m.sold,
+      median_days_to_sold: m.soldDays, timed_sold: m.soldTimed,
+      price_cuts: m.reduced, paired_prices: m.paired, price_cut_pct: m.reducedPct,
+    })),
+    full_month_signals: {
+      lowest_opening_eur_per_m2: signals.ask?.month ?? null, most_new_ads: signals.added?.month ?? null,
+      longest_time_online: signals.days?.month ?? null, highest_price_cut_share: signals.reducedPct?.month ?? null,
+    },
+    note: 'Vienna calendar months. Price cuts compare final and opening asks for ended ads. Removal does not confirm sale. Gaps can affect counts.',
+  };
+}

@@ -4,7 +4,8 @@
   color: var(--p-ink);
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
-  --subtle: #f6f6f3;
+  --subtle: light-dark(#f6f6f3, var(--p-card));
+  --bar: light-dark(#444743, #adada9);
 }
 .page h1, .page h2 { font-weight: 540; line-height: 1.12; letter-spacing: -.032em; text-wrap: balance; }
 .page h2 { font-size: 1.625rem; }
@@ -13,8 +14,8 @@
 .page button, .page a, .page select { transition: color .16s, border-color .16s, background-color .16s, transform .16s var(--ease); }
 .page button:not(:disabled):active { transform: translateY(1px); }
 .page select {
-  display: block; min-height: 44px; margin-top: 5px; background-color: white; color: var(--p-ink);
-  font-size: 1rem; border: 1px solid #c6c6c1; border-radius: 8px; padding-inline: 12px 30px;
+  display: block; min-height: 44px; margin-top: 5px; background-color: var(--p-card); color: var(--p-ink);
+  font-size: 1rem; border: 1px solid light-dark(#c6c6c1, #676764); border-radius: 8px; padding-inline: 12px 30px;
   max-width: 100%; text-overflow: ellipsis; cursor: pointer;
 }
 .page select:hover { border-color: var(--p-muted); }
@@ -41,11 +42,11 @@
 .readout > div { min-width: 0; }
 .cadence { font-size: .9rem; margin-top: 12px; }
 .hatch { display: flex; align-items: center; align-self: end; gap: 6px; margin-bottom: 12px; color: var(--p-muted); font-size: .8125rem; }
-.hatch::before { content: ''; width: 14px; height: 12px; border-radius: 2px; background-color: #444743; }
-.hatch::before, .plot button:last-of-type i { background-image: repeating-linear-gradient(135deg, transparent 0 3px, #ffffff70 3px 6px); }
+.hatch::before { content: ''; width: 14px; height: 12px; border-radius: 2px; background-color: var(--bar); }
+.hatch::before, .plot button:last-of-type i { background-image: repeating-linear-gradient(135deg, transparent 0 3px, light-dark(#ffffff70, #00000066) 3px 6px); }
 .plot { position: relative; display: flex; flex: 1; margin: 0 0 44px 48px; min-height: 175px; }
 .line {
-  position: absolute; width: 100%; height: 0; border-top: 1px dashed #d4d4d0; color: var(--p-muted);
+  position: absolute; width: 100%; height: 0; border-top: 1px dashed light-dark(#d4d4d0, var(--rule)); color: var(--p-muted);
   font-size: .8125rem; text-indent: -48px; line-height: 0; pointer-events: none;
 }
 .line:nth-child(3) { border-top-style: solid; }
@@ -53,17 +54,17 @@
   position: relative; flex: 1; display: flex; justify-content: center; align-items: end;
   min-width: 0; font-size: .875rem; color: var(--p-muted); border-radius: 3px;
 }
-.plot button:hover { background: rgb(0 0 0 / 4%); color: var(--p-ink); }
+.plot button:hover { background: light-dark(rgb(0 0 0 / 4%), var(--p-surface)); color: var(--p-ink); }
 .plot button span { position: absolute; top: 100%; margin-top: 10px; }
 .plot button i {
-  background-color: #444743; width: 65%; max-width: 40px; min-height: 2px; border-radius: 4px 4px 0 0;
+  background-color: var(--bar); width: 65%; max-width: 40px; min-height: 2px; border-radius: 4px 4px 0 0;
   transition: height .22s var(--ease), background-color .15s, transform .15s var(--ease);
 }
 .plot button:hover i { transform: translateY(-2px); background-color: var(--p-ink); }
 .plot button[aria-pressed=true] { color: var(--p-action); font-weight: 600; }
 .plot button[aria-pressed=true] i { background-color: var(--p-action); }
 .plot button:focus-visible { z-index: 1; }
-.plot p { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 8px; width: max-content; max-width: 100%; text-align: center; pointer-events: none; }
+.plot p { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--p-bg); padding: 8px; width: max-content; max-width: 100%; text-align: center; pointer-events: none; }
 .references { border-top: 1px solid var(--rule); padding-top: 16px; }
 .references b { font-size: 1rem; color: var(--p-ink); margin-left: 6px; white-space: nowrap; }
 .map { width: 38%; padding: 24px; background: var(--subtle); border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between; }
@@ -78,7 +79,7 @@
 .legend span { display: flex; align-items: center; gap: 4px; }
 .legend i { display: block; width: 10px; height: 10px; }
 .few { gap: 6px; margin-left: 8px; }
-.few i { background: #e5e5e1; }
+.few i { background: light-dark(#e5e5e1, #484846); }
 .live { flex-wrap: wrap; background: var(--subtle); padding: 12px 20px; border-radius: 8px; font-size: .9375rem; gap: 4px 20px; }
 .live b { color: var(--p-ink); margin-right: 6px; }
 .live a, .link, .method a { font-weight: 520; text-decoration: underline; text-underline-offset: 4px; }
@@ -107,7 +108,7 @@
 .switch { gap: 4px; }
 .switch button { min-height: 44px; border-radius: 8px; padding: 8px 14px; }
 .switch button:hover { background: var(--p-surface); }
-.switch button[aria-pressed=true] { background: var(--p-ink); color: white; }
+.switch button[aria-pressed=true] { background: var(--p-ink); color: var(--p-bg); }
 .table { width: 100%; text-align: right; }
 .table th { font-weight: 500; }
 .table th, .table td { border-bottom: 1px solid var(--rule); padding-block: 15px; }
@@ -131,13 +132,13 @@
 .locked > div:first-child { padding-bottom: 0; }
 .entry .locked h1 { font-size: clamp(2.5rem, 4vw, 3.5rem); }
 .locked p { max-width: 46ch; margin-block: 20px 36px; text-wrap: pretty; }
-.guestMap { --ink: #85352e; --mo-light: #ffe4d5; }
+.guestMap { --ink: light-dark(#85352e, #d18677); --mo-light: light-dark(#ffe4d5, #60322b); }
 .guestMap .credit { border: 0; padding-block: 4px 0; text-align: center; }
 .locked .map { width: 100%; background: transparent; padding: 0; }
 .locked svg { max-height: none; margin-block: 0; }
-.locked path { fill: #f5cfc2; fill-opacity: .84; }
-.locked g:hover path { fill: #efa78e; }
-.locked form button { background: var(--p-action); font-weight: 550; }
+.locked path { fill: light-dark(#f5cfc2, #683932); fill-opacity: .84; }
+.locked g:hover path { fill: light-dark(#efa78e, #864235); }
+.locked form button { background: var(--p-button); color: white; font-weight: 550; }
 .locked form button:not(:disabled):hover { background: #b7231a; }
 .locked form button:disabled { opacity: .7; cursor: wait; }
 .keyLinks { max-width: 452px; margin-top: 12px; display: flex; flex-wrap: wrap; column-gap: 20px; justify-content: space-between; }

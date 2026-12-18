@@ -1,18 +1,20 @@
 'use client';
 
 import { ThemeProvider as NextThemesProvider } from 'next-themes';
-import { useEffect, useState } from 'react';
+
+// next-themes sets the root class before first paint. Create the browser bar
+// colour here so Next won't restore a static viewport colour at hydration.
+const initialBarColor = `{
+  const bar = document.createElement('meta');
+  bar.name = 'theme-color';
+  bar.content = document.documentElement.classList.contains('dark') ? '#000000' : '#ffffff';
+  document.head.appendChild(bar);
+}`;
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
-
-  if (!mounted) {
-    return <div style={{ backgroundColor: '#F9F7F4', minHeight: '100vh' }}>{children}</div>;
-  }
-
   return (
-    <NextThemesProvider attribute="class" defaultTheme="light" enableSystem={false}>
+    <NextThemesProvider attribute="class" defaultTheme="system" disableTransitionOnChange>
+      <script dangerouslySetInnerHTML={{ __html: initialBarColor }} />
       {children}
     </NextThemesProvider>
   );

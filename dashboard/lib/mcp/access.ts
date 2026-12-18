@@ -81,22 +81,30 @@ export function bearer(req: Request) {
   return match ? { owner: !!match[2], key_hash: hash(match[1]) } : null;
 }
 
-type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 'requests'> & { _id: number | string };
+type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 'requests'> & {
+  _id: number | string;
+  market_sessions?: { digest: string; expires: Date; key_hash: string }[];
+};
 
-export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; key_hash: string }) {
+export const mcpKeys = (db: Db, owner: boolean) =>
+  db.collection<AccessRecord>(owner ? 'mcp_owner_keys' : seatCollection);
+
+export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; key_hash: string }, via: 'mcp' | 'market' = 'mcp') {
   const minute = 60_000;
   const window = Math.floor(Date.now() / minute);
   // The separate owner record is provisioned offline. Both key types must
   // match a stored digest atomically and share the same per-key rate limit.
-  const keys = db.collection<AccessRecord>(owner ? 'mcp_owner_keys' : seatCollection);
+  const keys = mcpKeys(db, owner);
   const active = owner
     ? { _id: 'owner', key_hash }
     : { key_hash, state: 'active' as const, paid_until: { $gt: new Date() } };
   const granted = await keys.updateOne({
     ...active, $or: [{ window: { $ne: window } }, { requests: { $lt: 60 } }],
-  }, [{ $set: { window, last_used: '$$NOW',
-    requests: { $cond: [{ $eq: ['$window', window] }, { $add: ['$requests', 1] }, 1] },
-    calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } } }]);
+  }, [{ $set: {
+    window, requests: { $cond: [{ $eq: ['$window', window] }, { $add: ['$requests', 1] }, 1] },
+    // The demand report counts connected MCP clients. Browser traffic only consumes quota.
+    ...(via === 'mcp' && { last_used: '$$NOW', calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } }),
+  } }]);
   if (granted.matchedCount) return { status: 200 } as const;
   if (!await keys.findOne(active, { projection: { _id: 1 } })) return { status: 401 } as const;
   return { status: 429, retryAt: (window + 1) * minute } as const;

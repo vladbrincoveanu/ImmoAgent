@@ -60,7 +60,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  background: white;
+  background: var(--p-card);
   border-radius: 50%;
   box-shadow: 0 2px 8px #17171624;
 }
@@ -83,7 +83,7 @@
 /* The closed dialog displays the preview behind the enlarge button. */
 .viewer:not([open]) { pointer-events: none; }
 .viewer:not([open]) > img { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
-.viewer:not([open]) > img[data-small] { object-fit: scale-down; background: white; }
+.viewer:not([open]) > img[data-small] { object-fit: scale-down; background: var(--p-card); }
 .aerial { container-type: size; width: 100%; height: 100%; }
 .viewer[open] { position: fixed; }
 .viewer::backdrop { background: rgb(12 12 11 / .94); }
@@ -100,7 +100,7 @@
 .summary h1 { font-size: 2rem; }
 .location { margin-top: 8px; flex-wrap: wrap; gap: 4px 16px; font-size: .9375rem; color: var(--p-muted); }
 .location span { gap: 4px; }
-.verified { color: #176557; font-weight: 500; font-size: .875rem; }
+.verified { color: light-dark(#176557, var(--p-positive)); font-weight: 500; font-size: .875rem; }
 .verified svg { width: 17px; height: 17px; }
 .specs { flex-wrap: wrap; min-height: 44px; gap: 0 20px; margin-block: 8px; }
 .specs li { font-size: 1rem; font-weight: 500; gap: 6px; }
@@ -138,9 +138,9 @@
   min-height: 52px;
   border-radius: 10px;
 }
-.offer { background: var(--p-action); color: white; flex: 1; }
+.offer { background: var(--p-button); color: white; flex: 1; }
 .offer:hover { background: #b92218; }
-.map { border: 1px solid #c9c9c6; }
+.map { border: 1px solid light-dark(#c9c9c6, var(--rule)); }
 .map:hover { background: var(--p-surface); }
 .actions a:active { transform: translateY(1px); }
 .more {
@@ -205,7 +205,7 @@
 @media (max-width: 639px), (max-height: 680px) {
   .top:has(.media) .tools :is(a, button) {
     pointer-events: auto;
-    background: white;
+    background: var(--p-card);
     box-shadow: 0 2px 8px #17171624;
     border-radius: 24px;
   }

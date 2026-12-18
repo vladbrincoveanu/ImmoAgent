@@ -23,7 +23,7 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     expect(pass!.expires_at.getTime() - pass!.created_at.getTime()).toBe(7 * 86400000);
     expect((await page.request.post(endpoint, { headers: { ...headers, Origin: 'https://example.org' } })).status()).toBe(403);
     await page.goto(pageUrl);
-    const input = page.getByLabel('Management key or Market key');
+    const input = page.getByLabel('Market key');
     await input.fill('immo_market_' + randomBytes(32).toString('base64url'));
     await input.press('Enter');
     await expect(page.getByRole('alert').filter({ hasText: /invalid or expired/i })).toBeVisible();
@@ -61,6 +61,14 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
       expect((await page.request.post('/api/beta/account', { headers, data: { action } })).status()).toBe(401);
     }
     expect((await page.request.post('/api/mcp', { headers, data: {} })).status()).toBe(401);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(input).toBeVisible();
+    expect((await page.context().cookies()).some(c => c.name.startsWith('immo_market'))).toBe(false);
+    await page.context().addCookies([report!]);
+    expect((await page.request.get(endpoint)).status()).toBe(402);
+    await input.fill(key);
+    await input.press('Enter');
+    await expect(input).toHaveCount(0);
     await passes.updateOne({ _id: id }, { $set: { expires_at: new Date(0) } });
     expect((await page.request.get(endpoint)).status()).toBe(402);
     expect((await page.request.post(endpoint, { headers })).status()).toBe(401);
@@ -78,7 +86,7 @@ test('the district map and sign-in still work without the optional animation', a
   await expect(page.locator('main svg path')).toHaveCount(23);
   await expect(page.locator('main svg')).toBeVisible();
   await expect(page.getByRole('link', { name: /Stadt Wien/ })).toBeVisible();
-  const field = page.getByLabel('Management key or Market key');
+  const field = page.getByLabel('Market key');
   await field.fill('immo_market_invalid');
   await field.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: /complete Market key/i })).toBeVisible();

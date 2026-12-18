@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
-import { AlertAccess } from '@/components/AlertAccess';
+import { AlertAccess, SignOut } from '@/components/AlertAccess';
 import '../mcp/mcp.css';
 import { normalizeAlertKeywords } from '@/lib/alert-test';
 
@@ -156,17 +156,6 @@ export default function AlertsPage() {
     void load();
   }, [load]);
 
-  async function signOut() {
-    try {
-      const res = await fetch('/api/beta/account', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'signout' }),
-      });
-      if (!res.ok) throw new Error();
-      window.location.reload();
-    } catch { setStatus('Could not sign out. Please try again.'); }
-  }
-
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -279,7 +268,7 @@ export default function AlertsPage() {
     <main id="top" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8" data-testid="alerts-page">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-3xl font-medium tracking-tight">Co-op alerts</h1>
-        <button type="button" className="underline" onClick={signOut}>Sign out</button>
+        <SignOut />
       </div>
       <p className="mt-2 text-sm text-neutral-600">Pro · <a className="underline" href="/mcp/account">MCP keys &amp; billing</a></p>
 
@@ -295,7 +284,7 @@ export default function AlertsPage() {
               <label key={label} className="cursor-pointer">
                 <input type="radio" name="feed" className="peer sr-only" checked={privateOnly === Boolean(index)}
                   data-testid={index ? 'alert-private-only' : 'alert-builder'} onChange={() => setPrivateOnly(Boolean(index))} />
-                <span className="flex items-center justify-center min-h-11 rounded-lg font-medium peer-checked:bg-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-red-600">
+                <span className="flex items-center justify-center min-h-11 rounded-lg font-medium peer-checked:bg-[var(--p-card)] peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-red-600">
                   {label}
                 </span>
               </label>
@@ -348,20 +337,20 @@ export default function AlertsPage() {
           type="submit"
           disabled={busy}
           data-testid="alert-submit"
-          className="rounded-lg bg-[#171716] px-5 py-3 text-base font-medium text-white disabled:opacity-60"
+          className="rounded-lg bg-[var(--p-ink)] px-5 py-3 text-base font-medium text-[var(--p-bg)] disabled:opacity-60"
         >
           {busy ? 'Saving…' : 'Create alert'}
         </button>
         {status && (
-          <p data-testid="alert-status" className="text-sm text-[#2D2D2D]">
+          <p data-testid="alert-status" className="text-sm text-[var(--p-ink)]">
             {status}
           </p>
         )}
       </form>
 
-      <h2 className="mt-8 text-lg font-semibold text-[#171716]">Your alerts</h2>
+      <h2 className="mt-8 text-lg font-semibold text-[var(--p-ink)]">Your alerts</h2>
       {alerts.length === 0 ? (
-        <p data-testid="alerts-empty" className="mt-2 text-sm text-[#6B6B6B]">
+        <p data-testid="alerts-empty" className="mt-2 text-sm text-[var(--p-muted)]">
           No alerts created yet.
         </p>
       ) : (
@@ -370,18 +359,18 @@ export default function AlertsPage() {
             <li
               key={a._id}
               data-testid="alert-item"
-              className="rounded-lg border border-[#E8E4E0] bg-white px-4 py-3 text-sm"
+              className="rounded-lg border border-[var(--rule)] bg-white px-4 py-3 text-sm"
             >
-              <span className="font-medium text-[#171716]">
+              <span className="font-medium text-[var(--p-ink)]">
                 {a.kind === 'coop_private' ? 'Private transfers' : a.kind === 'mygewo' ? 'Developer offers' : 'Listings'}
                 {keysOf(a).length > 0 && ' · ' + keysOf(a).join(', ')}
               </span>
               {describeFilters(a.filters) && (
-                <span className="text-[#6B6B6B]">
+                <span className="text-[var(--p-muted)]">
                   {' · '}{describeFilters(a.filters)}
                 </span>
               )}
-              <span className="text-[#6B6B6B]">
+              <span className="text-[var(--p-muted)]">
                 {' · '}
                 {a.telegram_chat_id ? 'Telegram' : null}
                 {a.telegram_chat_id && a.email ? ' + ' : null}
@@ -392,7 +381,7 @@ export default function AlertsPage() {
                   type="button"
                   data-testid="alert-test"
                   onClick={() => void sendTest(a._id)}
-                  className="rounded border border-[#E8E4E0] px-2 py-1 text-xs text-[#171716]"
+                  className="rounded border border-[var(--rule)] px-2 py-1 text-xs text-[var(--p-ink)]"
                 >
                   Test notification
                 </button>
@@ -400,7 +389,7 @@ export default function AlertsPage() {
                   type="button"
                   data-testid="alert-delete"
                   onClick={() => void remove(a._id)}
-                  className="rounded border border-[#E8E4E0] px-2 py-1 text-xs text-[#B23A3A]"
+                  className="rounded border border-[var(--rule)] px-2 py-1 text-xs text-[var(--p-action)]"
                 >
                   Delete
                 </button>

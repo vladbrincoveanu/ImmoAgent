@@ -246,7 +246,7 @@ function StationsLayer({ stations }: { stations: StationFeature[] }) {
               opacity={1}
               sticky
             >
-              <span className="text-[10px] font-semibold" style={{ color: STATION_COLOR }}>
+              <span className="text-[10px] font-semibold text-blue-700">
                 {f.properties.name}
               </span>
             </Tooltip>
@@ -407,7 +407,7 @@ export const MapView = memo(function MapView({
       {layers.heatmap && (
         <div
           data-testid="heatmap-legend"
-          className="absolute bottom-4 left-3 z-[1000] bg-white/95 rounded-lg shadow px-3 py-2 text-[11px]"
+          className="absolute bottom-4 left-3 z-[1000] bg-[var(--p-card)] rounded-lg shadow px-3 py-2 text-[11px]"
         >
           <div className="font-semibold mb-1">Ø €/m²</div>
           <div

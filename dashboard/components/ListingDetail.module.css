@@ -1,7 +1,7 @@
 .dialog {
   --pad: 32px;
-  --positive: #21655c;
-  --tint: #f6f7f5;
+  --positive: var(--p-positive);
+  --tint: light-dark(#f6f7f5, var(--p-bg));
   --bar: 56px;
   width: min(1112px, 100% - 64px);
   height: min(818px, 100dvh - 64px);
@@ -11,7 +11,7 @@
   padding: 0;
   border: 0;
   border-radius: 18px;
-  background: white;
+  background: var(--p-card);
   color: var(--p-ink);
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -40,7 +40,7 @@
 .dialog .toolbar button:focus-visible { outline-offset: 3px; border-radius: 4px; }
 .toolbar .fullPage { color: var(--p-muted); }
 .toolbar .primary, .message button {
-  background: var(--p-action);
+  background: var(--p-button);
   color: white;
   border-radius: 8px;
   padding: 0 16px;
@@ -84,7 +84,7 @@
   position: absolute;
   bottom: 14px;
   right: 14px;
-  background: white;
+  background: var(--p-card);
   width: 38px;
   height: 38px;
   display: grid;
@@ -123,7 +123,7 @@
 .estimate dt, .facts dt, .source, .section > p { font-size: .9375rem; color: var(--p-muted); }
 .estimate dd { font-size: 1.375rem; font-weight: 500; letter-spacing: -.025em; }
 .estimate dd span { font-size: .9375rem; font-weight: 400; color: var(--p-muted); }
-.content { min-width: 0; background: white; }
+.content { min-width: 0; background: var(--p-card); }
 .nav {
   display: flex;
   justify-content: space-between;
@@ -132,7 +132,7 @@
   z-index: 1;
   top: 0;
   height: var(--bar);
-  background: white;
+  background: var(--p-card);
   padding-inline: var(--pad);
   border-bottom: 1px solid var(--rule);
 }
@@ -168,7 +168,7 @@
 .source button svg { width: 16px; }
 .source p { flex-basis: 100%; }
 .source p[data-available=true], .positive { color: var(--positive); }
-.source p[data-available=false], .negative { color: #b92218; }
+.source p[data-available=false], .negative { color: light-dark(#b92218, var(--p-action)); }
 .provider { display: inline-flex; gap: 6px; align-items: center; color: var(--positive); font-weight: 500; min-height: 44px; }
 .provider:hover { text-decoration: underline; text-underline-offset: 4px; }
 .source + h3, .provider + h3 { margin-top: 12px; }
@@ -180,7 +180,7 @@
   gap: 18px;
   font-size: .9375rem;
 }
-.facts > div + div, .breakdown dl > div + div { border-top: 1px solid #eaeae7; }
+.facts > div + div, .breakdown dl > div + div { border-top: 1px solid light-dark(#eaeae7, var(--rule)); }
 .facts dt { min-width: 36%; }
 .facts dd, .breakdown dd { text-align: right; font-weight: 500; }
 .breakdown { margin-top: 14px; }
@@ -234,7 +234,7 @@
 }
 @media (max-width: 880px) {
   .dialog { --pad: 20px; --bar: 48px; width: min(680px, 100% - 32px); height: calc(100dvh - 32px); }
-  .scroll { display: block; background: white; }
+  .scroll { display: block; background: var(--p-card); }
   .summary { position: static; padding: 0; max-height: none; overflow: visible; background: var(--tint); }
   .intro, .viewer + .intro { margin: 0; padding: 20px var(--pad); }
   .photo { height: min(35dvh, 55vw, 320px); border-radius: 0; }

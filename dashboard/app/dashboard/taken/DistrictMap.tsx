@@ -34,9 +34,9 @@ export function DistrictMap({ data, district = '', choose }: {
         return <g key={id} onMouseEnter={() => setHover(id)} onClick={() => choose?.(district === id ? '' : id)}
           style={{ cursor: choose ? 'pointer' : 'default' }}>
           {!data && <title>{districtName(id)}</title>}
-          <path d={d} fill={!data ? '#f6d5ca' : shade == null ? '#e5e5e1' : scale[shade]}
-            stroke={selected === id ? 'var(--p-ink)' : 'white'} strokeWidth={selected === id ? 6 : 3} strokeLinejoin="round" />
-          <text x={x} y={y} dy=".34em" textAnchor="middle" fill={shade != null && shade < 2 ? 'white' : '#3a241e'}
+          <path d={d} fill={!data ? 'light-dark(#f6d5ca, #683932)' : shade == null ? 'light-dark(#e5e5e1, #484846)' : scale[shade]}
+            stroke={selected === id ? 'var(--p-ink)' : 'var(--p-bg)'} strokeWidth={selected === id ? 6 : 3} strokeLinejoin="round" />
+          <text x={x} y={y} dy=".34em" textAnchor="middle" fill={shade == null ? 'light-dark(#3a241e, var(--p-ink))' : shade < 2 ? 'white' : '#3a241e'}
             fontWeight={550} fontSize={number >= 10 ? 32 : 28}>{number}</text>
         </g>;
       })}

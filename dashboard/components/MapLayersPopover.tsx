@@ -18,7 +18,7 @@ interface MapLayersPopoverProps {
 }
 
 const ROWS: Array<{ key: 'listings' | 'stations' | 'schools' | 'heatmap'; name: string; color: string; dotColor: string }> = [
-  { key: 'listings', name: 'Listings', color: '#16243a', dotColor: 'bg-[#171716]' },
+  { key: 'listings', name: 'Listings', color: '#16243a', dotColor: 'bg-[var(--p-ink)]' },
   { key: 'stations', name: 'U-Bahn stations', color: '#3b6fd4', dotColor: 'bg-[#3b6fd4]' },
   { key: 'schools', name: 'Schools', color: '#2ba56b', dotColor: 'bg-[#2ba56b]' },
   { key: 'heatmap', name: 'District prices', color: '#d73027', dotColor: 'bg-[#d73027]' },
@@ -51,7 +51,7 @@ export function MapLayersPopover({ open, layers, onToggle, counts, verifiedCount
             <span
               data-testid={`layer-toggle-${row.key}`}
               className={`w-8 h-[18px] rounded-full relative transition-colors ${
-                on ? 'bg-[#171716]' : 'bg-neutral-300'
+                on ? 'bg-[var(--p-ink)]' : 'bg-neutral-300 dark:bg-neutral-500'
               }`}
             >
               <span

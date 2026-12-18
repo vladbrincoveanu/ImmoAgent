@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
 import { SOURCE_LABELS } from '@/lib/utils';
-import { MemberSignIn } from '@/components/AlertAccess';
-import { buyingSignals, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
+import { MemberSignIn, SignOut } from '@/components/AlertAccess';
+import { buyingSignals, fullMarketMonths, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
 import { DistrictMap, districtName } from './DistrictMap';
 import s from './market.module.css';
 
@@ -127,7 +127,7 @@ function MonthReview({ report, index }: { report: MarketReport; index: number })
 }
 
 function Timing({ months, place, select }: { months: Month[]; place: string; select: (index: number, metric: Metric) => void }) {
-  const signals = buyingSignals(months.slice(12, -1));
+  const signals = buyingSignals(fullMarketMonths(months));
   const labels = { ask: 'Lowest opening price per m²', added: 'Most new listings', days: 'Longest time online', reducedPct: 'Highest share of price cuts' };
   return <section className={s.section}>
     <h2>When buyers had more choice in {place}</h2>
@@ -227,24 +227,28 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
   const [metric, setMetric] = useState<Metric>('days');
   const [attempt, retry] = useState(0);
   const [report, setReport] = useState<MarketReport>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!access) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ size });
     if (district) params.set('district', district);
-    setError(false);
+    setError('');
     setReport(undefined);
     fetch('/api/stats/market?' + params, { signal: controller.signal, cache: 'no-store' }).then(async res => {
       if (res.status === 402) { if (!controller.signal.aborted) setAccess(false); return; }
+      if (res.status === 429) {
+        if (!controller.signal.aborted) setError('MCP request limit reached. Try again next minute.');
+        return;
+      }
       if (!res.ok) throw new Error();
       const data = await res.json();
       if (!controller.signal.aborted) {
         setReport(data);
-        if (!data.months.slice(12, -1).some((m: Month) => m.added || m.offline || m.relisted)) select(24);
+        if (!fullMarketMonths(data.months).some(m => m.added || m.offline || m.relisted)) select(24);
       }
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    }).catch(() => { if (!controller.signal.aborted) setError('Market history couldn’t load.'); });
     return () => controller.abort();
   }, [access, size, district, attempt]);
 
@@ -270,7 +274,7 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
     </section> : <div className="wrap">
         <header className={s.heading}>
           <div><h1>Vienna property market <span>Pro</span></h1>
-            <p>{report ? `${number.format(report.tracked)} purchase ads tracked in ${place}` : 'Apartments for sale'}</p></div>
+            <p>{report ? `${number.format(report.tracked)} purchase ads tracked in ${place}` : 'Apartments for sale'} · <SignOut /></p></div>
           <div className={s.filters}>
             <label>District<DistrictSelect value={district} onChange={e => setDistrict(e.target.value)} /></label>
             <label>Floor area<select value={size} onChange={e => setSize(e.target.value)}>
@@ -279,7 +283,7 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
             </select></label>
           </div>
         </header>
-        {error ? <div role="alert" className={s.empty}>Market history couldn’t load.
+        {error ? <div role="alert" className={s.empty}>{error}
           <button className={s.link} onClick={() => retry(attempt + 1)}>Try again</button></div>
           : !report ? <div role="status" className={s.loading}>Loading market history…</div>
           : !report.tracked ? <div className={s.empty}><h2>No purchase ads for this selection</h2>
