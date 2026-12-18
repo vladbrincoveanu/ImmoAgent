@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
 import { SOURCE_LABELS } from '@/lib/utils';
@@ -24,15 +24,25 @@ type Metric = keyof typeof measures;
 
 const mapCredit = <a href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">District boundaries · Stadt Wien · CC BY 4.0</a>;
 
-// Mount only on the guest map. Client navigation can return to this page
-// without a document load, so release pointer listeners when it disappears.
-function guestMap(root: HTMLDivElement) {
-  const moduleUrl = '/moments/moments.js';
-  const mounted = import(/* webpackIgnore: true */ moduleUrl).then(async effects => {
-    await effects.mountAll(root);
-    return effects;
-  }).catch(() => null);
-  return () => { void mounted.then(effects => effects?.unmountAll(root)); };
+function GuestMap({ district }: { district: string }) {
+  const map = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = map.current;
+    if (!root) return;
+    const moduleUrl = '/moments/moments.js';
+    const mounted = import(/* webpackIgnore: true */ moduleUrl).then(async effects => {
+      await effects.mountAll(root);
+      return effects;
+    }).catch(() => null);
+    // Sign-in can remove the guest map before the module finishes loading.
+    return () => { void mounted.then(effects => effects?.unmountAll(root)); };
+  }, []);
+  return <div className={s.guestMap} ref={map}>
+    <div data-moment="cursor-spotlight" data-moment-opts='{"rest":[0.44,0.54],"radius":280}'>
+      <DistrictMap district={district} />
+    </div>
+    <div className={s.credit}>{mapCredit}</div>
+  </div>;
 }
 
 function value(m: Month, key: Metric) {
@@ -254,12 +264,7 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
               <a className="beta-link" href="/mcp#access">Get ImmoScouter Pro</a>
             </div>
           </div>
-          <div className={s.guestMap} ref={guestMap}>
-            <div data-moment="cursor-spotlight" data-moment-opts='{"rest":[0.44,0.54],"radius":280}'>
-              <DistrictMap district={district} />
-            </div>
-            <div className={s.credit}>{mapCredit}</div>
-          </div>
+          <GuestMap district={district} />
         </div>
       </div>
     </section> : <div className="wrap">

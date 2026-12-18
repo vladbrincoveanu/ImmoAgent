@@ -27,9 +27,16 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     await input.fill('immo_market_' + randomBytes(32).toString('base64url'));
     await input.press('Enter');
     await expect(page.getByRole('alert').filter({ hasText: /invalid or expired/i })).toBeVisible();
+    const map = await page.locator('[data-moment-mounted]').elementHandle();
+    if (!map) throw new Error('Guest map effect did not mount');
+    const signIn = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === endpoint);
     await input.fill(key);
     await input.press('Enter');
     await expect(input).toHaveCount(0);
+    await expect.poll(() => map.evaluate(el => el.hasAttribute('data-moment-mounted'))).toBe(false);
+    const request = await signIn;
+    expect(request.postData()).toBeNull();
+    expect(request.headers()['content-type']).toBeUndefined();
     await page.reload();
     await expect(input).toHaveCount(0);
     const cookies = await page.context().cookies();

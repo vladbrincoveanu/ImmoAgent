@@ -28,11 +28,13 @@ export function MemberSignIn({ onAccess, label, market = false }: { onAccess: ()
       setBusy(true);
       setProblem('');
       try {
-        const pass = market && key.startsWith('immo_market_');
-        const res = await fetch(pass ? '/api/stats/market' : '/api/beta/account', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-          body: pass ? undefined : JSON.stringify({ action: 'alerts' }),
-        });
+        const headers = { Authorization: 'Bearer ' + key };
+        const res = market && key.startsWith('immo_market_')
+          ? await fetch('/api/stats/market', { method: 'POST', headers })
+          : await fetch('/api/beta/account', {
+              method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'alerts' }),
+            });
         if (res.ok) onAccess();
         else setProblem((await res.json()).error || 'Sign-in failed.');
       } catch { setProblem('Could not sign in. Please try again.'); }
