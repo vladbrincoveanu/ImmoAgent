@@ -100,6 +100,7 @@ describe('GET /api/listings/top', () => {
     const old = getTop(request(url));
     const refreshed = await getTop(request(url + '?refresh=1'));
     expect(await refreshed.json()).toMatchObject({ total: 0 });
+    expect(unstable_cache).toHaveBeenCalledTimes(1);
     expect(revalidateTag).toHaveBeenCalled();
     finish();
     expect(await (await old).json()).toMatchObject({ total: 0 });
@@ -233,7 +234,11 @@ describe('GET /api/listings/top', () => {
       nextOffset: null,
     });
     const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: Record<string, unknown> }>;
-    expect(pipeline.at(-1)?.$facet).not.toHaveProperty('zones');
+    const facet = pipeline.at(-1)?.$facet;
+    expect(facet).not.toHaveProperty('zones');
+    expect(conditions).toContainEqual(PHOTO_QUERY);
+    expect(facet?.count).toEqual([{ $count: 'n' }]);
+    expect(facet?.rows).not.toContainEqual({ $match: { $and: conditions } });
     expect(conditions).toContainEqual(coopBaseQuery());
     expect(conditions.some((condition) => '$expr' in condition)).toBe(false);
   });

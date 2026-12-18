@@ -1,6 +1,6 @@
 import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { loadListingById } from '@/lib/listing-queries';
-import { firstPurchasePage, invalidatePurchasePages, isCacheablePurchasePage } from '@/lib/first-purchase-page';
+import { firstPurchasePage, invalidatePurchasePages, isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -18,7 +18,7 @@ type ListingDocument = Document;
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const genossenschaft = searchParams.get('genossenschaft') === 'true';
-  const firstPage = isCacheablePurchasePage(searchParams);
+  const firstPage = isDefaultPurchasePage(searchParams);
   const financeableOnly = !genossenschaft && searchParams.get('unfinanceable') === 'false';
   const limit = validateLimit(searchParams.get('limit'), firstPage ? 40 : 100);
   const offsetParam = Number(searchParams.get('offset'));
@@ -86,8 +86,8 @@ export async function GET(request: NextRequest) {
       andConditions.push({ price_total: { $lte: maxPrice } });
     }
 
-    // Both feeds require photos before counting and paginating. District
-    // averages still use all eligible sales, including those without photos.
+    // Co-ops filter once before $facet. Purchases filter rows and count inside
+    // $facet so district averages can still include sales without photos.
     const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
     const websites = sourceStages(searchParams);
     const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });

@@ -9,8 +9,8 @@ const pending = new Map<string, Promise<Page>>();
 let revision = 0;
 class PageInvalidated extends Error {}
 
-// Only known defaults can share a page. New filters bypass the cache automatically.
-export function isCacheablePurchasePage(params: URLSearchParams) {
+// Refresh targets the same default page, but the route reads it live before invalidating it.
+export function isDefaultPurchasePage(params: URLSearchParams) {
   return [...params].every(([key, value]) =>
     (key === 'sort' && value === 'score_desc') ||
     (key === 'profile' && value === DEFAULT_PROFILE) ||
