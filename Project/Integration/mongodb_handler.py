@@ -203,6 +203,33 @@ def pick_canonical_doc(docs: List[Dict]) -> Dict:
     )[0]
 
 
+class KeyMailQueue:
+    """Keep delivery claims on the seat so key rotation cancels queued mail."""
+
+    def __init__(self, seats):
+        self.seats = seats
+
+    def claim(self, now, lease):
+        return self.seats.find_one_and_update(
+            {"state": "active", "paid_until": {"$gt": now},
+             "key_mail.status": "queued", "key_mail.due": {"$lte": now}},
+            {"$set": {"key_mail.lease": lease, "key_mail.due": now + timedelta(minutes=5)},
+             "$inc": {"key_mail.attempts": 1}},
+            projection={"reservation": 1, "key_hash": 1, "key_mail": 1},
+            sort=[("key_mail.due", 1)], return_document=pymongo.ReturnDocument.AFTER,
+        )
+
+    def active(self, claim, digest):
+        return self.seats.find_one({**claim, "key_hash": digest, "state": "active",
+                                    "paid_until": {"$gt": datetime.now(timezone.utc)}}, {"_id": 1})
+
+    def retry(self, claim, due):
+        self.seats.update_one(claim, {"$set": {"key_mail.due": due}, "$unset": {"key_mail.lease": ""}})
+
+    def sent(self, claim, now):
+        self.seats.update_one(claim, {"$set": {"key_mail": {"status": "sent", "sent_at": now}}})
+
+
 class MongoDBHandler:
     def __init__(self, uri: str = None, db_name: str = "immo", collection_name: str = "listings",
                  *, maintain_indexes: bool = True):

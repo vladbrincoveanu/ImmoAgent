@@ -123,7 +123,7 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
   }
 });
 
-test('the emailed MCP key works before the browser claim and stays valid after it', async ({ page, context, baseURL }) => {
+test('a queued MCP key works before browser claim and rotation cancels outstanding mail', async ({ page, context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'local test seat only');
   const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
   const seats = client.db().collection('mcp_seats');
@@ -136,7 +136,7 @@ test('the emailed MCP key works before the browser claim and stays valid after i
   });
   try {
     await seats.insertOne({ reservation, state: 'active', claim_hash: hash(claim), key_hash: hash(key),
-      key_mail: { status: 'sent', sent_at: new Date() }, paid_until: new Date(Date.now() + 60000) });
+      key_mail: { status: 'queued', payload: 'sealed' }, paid_until: new Date(Date.now() + 60000) });
     expect((await tools()).status()).toBe(200);
     await context.addCookies([{ name: 'immo_checkout', value: claim, url: baseURL! }]);
     await page.goto('/mcp/account');
@@ -144,8 +144,15 @@ test('the emailed MCP key works before the browser claim and stays valid after i
     await page.getByRole('button', { name: 'Show my keys' }).click();
     await expect(page.getByText(key, { exact: true })).toBeVisible();
     await expect(page.getByText(/^immo_owner_/)).toBeVisible();
+    expect((await seats.findOne({ reservation }))?.key_mail?.status).toBe('queued');
     expect((await tools()).status()).toBe(200);
     expect((await context.request.post('/api/beta/account', { data: { action: 'claim' } })).status()).toBe(401);
+    const owner = await page.getByText(/^immo_owner_/).innerText();
+    expect((await context.request.post('/api/beta/account', {
+      headers: { Authorization: 'Bearer ' + owner }, data: { action: 'rotate' },
+    })).status()).toBe(200);
+    expect((await seats.findOne({ reservation }))?.key_mail).toBeUndefined();
+    expect((await tools()).status()).toBe(401);
   } finally {
     await seats.deleteOne({ reservation });
     await client.close();

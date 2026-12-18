@@ -109,7 +109,8 @@ jobs:
           cache: pip
           cache-dependency-path: Project/requirements-coop.txt
       - run: pip install -r Project/requirements-coop.txt
-      - name: Deliver queued MCP waitlist emails
+      - name: Deliver queued MCP keys and waitlist emails
+        working-directory: Project
         # The existing scheduler supplies a frequent mail run. An outage at
         # the email provider must never interrupt the listing poll.
         continue-on-error: true
@@ -118,13 +119,14 @@ jobs:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           SMTP_USER: ${{ secrets.WAITLIST_SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.WAITLIST_SMTP_PASSWORD }}
+          MCP_MAIL_QUEUE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.MCP_MAIL_QUEUE_KEY || '' }}
           WAITLIST_OWNER_EMAIL: ${{ secrets.WAITLIST_OWNER_EMAIL }}
         run: |
           if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASSWORD" ]; then
             echo "::warning::Waitlist mail is paused. Configure WAITLIST_SMTP_USER and WAITLIST_SMTP_PASSWORD. Pending messages are retained."
             exit 0
           fi
-          python Project/Application/waitlist_mail.py
+          python -m Application.waitlist_mail
       - name: Fast co-op poll (one poll or manual window)
         working-directory: Project
         env:
