@@ -14,7 +14,7 @@ def test_mark_taken_listings_head_404():
     ]
     mock_mongo.mark_listing_taken = MagicMock(return_value=True)
 
-    with patch('Application.cleanup.requests.head') as mock_head:
+    with patch('Application.cleanup.requests.Session.head') as mock_head:
         mock_head.return_value = MagicMock(status_code=404)
         result = mark_taken_listings(mock_mongo, source_filter=['willhaben'])
 
@@ -33,9 +33,9 @@ def test_mark_taken_listings_head_200_derstandard_soft404():
     ]
     mock_mongo.mark_listing_taken = MagicMock(return_value=True)
 
-    with patch('Application.cleanup.requests.head') as mock_head:
+    with patch('Application.cleanup.requests.Session.head') as mock_head:
         mock_head.return_value = MagicMock(status_code=200)
-        with patch('Application.cleanup.requests.get') as mock_get:
+        with patch('Application.cleanup.requests.Session.get') as mock_get:
             mock_get.return_value = MagicMock(
                 status_code=200,
                 iter_content=lambda size: [b'diese anzeige wurde entfernt']
@@ -88,7 +88,7 @@ def test_mark_taken_listings_probes_builder_url_but_marks_canonical_url():
     mock_mongo.collection.find.side_effect = find
     mock_mongo.mark_listing_taken = MagicMock(return_value=True)
 
-    with patch('Application.cleanup.requests.head') as mock_head:
+    with patch('Application.cleanup.requests.Session.head') as mock_head:
         mock_head.return_value = MagicMock(status_code=410)
         result = mark_taken_listings(
             mock_mongo,
@@ -110,7 +110,7 @@ def test_revalidation_pauses_a_rate_limited_host_but_keeps_other_sites():
     mongo.active_listing_snapshots.return_value = [
         {'url': 'https://one.test/1'}, {'url': 'https://one.test/2'}, {'url': 'https://two.test/3'},
     ]
-    with patch('Application.cleanup.requests.head', side_effect=[
+    with patch('Application.cleanup.requests.Session.head', side_effect=[
         MagicMock(status_code=429), MagicMock(status_code=410),
     ]) as head:
         stats = mark_taken_listings(mongo)

@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Integration.mongodb_handler import MongoDBHandler
 
@@ -121,7 +122,7 @@ if __name__ == '__main__':
     try:
         if db.collection is None:
             raise SystemExit('Database unavailable')
-        with requests.Session() as session:
+        with paced_session(db) as session:
             results = refresh(db, session, apply=args.apply)
         print('Transfer rent check', 'applied' if args.apply else 'preview', results, flush=True)
         # A small queue can tolerate one miss if another ad was confirmed.
@@ -132,5 +133,7 @@ if __name__ == '__main__':
             if results.get('stopped') or failed == checked or failed > max(1, checked // 10):
                 raise SystemExit(message)
             print(f'::warning::{message}', flush=True)
+    except WillhabenPaused as exc:
+        raise SystemExit(f'{exc}. Leaving remaining transfers due.') from None
     finally:
         db.close()

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
+from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
 from Domain.location import Coordinates
 from Domain.sources import Source
@@ -48,10 +49,10 @@ def _is_blocked_page(content: str) -> Tuple[bool, str]:
 
 def _check_for_block(response) -> None:
     if response.status_code in (403, 429):
-        raise RuntimeError(f"Willhaben unavailable (HTTP {response.status_code})")
+        raise WillhabenPaused(f"Willhaben unavailable (HTTP {response.status_code})")
     blocked, reason = _is_blocked_page(response.text)
     if blocked:
-        raise RuntimeError(f"Willhaben returned a challenge page ({reason})")
+        raise WillhabenPaused(f"Willhaben returned a challenge page ({reason})")
 
 
 def _strip_html_to_text(val: str) -> str:
@@ -65,7 +66,8 @@ class Amenity:
 
 class WillhabenScraper(PurchaseScraper):
     def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json", telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None):
-        self.session = requests.Session()
+        self.mongo = MongoDBHandler(uri=(config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
+        self.session = paced_session(self.mongo)
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
@@ -73,7 +75,6 @@ class WillhabenScraper(PurchaseScraper):
         self.mortgage_calc = MortgageCalculator()
         
         self.criteria = config.get('criteria', {}) if config else self.load_criteria(criteria_path)
-        self.mongo = MongoDBHandler(uri=(config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
 
     def load_criteria(self, criteria_path: str) -> Dict:
         """Load criteria from JSON file"""
@@ -110,7 +111,6 @@ class WillhabenScraper(PurchaseScraper):
 
     def expand_project_to_units(self, url: str) -> List[str]:
         """Fetch a Neubauprojekt page and return individual unit listing URLs."""
-        smart_sleep(1.0)
         response = self._fetch_with_retry(url)
         if response is None or response.status_code != 200:
             logging.warning(f"⚠️  Failed to expand project page: {url}")
@@ -270,7 +270,7 @@ class WillhabenScraper(PurchaseScraper):
             return {}
 
     def _fetch_with_retry(self, url: str, max_retries: int = 3, base_delay: float = 2.0) -> Optional[requests.Response]:
-        """Fetch URL with retry logic and exponential backoff for rate limiting"""
+        """Retry transient errors only. A block stops this pass immediately."""
         for attempt in range(max_retries):
             try:
                 response = self.session.get(url, headers=self.headers, timeout=30)
@@ -282,7 +282,7 @@ class WillhabenScraper(PurchaseScraper):
                 response.raise_for_status()
                 return response
                 
-            except RuntimeError:
+            except WillhabenPaused:
                 self.blocked = True
                 self.source_available = False
                 raise
@@ -1540,8 +1540,6 @@ class WillhabenScraper(PurchaseScraper):
             query = parse_qs(parsed.query, keep_blank_values=True)
             query['page'] = [str(page)]
             url = urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
-            if page > 1:
-                smart_sleep(2.0)
             response = self._fetch_with_retry(url)
             if response is None:
                 raise RuntimeError("Search page unavailable")
@@ -1554,7 +1552,11 @@ class WillhabenScraper(PurchaseScraper):
             units = []
             for link in links:
                 if self.is_project_url(link):
-                    units.extend(self.expand_project_to_units(link))
+                    try:
+                        units.extend(self.expand_project_to_units(link))
+                    except WillhabenPaused as exc:
+                        logger.warning("Stopping project expansion: %s", exc)
+                        return
                 else:
                     units.append(link)
             yield page, [url for url in units if '/d/eigentumswohnung/wien/' in url]

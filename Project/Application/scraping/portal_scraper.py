@@ -1,5 +1,6 @@
 """Public Vienna apartment search pages with labelled detail fields."""
 import json
+import logging
 import re
 import time
 from urllib.parse import urljoin
@@ -123,6 +124,16 @@ class PortalScraper(PurchaseScraper):
         self.session = requests.Session()
         self.session.headers['User-Agent'] = 'ImmoAgent/1.0 (+https://github.com/vladbrincoveanu/ImmoAgent)'
 
+    def _get(self, url, **kwargs):
+        try:
+            return self.session.get(url, timeout=15, allow_redirects=False, **kwargs)
+        except requests.ConnectTimeout:
+            if self.source != 'findmyhome':
+                raise
+            logging.warning("FindMyHome connection timed out. Retrying once in 5 seconds.")
+            time.sleep(5)
+            return self.session.get(url, timeout=(30, 15), allow_redirects=False, **kwargs)
+
     def listing_pages(self, search_url, max_pages):
         def fetch(page):
             params = {}
@@ -134,7 +145,7 @@ class PortalScraper(PurchaseScraper):
                     params = {'entry': (page - 1) * 20}
                 else:
                     params = {'seite' if self.source == 'wohnnet' else 'page': page}
-            response = self.session.get(search_url, params=params, timeout=15, allow_redirects=False)
+            response = self._get(search_url, params=params)
             response.raise_for_status()
             if response.status_code != 200:
                 raise ValueError('Unexpected search response')
@@ -152,7 +163,7 @@ class PortalScraper(PurchaseScraper):
     def scrape_single_listing(self, url):
         if detail_link(self.source, url) != url:
             return None
-        response = self.session.get(url, timeout=15, allow_redirects=False)
+        response = self._get(url)
         if response.status_code in (403, 429) or response.status_code >= 500:
             self.blocked = response.status_code in (403, 429)
             self.source_available = False

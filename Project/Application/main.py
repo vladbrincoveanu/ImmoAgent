@@ -421,7 +421,7 @@ def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str, 
     scraper.quick_scan = config.get('quick_scan', False)
     settings = config.get('willhaben', {})
     url = settings.get('search_url', 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien')
-    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', max_pages))
+    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', min(max_pages, 8)))
     return _finish_search(scraper, 'willhaben', listings)
 
 
