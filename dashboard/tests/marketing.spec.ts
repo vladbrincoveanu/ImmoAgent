@@ -20,6 +20,7 @@ test('legacy public links move to the new host without redirecting API clients',
 
 test('German campaign links keep the language, canonical URLs and source distinct', async ({ page, request }) => {
   await page.goto('/?utm_source=Wien_Gruppe&unused=drop');
+  await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/coop-en\.png$/);
   await page.getByRole('link', { name: 'Deutsch' }).click();
   await expect(page).toHaveURL(/\/de\?utm_source=wien_gruppe$/);
@@ -47,8 +48,7 @@ test('a German waitlist signup requests the localized confirmation and reports t
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/de?utm_source=' + source);
     await expect(page.getByRole('button', { name: 'Zur Warteliste' })).toBeInViewport({ ratio: 1 });
-    await expect(page.locator('.beta-rate')).toContainText('19 €');
-    await expect(page.locator('.beta-rate')).toContainText('50 Beta-Plätze');
+    await expect(page.locator('.beta-rate')).toHaveText('19 € pro Monat');
     await expect(page.locator('.beta-form')).toContainText('ohne Reservierung');
     await expect(page.locator('script[type="application/ld+json"]')).not.toContainText('"price":19');
     await page.getByLabel('E-Mail-Adresse', { exact: true }).fill(email);

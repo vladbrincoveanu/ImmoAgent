@@ -18,8 +18,7 @@ test('pricing and contact are discoverable from free search, with public canonic
   await page.getByRole('link', { name: 'Explore Pro' }).click();
   await expect(page).toHaveURL(/mcp\?utm_source=launch/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Co-op alerts');
-  await expect(page.locator('.beta-rate')).toContainText('€19');
-  await expect(page.locator('.beta-rate')).toContainText('50');
+  await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/mcp');
   const xml = await (await request.get('/sitemap.xml')).text();
   expect(xml).toContain('/mcp</loc>');

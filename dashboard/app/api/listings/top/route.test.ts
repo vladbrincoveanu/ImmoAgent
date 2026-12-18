@@ -76,6 +76,32 @@ describe('GET /api/listings/top', () => {
     expect($facet.zones[1]).toHaveProperty('$group');
   });
 
+  it('sorts only keys and IDs before loading a deep page of listings', async () => {
+    await getTop(request('http://localhost/api/listings/top?offset=19900&sort=score_desc'));
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: { rows: object[] } }>;
+    const rows = pipeline.at(-1)?.$facet?.rows;
+    expect(rows?.slice(1, 6)).toEqual([
+      { $project: { score: 1, processed_at: 1 } }, // MongoDB includes _id by default.
+      { $sort: { score: -1, processed_at: -1, _id: 1 } },
+      { $skip: 19900 }, { $limit: 100 },
+      { $lookup: expect.objectContaining({ localField: '_id', foreignField: '_id' }) },
+    ]);
+  });
+
+  it.each([
+    { counted: 10, returned: 2, inventoryTotal: 9, nextOffset: 5 },
+    { counted: 5, returned: 1, inventoryTotal: 4, nextOffset: null },
+    { counted: 4, returned: 0, inventoryTotal: 3, nextOffset: null },
+    { counted: 2, returned: 0, inventoryTotal: 2, nextOffset: null },
+  ])('accounts for IDs lost during page lookup with $counted matches', async ({
+    counted, returned, inventoryTotal, nextOffset,
+  }) => {
+    const rows = Array.from({ length: returned }, (_, i) => ({ _id: String(i) }));
+    mockAggregate.mockReturnValueOnce({ toArray: async () => [{ rows, count: [{ n: counted }] }] });
+    const response = await getTop(request('http://localhost/api/listings/top?limit=3&offset=3'));
+    expect(await response.json()).toMatchObject({ total: returned, inventoryTotal, nextOffset });
+  });
+
   it('combines the district and price cap with the co-op eligibility checks', async () => {
     const conditions = await conditionsFor(
       'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);

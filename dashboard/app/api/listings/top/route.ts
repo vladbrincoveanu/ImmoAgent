@@ -1,4 +1,5 @@
 import { purchaseStages, walkMinutes } from '@/lib/purchase-quality';
+import { loadListingById } from '@/lib/listing-queries';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -93,7 +94,13 @@ export async function GET(request: NextRequest) {
       ...(district ? [{ $match: { bezirk: district } }] : []),
       ...inventory,
       { $facet: {
-        rows: [...selection, { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit }],
+        rows: [
+          ...selection,
+          // A deep page sorts offset + limit rows. Keep only the sort keys and implicit _id.
+          { $project: Object.fromEntries(Object.keys(sortBy).map(field => [field, 1])) },
+          { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit },
+          ...loadListingById('_id'),
+        ],
         count: [...selection, { $count: 'n' }],
         ...(!genossenschaft && { zones: [
           { $match: hasDistrict },
@@ -102,7 +109,12 @@ export async function GET(request: NextRequest) {
       } },
     ]).toArray();
     const listings = page?.rows ?? [];
-    const inventoryTotal = page?.count[0]?.n ?? 0;
+    // The count precedes the final lookup. Subtract only IDs that disappeared
+    // from this page, before applying the score and district-average filters.
+    const counted = page?.count[0]?.n ?? 0;
+    const expectedRows = Math.max(0, Math.min(limit, counted - offset));
+    const missingRows = expectedRows - listings.length;
+    const inventoryTotal = counted - missingRows;
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
     const zoneAvgMap = new Map((page?.zones ?? []).map(z => [z._id, z.avg_price]));

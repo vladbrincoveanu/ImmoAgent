@@ -1,7 +1,7 @@
 import type { Document, ObjectId } from 'mongodb';
 import { coerceDateExpr } from './mongo-date';
 import { purchasePricePerSqmConditions } from './purchase-listing-query';
-import { ACTIVE_LISTING_QUERY } from './listing-queries';
+import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { EXCLUDE_RESERVED_TRANSFERS } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
@@ -83,12 +83,12 @@ export function purchaseStages(match: Document, historical = false, excludeId?: 
         title, address, unit, district: '$bezirk', rooms: '$rooms', floor: { $ifNull: ['$floor', null] },
         area: '$area_m2', price: { $cond: [identified, null, '$price_total'] },
       }, { $ifNull: ['$url', '$_id'] }] },
-      listing: { $top: { sortBy: { _observed: -1, _id: -1 }, output: '$$ROOT' } },
+      // Holding a full listing per home exceeds MongoDB's group memory limit citywide.
+      listingId: { $top: { sortBy: { _observed: -1, _id: -1 }, output: '$_id' } },
       ...(excludeId && { containsSubject: { $max: { $eq: ['$_id', excludeId] } } }),
     } },
     ...(excludeId ? [{ $match: { containsSubject: false } }] : []),
-    { $replaceWith: '$listing' },
-    { $unset: '_observed' },
+    ...loadListingById('listingId'),
     // Apply budget and walk filters to the latest observation only.
     ...(historical ? [] : [{ $match: match }]),
   ];

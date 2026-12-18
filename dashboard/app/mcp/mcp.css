@@ -11,7 +11,6 @@
 .beta .beta-copy { color: var(--p-muted); font-size: clamp(18px, 1.5vw, 22px); line-height: 1.46; max-width: 46ch; margin-block: 24px 32px; text-wrap: pretty; }
 .beta-rate { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 6px; margin-bottom: 22px; font-size: 17px; }
 .beta-rate strong { font-size: 34px; font-weight: 520; line-height: 1.1; letter-spacing: -.03em; }
-.beta-rate span { margin-inline: 5px; }
 .beta-button {
   background: var(--p-action); color: white; font-weight: 550; min-height: 52px;
   padding: 12px 24px; display: inline-flex; align-items: center; justify-content: center;
