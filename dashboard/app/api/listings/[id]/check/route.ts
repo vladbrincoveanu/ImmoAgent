@@ -5,7 +5,7 @@ import { getDb, ObjectId } from '@/lib/mongodb';
 async function checkUrl(url: string): Promise<boolean | null> {
   try {
     const res = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(8000) });
-    return sourceAvailable(res);
+    return sourceAvailable(res, url);
   } catch {
     return null;
   }
@@ -29,13 +29,17 @@ export async function POST(
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    const isValid = await checkUrl(listing.url);
+    if (listing.coop_kind === 'private_transfer') return NextResponse.json({ url_is_valid: null });
+    const isValid = await checkUrl(listing.builder_url || listing.url);
 
     if (isValid === false) {
-      await db.collection('listings').updateOne(
-        { _id: listing._id, url: listing.url, processed_at: listing.processed_at, listing_status: { $ne: 'taken' } },
-        { $set: { url_is_valid: false, listing_status: 'taken', taken_at: new Date() } }
+      const result = await db.collection('listings').updateOne(
+        { _id: listing._id, url: listing.url, builder_url: listing.builder_url ?? null,
+          processed_at: listing.processed_at, availability_checked_at: listing.availability_checked_at ?? null,
+          listing_status: { $ne: 'taken' } },
+        { $set: { url_is_valid: false, listing_status: 'taken', taken_at: new Date(), offline_reason: 'removed' } }
       );
+      if (!result.modifiedCount) return NextResponse.json({ url_is_valid: null });
     }
 
     return NextResponse.json({ url_is_valid: isValid });

@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
-from Application.scraping.purchase_quality import set_advertised_details, auction_ad, removed_redirect
+from Application.scraping.purchase_quality import advertised_agency, set_advertised_details, auction_ad, removed_redirect
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler
 from Application.scraping.energy_certificate import advertised_energy
@@ -208,6 +208,7 @@ class ImmoKurierScraper(PurchaseScraper):
             if listing.price_total and listing.area_m2:
                 listing.price_per_m2 = listing.price_total / listing.area_m2
 
+            listing.agency_name = advertised_agency(soup)
             set_advertised_details(listing, soup)
             if listing.bezirk:
                 _, listing.school_walk_minutes = get_walking_times(listing.bezirk)

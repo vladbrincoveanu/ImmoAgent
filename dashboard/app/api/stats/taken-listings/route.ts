@@ -1,10 +1,11 @@
+import { marketAccess } from '@/lib/market-access';
+import { privateHeaders } from '@/lib/mcp/access';
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/lib/mongodb';
 import { coerceDateExpr } from '@/lib/mongo-date';
 
 export async function GET(request: NextRequest) {
-  const db = getDb();
-  if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
+  const db = await marketAccess(request);
+  if (db instanceof Response) return db;
 
   const { searchParams } = new URL(request.url);
   const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 200);
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
       total,
       limit,
       offset
-    });
+    }, { headers: privateHeaders });
   } catch (err) {
     console.error('[/api/stats/taken-listings]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });

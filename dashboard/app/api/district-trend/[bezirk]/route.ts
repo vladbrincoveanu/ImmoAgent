@@ -24,7 +24,7 @@ export async function GET(
     count: number;
   }>([
     ...purchaseStages({
-      bezirk, url_is_valid: { $ne: false }, listing_status: { $ne: 'taken' },
+      bezirk, purchase_reserved: { $ne: true }, url_is_valid: { $ne: false }, listing_status: { $ne: 'taken' },
       price_total: { $gt: 0 }, area_m2: { $gt: 0 },
     }, true),
     {

@@ -26,7 +26,7 @@ from Application.helpers.utils import (
 )
 from Application.scraping.portal_scraper import PortalScraper
 from Application.scraping.purchase_quality import (
-    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds,
+    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds, verified_return,
 )
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
@@ -36,7 +36,6 @@ from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
 from Application.telegram_delivery import (
     COOP_CHANNEL,
-    preserve_delivery_state,
     send_coop_listing,
     send_vienna_listings,
 )
@@ -528,17 +527,8 @@ def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
 
 
 def can_reactivate(existing: Dict, listing: Listing) -> bool:
-    """Only reuse the scraper's validation of this exact URL and a newer observation."""
-    if not listing.url or listing.validated_url != listing.url:
-        return False
-    observed = observation_seconds(listing.processed_at)
-    if observed is None:
-        return False
-    if existing.get('taken_at') is not None:
-        taken = timestamp_seconds(existing['taken_at'])
-        if taken is None or taken >= observed:
-            return False
-    return True
+    return verified_return(existing, url=listing.url, validated_url=listing.validated_url,
+                           processed_at=listing.processed_at)
 
 
 def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
@@ -569,13 +559,15 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
-        from Integration.mongodb_handler import MongoDBHandler, handle_fingerprint_match
+        from Integration.mongodb_handler import (
+            MongoDBHandler, handle_fingerprint_match, history_fields, observation_filter, refreshed_listing, start_history,
+        )
         from types import SimpleNamespace
         mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
 
         collection = mongodb_handler.collection
         saved_count = 0
-        duplicate_count = 0
+        updated_count = 0
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -600,7 +592,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 # Invalid supplied times have already been staged for a retry.
                 supplied = listing_dict.get('processed_at')
                 listing_dict['processed_at'] = time.time() if supplied is None else timestamp_seconds(supplied)
-                listing_dict['first_scraped_at'] = listing_dict['processed_at']
+            start_history(listing_dict)
             geocode_listing(listing_dict)
             listing_dict = derive_profile_fields(listing_dict)
 
@@ -616,15 +608,19 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 if xfp:
                     listing_dict['content_fingerprint_xsrc'] = xfp
                     existing_xsrc = collection.find_one({"content_fingerprint_xsrc": xfp})
-                    if existing_xsrc:
+                    if existing_xsrc and existing_xsrc.get('url') != listing_dict.get('url'):
                         if (listing_dict.get('coop_source') == 'bautraeger_direct'
                                 and existing_xsrc.get('coop_source') == 'willhaben'):
                             listing_dict['content_fingerprint'] = compute_content_fingerprint(listing_dict)
                             listing_dict['_id'] = existing_xsrc['_id']
-                            listing_dict = preserve_delivery_state(existing_xsrc, listing_dict)
-                            collection.replace_one({"_id": existing_xsrc['_id']}, listing_dict)
-                        logging.info(f"🚫 Skipping cross-source co-op duplicate: {xfp}")
-                        duplicate_count += 1
+                            listing_dict = refreshed_listing(existing_xsrc, listing_dict)
+                            if collection.replace_one(observation_filter(existing_xsrc), listing_dict).matched_count:
+                                updated_count += 1
+                                logging.info("Migrated cross-source co-op to bautraeger_direct: %s", xfp)
+                            else:
+                                logging.info("Skipped co-op migration after a concurrent update")
+                        else:
+                            logging.info("Skipping cross-source co-op duplicate: %s", xfp)
                         continue
 
             fingerprint = compute_content_fingerprint_v2(listing_dict)
@@ -635,57 +631,49 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
             if existing_by_url:
                 listing_dict['_id'] = existing_by_url['_id']
-                listing_dict['listing_status'] = existing_by_url.get('listing_status', 'active')
-                listing_dict['taken_at'] = existing_by_url.get('taken_at')
-
-                old_price = existing_by_url.get('price_total')
-                new_price = listing_dict.get('price_total')
-                price_history = list(existing_by_url.get('price_history', []))
-                if new_price is not None and old_price is not None and new_price != old_price:
-                    from datetime import datetime
-                    price_history.append({'price_total': old_price, 'recorded_at': datetime.utcnow()})
-                listing_dict['price_history'] = price_history
+                withdrawn = (existing_by_url.get('listing_status') == 'taken'
+                             or existing_by_url.get('url_is_valid') is False)
+                reactivate = (withdrawn and listing_dict.get('coop_kind') != 'private_transfer'
+                              and can_reactivate(existing_by_url, listing))
+                if existing_by_url.get('listing_status') == 'taken' and not reactivate:
+                    taken = timestamp_seconds(existing_by_url.get('taken_at'))
+                    observed = observation_seconds(listing_dict.get('processed_at'))
+                    if not observed or not taken or observed <= taken:
+                        continue
                 if not listing_dict.get('is_genossenschaft'):
                     listing_dict.update(purchase_tenure_fields(existing_by_url, vars(listing)))
-                    # A URL refresh replaces the document, including its relist history.
-                    for field in ('relist_events', 'times_relisted'):
-                        if field in existing_by_url:
-                            listing_dict[field] = existing_by_url[field]
-                    listing_dict['first_scraped_at'] = (existing_by_url.get('first_scraped_at')
-                                                        or existing_by_url.get('processed_at')
-                                                        or listing_dict['processed_at'])
-                listing_dict = preserve_delivery_state(existing_by_url, listing_dict)
-                selector = {"_id": existing_by_url['_id']}
-                if not listing_dict.get('is_genossenschaft'):
-                    # Do not overwrite a withdrawal racing the read/replace pair.
-                    for field in ('listing_status', 'url_is_valid', 'taken_at', 'processed_at'):
-                        selector[field] = existing_by_url.get(field)
-                    if listing_dict['listing_status'] == 'taken' or listing_dict.get('url_is_valid') is False:
-                        if can_reactivate(existing_by_url, listing):
-                            listing_dict.update(listing_status='active', taken_at=None, url_is_valid=True)
-                if not collection.replace_one(selector, listing_dict).matched_count:
+                listing_dict = refreshed_listing(existing_by_url, listing_dict, reactivate=reactivate)
+                if not collection.replace_one(observation_filter(existing_by_url), listing_dict).matched_count:
+                    logging.info("Skipped listing replacement after a concurrent update")
                     continue
-                duplicate_count += 1
+                updated_count += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
             else:
                 existing_by_fingerprint = collection.find_one(
                     {"content_fingerprint": fingerprint, "source_enum": source_enum}
                 )
-                # A rounded-area fingerprint can match a different flat in the same building.
-                if (existing_by_fingerprint and not listing_dict.get('is_genossenschaft')
-                        and purchase_key(existing_by_fingerprint) != purchase_key(listing_dict)):
-                    existing_by_fingerprint = None
+                # Keep concurrent portal ads separately. A repost can reuse a closed
+                # history only when both the unit and the disclosed seller agree.
+                if existing_by_fingerprint and not listing_dict.get('is_genossenschaft'):
+                    prior_agency = existing_by_fingerprint.get('agency_name')
+                    new_agency = listing_dict.get('agency_name')
+                    if (existing_by_fingerprint.get('listing_status') != 'taken'
+                            or purchase_key(existing_by_fingerprint) != purchase_key(listing_dict)
+                            or prior_agency != new_agency):
+                        existing_by_fingerprint = None
                 if existing_by_fingerprint:
-                    duplicate_count += 1
                     purchase = not listing_dict.get('is_genossenschaft')
-                    if purchase and not can_reactivate(existing_by_fingerprint, listing):
-                        continue
-                    update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict)
+                    if purchase or existing_by_fingerprint.get('listing_status') == 'taken':
+                        if (listing_dict.get('coop_kind') == 'private_transfer'
+                                or not can_reactivate(existing_by_fingerprint, listing)):
+                            continue
+                    update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict,
+                                                              reactivate=True)
                     if purchase:
-                        update_payload['first_scraped_at'] = (existing_by_fingerprint.get('first_scraped_at')
-                                                              or existing_by_fingerprint.get('processed_at')
-                                                              or listing_dict['processed_at'])
+                        update_payload.update(history_fields(existing_by_fingerprint, listing_dict))
+                        if listing_dict.get('agency_name'):
+                            update_payload['agency_name'] = listing_dict['agency_name']
                         # Historical terms belong to the withdrawal event. Only the
                         # new ad can establish current fees or a certificate.
                         disclosures = ('is_provisionsfrei', 'maklerprovision_pct', 'energy_class',
@@ -704,9 +692,12 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         # A repost may be the only working link to the same property.
                         update_payload.update(url=listing.url, url_is_valid=True)
                     if update_payload:
-                        collection.update_one({"_id": existing_by_fingerprint["_id"],
-                                               "taken_at": existing_by_fingerprint.get('taken_at')},
-                                              {"$set": update_payload})
+                        result = collection.update_one(observation_filter(existing_by_fingerprint),
+                                                       {"$set": update_payload})
+                        if result.matched_count:
+                            updated_count += 1
+                        else:
+                            logging.info("Skipped repost after a concurrent update")
                     continue
                 try:
                     result = collection.insert_one(listing_dict)
@@ -714,14 +705,13 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     # Only a competing insert of this URL is safe to skip.
                     if not collection.find_one({"url": listing.url}, {"_id": 1}):
                         raise
-                    duplicate_count += 1
                     continue
                 listing_dict['_id'] = result.inserted_id
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
 
-        logging.info(f"💾 MongoDB save complete: {saved_count} new, {duplicate_count} updated")
+        logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
         return saved_count
         
     except Exception as exc:

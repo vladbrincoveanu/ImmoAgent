@@ -13,7 +13,7 @@ class TestHandleFingerprintMatch(unittest.TestCase):
                     "price_total": 250000, "price_history": [], "relist_events": [], "times_relisted": 0}
         incoming = {"price_total": 260000}
 
-        update = handle_fingerprint_match(existing, incoming)
+        update = handle_fingerprint_match(existing, incoming, reactivate=True)
 
         self.assertEqual(update["listing_status"], "active")
         self.assertIsNone(update["taken_at"])

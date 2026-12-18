@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
-from Application.scraping.purchase_quality import set_advertised_walk
+from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
 from Domain.location import Coordinates
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler
@@ -119,21 +119,7 @@ class WillhabenScraper(PurchaseScraper):
         all_urls = self.extract_listing_urls(soup)
         return [u for u in all_urls if '/d/neubauprojekt/' not in u]
 
-    @staticmethod
-    def get_advert_details(soup: BeautifulSoup) -> Dict:
-        """Parse __NEXT_DATA__ and return the advertDetails dict, or {} on failure."""
-        script_tag = soup.find('script', {'id': '__NEXT_DATA__'})
-        if not script_tag or not script_tag.string:
-            return {}
-        try:
-            data = json.loads(str(script_tag.string))
-        except ValueError:
-            return {}
-        for field in ('props', 'pageProps', 'advertDetails'):
-            if not isinstance(data, dict):
-                return {}
-            data = data.get(field)
-        return data if isinstance(data, dict) else {}
+    get_advert_details = staticmethod(willhaben_advert_details)
 
     def extract_attributes_dict(self, soup: BeautifulSoup) -> Dict[str, List[str]]:
         """Parse __NEXT_DATA__ attributes array into a flat {name: [values]} dict."""
@@ -389,6 +375,7 @@ class WillhabenScraper(PurchaseScraper):
                 url, soup, final_url=response.url, status_code=response.status_code)
             if not listing.validated_url:
                 return None
+            listing.agency_name = advertised_agency(soup, advert)
             set_advertised_walk(listing, f"{listing.title or ''} {self.extract_listing_description(soup)}")
             if listing.bezirk:
                 _, listing.school_walk_minutes = get_walking_times(listing.bezirk)

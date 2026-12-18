@@ -1,0 +1,192 @@
+import type { Document } from 'mongodb';
+import { DISTRICT_CENTROIDS } from './district-centroids';
+
+const day = 86_400_000;
+const vienna = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna', year: 'numeric', month: '2-digit' });
+const monthOf = (ms: number) => vienna.format(ms);
+
+export function monthOffset(month: string, delta: number) {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, index - 1 + delta, 1)).toISOString().slice(0, 7);
+}
+
+function timestamp(value: unknown, now: number) {
+  let ms = NaN;
+  if (value instanceof Date) ms = value.getTime();
+  else if (typeof value === 'string' && /^\d{4}-\d\d-\d\d/.test(value)) {
+    ms = Date.parse(/T/.test(value) && !/(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value + 'Z' : value);
+  } else if (typeof value === 'number') {
+    ms = value >= 1e18 ? value / 1e6 : value >= 1e15 ? value / 1000 : value >= 1e12 ? value : value * 1000;
+  }
+  return ms >= 1e12 && ms <= now ? ms : null;
+}
+
+function median(values: number[]) {
+  if (!values.length) return null;
+  values.sort((a, b) => a - b);
+  const mid = Math.floor(values.length / 2);
+  const value = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+  return Math.round(value * 10) / 10;
+}
+
+function bucket() {
+  return { asks: [] as number[], durations: [] as number[], soldDays: [] as number[],
+    added: 0, offline: 0, sold: 0, relisted: 0, paired: 0, reduced: 0 };
+}
+type Bucket = ReturnType<typeof bucket>;
+
+function summary(b: Bucket) {
+  const { asks, durations, soldDays, ...counts } = b;
+  return { ...counts, timed: durations.length, priced: asks.length, days: median(durations),
+    soldDays: median(soldDays), soldTimed: soldDays.length, ask: median(asks), reducedPct: b.paired ? Math.round(b.reduced / b.paired * 100) : null };
+}
+export type Month = ReturnType<typeof summary> & { month: string };
+export type Withdrawal = {
+  title: string; district: string; source: string; first: number | null; start: number | null;
+  end: number; returned: number | null; opening: number | null; last: number | null; sold: boolean;
+};
+
+function group(map: Map<string, Bucket>, key: string) {
+  if (!map.has(key)) map.set(key, bucket());
+  return map.get(key)!;
+}
+
+const positive = (v: unknown): v is number => typeof v === 'number' && v > 0 && Number.isFinite(v);
+const name = (v: unknown) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, 100) : '';
+
+// Keep a narrow projection and stream rows. Full listing documents include images and descriptions.
+// The unit is a portal ad. Two agencies advertising the same flat can take their ads down on different days.
+export const marketProjection = {
+  _id: 0, title: 1, bezirk: 1, agency_name: 1, source_enum: 1, source: 1, price_total: 1,
+  area_m2: 1, price_at_scrape: 1, price_at_removal: 1, 'price_history.price_total': 1, processed_at: 1,
+  first_scraped_at: 1, first_seen_estimated: 1, listing_status: 1, taken_at: 1, offline_reason: 1,
+  url_is_valid: 1, availability_checked_at: 1, availability_result: 1, purchase_reserved: 1,
+  'relist_events.delisted_at': 1, 'relist_events.republished_at': 1, 'relist_events.reason': 1,
+  'relist_events.price_at_removal': 1, 'relist_events.price_at_relist': 1, 'relist_events.agency_name': 1,
+};
+
+export async function buildMarketReport(rows: AsyncIterable<Document> | Document[], district: string | null, now = Date.now()) {
+  const current = monthOf(now);
+  // A full year of selectable months, each with a previous month and a year-ago reference.
+  const months = Array.from({ length: 25 }, (_, i) => monthOffset(current, i - 24));
+  const history = new Map(months.map(m => [m, bucket()]));
+  const districts = new Map(Object.keys(DISTRICT_CENTROIDS).map(id => [id, bucket()]));
+  const sources = new Map<string, Map<string, Bucket>>();
+  const agencies = new Map<string, Map<string, Bucket>>();
+  const recent = new Map<string, Withdrawal[]>();
+  const live: number[] = [];
+  let checked = 0, lastCheck = 0, tracked = 0, lower = 0, knownOpening = 0;
+
+  for await (const row of rows) {
+    const local = !district || district === row.bezirk;
+    const zone = districts.get(row.bezirk);
+    if (!zone) continue;
+    const source = name(row.source_enum) || name(row.source) || 'Unknown portal';
+    const agency = name(row.agency_name);
+    const first = row.first_seen_estimated ? null : timestamp(row.first_scraped_at, now);
+    const original = row.price_at_scrape ?? row.price_history?.[0]?.price_total;
+    const observed = timestamp(row.processed_at, now);
+    if (local) {
+      tracked++;
+      const attempt = timestamp(row.availability_checked_at, now);
+      lastCheck = Math.max(lastCheck, attempt ?? 0);
+      if (row.listing_status !== 'taken' && row.url_is_valid !== false && !row.purchase_reserved &&
+          observed && observed >= now - 7 * day) {
+        live.push(row.price_total / row.area_m2);
+        if (attempt && attempt >= now - day && ['active', 'reachable'].includes(row.availability_result)) checked++;
+        if (positive(original)) {
+          knownOpening++;
+          if (row.price_total < original) lower++;
+        }
+      }
+    }
+
+    function targets(month: string, company: string) {
+      const total = history.get(month);
+      if (!total) return [];
+      const list: Bucket[] = [];
+      if (month >= months[12] && month < current) list.push(zone!);
+      if (!local) return list;
+      list.push(total);
+      if (month >= months[11]) {
+        for (const [map, label] of [[sources, source], [agencies, company]] as const) {
+          if (!label) continue;
+          if (!map.has(label)) map.set(label, new Map());
+          list.push(group(map.get(label)!, month));
+        }
+      }
+      return list;
+    }
+
+    const originalAgency = row.relist_events?.length ? name(row.relist_events[0]?.agency_name) : agency;
+    if (first) for (const b of targets(monthOf(first), originalAgency)) {
+      b.added++;
+      if (positive(original)) b.asks.push(original / row.area_m2);
+    }
+
+    // Each return starts a new interval. Never count the gap as time on market.
+    let start = first;
+    let opening: unknown = original;
+    function close(end: number, last: unknown, sold: boolean, returned: number | null, company: string) {
+      if ((start && end < start) || (returned && end > returned)) return;
+      const month = monthOf(end);
+      for (const b of targets(month, company)) {
+        b.offline++;
+        if (sold) b.sold++;
+        if (start) {
+          const duration = (end - start) / day;
+          b.durations.push(duration);
+          if (sold) b.soldDays.push(duration);
+        }
+        if (positive(opening) && positive(last)) {
+          b.paired++;
+          if (last < opening) b.reduced++;
+        }
+      }
+      if (!local || month < months[12]) return;
+      const list = recent.get(month) ?? [];
+      if (list.length < 10 || end > list[list.length - 1].end) {
+        list.push({ title: name(row.title) || 'Untitled listing', district: row.bezirk, source, first,
+          start, end, returned, sold, opening: positive(opening) ? opening : null, last: positive(last) ? last : null });
+        list.sort((a, b) => b.end - a.end);
+        if (list.length > 10) list.pop();
+        recent.set(month, list);
+      }
+    }
+    for (const event of Array.isArray(row.relist_events) ? row.relist_events : []) {
+      const end = timestamp(event?.delisted_at, now);
+      const returned = timestamp(event?.republished_at, now);
+      if (returned && ((start && returned < start) || (end && returned < end))) continue;
+      if (end) close(end, event.price_at_removal, event.reason === 'sold', returned, name(event.agency_name));
+      if (returned) for (const b of targets(monthOf(returned), agency)) b.relisted++;
+      start = returned;
+      opening = event?.price_at_relist;
+    }
+    const end = row.listing_status === 'taken' && timestamp(row.taken_at, now);
+    if (end) close(end, row.price_at_removal ?? row.price_total, row.offline_reason === 'sold', null, agency);
+  }
+
+  function breakdown(groups: Map<string, Map<string, Bucket>>) {
+    return Array.from(groups, ([label, entries]) => ({
+      label, months: Object.fromEntries(Array.from(entries, ([key, value]) => [key, summary(value)])),
+    }));
+  }
+  return {
+    current, tracked, active: live.length, liveAsk: median(live), lower, knownOpening, checked, lastCheck: lastCheck || null,
+    months: months.map(month => ({ month, ...summary(history.get(month)!) })),
+    districts: Array.from(districts, ([id, data]) => ({ id, ...summary(data) })),
+    sources: breakdown(sources), agencies: breakdown(agencies), recent: Object.fromEntries(recent),
+  };
+}
+export type MarketReport = Awaited<ReturnType<typeof buildMarketReport>>;
+
+export function buyingSignals(period: Month[]) {
+  function pick(metric: 'days' | 'ask' | 'added' | 'reducedPct', base: 'timed' | 'priced' | 'added' | 'paired') {
+    const eligible = period.filter(m => m[base] >= 5 && m[metric] != null);
+    if (eligible.length < 3) return null;
+    eligible.sort((a, b) => (a[metric]! - b[metric]!) * (metric === 'ask' ? 1 : -1));
+    return eligible[0][metric] === eligible[eligible.length - 1][metric] ? null : eligible[0];
+  }
+  return { ask: pick('ask', 'priced'), days: pick('days', 'timed'), added: pick('added', 'added'),
+    reducedPct: pick('reducedPct', 'paired') };
+}

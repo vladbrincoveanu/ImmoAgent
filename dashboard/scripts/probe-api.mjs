@@ -13,6 +13,8 @@ const TARGETS = [
   '/api/listings/map?limit=5',
   '/api/listings/map?limit=5&genossenschaft=true',
   '/api/listings/stream?limit=5',
+  '/dashboard/taken',
+  '/api/stats/market',
   '/api/stats/taken',
   '/api/stats/taken-listings',
   '/api/stats/timeline',
@@ -29,6 +31,7 @@ const TARGETS = [
 // timed-out row, not as a probe that hangs forever with no output.
 const TIMEOUT_MS = Number(process.env.PROBE_TIMEOUT_MS || 45000);
 
+const expected = path => path.startsWith('/api/stats/') ? 402 : 200;
 const results = [];
 for (const path of TARGETS) {
   const url = BASE + path;
@@ -52,9 +55,9 @@ for (const path of TARGETS) {
     r = { path, status: 'THREW', ms: Date.now() - started, snippet: String(err) };
   }
   results.push(r);
-  const flag = r.status === 200 ? 'ok  ' : 'FAIL';
+  const flag = r.status === expected(path) ? 'ok  ' : 'FAIL';
   console.log(`${flag} ${String(r.status).padEnd(6)} ${String(r.ms + 'ms').padEnd(8)} ${String(r.type || '').padEnd(18)} ${r.path}`);
   if (r.snippet) console.log(`       ↳ ${r.snippet}`);
 }
-const bad = results.filter((r) => r.status !== 200);
+const bad = results.filter((r) => r.status !== expected(r.path));
 console.log(`\n${results.length - bad.length}/${results.length} ok, ${bad.length} failing`);

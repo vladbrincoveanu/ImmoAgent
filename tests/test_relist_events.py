@@ -20,6 +20,7 @@ def test_relist_event_recorded_when_same_source_doc_was_taken():
     handler = _handler_with_existing(existing)
     listing = {
         "url": "https://example.com/1", "price_total": 295000.0,
+        "validated_url": "https://example.com/1", "processed_at": "2026-06-02T03:00:00Z",
         "title": "Nice flat", "area_m2": 62.0, "rooms": 3.0,
         "bezirk": "1010", "source_enum": "willhaben",
     }

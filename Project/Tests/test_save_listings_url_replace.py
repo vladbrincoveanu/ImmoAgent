@@ -24,7 +24,7 @@ class TestSaveListingsUrlReplace(unittest.TestCase):
 
         listing = Listing(url="https://www.willhaben.at/same-url", source=Source.WILLHABEN,
                            title="Test flat", bezirk="1100", area_m2=70.0, rooms=3,
-                           price_total=190000)
+                           price_total=190000, processed_at=1788307200)
 
         save_listings_to_mongodb([listing], mongo_uri="mongodb://fake/")
 
@@ -32,6 +32,7 @@ class TestSaveListingsUrlReplace(unittest.TestCase):
         replaced_doc = mock_collection.replace_one.call_args[0][1]
         self.assertEqual(replaced_doc['listing_status'], 'taken')
         self.assertEqual(replaced_doc['taken_at'], "2026-08-01T00:00:00")
+        self.assertEqual(replaced_doc['price_at_removal'], 200000)
         self.assertEqual(len(replaced_doc['price_history']), 1)
         self.assertEqual(replaced_doc['price_history'][0]['price_total'], 200000)
         self.assertEqual(replaced_doc['times_relisted'], 1)

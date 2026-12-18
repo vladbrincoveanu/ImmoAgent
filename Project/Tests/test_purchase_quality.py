@@ -4,7 +4,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 import requests
@@ -48,13 +48,13 @@ def test_partial_write_failure_does_not_publish_bad_data_or_block_the_batch(capl
     handler.collection = handler.db.listings
     handler.metrics_collection = handler.db.validation_metrics
     partials = handler.db['partial_purchases']
-    partials.replace_one.side_effect = OperationFailure('read-only')
+    partials.update_one.side_effect = OperationFailure('read-only')
     partial = Listing('https://fixture.invalid/partial', Source.WILLHABEN, price_total=240000)
     other = Listing('https://fixture.invalid/complete', Source.WILLHABEN, price_total=245000, area_m2=70)
     assert not handler.insert_listing(vars(partial))
     handler.collection.insert_one.assert_not_called()
     assert [ad for ad in (partial, other) if main.ready_for_inventory(ad, handler)] == [other]
-    partials.replace_one.assert_called_once()
+    partials.update_one.assert_called_once()
     assert 'Could not stage partial purchase' in caplog.text
 
 
@@ -191,7 +191,7 @@ def test_both_purchase_write_paths_store_high_precision_as_seconds(scale):
 def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
     taken = int((time.time() - 3 * 86400 - 60) * 1000)
     update = handle_fingerprint_match({'taken_at': taken, 'listing_status': 'taken', 'price_total': 250000},
-                                      {'price_total': 240000})
+                                      {'price_total': 240000}, reactivate=True)
     assert update['relist_events'][0]['days_off_market'] == 3
     assert update['relist_events'][0]['delisted_at'] == taken
     recorded_at = update['price_history'][0]['recorded_at']
@@ -296,7 +296,7 @@ def test_ordinary_auction_title_and_removed_dibeo_redirect():
     ]):
         for expected in [0, 0, 1]:
             assert mark_taken_listings(mongo)['newly_taken'] == expected
-    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123', processed_at=None)
+    mongo.mark_listing_taken.assert_called_once_with('https://www.dibeo.at/expose/123', checked_at=ANY, expected_processed_at=None)
 
 
 def test_missed_schedule_guard():
@@ -575,13 +575,15 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             assert not handler.has_purchase_observation(ad.processed_at, ['unrelated'])
             handler.mark_listing_taken(url)
             ad.processed_at = int(ad.processed_at * 1000)
+            ad.price_total = 249000
             with patch.object(main, 'validate_url') as validate:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
                 validate.assert_not_called()
             assert not handler.recently_scraped(url)
             withdrawn = listings.find_one({'url': url})
             assert withdrawn['listing_status'] == 'taken'
-            assert withdrawn['processed_at'] == ad.processed_at / 1000
+            assert withdrawn['processed_at'] == stored['processed_at']
+            assert withdrawn['price_total'] == 259000
             ad.processed_at = withdrawn['taken_at'] + timedelta(seconds=1)
             with patch('requests.sessions.Session.request') as fetch:
                 main.save_listings_to_mongodb([ad], uri, 'immo_ci', 'quality')
@@ -589,6 +591,8 @@ def test_same_url_refresh_restores_current_price_and_preserves_history(caplog):
             refreshed = listings.find_one({'url': url})
             assert refreshed['listing_status'] == 'active' and refreshed['url_is_valid']
             assert refreshed['coordinates'] is None and refreshed['coordinate_source'] == 'none'
+            assert refreshed['relist_events'][-1]['price_at_removal'] == 259000
+            assert refreshed['relist_events'][-1]['price_at_relist'] == 249000
             assert refreshed['processed_at'] == ad.processed_at.replace(tzinfo=timezone.utc).timestamp()
         finally:
             listings.delete_one({'url': url})
@@ -696,7 +700,7 @@ def test_derstandard_cleanup_requires_visible_removal_evidence_and_checks_snapsh
         assert mark_taken_listings(mongo)['newly_taken'] == 0
         fetch.return_value.iter_content.return_value = [b'<h1>Diese Anzeige wurde entfernt</h1>']
         assert mark_taken_listings(mongo)['newly_taken'] == 1
-        mongo.mark_listing_taken.assert_called_once_with(url, processed_at=123)
+        mongo.mark_listing_taken.assert_called_once_with(url, checked_at=ANY, expected_processed_at=123)
 
 
 @pytest.mark.integration
@@ -727,8 +731,14 @@ def test_old_purchases_rotate_without_renewing_failed_observations_or_overwritin
             first = rows.find_one({'url': 'first'})
             assert first['processed_at'] == old and first['price_total'] == 300000
             rows.update_one({'url': 'first'}, {'$set': {'processed_at': now}})
-            assert not handler.mark_listing_taken('first', processed_at=old)
-            assert handler.mark_listing_taken('second', processed_at=old)
+            checked = datetime.fromtimestamp(now - 90, timezone.utc)
+            assert not handler.mark_listing_taken('first', checked_at=checked, expected_processed_at=old)
+            assert handler.mark_listing_taken('second', checked_at=checked, expected_processed_at=old)
+            closed = rows.find_one({'url': 'second'})
+            assert closed['processed_at'] == old
+            assert closed['taken_at'] == closed['availability_checked_at'] == checked.replace(tzinfo=None)
+            rows.update_one({'url': 'first'}, {'$set': {'availability_checked_at': checked + timedelta(seconds=5)}})
+            assert not handler.mark_listing_taken('first', checked_at=checked, expected_processed_at=now)
             assert handler.has_purchase_observation(now - 1, source='willhaben')
             assert not handler.has_purchase_observation(now - 1, source='derstandard')
         finally:
@@ -825,6 +835,8 @@ def test_cleanup_preserves_rentals_and_history_during_source_outages():
                               dict(base, url='sale', source='derstandard', source_enum='derstandard', price_total=300000)])
             with patch('Application.cleanup.requests.head') as head:
                 deep_cleanup_database(handler)
+                # Even a broad purchase cleanup must leave both rental sources alone.
+                assert handler.hide_invalid({'price_total': {'$lt': 1000}}) == 0
                 comprehensive_cleanup_all_listings(handler, verify_urls=False)
                 head.assert_not_called()
                 for response in [requests.Timeout(), MagicMock(status_code=403), MagicMock(status_code=429)]:
@@ -936,6 +948,7 @@ def test_tracked_partial_resolves_only_after_the_canonical_ad_is_saved():
     raw = canonical + '/?ref=search'
     handler = object.__new__(MongoDBHandler)
     handler.db = MagicMock()
+    handler.collection = MagicMock()
     partials = handler.db['partial_purchases']
     observed = datetime.now(timezone.utc)
     row = {'_id': 1, 'url': raw, 'observed_at': observed}
@@ -945,4 +958,324 @@ def test_tracked_partial_resolves_only_after_the_canonical_ad_is_saved():
     partials.update_one.assert_not_called()
     assert not list(handler.claim_partial_purchases('findmyhome', []))
     assert canonical in handler.has_purchase_observation.call_args.args[1]
+    selector, update = handler.collection.update_one.call_args.args
+    assert selector['url'] == canonical and selector['source_enum'] == 'findmyhome'
+    assert update['$set']['first_scraped_at'] == observed.timestamp()
     assert 'resolved_at' in partials.update_one.call_args.args[1]['$set']
+
+
+@pytest.mark.integration
+def test_history_survives_cleanup_and_multiple_same_url_returns():
+    from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['history_' + uuid4().hex]
+        first = time.time() - 400 * 86400
+        url = 'https://fixture.invalid/repost'
+        try:
+            rows.insert_many([dict(url=url, first_scraped_at=first, processed_at=first, price_total=315000,
+                                   agency_name='Wien Haus GmbH', special_features=['Baurecht'],
+                                   area_m2=60, score=75, sent_to_telegram=True, source_enum='derstandard'),
+                              dict(url=None, processed_at=first, score=10)])
+            assert handler.mark_listing_taken(url)
+            taken = rows.find_one({'url': url})['taken_at']
+            assert not handler.mark_listing_taken(url)
+            deep_cleanup_database(handler)
+            comprehensive_cleanup_all_listings(handler, verify_urls=False)
+            clean_stale_or_broken_listings(handler, verify_urls=False)
+            assert rows.count_documents({}) == 2
+            assert rows.find_one({'url': None})['url_is_valid'] is False
+            for i in range(2):
+                ad = Listing(url, Source.DERSTANDARD, title='Flat', bezirk='1020', area_m2=60,
+                             special_features=None if i == 0 else [],
+                             price_total=300000 - 10000 * i, processed_at=time.time() + 1)
+                ad.validated_url = url
+                main.save_listings_to_mongodb([ad], uri, 'immo_ci', rows.name)
+                current = rows.find_one({'url': url})
+                assert current['first_scraped_at'] == first
+                assert current['price_at_scrape'] == 315000
+                assert current['sent_to_telegram'] and current['url_is_valid']
+                assert current['special_features'] == (['Baurecht'] if i == 0 else [])
+                assert current['agency_name'] == current['relist_events'][i]['agency_name'] == 'Wien Haus GmbH'
+                assert current['relist_events'][i]['delisted_at'] == taken
+                assert current['relist_events'][i]['price_at_relist'] == ad.price_total
+                assert current['times_relisted'] == i + 1 and current['taken_at'] is None
+                assert handler.mark_listing_taken(url)
+                taken = rows.find_one({'url': url})['taken_at']
+        finally:
+            rows.drop()
+
+
+def test_only_attributed_business_names_are_used_for_agency_comparisons():
+    from Application.scraping.purchase_quality import advertised_agency
+    soup = BeautifulSoup('<script type="application/ld+json">{"offers":{"seller":'
+                         '{"@type":"Organization","name":"Wien Haus GmbH"}}}</script>', 'html.parser')
+    assert advertised_agency(soup) == 'Wien Haus GmbH'
+    assert advertised_agency(soup, {'contactDetails': {'companyName': 'Hof   Immobilien'}}) == 'Hof Immobilien'
+    private = BeautifulSoup('<script type="application/ld+json">{"seller":'
+                            '{"@type":"Person","name":"Private Individual"}}</script>', 'html.parser')
+    assert advertised_agency(private, {'advertiserInfo': {'name': 'Private Individual'}}) is None
+
+
+def test_sweep_prioritises_current_ads_but_rotates_oldest_checks():
+    from Application.cleanup import due_checks
+    now = time.time()
+    rows = [dict(url=f'https://example.org/{i}', processed_at=now,
+                 availability_checked_at=now - (10 + i) * 3600) for i in range(5)]
+    rows += [dict(url='https://example.org/old', processed_at=now - 8 * 86400),
+             dict(url='https://example.org/fresh', processed_at=now, availability_checked_at=now),
+             dict(url='https://example.org/stale', processed_at=1, availability_checked_at=now - 12 * 3600)]
+    (host, queue), = due_checks(rows, now)
+    assert host == 'example.org'
+    assert [r['url'].split('/')[-1] for r, _ in queue] == ['4', '3', '2', 'old', '1', '0']
+
+
+def test_sweep_tolerates_earlier_checks_in_the_next_run():
+    from Application.cleanup import due_checks
+
+    now = time.time()
+    rows = [dict(url=f'https://example.org/{i}', processed_at=now - age * 86400,
+                 availability_checked_at=now - hours * 3600)
+            for i, (age, hours) in enumerate([(0, 2.9), (0, 3), (8, 22.9), (8, 23)])]
+    (_, queue), = due_checks(rows, now)
+    assert [row for row, _ in queue] == [rows[1], rows[3]]
+
+
+def test_willhaben_status_must_belong_to_this_exact_ad():
+    from Application.cleanup import probe_listing
+    url = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/1020/flat-4242/'
+    row = {'url': url, 'source_enum': 'willhaben'}
+    http = MagicMock()
+    resp = http.get.return_value
+    resp.status_code = 200
+    resp.url = 'https://www.willhaben.at/iad/search?fromExpiredAdId=4242'
+    assert probe_listing(row, http, 5, detail=True) == 'removed'
+    resp.url = resp.url.replace('4242', '123')
+    assert probe_listing(row, http, 5, detail=True) == 'unknown'
+    resp.url = url
+    observations = [
+        (123, 'sold', 1, 'unknown'), (4242, 'sold', 1, 'sold'), (4242, 'reserved', 5, 'reserved'),
+        (4242, 'active', 0, 'active'), (4242, 'active', 5, 'unknown'), (4242, None, 5, 'unknown'),
+        (4242, 'expired', 1, 'removed'), (4242, 'removed', 1, 'removed'),
+    ]
+    for ad_id, status, disposed, expected in observations:
+        import json
+        advert = {'id': ad_id, 'advertStatus': {'id': status}, 'disposed': disposed}
+        data = {'props': {'pageProps': {'advertDetails': advert}}}
+        resp.iter_content.return_value = [f'<script id="__NEXT_DATA__">{json.dumps(data)}</script>'.encode()]
+        assert probe_listing(row, http, 5, detail=True) == expected
+    assert resp.close.call_count == 2 + len(observations)
+
+
+@pytest.mark.integration
+def test_scheduled_sweep_checkpoints_progress_without_renewing_prices():
+    from Application.cleanup import scheduled_revalidation
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['probe_' + uuid4().hex]
+        stamp = time.time()
+        try:
+            rows.insert_many([dict(url='https://test.invalid/' + str(i), processed_at=stamp) for i in range(6)])
+            rows.insert_one(dict(url='https://test.invalid/private', coop_kind='private_transfer'))
+            stale = handler.active_listing_snapshots()
+            with patch('Application.cleanup.probe_listing', side_effect=['reserved', 'sold', 'unknown', 'blocked']):
+                stats = scheduled_revalidation(handler, delay=0)
+            assert stats['checked'] == stats['saved'] == 4 and stats['due'] == 6
+            assert rows.count_documents({'listing_status': 'taken', 'offline_reason': 'sold'}) == 1
+            assert rows.count_documents({'purchase_reserved': True}) == 1
+            assert rows.count_documents({'processed_at': stamp}) == 6
+            with patch('Application.cleanup.probe_listing', return_value='reachable'):
+                assert scheduled_revalidation(handler, delay=0)['checked'] == 2
+            assert handler.record_availability([(r, 'removed', datetime.now(timezone.utc)) for r in stale]) == 0
+            assert rows.count_documents({'listing_status': 'taken'}) == 1
+            assert not rows.find_one({'coop_kind': 'private_transfer'}).get('availability_checked_at')
+        finally:
+            rows.drop()
+
+
+@pytest.mark.integration
+def test_same_portal_ads_keep_independent_removal_dates_and_sellers():
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['agency_' + uuid4().hex]
+
+        def save(number, agency):
+            ad = Listing('https://fixture.invalid/' + str(number), Source.DERSTANDARD,
+                         title='Three rooms', bezirk='1020', area_m2=70, rooms=3,
+                         agency_name=agency, price_total=300000, processed_at=time.time())
+            ad.validated_url = ad.url
+            main.save_listings_to_mongodb([ad], uri, 'immo_ci', rows.name)
+            return ad.url
+
+        try:
+            a = save(1, 'First agency')
+            b = save(2, 'Second agency')
+            assert rows.count_documents({}) == 2
+            assert handler.mark_listing_taken(a)
+            assert not rows.find_one({'url': b}).get('taken_at')
+            c = save(3, 'Third agency')
+            assert rows.find_one({'url': a})['taken_at']
+            assert rows.find_one({'url': c})['agency_name'] == 'Third agency'
+            anonymous = save(4, None)
+            assert rows.find_one({'url': anonymous})['agency_name'] is None
+            assert rows.find_one({'url': a})['taken_at']
+            assert rows.count_documents({}) == 4
+        finally:
+            rows.drop()
+
+
+def test_developer_relisting_starts_a_new_cycle_and_preserves_delivery():
+    handler = object.__new__(MongoDBHandler)
+    handler.collection = MagicMock()
+    first = time.time() - 3 * 86400
+    end = first + 86400
+    prior = dict(_id=42, url='https://fixture.invalid/home', listing_status='taken', taken_at=end,
+                 sent_to_telegram=True, first_scraped_at=first, url_is_valid=False)
+    incoming = dict(url=prior['url'], coop_source='bautraeger_direct', processed_at=time.time())
+    handler._replace_preserving_state(prior, incoming)
+    replacement = handler.collection.replace_one.call_args.args[1]
+    assert replacement['first_scraped_at'] == first
+    assert replacement['listing_status'] == 'active' and replacement['sent_to_telegram']
+    assert replacement['relist_events'][0]['delisted_at'] == end
+
+
+@pytest.mark.parametrize('evidence', ['absent', 'wrong_url', 'missing_time', 'stale', 'invalid_time'])
+def test_secondary_upsert_rejects_unverified_returns(evidence):
+    handler = object.__new__(MongoDBHandler)
+    rows = handler.collection = MagicMock()
+    now = time.time()
+    url = 'https://fixture.invalid/repost'
+    rows.find_one.return_value = dict(_id=2, url=url, listing_status='taken', taken_at=now - 100,
+                                      price_total=280000, source_enum='willhaben')
+    incoming = dict(url=url, validated_url=url, processed_at=now, price_total=275000,
+                    area_m2=60, rooms=3, bezirk='1020', source_enum='willhaben')
+    if evidence == 'absent':
+        incoming.pop('validated_url')
+    elif evidence == 'wrong_url':
+        incoming['validated_url'] += '/other'
+    elif evidence == 'missing_time':
+        incoming.pop('processed_at')
+    elif evidence == 'stale':
+        incoming['processed_at'] = now - 101
+    else:
+        incoming['processed_at'] = now + 86400
+    assert not handler.upsert_listing_with_history(incoming)
+    rows.update_one.assert_not_called()
+
+
+def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
+    from Integration.mongodb_handler import observation_filter
+    now = time.time()
+    initial = dict(_id=1, processed_at=now, availability_checked_at=now - 30)
+    for field in ('processed_at', 'availability_checked_at'):
+        assert observation_filter(initial)[field] == initial[field]
+    handler = object.__new__(MongoDBHandler)
+    rows = handler.collection = MagicMock()
+    rows.find_one.return_value = initial
+    rows.replace_one.return_value.matched_count = 0
+    assert handler.upsert_coop_listing(dict(url='https://fixture.invalid/1', is_genossenschaft=True,
+                                           coop_source='bautraeger_direct', processed_at=now)) != 'updated'
+
+
+def test_sweep_shares_a_worker_between_hosts_before_draining_a_large_backlog():
+    from concurrent.futures import ThreadPoolExecutor
+    from Application.cleanup import scheduled_revalidation
+
+    handler = MagicMock()
+    handler.active_listing_snapshots.return_value = [
+        {'url': f'https://large.invalid/{i}'} for i in range(120)
+    ] + [{'url': 'https://small.invalid/1'}]
+    handler.record_availability.side_effect = len
+    checked = []
+
+    def record(row, *_args, **_kwargs):
+        checked.append(row['url'])
+        return 'reachable'
+
+    with patch('Application.cleanup.ThreadPoolExecutor', lambda **_kwargs: ThreadPoolExecutor(max_workers=1)), \
+         patch('Application.cleanup.probe_listing', side_effect=record):
+        stats = scheduled_revalidation(handler, delay=0)
+    assert stats['due'] == stats['checked'] == stats['saved'] == len(set(checked)) == 121
+    assert checked.index('https://small.invalid/1') <= 50
+
+
+@pytest.mark.parametrize('code', [405, 501, 403, 429, 503])
+def test_derstandard_retries_unsupported_head_but_respects_blocks_and_outages(code):
+    from Application.cleanup import probe_listing
+
+    url = 'https://immobilien.derstandard.at/detail/877'
+    http = MagicMock()
+    http.head.return_value = MagicMock(status_code=code, url=url)
+    http.get.return_value = MagicMock(status_code=200, url=url)
+    http.get.return_value.iter_content.return_value = [b'<main>Diese Anzeige wurde entfernt</main>']
+    state = probe_listing(dict(url=url, source_enum='derstandard'), http, 5)
+    if code in (405, 501):
+        assert state == 'removed'
+        http.get.assert_called_once()
+        http.get.return_value.close.assert_called_once()
+    else:
+        assert state in ('blocked', 'unknown')
+        http.get.assert_not_called()
+
+
+def test_agency_names_allow_years_and_short_numbers():
+    from Application.scraping.purchase_quality import advertised_agency
+
+    for company in ('Immo 2000 GmbH', 'Century 21', 'Wien 1010 Immobilien'):
+        assert advertised_agency(BeautifulSoup('', 'html.parser'), {'advertiser': {'companyName': company}}) == company
+    assert advertised_agency(BeautifulSoup('', 'html.parser'), {'advertiser': {'companyName': 'Tel 123456789'}}) is None
+
+
+@pytest.mark.integration
+def test_low_price_cleanup_uses_purchase_evidence_and_preserves_every_ad():
+    from Project.cleanup_derstandard_issues import cleanup_price_on_request
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['low_price_' + uuid4().hex]
+        base = dict(source_enum='derstandard', processed_at=time.time(), price_total=9000)
+        try:
+            rows.insert_many([dict(base, url='bad', area_m2=70), dict(base, url='plausible', area_m2=8),
+                              dict(base, url='rental', area_m2=70, is_genossenschaft=True, coop_source='bautraeger_direct'),
+                              dict(base, url='closed', area_m2=70, listing_status='taken')])
+            assert cleanup_price_on_request(handler) == 1
+            assert rows.count_documents({}) == 4
+            assert rows.find_one({'url_is_valid': False})['url'] == 'bad'
+            assert cleanup_price_on_request(handler) == 0
+        finally:
+            rows.drop()
+
+
+def test_expired_sweep_budget_starts_no_checks_on_any_host():
+    from Application.cleanup import scheduled_revalidation
+
+    handler = MagicMock()
+    handler.active_listing_snapshots.return_value = [{'url': f'https://host{i}.invalid/1'} for i in range(8)]
+    with patch('Application.cleanup.probe_listing') as probe:
+        stats = scheduled_revalidation(handler, budget_seconds=0)
+    assert stats['due'] == 8 and stats['checked'] == 0
+    probe.assert_not_called()
+    handler.record_availability.assert_not_called()

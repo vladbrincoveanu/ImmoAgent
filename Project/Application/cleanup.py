@@ -6,63 +6,34 @@ Contains all database cleanup and maintenance functions.
 import time
 import logging
 import requests
-from bs4 import BeautifulSoup
-from datetime import datetime
+from bs4 import BeautifulSoup, SoupStrainer
+from collections import defaultdict, Counter
+from itertools import islice
+from queue import Empty, SimpleQueue
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import re
+from urllib.parse import urlsplit, parse_qs
 from typing import Dict
-from urllib.parse import urlsplit
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
-from Integration.telegram_bot import TelegramBot
-from Application.scraping.purchase_quality import removed_redirect
+from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds, willhaben_advert_details
+from Application.scraping.energy_certificate import PURCHASE_DETAIL
 
 logger = logging.getLogger(__name__)
 
-# Transfer availability is maintained separately. Keep the original ad and
-# notification history even when it has no rent, a blank title or an old date.
-PRUNABLE = {"coop_kind": {"$ne": "private_transfer"}}
-
-DEFAULT_HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (compatible; ImmoScouter/1.0; +https://github.com/vladbrincoveanu/immo-scouter)'
-}
+def _exclude_invalid(mongo: MongoDBHandler) -> int:
+    # Age, bad data and temporary network failures are not withdrawal evidence.
+    return mongo.hide_invalid({"url": {"$in": [None, ""]}}) + mongo.invalidate_bad_prices()
 
 
 def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
-    """One-time comprehensive cleanup: removes invalid and very old listings and recalculates scores."""
+    """Hide invalid records and calculate missing scores without pruning history."""
+    stats = dict(checked=0, removed=0, invalid_data=0, broken_urls=0, old_removed=0, scores_calculated=0)
     if mongo_handler is None or mongo_handler.collection is None:
-        return {"checked": 0, "removed": 0, "invalid_data": 0, "broken_urls": 0, "old_removed": 0, "scores_calculated": 0}
-
-    logging.info("🧹 Running DEEP CLEANUP (comprehensive database cleanup)...")
-
-    stats = {
-        "invalid_data": 0,
-        "broken_urls": 0,
-        "old_removed": 0,
-        "scores_calculated": 0
-    }
-
-    invalid_query = {
-        **PRUNABLE,
-        "$or": [
-            {"url": {"$exists": False}},
-            {"url": None},
-            {"url": ""},
-        ]
-    }
-    invalid_result = mongo_handler.collection.delete_many(invalid_query)
-    stats["invalid_data"] = invalid_result.deleted_count
-    if stats["invalid_data"] > 0:
-        logging.info(f"   ✅ Removed {stats['invalid_data']} listings with invalid data")
-
-    # Only the URL revalidation pass can classify a source removal.
-    # An unavailable portal must never erase the historical observation.
-    stats["invalid_data"] += mongo_handler.invalidate_bad_prices()
-
-    cutoff_ts = time.time() - (365 * 86400)
-    old_result = mongo_handler.collection.delete_many({**PRUNABLE, "processed_at": {"$lt": cutoff_ts}})
-    stats["old_removed"] = old_result.deleted_count
-    if stats["old_removed"] > 0:
-        logging.info(f"   ✅ Removed {stats['old_removed']} listings older than 365 days")
-
+        return stats
+    stats["invalid_data"] = _exclude_invalid(mongo_handler)
     missing_scores_query = {
+        "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
         "$or": [
             {"score": {"$exists": False}},
             {"score": None}
@@ -93,210 +64,45 @@ def deep_cleanup_database(mongo_handler: MongoDBHandler) -> Dict[str, int]:
         if success_count > 0:
             logging.info(f"   ✅ Calculated {success_count} missing scores")
 
-    total_removed = stats["invalid_data"] + stats["broken_urls"] + stats["old_removed"]
-    logging.info(f"🧹 Deep cleanup complete: removed {total_removed} listings, calculated {stats['scores_calculated']} scores")
-
-    return {
-        "checked": len(listings_without_scores),
-        "removed": total_removed,
-        "invalid_data": stats["invalid_data"],
-        "broken_urls": stats["broken_urls"],
-        "old_removed": stats["old_removed"],
-        "scores_calculated": stats["scores_calculated"]
-    }
-
-
-def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_days: int = 180, verify_urls: bool = True, batch_size: int = 100) -> Dict[str, int]:
-    """
-    Comprehensive cleanup that checks ALL listings for broken URLs and invalid data.
-    This is more thorough than regular cleanup and should be run periodically.
-
-    Args:
-        mongo_handler: MongoDB handler instance
-        max_age_days: Remove listings older than this (default: 180 days)
-        verify_urls: Actually check if URLs are accessible (slower but thorough)
-        batch_size: Process listings in batches to avoid memory issues
-
-    Returns:
-        Dictionary with cleanup statistics
-    """
-    if mongo_handler is None or mongo_handler.collection is None:
-        return {"checked": 0, "removed": 0, "invalid_data": 0, "broken_urls": 0, "old_removed": 0}
-
-    logging.info("🧹 Running COMPREHENSIVE cleanup (checking ALL listings for broken URLs)...")
-
-    stats = {
-        "checked": 0,
-        "removed": 0,
-        "invalid_data": 0,
-        "broken_urls": 0,
-        "old_removed": 0
-    }
-
-    invalid_query = {
-        **PRUNABLE,
-        "$or": [
-            {"url": {"$exists": False}},
-            {"url": None},
-            {"url": ""},
-        ]
-    }
-    invalid_result = mongo_handler.collection.delete_many(invalid_query)
-    stats["invalid_data"] = invalid_result.deleted_count
-    if stats["invalid_data"] > 0:
-        logging.info(f"   ✅ Removed {stats['invalid_data']} listings with invalid data")
-
-    # Only the URL revalidation pass can classify a source removal.
-    # An unavailable portal must never erase the historical observation.
-    stats["invalid_data"] += mongo_handler.invalidate_bad_prices()
-
-    cutoff_ts = time.time() - (max_age_days * 86400)
-    old_result = mongo_handler.collection.delete_many({**PRUNABLE, "processed_at": {"$lt": cutoff_ts}})
-    stats["old_removed"] = old_result.deleted_count
-    if stats["old_removed"] > 0:
-        logging.info(f"   ✅ Removed {stats['old_removed']} listings older than {max_age_days} days")
-
-    if verify_urls:
-        all_listings = list(mongo_handler.collection.find(
-            {
-                **PRUNABLE,
-                "$and": [
-                    {"url": {"$exists": True}},
-                    {"url": {"$ne": None}},
-                    {"url": {"$ne": ""}}
-                ]
-            },
-            {"url": 1, "_id": 1, "source": 1}
-        ))
-
-        total_listings = len(all_listings)
-        if total_listings > 0:
-            logging.info(f"   🔍 Checking {total_listings} listings for broken URLs...")
-
-            broken_count = 0
-            checked = 0
-
-            for i in range(0, total_listings, batch_size):
-                batch = all_listings[i:i + batch_size]
-                for listing in batch:
-                    url = listing.get("url")
-                    if not url:
-                        continue
-
-                    checked += 1
-                    url_invalid = False
-
-                    try:
-                        resp = requests.head(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=8)
-                        if resp.status_code == 404 or resp.status_code == 410:
-                            url_invalid = True
-                            logging.debug(f"💀 Broken URL (HTTP {resp.status_code}): {url}")
-                        elif resp.status_code >= 400:
-                            logging.debug(f"⚠️ URL returned {resp.status_code} (not deleting): {url}")
-                    except requests.exceptions.RequestException as e:
-                        logging.debug(f"⚠️ URL check failed (network error, not deleting): {url} — {e}")
-
-                    if url_invalid:
-                        try:
-                            mongo_handler.collection.update_one(
-                                {**PRUNABLE, "_id": listing["_id"]},
-                                {"$set": {"url_is_valid": False, "invalidated_at": datetime.utcnow()}}
-                            )
-                            broken_count += 1
-                        except Exception as exc:
-                            logging.warning(f"⚠️ Failed to update listing {listing.get('_id')}: {exc}")
-
-                if total_listings > batch_size:
-                    progress = min(100, int((checked / total_listings) * 100))
-                    logging.info(f"   🔍 Progress: {checked}/{total_listings} checked ({progress}%)...")
-
-            stats["broken_urls"] = broken_count
-            stats["checked"] = checked
-            if broken_count > 0:
-                logging.info(f"   ✅ Removed {broken_count} listings with broken URLs")
-            else:
-                logging.info(f"   ✅ All {checked} URLs are valid")
-
-    stats["removed"] = stats["invalid_data"] + stats["broken_urls"] + stats["old_removed"]
-
-    if stats["removed"] > 0:
-        logging.info(f"🧹 Comprehensive cleanup complete: checked {stats['checked']} URLs, removed {stats['removed']} listings (invalid: {stats['invalid_data']}, broken URLs: {stats['broken_urls']}, old: {stats['old_removed']})")
-    else:
-        logging.info(f"🧹 Comprehensive cleanup complete: checked {stats['checked']} URLs, no listings removed")
-
+    stats['checked'] = len(listings_without_scores)
     return stats
 
 
-def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: int = 180, batch_limit: int = None, verify_urls: bool = True, aggressive: bool = False) -> Dict[str, int]:
-    """Prune obviously broken/stale listings to avoid serving dead links.
-
-    Args:
-        mongo_handler: MongoDB handler instance
-        max_age_days: Remove listings older than this (default: 180 days)
-        batch_limit: Limit number of listings to check (None = check all)
-        verify_urls: Actually check if URLs are accessible (slower but thorough)
-        aggressive: If True, check ALL listings regardless of age, focusing on derstandard URLs
-    """
+def comprehensive_cleanup_all_listings(mongo_handler: MongoDBHandler, max_age_days: int = 180,
+                                       verify_urls: bool = True, batch_size: int = 100) -> Dict[str, int]:
+    """Keep legacy arguments for callers. Listing history no longer has a TTL."""
+    stats = dict(checked=0, removed=0, invalid_data=0, broken_urls=0, old_removed=0)
     if mongo_handler is None or mongo_handler.collection is None:
-        return {"checked": 0, "removed": 0, "invalid_data": 0, "broken_urls": 0}
+        return stats
+    stats['invalid_data'] = _exclude_invalid(mongo_handler)
+    if verify_urls:
+        checks = mark_taken_listings(mongo_handler, timeout=8, rate_limit_delay=0.5)
+        stats.update(checked=checks['checked'], broken_urls=checks['newly_taken'])
+    return stats
 
-    if aggressive:
-        query = {"source": "derstandard"}
-        logging.info("🧹 Running AGGRESSIVE cleanup on derstandard listings...")
-    else:
-        cutoff_ts = time.time() - (max_age_days * 86400)
-        query = {"processed_at": {"$lt": cutoff_ts}}
-        logging.info(f"🧹 Running cleanup on listings older than {max_age_days} days...")
 
-    cursor = mongo_handler.collection.find({**PRUNABLE, **query}, {"url": 1, "price_total": 1, "area_m2": 1, "source": 1, "processed_at": 1})
-    if batch_limit:
-        cursor = cursor.limit(batch_limit)
-
-    candidates = list(cursor)
-    removed = 0
-    invalid_data = 0
-    broken_urls = 0
-
-    for doc in candidates:
-        doc_id = doc.get("_id")
-        url = doc.get("url")
-        price_total = doc.get("price_total")
-        area_m2 = doc.get("area_m2")
-        source = doc.get("source")
-
-        if not doc_id:
-            continue
-
-        data_invalid = (not url) or (not isinstance(price_total, (int, float)) or price_total <= 0) or (not isinstance(area_m2, (int, float)) or area_m2 <= 0)
-
-        url_invalid = False
-        if verify_urls and url:
-            try:
-                resp = requests.head(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=3)
-                url_invalid = resp.status_code in (404, 410) or removed_redirect(resp.url)
-                if url_invalid:
-                    logging.debug(f"💀 Broken URL (HTTP {resp.status_code}): {url}")
-            except Exception as e:
-                logging.debug("URL temporarily unreachable (%s)", type(e).__name__)
-
-        if url_invalid:
-            if mongo_handler.mark_listing_taken(url, processed_at=doc.get('processed_at')):
-                broken_urls += 1
-            continue
-        if data_invalid:
-            try:
-                result = mongo_handler.collection.delete_one({**PRUNABLE, "_id": doc_id, "processed_at": doc.get("processed_at")})
-                removed += result.deleted_count
-                invalid_data += result.deleted_count
-            except Exception as exc:
-                logging.warning(f"⚠️ Failed to delete listing {doc_id}: {exc}")
-
-    if candidates:
-        logging.info(f"🧹 Cleanup complete: checked {len(candidates)} listings, removed {removed} (invalid data: {invalid_data}, broken URLs: {broken_urls})")
-    else:
-        logging.info("🧹 No listings found matching cleanup criteria")
-
-    return {"checked": len(candidates), "removed": removed, "invalid_data": invalid_data, "broken_urls": broken_urls}
+def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: int = 180,
+                                   batch_limit: int = None, verify_urls: bool = True,
+                                   aggressive: bool = False) -> Dict[str, int]:
+    """Check selected rows without deleting incomplete or stale observations."""
+    stats = dict(checked=0, removed=0, invalid_data=0, broken_urls=0)
+    if mongo_handler is None or mongo_handler.collection is None:
+        return stats
+    query = {"source": "derstandard"} if aggressive else {"processed_at": {"$lt": time.time() - max_age_days * 86400}}
+    cursor = mongo_handler.collection.find({
+        **query, "coop_kind": {"$ne": "private_transfer"}, "listing_status": {"$ne": "taken"},
+        "url_is_valid": {"$ne": False},
+    }, {key: 1 for key in ('url', 'processed_at', 'source_enum', 'price_total', 'area_m2', 'coop_source',
+                            'buyable', 'is_genossenschaft', 'builder_url')})
+    for doc in list(cursor.limit(batch_limit) if batch_limit else cursor):
+        stats['checked'] += 1
+        url = doc.get('url')
+        if verify_urls and url and probe_listing(doc, requests, 3) in OFFLINE:
+            stats['broken_urls'] += int(mongo_handler.mark_listing_taken(
+                url, checked_at=datetime.now(timezone.utc), expected_processed_at=doc.get('processed_at')))
+        elif not url or not is_valid_listing_data(doc, require_purchase_fields=not doc.get('is_genossenschaft'))[0]:
+            stats['invalid_data'] += mongo_handler.hide_invalid({"_id": doc["_id"], "processed_at": doc.get("processed_at")})
+    return stats
 
 
 def check_and_alert_rejection_rate(mongodb: MongoDBHandler, telegram_bot, threshold: float = 10.0):
@@ -322,97 +128,187 @@ DEFAULT_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (compatible; ImmoScouter/1.0; +https://github.com/vladbrincoveanu/immo-scouter)'
 }
 
-def mark_taken_listings(
-    mongo_handler,
-    source_filter: list = None,
-    timeout: int = 5,
-    rate_limit_delay: float = 0.0
-) -> Dict[str, int]:
-    """Lightweight post-scrape revalidation: check active listings for a source.
 
-    Uses HEAD request first. For derstandard, if HEAD returns 200, does body scan.
-    Marks 404/410 as taken. Skips already-taken listings.
-    Returns dict with checked, newly_taken, already_taken counts.
-    """
-    stats = {"checked": 0, "newly_taken": 0, "already_taken": 0}
+OFFLINE = {'removed', 'sold'}
 
-    listings = mongo_handler.active_listing_snapshots(source_filter)
-    blocked_hosts = set()
 
-    for idx, doc in enumerate(listings):
-        url = doc.get('url')
-        probe_url = doc.get('builder_url') or url
-        source = doc.get('source_enum')
-        if not url or not probe_url:
-            continue
-
+def probe_listing(row, http, timeout, *, detail=False):
+    """Only explicit publisher evidence can end an observation. A live URL alone cannot renew it."""
+    url = row.get('builder_url') or row.get('url')
+    if not isinstance(url, str):
+        return 'unknown'
+    wh = re.fullmatch(PURCHASE_DETAIL['willhaben'], url)
+    body = detail and (wh or row.get('source_enum') == 'derstandard')
+    opts = dict(headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout)
+    try:
+        if not body:
+            head = http.head(url, **opts)
+            state = _response_state(url, head, wh)
+            # A portal may support GET but explicitly reject the HEAD method.
+            # Do not retry a block, a server outage or a broken redirect.
+            if row.get('source_enum') != 'derstandard' or (state != 'reachable' and head.status_code not in (405, 501)):
+                return state
+        response = http.get(url, stream=True, **opts)
         try:
-            host = urlsplit(probe_url).hostname
+            state = _response_state(url, response, wh)
+            if state != 'reachable':
+                return state
+            chunk = bytearray()
+            for data in response.iter_content(16384):
+                chunk.extend(data)
+                if len(chunk) >= (2 * 1024 * 1024 if wh else 128 * 1024):
+                    break
+        finally:
+            response.close()
+        if wh:
+            soup = BeautifulSoup(bytes(chunk), 'html.parser', parse_only=SoupStrainer('script', id='__NEXT_DATA__'))
+            advert = willhaben_advert_details(soup)
+            if str(advert.get('id')) != wh[1]:
+                return 'unknown'
+            status = (advert.get('advertStatus') or {}).get('id')
+            if status in ('sold', 'reserved'):
+                return status
+            if status in ('expired', 'removed'):
+                return 'removed'
+            # A reservation can also carry a nonzero disposed flag. A missing
+            # or inconsistent publisher status cannot establish a withdrawal.
+            return 'active' if status == 'active' and not advert.get('disposed') else 'unknown'
+        soup = BeautifulSoup(chunk.decode('utf-8', errors='ignore'), 'html.parser')
+        text = soup.get_text(' ', strip=True).lower()
+        return 'removed' if any(p in text for p in SOFT_404_PATTERNS) else 'reachable'
+    except (requests.RequestException, ValueError, AttributeError):
+        return 'unknown'
+
+
+def _response_state(url, response, wh):
+    if response.status_code in (403, 429):
+        return 'blocked'
+    if response.status_code in (404, 410):
+        return 'unknown' if isinstance(response.url, str) and response.url != url else 'removed'
+    if response.status_code != 200:
+        return 'unknown'
+    if removed_redirect(response.url):
+        return 'removed'
+    if wh and isinstance(response.url, str):
+        dest = urlsplit(response.url)
+        expired = parse_qs(dest.query, keep_blank_values=True).get('fromExpiredAdId')
+        if expired is not None:
+            if (dest.scheme == 'https' and dest.hostname in ('www.willhaben.at', 'willhaben.at')
+                    and dest.path.startswith('/iad/') and expired == [wh[1]]):
+                return 'removed'
+            return 'unknown'
+    if isinstance(response.url, str):
+        original, dest = urlsplit(url), urlsplit(response.url)
+        if original.hostname != dest.hostname or original.path.rstrip('/') != dest.path.rstrip('/'):
+            return 'unknown'
+    return 'reachable'
+
+
+def mark_taken_listings(mongo_handler, source_filter=None, timeout=5, rate_limit_delay=0.0):
+    """Manual and post-scrape sweeps use the same evidence rules as scheduled checks."""
+    stats = dict(checked=0, newly_taken=0, already_taken=0)
+    blocked_hosts = set()
+    for row in mongo_handler.active_listing_snapshots(source_filter):
+        if not row.get('url'):
+            continue
+        try:
+            host = urlsplit(row.get('builder_url') or row['url']).hostname
         except ValueError:
             continue
         if host in blocked_hosts:
             continue
-        stats["checked"] += 1
-        url_invalid = False
-
-        try:
-            resp = requests.head(probe_url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout)
-            if resp.status_code in (403, 429):
-                blocked_hosts.add(host)
-                logger.warning("Pausing revalidation of %s after HTTP %s", host, resp.status_code)
-            elif resp.status_code in (404, 410) or removed_redirect(resp.url):
-                url_invalid = True
-            elif resp.status_code == 200 and source == 'derstandard':
-                try:
-                    get_resp = requests.get(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout, stream=True)
-                    if get_resp.status_code in (403, 429):
-                        blocked_hosts.add(host)
-                        get_resp.close()
-                        continue
-                    chunk = b''
-                    try:
-                        for c in get_resp.iter_content(8192):
-                            chunk += c
-                            if len(chunk) > 51200:
-                                break
-                    finally:
-                        get_resp.close()
-                    body = BeautifulSoup(chunk.decode('utf-8', errors='ignore'), 'html.parser')
-                    text = body.get_text(' ', strip=True).lower()
-                    if get_resp.status_code == 200 and any(p in text for p in SOFT_404_PATTERNS):
-                        url_invalid = True
-                except Exception:
-                    pass
-        except requests.exceptions.RequestException:
-            # Timeouts are not evidence of removal. Retry on the next pass.
-            url_invalid = False
-
-        if url_invalid:
-            # A long sweep must not invalidate an observation made after its snapshot.
-            was_updated = mongo_handler.mark_listing_taken(url, processed_at=doc.get('processed_at'))
-            if was_updated:
-                stats["newly_taken"] += 1
-            else:
-                stats["already_taken"] += 1
-
-        if rate_limit_delay > 0 and idx < len(listings) - 1:
+        if stats['checked'] and rate_limit_delay:
             time.sleep(rate_limit_delay)
-
-    logging.info(f"🔍 mark_taken_listings: checked={stats['checked']}, newly_taken={stats['newly_taken']}, already_taken={stats['already_taken']}")
+        stats['checked'] += 1
+        state = probe_listing(row, requests, timeout)
+        if state == 'blocked':
+            blocked_hosts.add(host)
+            logger.warning("Pausing revalidation of %s after an access block", host)
+        elif state in OFFLINE:
+            changed = mongo_handler.mark_listing_taken(
+                row['url'], checked_at=datetime.now(timezone.utc), expected_processed_at=row.get('processed_at'))
+            stats['newly_taken' if changed else 'already_taken'] += 1
     return stats
 
 
-def daily_revalidation(
-    mongo_handler,
-    timeout: int = 8
-) -> Dict[str, int]:
-    """Thorough daily revalidation of ALL active listings.
+def daily_revalidation(mongo_handler, timeout=8):
+    """Compatibility entry point for a manual full sweep."""
+    return mark_taken_listings(mongo_handler, source_filter=None, timeout=timeout, rate_limit_delay=0.5)
 
-    Checks all active listings with rate limiting (0.5s between requests).
-    Logs progress every 10%.
-    Returns stats dict.
-    """
-    logging.info(f"🔍 daily_revalidation: starting...")
-    stats = mark_taken_listings(mongo_handler, source_filter=None, timeout=timeout, rate_limit_delay=0.5)
-    logging.info(f"✅ daily_revalidation complete: checked={stats['checked']}, newly_taken={stats['newly_taken']}")
-    return stats
+
+def due_checks(rows, now):
+    """Oldest attempts first per host. Reserve one in four slots for the historical backlog."""
+    hosts = defaultdict(lambda: ([], []))
+    for row in rows:
+        url = row.get('builder_url') or row.get('url')
+        if not row.get('url') or not isinstance(url, str):
+            continue
+        try:
+            host = urlsplit(url).hostname
+        except ValueError:
+            continue
+        if not host:
+            continue
+        checked = timestamp_seconds(row.get('availability_checked_at')) or 0
+        observed = timestamp_seconds(row.get('processed_at')) or 0
+        current = row.get('url_is_valid') is not False and (row.get('is_genossenschaft') or now - observed <= 7 * 86400)
+        # Leave one hour of tolerance for shifts in each ad's position within
+        # the 4-hour schedule. An exact cutoff could skip the entire next run.
+        if now - checked >= (3 * 3600 if current else 23 * 3600):
+            hosts[host.removeprefix('www.')][0 if current else 1].append((checked, row))
+    for host, queues in hosts.items():
+        current, backlog = (sorted(q, key=lambda x: x[0], reverse=True) for q in queues)
+        ordered = []
+        while current or backlog:
+            fresh = bool(current) and (len(ordered) % 4 != 3 or not backlog)
+            _, row = (current if fresh else backlog).pop()
+            ordered.append((row, fresh))
+        yield host, ordered
+
+
+def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5):
+    """Bound wall time, reuse connections and checkpoint per host even on partial runs."""
+    deadline = time.monotonic() + budget_seconds
+    pending = SimpleQueue()
+    totals = {}
+    for host, queue in due_checks(mongo_handler.active_listing_snapshots(), time.time()):
+        totals[host] = Counter(due=len(queue))
+        pending.put((host, iter(queue), 0))
+
+    def sweep():
+        with requests.Session() as session:
+            while time.monotonic() < deadline:
+                try:
+                    host, rows, failures = pending.get_nowait()
+                except Empty:
+                    return
+                counts = totals[host]
+                batch = []
+                stopped = False
+                # A host owns one slot for at most a checkpoint, then goes to the
+                # back of the queue. Never run two requests for that host in parallel.
+                for row, current in islice(rows, 50):
+                    if time.monotonic() >= deadline:
+                        stopped = True
+                        break
+                    state = probe_listing(row, session, 8, detail=current)
+                    batch.append((row, state, datetime.now(timezone.utc)))
+                    counts['checked'] += 1
+                    counts[state] += 1
+                    failures = failures + 1 if state == 'unknown' else 0
+                    if state == 'blocked' or failures >= 10:
+                        stopped = True
+                        break
+                    time.sleep(delay)
+                if batch:
+                    counts['saved'] += mongo_handler.record_availability(batch)
+                if not stopped and counts['checked'] < counts['due']:
+                    pending.put((host, rows, failures))
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        workers = [pool.submit(sweep) for _ in range(min(4, len(totals)))]
+        for worker in workers:
+            worker.result()
+    for host, counts in totals.items():
+        print(f'{host}: {dict(counts)}', flush=True)
+    return sum(totals.values(), Counter())

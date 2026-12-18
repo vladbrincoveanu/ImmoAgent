@@ -1,4 +1,5 @@
 """Evidence from an individual property ad, never a district-wide default."""
+import json
 import math
 import re
 import time
@@ -78,6 +79,17 @@ def observation_seconds(value):
     if stamp is None or stamp > time.time() + CLOCK_SKEW_SECONDS:
         return None
     return stamp
+
+
+def verified_return(existing, *, url, validated_url, processed_at):
+    """Only an exact, freshly validated detail page can reopen a withdrawn ad."""
+    observed = observation_seconds(processed_at)
+    if not url or validated_url != url or observed is None:
+        return False
+    if existing.get('taken_at') is None:
+        return True
+    withdrawn = timestamp_seconds(existing['taken_at'])
+    return withdrawn is not None and observed > withdrawn
 
 
 def auction_ad(url, title):
@@ -163,3 +175,55 @@ def distinct_purchases(rows):
         seen.add(key)
         yield dict(row, ubahn_walk_minutes=row.get('ubahn_walk_minutes')
                    if row.get('ubahn_walk_source') == 'listing' else None)
+
+
+def willhaben_advert_details(soup):
+    """Read the current ad's metadata without loading the crawler or its integrations."""
+    script = soup.find('script', id='__NEXT_DATA__')
+    if not script or not script.string:
+        return {}
+    try:
+        data = json.loads(script.string)
+    except ValueError:
+        return {}
+    for field in ('props', 'pageProps', 'advertDetails'):
+        if not isinstance(data, dict):
+            return {}
+        data = data.get(field)
+    return data if isinstance(data, dict) else {}
+
+
+def advertised_agency(soup, advert=None):
+    """Only labelled companies, never a contact person, page footer or portal brand."""
+    def company(value):
+        if not isinstance(value, str):
+            return None
+        name = ' '.join(value.split())
+        if 2 <= len(name) <= 100 and not re.search(r'@|https?://|\d{6}', name, re.I):
+            return name
+        return None
+
+    for key in ('advertiserInfo', 'contactDetails', 'advertiser'):
+        info = (advert or {}).get(key)
+        if isinstance(info, dict) and (name := company(info.get('companyName'))):
+            return name
+    tag = soup.select_one('[data-testid="contact-box-company-name"], [itemprop="seller"] [itemprop="legalName"], '
+                          '[itemprop="broker"] [itemprop="legalName"]')
+    if tag and (name := company(tag.get('content') or tag.get_text(' ', strip=True))):
+        return name
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(script.string or '')
+        except ValueError:
+            continue
+        nodes = data.get('@graph', [data]) if isinstance(data, dict) else data
+        for node in nodes if isinstance(nodes, list) else []:
+            if not isinstance(node, dict):
+                continue
+            offer = node.get('offers')
+            for item in (node, offer if isinstance(offer, dict) else {}):
+                seller = item.get('seller') or item.get('broker')
+                if isinstance(seller, dict) and seller.get('@type') in ('Organization', 'RealEstateAgent'):
+                    if name := company(seller.get('legalName') or seller.get('name')):
+                        return name
+    return None
