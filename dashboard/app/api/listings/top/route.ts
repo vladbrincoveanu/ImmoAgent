@@ -1,9 +1,10 @@
 import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { loadListingById } from '@/lib/listing-queries';
+import { firstPurchasePage, invalidatePurchasePages, isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { Document, WithId } from 'mongodb';
+import { Db, Document, WithId } from 'mongodb';
 import { validateDistrict, validateSort, validateMinScore, validateLimit, validateStatus } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { listingWithArea } from '@/lib/nearby-places';
@@ -16,13 +17,15 @@ type ListingDocument = Document;
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const limit = validateLimit(searchParams.get('limit'), 100);
+  const genossenschaft = searchParams.get('genossenschaft') === 'true';
+  const firstPage = isDefaultPurchasePage(searchParams);
+  const financeableOnly = !genossenschaft && searchParams.get('unfinanceable') === 'false';
+  const limit = validateLimit(searchParams.get('limit'), firstPage ? 40 : 100);
   const offsetParam = Number(searchParams.get('offset'));
   const offset = Number.isSafeInteger(offsetParam) && offsetParam > 0 ? offsetParam : 0;
   const minScore = validateMinScore(searchParams.get('min_score'));
   const district = validateDistrict(searchParams.get('district'));
   const sort = validateSort(searchParams.get('sort'));
-  const genossenschaft = searchParams.get('genossenschaft') === 'true';
 
   const profileParam = searchParams.get('profile');
   const profile = isValidProfile(profileParam) ? (profileParam as string) : DEFAULT_PROFILE;
@@ -44,11 +47,7 @@ export async function GET(request: NextRequest) {
     ? sortOptions.date_desc
     : (sortOptions[sort] ?? sortOptions.score_desc);
 
-  try {
-    const db = getDb();
-    if (!db) {
-      return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-    }
+  async function loadPage(db: Db) {
     if (district === null && searchParams.get('district') !== null) {
       console.warn('[/api/listings/top] Invalid district rejected:', searchParams.get('district'));
     }
@@ -58,6 +57,11 @@ export async function GET(request: NextRequest) {
         ? [coopBaseQuery(), { price_total: { $gt: 0 } }]
         : purchasePreferences(searchParams)),
     ];
+
+    // Apply the dashboard's default down payment rule before counting and paging.
+    if (financeableOnly) {
+      andConditions.push({ $nor: [{ estimated_down_pct: { $gt: 30 }, bank_score_confidence: { $ne: 'low' } }] });
+    }
 
     // min_score is applied AFTER mapping (below), on the profile-resolved
     // score the client actually displays — the raw `score` field can differ
@@ -82,12 +86,13 @@ export async function GET(request: NextRequest) {
       andConditions.push({ price_total: { $lte: maxPrice } });
     }
 
-    // Both feeds require photos before counting and paginating. District
-    // averages still use all eligible sales, including those without photos.
+    // Co-ops filter once before $facet. Purchases filter rows and count inside
+    // $facet so district averages can still include sales without photos.
     const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
     const websites = sourceStages(searchParams);
     const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });
     const selection = genossenschaft ? [] : [buyerFilter];
+    const signal = AbortSignal.timeout(10_000);
     const [page] = await db.collection('listings').aggregate<{
       rows: WithId<Document>[]; count: { n: number }[]; zones?: { _id: string; avg_price: number }[];
     }>([
@@ -109,7 +114,7 @@ export async function GET(request: NextRequest) {
           { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
         ] }),
       } },
-    ]).toArray();
+    ], { signal }).toArray();
     const listings = page?.rows ?? [];
     // The count precedes the final lookup. Subtract only IDs that disappeared
     // from this page, before applying the score and district-average filters.
@@ -121,7 +126,8 @@ export async function GET(request: NextRequest) {
     // Co-op rents have no district sales benchmark.
     const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
     const zones = websites.length && districts.length
-      ? await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(districtPriceStages(districts)).toArray()
+      ? await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
+          districtPriceStages(districts), { signal }).toArray()
       : page?.zones ?? [];
     const zoneAvgMap = new Map(zones.map(z => [z._id, z.avg_price]));
 
@@ -181,7 +187,22 @@ export async function GET(request: NextRequest) {
       finalResult = finalResult.filter((l) => l.score == null || l.score >= minScore);
     }
 
-    return NextResponse.json({ listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset });
+    return { listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
+  }
+
+  try {
+    const db = getDb();
+    if (!db) {
+      return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
+    }
+    if (!firstPage) return NextResponse.json(await loadPage(db));
+
+    if (searchParams.has('refresh')) {
+      const page = await loadPage(db);
+      invalidatePurchasePages();
+      return NextResponse.json(page);
+    }
+    return NextResponse.json(await firstPurchasePage(limit, financeableOnly, () => loadPage(db)));
   } catch (err) {
     console.error('[/api/listings/top]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
