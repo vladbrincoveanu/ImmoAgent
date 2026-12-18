@@ -70,13 +70,14 @@ def set_advertised_walk(listing, text):
     listing.ubahn_walk_source = 'listing' if matches else None
 
 
-def ad_text(soup, title):
+def set_advertised_details(listing, soup):
     """Use only the ad's headline and description, excluding recommendations."""
     description = soup.select_one('[itemprop="description"], .detail-description, .objektbeschreibung')
     if not description:
         description = soup.select_one('meta[name="description"]')
-    return ' '.join((title or '', (description.get('content') or description.get_text(' ', strip=True))
-                     if description else ''))
+    body = (description.get('content') or description.get_text(' ', strip=True)) if description else ''
+    listing.purchase_description = body or None
+    set_advertised_walk(listing, f"{listing.title or ''} {body}")
 
 
 def purchase_key(row):

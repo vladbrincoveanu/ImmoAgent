@@ -1,6 +1,7 @@
 import type { Document } from 'mongodb';
 import { commissionFreeExpression, isCommissionFree } from './commission-free';
 import { energyGrade, energyGradeParam, energyGradeQuery } from './energy-grade';
+import { purchaseTenureConditions } from './purchase-tenure';
 import { financingParams, priceForCash } from './financing';
 
 // Keep purchase-listing gates aligned with Project/Application/buyer_profiles.py.
@@ -30,6 +31,7 @@ export function purchasePreferences(params: URLSearchParams) {
   const conditions = purchaseDisclosures(
     params.get('commission_free') === 'true', energyGradeParam(params.get('min_energy_class')),
   );
+  conditions.push(...purchaseTenureConditions(params));
   for (const [param, field] of [['min_rooms', 'rooms'], ['min_area', 'area_m2'], ['min_year', 'year_built']]) {
     const minimum = Number(params.get(param));
     if (Number.isFinite(minimum) && minimum > 0) conditions.push({ [field]: { $gte: minimum } });

@@ -17,7 +17,7 @@ from Application import main
 from Application.cleanup import mark_taken_listings
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_quality import (
-    ad_text, auction_ad, distinct_purchases, removed_redirect, set_advertised_walk, timestamp_seconds,
+    auction_ad, distinct_purchases, removed_redirect, set_advertised_details, set_advertised_walk, timestamp_seconds,
 )
 from Domain.listing import Listing
 from Domain.sources import Source
@@ -225,11 +225,13 @@ def test_walk_requires_advertised_pedestrian_evidence(title, minutes):
     assert ad.ubahn_walk_source == ('listing' if minutes else None)
 
 
-def test_walk_ignores_related_ads():
-    soup = BeautifulSoup('<div itemprop="description">U2 in 8 Gehminuten</div>'
-                         '<aside>U1 in 2 Gehminuten</aside>', 'html.parser')
+def test_advertised_details_ignore_related_ads():
+    soup = BeautifulSoup('<div itemprop="description">Pachtgrund. U2 in 8 Gehminuten</div>'
+                         '<aside>Unbefristet vermietet. U1 in 2 Gehminuten</aside>', 'html.parser')
     ad = Listing('https://example.org/a', Source.IMMO_KURIER)
-    set_advertised_walk(ad, ad_text(soup, ad.title))
+    set_advertised_details(ad, soup)
+    assert ad.purchase_description == 'Pachtgrund. U2 in 8 Gehminuten'
+    assert ad.description is None
     assert ad.ubahn_walk_minutes == 8
 
 

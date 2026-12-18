@@ -98,5 +98,8 @@ class Listing:
     monthly_rent_eur: Optional[float] = None
     # True only for an explicitly labelled HWB class in the source advert.
     hwb_class_verified: bool = False
+    # DerStandard and ImmoKurier ad bodies for purchase search. The legacy
+    # description field also feeds unrelated notification exclusion rules.
+    purchase_description: Optional[str] = None
     # Validated against the detail response during this scrape. Never restore from storage.
     validated_url: Optional[str] = field(default=None, init=False, repr=False, compare=False)

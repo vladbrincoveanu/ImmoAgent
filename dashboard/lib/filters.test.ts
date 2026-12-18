@@ -30,9 +30,10 @@ test('reset and invalid links leave the commission and energy filters off', () =
 });
 
 test('switching to the co-op map clears purchase-only preferences', () => {
-  const query = 'min_rooms=2&commission_free=true&min_energy_class=B';
+  const query = 'min_rooms=2&commission_free=true&min_energy_class=B&include_leasehold=true&include_indefinitely_rented=true';
   const filters = filtersFromParams(new URLSearchParams(query));
   expect(paramsFromFilters({ ...filters, genossenschaft: true }).toString()).toBe('min_rooms=2&genossenschaft=true');
   expect(filtersFromParams(new URLSearchParams(query + '&genossenschaft=true')))
-    .toMatchObject({ commissionFree: false, minEnergyClass: '', minRooms: '2' });
+    .toMatchObject({ commissionFree: false, minEnergyClass: '', minRooms: '2',
+      includeIndefinitelyRented: false, includeLeasehold: false });
 });

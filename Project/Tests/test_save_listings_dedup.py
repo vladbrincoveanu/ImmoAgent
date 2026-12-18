@@ -24,6 +24,8 @@ class TestSaveListingsDedup(unittest.TestCase):
              "title": "Test flat", "bezirk": "1100", "address": "Musterstraße 1, 1100 Wien",
              "area_m2": 70.0, "rooms": 3, "unit_number": "5",
              "energy_class": "A", "hwb_class_verified": True, "is_provisionsfrei": True, "maklerprovision_pct": 0,
+             "purchase_description": "Pachtgrund", "special_features": ["Baurecht"],
+             "available_from": "Unbefristet vermietet", "availability_status": "rented_unbefristet",
              "price_total": 200000, "price_history": [], "relist_events": [],
              "times_relisted": 0, "coordinates": {"lat": 48.2, "lon": 16.3}},
         ]
@@ -50,6 +52,10 @@ class TestSaveListingsDedup(unittest.TestCase):
         self.assertEqual(set_payload['price_history'][-1]['price_total'], 200000)
         # A fresh ad can change the fee or omit the old certificate.
         self.assertEqual(set_payload['description'], '3 % Provision')
+        self.assertIsNone(set_payload['purchase_description'])
+        self.assertEqual(set_payload['special_features'], [])
+        self.assertIsNone(set_payload['available_from'])
+        self.assertIsNone(set_payload['availability_status'])
         self.assertEqual(set_payload['maklerprovision_pct'], 3)
         self.assertFalse(set_payload['is_provisionsfrei'])
         self.assertEqual(set_payload['hwb_value'], 61)

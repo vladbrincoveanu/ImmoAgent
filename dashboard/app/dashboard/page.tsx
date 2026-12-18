@@ -17,7 +17,7 @@ import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters } from '@/lib/useFilters';
+import { useFilters, useHomeRequirements } from '@/lib/useFilters';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
 async function loadPurchasePage(url: string, signal: AbortSignal) {
@@ -44,11 +44,14 @@ async function loadPurchasePage(url: string, signal: AbortSignal) {
 
 function DashboardContent() {
   const searchParams = useSearchParams();
+  const filters = useFilters();
+  const requirements = useHomeRequirements(filters);
+  const { minEnergyClass, commissionFree } = requirements;
   const {
-    minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, showUnfinanceable,
+    minScore, district, sortBy, maxPrice, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute, includeUnknownWalk, update,
-  } = useFilters();
+  } = filters;
 
   const [rows, setListings] = useState<ListingBase[]>([]);
   const { listings, onPhotoError } = usePhotographedListings(rows);
@@ -79,7 +82,7 @@ function DashboardContent() {
       params.set('sort', sortBy);
       if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
       if (maxPrice) params.set('max_price', maxPrice);
-      setHomeRequirements(params, { minRooms, minArea, minYear, commissionFree, minEnergyClass });
+      setHomeRequirements(params, requirements);
       setFinancingParams(params, { maxEquity, ltv, fees });
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
 
@@ -107,7 +110,7 @@ function DashboardContent() {
         setLoadingMore(false);
       }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, maxEquity, ltv, fees, belowAvgPct]);
+  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct]);
 
   useEffect(() => {
     // Load immediately on entry. Group rapid changes (especially price digits)

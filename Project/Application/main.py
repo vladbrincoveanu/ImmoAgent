@@ -768,7 +768,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 field: existing_by_fingerprint[field] for field in disclosures
                                 if existing_by_fingerprint.get(field) is not None
                             }
-                        for field in ('processed_at', 'title', 'description', *disclosures,
+                        for field in ('processed_at', 'title', 'description', 'purchase_description', *disclosures,
+                                      'available_from', 'special_features', 'availability_status',
                                       'ubahn_walk_minutes', 'ubahn_walk_source',
                                       'address', 'bezirk', 'coordinates', 'coordinate_source',
                                       'coordinate_precision_m', 'coordinate_precision_basis', 'landmark_hint'):

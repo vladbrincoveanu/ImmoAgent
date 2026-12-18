@@ -19,6 +19,8 @@ export type FilterState = {
   minArea: string;
   minYear: string;
   commissionFree: boolean;
+  includeIndefinitelyRented: boolean;
+  includeLeasehold: boolean;
   minEnergyClass: string;
   showUnfinanceable: boolean;
   ltv: string;
@@ -35,9 +37,10 @@ export type FilterState = {
   genossenschaft: boolean;
 };
 
-export function filtersFromParams(searchParams: URLSearchParams): FilterState {
+export function filtersFromParams(searchParams: URLSearchParams, pathname?: string): FilterState {
   const rawProfile = searchParams.get('profile');
-  const genossenschaft = searchParams.get('genossenschaft') === 'true';
+  // Only the map can switch to co-ops. Its list link can carry the map flag.
+  const genossenschaft = pathname !== '/dashboard' && searchParams.get('genossenschaft') === 'true';
   return {
     minScore: searchParams.get('min_score') ?? '0',
     district: searchParams.get('district') ?? '',
@@ -47,6 +50,8 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
     minArea: searchParams.get('min_area') ?? '',
     minYear: searchParams.get('min_year') ?? '',
     commissionFree: !genossenschaft && searchParams.get('commission_free') === 'true',
+    includeIndefinitelyRented: !genossenschaft && searchParams.get('include_indefinitely_rented') === 'true',
+    includeLeasehold: !genossenschaft && searchParams.get('include_leasehold') === 'true',
     minEnergyClass: genossenschaft ? '' : energyGradeParam(searchParams.get('min_energy_class')) ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
     ltv: percent(searchParams.get('ltv'))?.toString() ?? '',
@@ -64,7 +69,8 @@ export function filtersFromParams(searchParams: URLSearchParams): FilterState {
   };
 }
 
-export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' | 'commissionFree' | 'minEnergyClass'>;
+export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' | 'commissionFree' | 'minEnergyClass'
+  | 'includeIndefinitelyRented' | 'includeLeasehold'>;
 
 export function setHomeRequirements(params: URLSearchParams, filters: Requirements & { genossenschaft?: boolean }) {
   if (filters.minRooms) params.set('min_rooms', filters.minRooms);
@@ -72,6 +78,8 @@ export function setHomeRequirements(params: URLSearchParams, filters: Requiremen
   if (filters.minYear) params.set('min_year', filters.minYear);
   if (filters.genossenschaft) return;
   if (filters.commissionFree) params.set('commission_free', 'true');
+  if (filters.includeIndefinitelyRented) params.set('include_indefinitely_rented', 'true');
+  if (filters.includeLeasehold) params.set('include_leasehold', 'true');
   if (filters.minEnergyClass) params.set('min_energy_class', filters.minEnergyClass);
 }
 

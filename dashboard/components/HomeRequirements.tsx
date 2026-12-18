@@ -1,6 +1,11 @@
 import { ENERGY_GRADES } from '@/lib/energy-grade';
 import type { Requirements } from '@/lib/filters';
 
+const exclusions = [
+  { field: 'includeIndefinitelyRented', label: 'Hide indefinitely rented homes', german: 'Unbefristet vermietet' },
+  { field: 'includeLeasehold', label: 'Hide homes on leased land', german: 'Baurecht, Pachtgrund' },
+] as const;
+
 export function HomeRequirements({ value, change }: {
   value: Requirements & { genossenschaft: boolean };
   change: (patch: Partial<Requirements>) => void;
@@ -27,6 +32,13 @@ export function HomeRequirements({ value, change }: {
           ))}
         </select>
       </label>
+      {exclusions.map(({ field, label, german }) => (
+        <label key={field} className="flex items-center gap-2 min-h-11 cursor-pointer">
+          <input type="checkbox" className="shrink-0" checked={!value[field]}
+            onChange={event => change({ [field]: !event.target.checked })} />
+          <span>{label} <span className="block text-xs">({german})</span></span>
+        </label>
+      ))}
       <label className="flex items-center gap-2 min-h-11 cursor-pointer">
         <input type="checkbox" className="shrink-0" checked={value.commissionFree}
           onChange={event => change({ commissionFree: event.target.checked })} />

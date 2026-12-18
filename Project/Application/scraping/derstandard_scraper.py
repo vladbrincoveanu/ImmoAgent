@@ -31,7 +31,7 @@ from Application.scraping.field_extractors import (
 from Domain.listing import Listing
 from Application.helpers.listing_validator import same_detail_page, validated_detail_url
 from Application.scraping.purchase_scan import search_pages
-from Application.scraping.purchase_quality import ad_text, set_advertised_walk
+from Application.scraping.purchase_quality import set_advertised_details
 from Domain.sources import Source
 from Integration.telegram_bot import TelegramBot
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
@@ -838,7 +838,7 @@ class DerStandardScraper:
                 if listing.price_total is not None and listing.area_m2 is not None:
                     listing.price_per_m2 = listing.price_total / listing.area_m2
                 
-                set_advertised_walk(listing, ad_text(soup, listing.title))
+                set_advertised_details(listing, soup)
                 if listing.bezirk:
                     _, listing.school_walk_minutes = self.get_walking_times(listing.bezirk)
                 
@@ -1283,7 +1283,7 @@ class DerStandardScraper:
             # Extract additional metadata details
             self.extract_metadata_details(soup, listing)
             
-            set_advertised_walk(listing, ad_text(soup, listing.title))
+            set_advertised_details(listing, soup)
             if listing.bezirk:
                 _, listing.school_walk_minutes = self.get_walking_times(listing.bezirk)
             
