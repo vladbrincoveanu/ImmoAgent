@@ -776,7 +776,6 @@ class DerStandardScraper:
                 heating_type=None,  # Will be populated
                 energy_carrier=None,  # Will be populated
                 available_from=None,  # Will be populated
-                special_features=[],  # Will be populated
                 monatsrate=None,  # Will be populated
                 own_funds=None,  # Will be populated
                 price_per_m2=None,  # Will be calculated
@@ -828,7 +827,7 @@ class DerStandardScraper:
                     return listing if reason == 'missing price or area' else None
                 listing.parking = property_data.get('parking', '')
                 listing.fgee_value = property_data.get('fgee_value')
-                listing.special_features = property_data.get('special_features', [])
+                listing.special_features = property_data.get('special_features')
 
                 # Extract image URL if not already set
                 if not listing.image_url:

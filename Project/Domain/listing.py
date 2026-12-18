@@ -27,7 +27,8 @@ class Listing:
     heating_type: Optional[str] = None
     energy_carrier: Optional[str] = None
     available_from: Optional[str] = None
-    special_features: Optional[List[str]] = field(default_factory=list)
+    # None means the source omitted the list. An explicit [] clears old features.
+    special_features: Optional[List[str]] = None
     monatsrate: Optional[float] = None
     own_funds: Optional[float] = None
     price_per_m2: Optional[float] = None

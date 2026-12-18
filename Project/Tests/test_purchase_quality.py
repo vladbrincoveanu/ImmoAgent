@@ -254,6 +254,22 @@ def test_new_purchase_details_replace_previous_tenure_evidence():
     assert purchase_tenure_fields(fresh, {'availability_status': 'vacant'})['available_from'] is None
 
 
+@pytest.mark.parametrize('fields,expected', [
+    ({}, ['Baurecht']), ({'special_features': None}, ['Baurecht']), ({'special_features': []}, []),
+])
+def test_derstandard_only_clears_features_when_source_returns_empty_list(fields, expected):
+    scraper = object.__new__(main.DerStandardScraper)
+    scraper.use_selenium = False
+    scraper._get_page_with_requests = MagicMock(return_value='<h1>Wohnung in Wien</h1>')
+    scraper.extract_property_data_from_json = MagicMock(return_value={
+        'title': 'Wohnung', 'bezirk': '1100', 'rooms': 2, 'price_total': 220000, 'area_m2': 60, **fields,
+    })
+    ad = scraper.scrape_single_listing('https://immobilien.derstandard.at/detail/15300000')
+    assert ad is not None
+    previous = {'special_features': ['Baurecht']}
+    assert purchase_tenure_fields(previous, vars(ad))['special_features'] == expected
+
+
 def test_top_picks_filter_auctions_and_keep_separate_units():
     flat = dict(title="Apartment", area_m2=75, rooms=3, bezirk="1100", address="Weg 1",
                 unit_number="7", price_total=250000, ubahn_walk_minutes=4)

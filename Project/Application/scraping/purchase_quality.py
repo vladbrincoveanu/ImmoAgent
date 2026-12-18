@@ -92,12 +92,16 @@ def purchase_tenure_fields(existing, incoming):
         # would also revive old commission claims and change notification rules.
         body = text(existing, 'purchase_description') or text(existing, 'description')
 
+    features = incoming.get('special_features')
+    if features is None:
+        features = existing.get('special_features') or []
+
     availability = ('available_from', 'availability_status')
     # A new availability statement supersedes the older status and vice versa.
     source = incoming if any(text(incoming, field) for field in availability) else existing
     return {
         'purchase_description': body or None,
-        'special_features': incoming.get('special_features') or existing.get('special_features') or [],
+        'special_features': features,
         'available_from': text(source, 'available_from') or None,
         'availability_status': text(source, 'availability_status') or None,
     }
