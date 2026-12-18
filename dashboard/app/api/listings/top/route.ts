@@ -109,7 +109,12 @@ export async function GET(request: NextRequest) {
       } },
     ]).toArray();
     const listings = page?.rows ?? [];
-    const inventoryTotal = page?.count[0]?.n ?? 0;
+    // The count precedes the final lookup. Subtract only IDs that disappeared
+    // from this page, before applying the score and district-average filters.
+    const counted = page?.count[0]?.n ?? 0;
+    const expectedRows = Math.max(0, Math.min(limit, counted - offset));
+    const missingRows = expectedRows - listings.length;
+    const inventoryTotal = counted - missingRows;
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
     const zoneAvgMap = new Map((page?.zones ?? []).map(z => [z._id, z.avg_price]));

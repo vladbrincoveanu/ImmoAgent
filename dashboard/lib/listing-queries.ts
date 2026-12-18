@@ -8,6 +8,7 @@ export const COLLECTIONS = {
 export function loadListingById(localField: string): Document[] {
   return [
     { $lookup: { from: COLLECTIONS.LISTINGS, localField, foreignField: '_id', as: 'listing' } },
+    // Drop deleted IDs so $replaceWith always receives an existing listing.
     { $unwind: '$listing' },
     { $replaceWith: '$listing' },
   ];

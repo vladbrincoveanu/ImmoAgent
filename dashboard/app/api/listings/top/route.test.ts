@@ -88,6 +88,20 @@ describe('GET /api/listings/top', () => {
     ]);
   });
 
+  it.each([
+    { counted: 10, returned: 2, inventoryTotal: 9, nextOffset: 5 },
+    { counted: 5, returned: 1, inventoryTotal: 4, nextOffset: null },
+    { counted: 4, returned: 0, inventoryTotal: 3, nextOffset: null },
+    { counted: 2, returned: 0, inventoryTotal: 2, nextOffset: null },
+  ])('accounts for IDs lost during page lookup with $counted matches', async ({
+    counted, returned, inventoryTotal, nextOffset,
+  }) => {
+    const rows = Array.from({ length: returned }, (_, i) => ({ _id: String(i) }));
+    mockAggregate.mockReturnValueOnce({ toArray: async () => [{ rows, count: [{ n: counted }] }] });
+    const response = await getTop(request('http://localhost/api/listings/top?limit=3&offset=3'));
+    expect(await response.json()).toMatchObject({ total: returned, inventoryTotal, nextOffset });
+  });
+
   it('combines the district and price cap with the co-op eligibility checks', async () => {
     const conditions = await conditionsFor(
       'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);
