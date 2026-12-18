@@ -76,6 +76,15 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await page.locator('#market-trends svg g').filter({ hasText: /^23$/ }).locator('path').click();
     await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1230');
     await expect(page.getByRole('heading', { name: /Median time online.*12 full months/ })).toBeVisible();
+    const listingsLink = page.getByRole('link', { name: /View listings in/ });
+    await expect(listingsLink).toHaveAttribute('href', '/dashboard?district=1230');
+    const district = page.getByRole('combobox', { name: 'District' });
+    // The browser's option values are mutable. Only a known district may reach the link.
+    await district.locator('option[value="1020"]').evaluate(option => option.setAttribute('value', '1020&other=1'));
+    await district.selectOption('1020&other=1');
+    await expect(listingsLink).toHaveAttribute('href', '/dashboard');
+    await district.selectOption('1230');
+    await expect(listingsLink).toHaveAttribute('href', '/dashboard?district=1230');
     await page.setViewportSize({ width: 320, height: 660 });
     await page.getByLabel('Floor area').selectOption('small');
     await expect(page.getByRole('heading', { name: 'No purchase ads for this selection' })).toBeVisible();

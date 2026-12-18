@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
+import { validateDistrict } from '@/lib/validators';
 import { MemberSignIn } from '@/components/AlertAccess';
 import { buyingSignals, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
 import { DistrictMap, districtName } from './DistrictMap';
@@ -196,7 +197,8 @@ function Method({ report }: { report: MarketReport }) {
 
 export function Market({ locked, initialDistrict }: { locked: boolean; initialDistrict: string }) {
   const [access, setAccess] = useState(!locked);
-  const [district, setDistrict] = useState(initialDistrict);
+  const [selectedDistrict, setDistrict] = useState(initialDistrict);
+  const district = validateDistrict(selectedDistrict) ?? '';
   const [size, setSize] = useState('all');
   const [index, select] = useState(23);
   const [metric, setMetric] = useState<Metric>('days');
@@ -224,6 +226,7 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
   }, [access, size, district, attempt]);
 
   const place = districtName(district);
+  const listingsHref = district ? `/dashboard?district=${encodeURIComponent(district)}` : '/dashboard';
   const current = report?.months.at(-1);
   return <main className={s.page} id="top" tabIndex={-1}>
     {!access ? <section className={s.entry} data-enter="">
@@ -263,7 +266,7 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
             <div className={s.live}>
               <p><b>{monthName(report.current, true)} so far</b> {number.format(current!.added)} new · {number.format(current!.offline)} offline</p>
               <p><b>{number.format(report.active)} active</b> {report.liveAsk ? euro(report.liveAsk) + '/m² median' : ''}{report.knownOpening > 0 && ` · ${number.format(report.lower)} of ${number.format(report.knownOpening)} below opening ask`}</p>
-              <a href={'/dashboard' + (district ? '?district=' + district : '')}>View listings in {place}</a>
+              <a href={listingsHref}>View listings in {place}</a>
             </div>
             <p className={s.cadence}>Recent ads are scheduled for checks every 4 hours. {report.lastCheck
               ? `Last attempt here ${clock.format(report.lastCheck)} Vienna time.` : 'No checks logged here yet.'}</p>
