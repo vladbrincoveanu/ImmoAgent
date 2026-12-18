@@ -173,26 +173,42 @@ The command refuses to print the key to a terminal. The server stores only its S
 
 ## Connect a client
 
-Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key.
+Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key. On HTTP 429, wait the number of seconds in `Retry-After` before retrying. For requests, the JSON-RPC error carries the request ID, code `-32029` and the same delay in `error.data.retry_after_seconds`. Notifications receive the HTTP status and header with an empty body.
 
 | Tool | Example |
 | --- | --- |
-| `search_listings` | Find photographed apartments for sale under €500,000 with a verified entrance. Set `verified_only` to true or pass one dashboard `listing_id`. |
-| `compare_districts` | Contrast the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. |
+| `search_listings` | Find photographed apartments for sale under €500,000 with a verified entrance. Set `verified_only` to true. To check one ad, pass its `listing_id` alone. |
+| `compare_districts` | Compare the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. Omit `districts` for all Vienna. |
 | `benchmark_apartment` | Compare €390,000 for 65 m² in 1020 with similarly sized homes. |
-| `price_cuts` | Find the largest asking-price reductions within a ten-minute walk of the U-Bahn. |
+| `price_cuts` | Find the largest asking-price reductions and check how many listings have a recorded previous price. |
 | `search_coops` | Find matching co-op listings with links. Choose `builder` or `private_transfer` and set `max_monthly_rent_eur` or `max_contribution_eur`. A contribution limit requires a disclosed amount. |
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
 | `send_feedback` | Send ImmoScouter a correction about a listing, report a bug or suggest a feature. |
 
-For purchase searches, comparisons and price cuts, the optional `financing` object accepts `ltv_pct` (0–100), `fees_pct` (default 11), `annual_rate_pct` (default 3.8) and `max_cash_eur`. The scenario assumes a 30-year loan and valuation equal to the advertised price. Upfront cash includes the down payment and all estimated purchase costs. Loan approval and actual fees depend on the buyer and lender.
+### Purchase searches
+
+Start with `{"min_price_eur":250000,"max_price_eur":500000,"sort":"price_asc","limit":25}`. If the result includes `"next_offset":25`, send the same arguments with `"offset":25` added. Continue until `next_offset` is null. Each page contains up to 25 listings, with 10 by default. `matched_listings` counts all matches. The inventory is live, so additions and removals between calls can shift pages.
+
+The default `precision` order groups entrances, streets and other locations, cheapest first within each group. Choose `price_asc`, `price_desc` or `area_desc` to sort across all locations. Listing ID breaks ties. Each result includes `listing_id`, a link and `eur_per_m2`. The `portal`, `score` and confirmed `first_seen` timestamp are null when unavailable. The dashboard prefers the default profile score. When only a listing score is available, `score_basis` is `listing` and the profile is unknown. Differences in the details supplied by each portal can change the score for the same home. Open the link to read the original title. MCP omits free text and unit numbers.
+
+Use `max_ubahn_distance_m` for straight-line distance from a matched entrance, street or publisher pin. Only `max_ubahn_walk_minutes` requires walking times from the ad. Each filter excludes homes missing the corresponding measurement. In results, `commission_free` is true for an explicit buyer waiver and null otherwise. An explicit zero fee qualifies unless the ad contradicts it. A positive percentage alone can refer to the seller. Set the search filter to true to require a waiver.
+
+Purchase searches, comparisons and price cuts accept inclusive `min_price_eur` and `max_price_eur` bounds. The optional `financing` object accepts `ltv_pct` (0–100), `fees_pct` (default 11), `annual_rate_pct` (default 3.8) and `max_cash_eur`. The scenario assumes a 30-year loan and valuation equal to the advertised price. Upfront cash includes the down payment and all estimated purchase costs. Loan approval and actual fees depend on the buyer and lender.
 
 For example, to find photographed homes with a matched entrance, 100% financing and at most €45,000 available for fees, call `search_listings` with `{"verified_only":true,"financing":{"ltv_pct":100,"max_cash_eur":45000}}`.
 
-Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-wien.xyz/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
+### Reading market results
+
+Check `yield_basis` for each district. When there are stored estimates, `estimated_yield_pct` summarises just those observations. Otherwise `district_rent_model` uses the dashboard's fixed monthly rent per m² for the district. It estimates gross annual rent as a percentage of asking price. The result includes the assumed rent and sample size. Actual rents and costs can differ.
+
+`price_cuts` compares the latest asking price with the previous recorded price. Check `listings_with_previous_price` before interpreting the count. Both prices must pass the same price per m² checks. `district_history` returns the requested UTC months in order. A zero count means no matching removals were recorded. Gaps in tracking can also produce zeros or clusters of removals. The current month is marked `partial`. Each recorded ad removal counts in its own month, even if the ad later returns. Two portals can withdraw ads for the same home on different days. Missing or implausible closing prices reduce the price sample alone. Time online starts again with each return. Durations exclude unknown and estimated start dates. The `reported_sold` count includes only publisher labels for those removals.
 
 Results use advertised figures. A removed ad does not establish a completed sale. Check the sample sizes before interpreting comparisons. The public preview is cached for 15 minutes and uses photographed listings. MCP analysis includes eligible market observations even when a photo is missing.
+
+### Feedback
+
+Only send feedback at the user's request. The tool accepts `message` (1–1,500 characters), optional `category` (`data`, `bug`, `feature` or `other`) and an optional `email` for replies. The latest 100 messages appear in the private [demand report](https://immo-wien.xyz/admin/demand). It stores feedback in MongoDB without sending email. An identical submission from the same key within the same UTC hour creates one entry. Each key can send up to five new messages per hour. The other tools cannot read the inbox.
 
 ## Search visibility
 

@@ -105,8 +105,22 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
       const window = Math.floor(Date.now() / 60000);
       await owners.updateOne({ key_hash: currentHash }, { $set: { requests: 60, window } });
       const response = await call(key);
+      const notification = await request.post('/api/mcp', {
+        headers: { Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream' },
+        data: { jsonrpc: '2.0', method: 'notifications/initialized' },
+      });
       if (!attempt && Math.floor(Date.now() / 60000) !== window) continue;
+      expect(notification.status()).toBe(429);
+      expect(Number(notification.headers()['retry-after'])).toBeGreaterThan(0);
+      expect(await notification.text()).toBe('');
       expect(response.status()).toBe(429);
+      const delay = Number(response.headers()['retry-after']);
+      expect(delay).toBeGreaterThanOrEqual(1);
+      expect(delay).toBeLessThanOrEqual(60);
+      expect(await response.json()).toMatchObject({
+        jsonrpc: '2.0', id: 1, error: { code: expect.any(Number), message: expect.stringMatching(/rate limit/i),
+          data: { retry_after_seconds: delay } },
+      });
       break;
     }
     const rotated = command('rotate', '--stdout');

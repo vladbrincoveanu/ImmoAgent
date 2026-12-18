@@ -87,6 +87,8 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     expect(verified.listings).toEqual([pins.listings[0]]);
     const hidden = await call('search_listings', { listing_id: String(ids[6]) });
     expect(hidden.listings).toEqual([]);
+    // Looking up a superseded copy must not undo the newest-observation rule.
+    expect((await call('search_listings', { listing_id: String(ids[0]) })).listings).toEqual([]);
     const unverified = await call('search_listings', { listing_id: String(ids[1]), verified_only: true });
     expect(unverified.listings).toEqual([]);
     const finance = { ...filter, financing: { ltv_pct: 100, max_cash_eur: 33000, annual_rate_pct: 0 } };
@@ -119,7 +121,7 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
     const cuts = await call('price_cuts', filter);
     expect(cuts.reduced_listings).toBe(1);
     expect(cuts.largest_reductions[0].transit).toBeNull();
-    expect((await call('district_history', { district: '1010' })).months[0].taken).toBe(1);
+    expect((await call('district_history', { district: '1010' })).months.at(-1).taken).toBe(1);
     for (const endpoint of ['top', 'map']) {
       const result = await (await request.get('/api/listings/' + endpoint + '?district=1010&max_price=400000&limit=2')).json();
       expect(result.listings.find((l: { _id: string }) => l._id === String(ids[2]))).toMatchObject({

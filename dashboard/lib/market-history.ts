@@ -10,7 +10,7 @@ export function monthOffset(month: string, delta: number) {
   return new Date(Date.UTC(year, index - 1 + delta, 1)).toISOString().slice(0, 7);
 }
 
-function timestamp(value: unknown, now: number) {
+export function timestamp(value: unknown, now: number) {
   let ms = NaN;
   if (value instanceof Date) ms = value.getTime();
   else if (typeof value === 'string' && /^\d{4}-\d\d-\d\d/.test(value)) {
@@ -65,6 +65,29 @@ export const marketProjection = {
   'relist_events.price_at_removal': 1, 'relist_events.price_at_relist': 1, 'relist_events.agency_name': 1,
 };
 
+// When an ad returns the writer moves its earlier removal into relist_events.
+// Keep each interval's dates, prices and publisher status together for both reports.
+export function listingHistory(row: Document, now: number) {
+  const first = row.first_seen_estimated ? null : timestamp(row.first_scraped_at, now);
+  const original = row.price_at_scrape ?? row.price_history?.[0]?.price_total;
+  const periods = [];
+  let start = first;
+  let opening: unknown = original;
+  for (const event of Array.isArray(row.relist_events) ? row.relist_events : []) {
+    const end = timestamp(event?.delisted_at, now);
+    const returned = timestamp(event?.republished_at, now);
+    if (returned && ((start && returned < start) || (end && returned < end))) continue;
+    periods.push({ start, opening, end: start && end && end < start ? null : end, returned,
+      last: event?.price_at_removal, sold: event?.reason === 'sold', company: name(event?.agency_name) });
+    start = returned;
+    opening = event?.price_at_relist;
+  }
+  const end = row.listing_status === 'taken' && timestamp(row.taken_at, now);
+  if (end && (!start || end >= start)) periods.push({ start, opening, end, returned: null,
+    last: row.price_at_removal ?? row.price_total, sold: row.offline_reason === 'sold', company: name(row.agency_name) });
+  return { first, original, periods };
+}
+
 export async function buildMarketReport(rows: AsyncIterable<Document> | Document[], district: string | null, now = Date.now()) {
   const current = monthOf(now);
   // A full year of selectable months, each with a previous month and a year-ago reference.
@@ -83,8 +106,7 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
     if (!zone) continue;
     const source = name(row.source_enum) || name(row.source) || 'Unknown portal';
     const agency = name(row.agency_name);
-    const first = row.first_seen_estimated ? null : timestamp(row.first_scraped_at, now);
-    const original = row.price_at_scrape ?? row.price_history?.[0]?.price_total;
+    const { first, original, periods } = listingHistory(row, now);
     const observed = timestamp(row.processed_at, now);
     if (local) {
       tracked++;
@@ -124,11 +146,9 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
       if (positive(original)) b.asks.push(original / row.area_m2);
     }
 
-    // Each return starts a new interval. Never count the gap as time on market.
-    let start = first;
-    let opening: unknown = original;
-    function close(end: number, last: unknown, sold: boolean, returned: number | null, company: string) {
-      if ((start && end < start) || (returned && end > returned)) return;
+    for (const { start, opening, end, last, sold, returned, company } of periods) {
+      if (returned) for (const b of targets(monthOf(returned), agency)) b.relisted++;
+      if (!end) continue;
       const month = monthOf(end);
       for (const b of targets(month, company)) {
         b.offline++;
@@ -143,7 +163,7 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
           if (last < opening) b.reduced++;
         }
       }
-      if (!local || month < months[12]) return;
+      if (!local || month < months[12]) continue;
       const list = recent.get(month) ?? [];
       if (list.length < 10 || end > list[list.length - 1].end) {
         list.push({ title: name(row.title) || 'Untitled listing', district: row.bezirk, source, first,
@@ -153,17 +173,6 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
         recent.set(month, list);
       }
     }
-    for (const event of Array.isArray(row.relist_events) ? row.relist_events : []) {
-      const end = timestamp(event?.delisted_at, now);
-      const returned = timestamp(event?.republished_at, now);
-      if (returned && ((start && returned < start) || (end && returned < end))) continue;
-      if (end) close(end, event.price_at_removal, event.reason === 'sold', returned, name(event.agency_name));
-      if (returned) for (const b of targets(monthOf(returned), agency)) b.relisted++;
-      start = returned;
-      opening = event?.price_at_relist;
-    }
-    const end = row.listing_status === 'taken' && timestamp(row.taken_at, now);
-    if (end) close(end, row.price_at_removal ?? row.price_total, row.offline_reason === 'sold', null, agency);
   }
 
   function breakdown(groups: Map<string, Map<string, Bucket>>) {

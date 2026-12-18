@@ -1,22 +1,42 @@
-import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
+import { McpServer, createMcpHandler, isJSONRPCNotification, isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
 import { feedbackInput, sendFeedback } from '@/lib/mcp/feedback';
 import { getDb } from '@/lib/mongodb';
-import { authorize, bearer, error, sameOrigin } from '@/lib/mcp/access';
+import { authorize, bearer, error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
 import { benchmark, comparable, compare, historyFilter, marketHistory, reductions, coopSearchFilters, searchCoops, rentFilters, saleFilters, searchFilters, searchListings } from '@/lib/mcp/market';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const maxRequestBodySize = 16384;
+
+async function rateLimited(req: Request, retryAt: number) {
+  const delay = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+  const init = { status: 429, headers: { ...privateHeaders, 'Retry-After': String(delay) } };
+  // The transport hasn't parsed the request yet. Use its size limit even on rejection.
+  let id: string | number | null = null;
+  try {
+    const body = await readRequestBody(req, maxRequestBodySize);
+    if (!body.tooLarge) {
+      const request = JSON.parse(body.text);
+      // JSON-RPC 2.0 §4.1 forbids a response object for a notification.
+      if (isJSONRPCNotification(request)) return new Response(null, init);
+      if (isJSONRPCRequest(request)) id = request.id;
+    }
+  } catch { /* An unreadable request has no usable ID. */ }
+  return Response.json({ jsonrpc: '2.0', id, error: {
+    code: -32029, message: 'Rate limit reached. Retry after ' + delay + ' seconds.',
+    data: { retry_after_seconds: delay },
+  } }, init);
+}
 
 async function report(result: Promise<object>) {
   try {
     const data = { basis: 'Vienna advertised prices. Estimates are indicative. Check sample sizes.', ...await result };
     return { structuredContent: data, content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
-  } catch (e) {
-    return { isError: true, content: [{ type: 'text' as const,
-      text: e instanceof RangeError ? 'Try a narrower area, budget or time period.' : 'Data temporarily unavailable.' }] };
+  } catch {
+    return { isError: true, content: [{ type: 'text' as const, text: 'Data temporarily unavailable.' }] };
   }
 }
 
@@ -24,11 +44,11 @@ function createServer(db: Db, keyHash: string) {
   const server = new McpServer({ name: 'immo-scouter-vienna', version: '1.0.0' });
   const areaInfo = ' Where a location is available, compare nearby transit, parks, pharmacies, public primary schools and playgrounds. Distances are straight-line estimates.';
   server.registerTool('search_listings', {
-    description: 'Find current Vienna apartments for sale with photos and links, or check a listing ID. Verified entrances first, then street matches, then other approximations. Use verified_only for coordinates. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates.' + areaInfo,
+    description: 'Find photographed Vienna apartments for sale or check a listing_id without a district. Pass next_offset back as offset with the same filters and sort until null. By default verified entrances come first, then streets, then other approximations. Use max_ubahn_distance_m for proximity when advertised walks are missing. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates.' + areaInfo,
     inputSchema: searchFilters, annotations,
   }, input => report(searchListings(db, input)));
   server.registerTool('compare_districts', {
-    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and U-Bahn walks by postcode. Quartiles include sample sizes. Optional financing assumes the asking price as value and cash-paid charges.',
+    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and advertised U-Bahn walks by postcode. Omit districts for all Vienna. Check sample sizes and rent assumptions. Optional financing assumes the asking price as value and cash-paid charges.',
     inputSchema: saleFilters, annotations,
   }, input => report(compare(db, input)));
   server.registerTool('benchmark_apartment', {
@@ -36,7 +56,7 @@ function createServer(db: Db, keyHash: string) {
     inputSchema: comparable, annotations,
   }, input => report(benchmark(db, input)));
   server.registerTool('price_cuts', {
-    description: 'Find the largest reductions from the previous recorded asking price among active Vienna apartments for sale.',
+    description: 'Find the largest reductions from the previous recorded asking price among active Vienna apartments for sale. listings_with_previous_price shows the size of the comparison sample.',
     inputSchema: saleFilters, annotations,
   }, input => report(reductions(db, input)));
   server.registerTool('search_coops', {
@@ -48,7 +68,7 @@ function createServer(db: Db, keyHash: string) {
     inputSchema: rentFilters, annotations,
   }, input => report(compare(db, input)));
   server.registerTool('district_history', {
-    description: 'Monthly counts, time on market and final asking prices for ads marked taken in a Vienna district. Removal does not confirm a sale.',
+    description: 'Monthly recorded removals, time on market and final asking prices in a Vienna district. The current month is partial. Zero records can mean missing coverage. Removal does not confirm a sale.',
     inputSchema: historyFilter, annotations,
   }, input => report(marketHistory(db, input)));
   server.registerTool('send_feedback', {
@@ -67,9 +87,10 @@ export async function POST(req: Request) {
   const db = getDb();
   if (!db) return error(503, 'Unavailable');
   try {
-    const status = await authorize(db, key);
-    if (status !== 200) return error(status, status === 429 ? 'Retry next minute' : 'Invalid or expired key');
-    const handler = createMcpHandler(() => createServer(db, key.key_hash), { maxRequestBodySize: 16384 });
+    const access = await authorize(db, key);
+    if (access.status === 429) return rateLimited(req, access.retryAt);
+    if (access.status !== 200) return error(access.status, 'Invalid or expired key');
+    const handler = createMcpHandler(() => createServer(db, key.key_hash), { maxRequestBodySize });
     const response = await handler.fetch(req);
     response.headers.set('Cache-Control', 'no-store');
     return response;

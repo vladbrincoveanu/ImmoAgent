@@ -18,10 +18,22 @@ function stopAt(home: ReturnType<typeof position>, stops: typeof bus): TransitSt
   return { name: point.name, lines: point.lines, distance_m };
 }
 
-export function nearestTransit({ coordinate_source: origin, coordinates }: ReturnType<typeof listingLocation>): Transit | null {
+function transitOrigin({ coordinate_source: origin, coordinates }: ReturnType<typeof listingLocation>) {
   if (!coordinates || (origin !== 'exact' && origin !== 'publisher' && origin !== 'street')) return null;
   if (!Number.isFinite(coordinates.lat) || !Number.isFinite(coordinates.lon)) return null;
-  const home = position(coordinates.lat, coordinates.lon);
+  return { origin, home: position(coordinates.lat, coordinates.lon) } as const;
+}
+
+// Filtering a whole inventory needs only the metro index, using the same pins as the result page.
+export function metroDistance(pin: ReturnType<typeof listingLocation>) {
+  const point = transitOrigin(pin);
+  return point ? nearest(point.home, metro).distance_m : null;
+}
+
+export function nearestTransit(pin: ReturnType<typeof listingLocation>): Transit | null {
+  const point = transitOrigin(pin);
+  if (!point) return null;
+  const { origin, home } = point;
   return { origin, bus: stopAt(home, bus), metro: stopAt(home, metro), tram: stopAt(home, tram) };
 }
 

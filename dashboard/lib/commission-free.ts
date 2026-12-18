@@ -42,7 +42,12 @@ const conflict = new RegExp([
 export function commissionFreeExpression(): Document {
   function matches(field: string, regex: RegExp) {
     const input = { $cond: [{ $eq: [{ $type: field }, 'string'] }, field, ''] };
-    return { $regexMatch: { input, regex } };
+    const check = { $regexMatch: { input, regex } };
+    // Both the waiver and conflict patterns require one of these words.
+    // Skip the full expressions for long descriptions without either term.
+    return field === '$description'
+      ? { $cond: [{ $regexMatch: { input, regex: /provision|courtage/i } }, check, false] }
+      : check;
   }
   return { $and: [
     { $in: [{ $ifNull: ['$maklerprovision_pct', null] }, [null, 0]] },
