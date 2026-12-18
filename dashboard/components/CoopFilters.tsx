@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 
 export function CoopFilters({ active, children }: { active: number; children: ReactNode }) {
-  const [open, setOpen] = useState(active > 0);
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="coop-toggle" aria-controls="coop-options" aria-expanded={open}

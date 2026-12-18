@@ -1,10 +1,12 @@
-import { DistrictSelect } from './DistrictSelect';
 import type { ReactNode } from 'react';
+import type { CoopSort } from '@/lib/coop-sort';
+import { DistrictSelect } from './DistrictSelect';
 
-export function CoopSearch({ transfers = false, q, bezirk, maxLength, builders, children }: {
+export function CoopSearch({ transfers = false, q, bezirk, sort, maxLength, builders, children }: {
   transfers?: boolean;
   q: string;
   bezirk: string;
+  sort: CoopSort;
   maxLength: number;
   builders?: string[];
   children?: ReactNode;
@@ -14,44 +16,47 @@ export function CoopSearch({ transfers = false, q, bezirk, maxLength, builders, 
     <>
       <header className="coop-heading">
         <div>
-          <h1>{transfers ? 'Private co-op transfers' : 'Co-op flats'}</h1>
-          <p>{transfers ? 'Vienna rentals offered by outgoing tenants on Willhaben.' : 'Vienna rentals from MyGEWO with no purchase option.'}</p>
+          <h1>{transfers ? <>Private <span>co-op transfers</span></> : 'Co-op flats in Vienna'}</h1>
+          <p>{transfers ? 'Vienna rentals from tenants on Willhaben.' : 'MyGEWO rentals with no purchase option.'}</p>
         </div>
         <a className="coop-pro" href={'/alerts?feed=' + (transfers ? 'private' : 'builder') +
           (bezirk ? '&district=' + encodeURIComponent(bezirk) : '')}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21h4" />
           </svg>
-          Co-op alerts · Pro
+          <span>Co-op alerts · Pro</span>
         </a>
         <nav className="coop-tabs" data-testid="coop-tabs" aria-label="Co-op feeds">
           <a data-testid="coop-tab-offers" href="/coop" aria-current={!transfers ? 'page' : undefined}>Developer offers</a>
           <a data-testid="coop-tab-private" href="/coop/private" aria-current={transfers ? 'page' : undefined}>Private transfers</a>
         </nav>
       </header>
-      <form method="get" className="coop-search" data-testid={transfers ? 'private-filters' : 'coop-filters'}>
+      <form method="get" action={transfers ? '/coop/private' : '/coop'} className="coop-search" data-testid={transfers ? 'private-filters' : 'coop-filters'}>
+        {sort !== 'newest' && <input type="hidden" name="sort" value={sort} />}
         <label className="coop-query">
-          <span>{transfers ? 'Title, address or ad text' : 'Developer or address'}</span>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
           </svg>
           <input type="search" name="q" defaultValue={q} maxLength={maxLength}
             list={builders ? 'coop-builder-names' : undefined}
-            placeholder={transfers ? 'e.g. Nachmieter' : 'e.g. OEVW'}
-            aria-label={transfers ? 'Search title, address or ad text' : 'Search developer or address'}
-            data-testid={`${prefix}filter-q`} />
+            placeholder=" "
+            aria-label={transfers ? 'Search transfer ads by title, address or ad text' : 'Developer or street'}
+            data-testid={prefix + 'filter-q'} />
+          <span>{transfers ? 'Search transfer ads' : 'Developer or street'}</span>
           {builders && <datalist id="coop-builder-names">
             {builders.map(b => <option key={b} value={b} />)}
           </datalist>}
         </label>
         <label className="coop-district">
-          <span>District</span>
-          <DistrictSelect aria-label="District" name="bezirk" defaultValue={bezirk} data-testid={`${prefix}filter-bezirk`} />
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.75" />
+          </svg>
+          <DistrictSelect aria-label="District" name="bezirk" defaultValue={bezirk} data-testid={prefix + 'filter-bezirk'} />
         </label>
         {children}
         <div className="coop-actions">
-          <button type="submit" data-testid={`${prefix}filter-apply`}>Search</button>
-          <a href={transfers ? '/coop/private' : '/coop'} data-testid={`${prefix}filter-reset`}>Reset</a>
+          <button type="submit" data-testid={prefix + 'filter-apply'}>Search</button>
+          <a href={transfers ? '/coop/private' : '/coop'} data-testid={prefix + 'filter-reset'}>Reset</a>
         </div>
       </form>
     </>

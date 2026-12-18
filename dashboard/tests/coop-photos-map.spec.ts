@@ -141,3 +141,50 @@ test('co-op pins label the rent as monthly', async ({ page }) => {
     .toBeVisible({ timeout: 15000 });
   expect(errors).toHaveLength(0);
 });
+
+test('a provider slideshow becomes a city view only for a verified entrance', async ({ page }) => {
+  const artwork = 'https://mygewo.at/data/pub/prospect/img/interessentenweb_slider_1.png';
+  const base = { bautraeger: 'AerialFixture', image_url: artwork, bezirk: '1100' };
+  const listings = client.db('immo').collection('listings');
+  const { insertedIds } = await listings.insertMany([
+    coopDoc('entrance', { ...base, address: 'Inzersdorfer Straße 60, 1100 Wien' }),
+    coopDoc('approximate', { ...base, address: '1100 Wien' }),
+  ]);
+  try {
+    await page.route('https://maps.wien.gv.at/wmts/**', route =>
+      route.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' }));
+    await page.goto('/coop?q=AerialFixture');
+    const rows = page.getByTestId('coop-item');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.locator('img[src*="interessentenweb_slider"]')).toHaveCount(0);
+    const exact = rows.filter({ hasText: 'Inzersdorfer Straße' });
+    await expect(exact.getByText('Aerial view · Stadt Wien')).toBeVisible();
+    await expect(rows.filter({ hasNotText: 'Inzersdorfer Straße' }).locator('img')).toHaveCount(0);
+    await page.route('https://maps.wien.gv.at/wmts/**', route => route.fulfill({ status: 404 }));
+    await page.reload();
+    await expect(exact.locator('img')).toHaveCount(0);
+    await expect(exact.getByTestId('coop-rent')).toContainText('€945');
+  } finally {
+    await listings.deleteMany({ _id: { $in: Object.values(insertedIds) } });
+  }
+});
+
+test('upfront sorting considers older offers beyond the display limit and preserves zero', async ({ page }) => {
+  const listings = client.db('immo').collection('listings');
+  const offers = Array.from({ length: 201 }, (_, n) => coopDoc('contribution-' + n, {
+    bautraeger: 'ContributionFixture', image_url: IMAGE_URL,
+    bezirk: n === 200 ? '1130' : '1220', price_total: n === 0 ? 0 : RENT,
+    processed_at: n + 1, own_funds: n === 200 ? null : n,
+  }));
+  const { insertedIds } = await listings.insertMany(offers);
+  try {
+    await page.goto('/coop?q=ContributionFixture&sort=capital');
+    await expect(page.getByTestId('coop-count')).toContainText('201 matches · showing 200');
+    await expect(page.getByRole('button', { name: '1130 Hietzing 1' })).toBeVisible();
+    await expect(page.getByTestId('coop-rent').first()).toHaveText('Rent on request');
+    await expect(page.getByTestId('coop-capital').first()).toHaveText('€0 upfront');
+    await expect(page.getByTestId('coop-capital')).toHaveCount(200);
+  } finally {
+    await listings.deleteMany({ _id: { $in: Object.values(insertedIds) } });
+  }
+});

@@ -22,3 +22,12 @@ describe('listing photos', () => {
     expect(listingPhoto({ minio_image_path: 'bucket/key.jpg' })).toBeNull();
   });
 });
+
+it.each([
+  'https://mygewo.at/assets/social-image-DJJ02g5s.png?v=2',
+  'https://www.nhg.at/wp-content/themes/nhg/images/ico-profile.svg',
+])('uses a property image in preference to generic artwork at %s', image_url => {
+  expect(detailPhotos({ image_url })).toEqual([]);
+  expect(detailPhotos({ image_url, minio_image_path: '/property.jpg' })).toEqual(['/property.jpg']);
+  expect(detailPhotos({ image_url: 'https://other.example/assets/social-image-flat.png' })).toHaveLength(1);
+});

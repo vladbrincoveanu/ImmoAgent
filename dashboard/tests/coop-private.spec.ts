@@ -38,6 +38,7 @@ test.beforeAll(async () => {
     doc('transfer-a', {
       coop_kind: 'private_transfer',
       monthly_rent_eur: 890,
+      own_funds: 7800,
       is_genossenschaft: true,
       coop_source: 'willhaben',
       description: 'Genossenschaftswohnung, Nachmieter gesucht, Ablöse VB.',
@@ -120,4 +121,20 @@ test('search escapes regex metacharacters instead of exploding', async ({ page }
 test('district filter narrows the list', async ({ page }) => {
   await page.goto('/coop/private?bezirk=1210');
   await expect(page.getByTestId('private-empty')).toBeVisible();
+});
+
+test('private transfers sort by verified rent, with unpriced transfers last', async ({ page }) => {
+  await page.goto('/coop/private?q=transfer-&sort=capital');
+  const sort = page.getByRole('combobox', { name: 'Sort results' });
+  await expect(sort).toHaveValue('newest');
+  await expect(sort.locator('option[value=capital]')).toHaveCount(0);
+  await sort.selectOption('rent');
+  await expect(page).toHaveURL(/sort=rent/);
+  const offers = page.getByTestId('private-item');
+  await expect(offers).toHaveCount(2);
+  await expect(offers.first()).toContainText('transfer-a');
+  await expect(offers.first().getByTestId('coop-capital')).toHaveText('€7,800 upfront');
+  await expect(offers.last().getByTestId('coop-capital')).toHaveCount(0);
+  await expect(offers.last().getByTestId('private-rent')).toHaveText('Rent on request');
+  await expect(page.getByTestId('private-filter-q')).toHaveValue('transfer-');
 });

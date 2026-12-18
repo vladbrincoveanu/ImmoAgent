@@ -4,9 +4,10 @@ import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
-import { RENT_BUCKETS } from '@/lib/coop-rent';
-import { coopBaseQuery } from '@/lib/coop-query';
-import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
+import { FEATURE_OPTIONS, RENT_BUCKETS } from '@/lib/coop-rent';
+import { coopOffers, coopSort, type CoopSort } from '@/lib/coop-sort';
+import { coopBaseQuery, monthlyRent, upfrontContribution } from '@/lib/coop-query';
+import { detailPhotos, listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
 import { CoopFilters } from '@/components/CoopFilters';
@@ -14,8 +15,6 @@ import './coop.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageInfo('/coop', 'Vienna co-op rentals from builders', 'Compare Vienna co-op flats by rent, district and upfront contribution. Browse offers directly from builders.');
-
-const ROW_LIMIT = 200;
 
 // Shared with /api/listings/map so this page and the map agree on what a
 // listable co-op unit is — see lib/coop-query.ts for the full rationale.
@@ -61,7 +60,7 @@ function rangeClause(min: number | null, max: number | null): Document | null {
 }
 
 /** Filters run in MongoDB, NOT in JS over the fetched page: filtering client-side
- * would only ever search the newest ROW_LIMIT rows, so a match older than that
+ * would only ever search the first page of rows, so a match older than that
  * would silently not exist. */
 function buildQuery(f: Filters): Document {
   // Every group is its own $and entry: a bare $or key would collide with
@@ -109,27 +108,28 @@ function buildQuery(f: Filters): Document {
 }
 
 async function getCoopListings(
-  filters: Filters,
+  filters: Filters, sort: CoopSort,
 ): Promise<{
   rows: CoopRow[];
   builders: string[];
-  total: number;
+  counts: Record<string, number>;
   dbUp: boolean;
 }> {
   const db = getDb();
-  if (!db) return { rows: [], builders: [], total: 0, dbUp: false };
+  if (!db) return { rows: [], builders: [], counts: {}, dbUp: false };
   try {
     const coll = db.collection<Document>('listings');
     const query = buildQuery(filters);
-    const [docs, total, allBuilders] = await Promise.all([
-      coll.find(query).sort({ processed_at: -1, _id: -1 }).limit(ROW_LIMIT).toArray(),
-      coll.countDocuments(query),
+    const [{ docs, counts }, allBuilders] = await Promise.all([
+      coopOffers(coll, query, sort),
       coll.distinct('bautraeger', BASE_QUERY),
     ]);
     const strings = (v: unknown[]) =>
       v.filter((d): d is string => typeof d === 'string' && d.length > 0).sort();
     const builders = strings(allBuilders as unknown[]);
     const rows = docs.map((d): CoopRow => {
+      const location = listingLocation(d);
+      const photo = detailPhotos(d)[0];
       return {
         url: String(d.url ?? ''),
         title: (d.title as string) ?? null,
@@ -137,19 +137,21 @@ async function getCoopListings(
         bezirk: (d.bezirk as string) ?? null,
         rooms: typeof d.rooms === 'number' ? d.rooms : null,
         area_m2: typeof d.area_m2 === 'number' ? d.area_m2 : null,
-        price_total: typeof d.price_total === 'number' ? d.price_total : null,
-        own_funds: typeof d.own_funds === 'number' ? d.own_funds : null,
+        price_total: monthlyRent(d.price_total),
+        own_funds: upfrontContribution(d.own_funds),
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: (d.builder_url as string) ?? null,
-        image_url: listingPhoto(d),
-        ...surroundings(listingLocation(d)),
+        image_url: photo ?? listingPhoto(d),
+        providerArtwork: !photo,
+        entrance: !photo && location.coordinate_source === 'exact' ? location.coordinates : null,
+        ...surroundings(location),
         special_features: Array.isArray(d.special_features) ? (d.special_features as string[]) : [],
         posted: ago(typeof d.processed_at === 'number' ? d.processed_at : null),
       };
     });
-    return { rows, builders, total, dbUp: true };
+    return { rows, builders, counts, dbUp: true };
   } catch {
-    return { rows: [], builders: [], total: 0, dbUp: false };
+    return { rows: [], builders: [], counts: {}, dbUp: false };
   }
 }
 
@@ -210,16 +212,6 @@ const CAPITAL_BUCKETS: Bucket[] = [
   { value: '20000-', label: '€20,000+', min: 20000 },
 ];
 
-/** The VALUES are the German strings stored in `special_features` and matched
- * verbatim by the `$in` query — only the visible label is translated. Renaming
- * a value here would silently stop matching every scraped row. */
-const FEATURE_OPTIONS = [
-  { value: 'Garten', label: 'Garden' },
-  { value: 'Loggia', label: 'Loggia' },
-  { value: 'Balkon', label: 'Balcony' },
-  { value: 'Terrasse', label: 'Terrace' },
-] as const;
-
 function toArray(v: string | string[] | undefined): string[] {
   if (!v) return [];
   return Array.isArray(v) ? v : [v];
@@ -239,6 +231,7 @@ function numParam(v: string | undefined): number | null {
 }
 
 type Search = {
+  sort?: string;
   q?: string;
   bezirk?: string;
   bautraeger?: string;
@@ -261,6 +254,7 @@ export default async function CoopPage({
   const sp = await searchParams;
 
   // Apply GET parameters in MongoDB so the search covers the whole inventory.
+  const sort = coopSort(sp.sort);
   const q = (typeof sp.q === 'string' ? sp.q : '').trim().slice(0, Q_MAX_LEN);
   const bezirk = validateDistrict(typeof sp.bezirk === 'string' ? sp.bezirk : null) ?? '';
   const bautraeger = typeof sp.bautraeger === 'string' ? sp.bautraeger : '';
@@ -274,7 +268,7 @@ export default async function CoopPage({
   const capital = toArray(sp.capital);
   const feature = toArray(sp.feature);
 
-  const { rows: filtered, builders, total, dbUp } = await getCoopListings({
+  const { rows: filtered, builders, counts, dbUp } = await getCoopListings({
     q,
     bezirk,
     bautraeger,
@@ -287,10 +281,22 @@ export default async function CoopPage({
     rent,
     capital,
     feature,
-  });
+  }, sort);
 
+  // Old shared searches used exact builders and repeatable room/size buckets.
+  // Keep them as removable controls so the next GET doesn't widen the search.
+  const saved = [
+    ...(bautraeger ? [{ name: 'bautraeger', value: bautraeger, label: bautraeger }] : []),
+    ...rooms.map(value => ({
+      name: 'rooms', value,
+      label: (ROOM_BUCKETS.find(b => b.value === value)?.label ?? value) + (value === '1' ? ' room' : ' rooms'),
+    })),
+    ...area.map(value => ({
+      name: 'area', value, label: AREA_BUCKETS.find(b => b.value === value)?.label ?? value,
+    })),
+  ];
   const active = [roomsMin, roomsMax, areaMin, areaMax].filter(n => n != null).length
-    + rent.length + capital.length + feature.length;
+    + rent.length + capital.length + feature.length + saved.length;
 
   const chipGroup = (name: string, options: readonly Bucket[], selected: string[]) => (
     <div className="coop-choices">
@@ -318,18 +324,31 @@ export default async function CoopPage({
 
   return (
     <main id="top" tabIndex={-1} className="wrap coop" data-testid="coop-page">
-      <CoopSearch q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} builders={builders}>
+      <CoopSearch q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} builders={builders} sort={sort}>
         <CoopFilters active={active}>
+          {saved.length > 0 && (
+            <fieldset className="coop-saved">
+              <legend>Saved filters</legend>
+              <div className="coop-choices">
+                {saved.map(({ name, value, label }, i) => (
+                  <label key={name + i}>
+                    <input type="checkbox" name={name} value={value} defaultChecked />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <div className="coop-dimensions">
             <fieldset><legend>Rooms</legend>{rangeInputs('rooms', roomsMin, roomsMax, 'rooms')}</fieldset>
             <fieldset><legend>Size (m²)</legend>{rangeInputs('area', areaMin, areaMax, 'm²')}</fieldset>
           </div>
           <fieldset><legend>Monthly rent</legend>{chipGroup('rent', RENT_BUCKETS, rent)}</fieldset>
-          <fieldset><legend>Equity</legend>{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
+          <fieldset><legend>Upfront contribution</legend>{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
           <fieldset><legend>Outdoor space</legend>{chipGroup('feature', FEATURE_OPTIONS, feature)}</fieldset>
         </CoopFilters>
       </CoopSearch>
-      <CoopResults rows={filtered} total={total} dbUp={dbUp} />
+      <CoopResults rows={filtered} districtCounts={counts} dbUp={dbUp} sort={sort} district={bezirk} />
     </main>
   );
 }

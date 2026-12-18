@@ -19,9 +19,11 @@ export function listingPhoto(row: Record<string, unknown>): string | null {
   return photoCandidates(row)[0] ?? null;
 }
 
-// A detail page can fall back to an aerial view. Skip the shared Sozialbau
-// slideshow here without changing which listings qualify for the search feed.
+// Some providers reuse a slideshow, share graphic or account icon across
+// unrelated flats. Prefer an actual listing image on surfaces with a fallback.
 export function detailPhotos(row: Record<string, unknown>): string[] {
   return [...new Set(photoCandidates(row))]
-    .filter(src => !/\/interessentenweb_slider_\d+\.png(?:[?#]|$)/i.test(src));
+    .filter(src => !/\/interessentenweb_slider_\d+\.png(?:[?#]|$)/i.test(src)
+      && !/^https?:\/\/(?:www\.)?mygewo\.at\/assets\/social-image-[\w-]+\.png(?:[?#]|$)/i.test(src)
+      && !/^https?:\/\/(?:www\.)?nhg\.at\/wp-content\/themes\/nhg\/images\/ico-profile\.svg(?:[?#]|$)/i.test(src));
 }
