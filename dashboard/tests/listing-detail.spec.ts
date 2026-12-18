@@ -1,0 +1,193 @@
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { MongoClient, type Collection } from 'mongodb';
+import { randomUUID } from 'node:crypto';
+
+const test = base.extend<{ data: { homes: Collection; run: string; url: string } }>({
+  data: async ({ baseURL }, use) => {
+    test.skip(!baseURL?.includes('localhost'), 'isolated fixtures only');
+    const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+    const homes = db.db().collection('listings');
+    const run = randomUUID();
+    try {
+      await use({ homes, run, url: 'https://fixture.invalid/' + run });
+    } finally {
+      await homes.deleteMany({ run });
+      await db.close();
+    }
+  },
+});
+
+async function checkOverview(page: Page, overview: Locator) {
+  for (const [width, height] of [
+    [320, 568], [375, 667], [390, 664], [390, 844], [568, 320],
+    [844, 390], [768, 1024], [1024, 640], [1280, 720],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(overview).toBeInViewport({ ratio: 1 });
+    const media = overview.getByRole('button', { name: /Enlarge/ });
+    if (await media.count()) await expect(media).toBeInViewport({ ratio: 1 });
+    await expect(overview.getByRole('link', { name: 'Original listing' })).toBeVisible();
+    await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveText('Dashboard');
+    for (const link of await overview.getByRole('link').all()) {
+      await expect(link).toBeInViewport({ ratio: 1 });
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await link.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      })).toBe(true);
+    }
+  }
+}
+
+test('listing details put the photo, costs and provider first, with an aerial fallback only for verified entrances', async ({ page, data }) => {
+  const { homes, run, url } = data;
+  const address = 'Inzersdorfer Straße 60, 1100 Wien';
+  const home = {
+    run, is_genossenschaft: true, coop_kind: 'mygewo', bezirk: '1100', address, rooms: 2, area_m2: 45,
+    price_total: 465.18, own_funds: 13410, bautraeger: 'SOZIALBAU AG', buyable: false, available_from: '01.02.2027',
+    title: address + ' – 2 Zimmer · 45 m² · SOZIALBAU AG', builder_url: 'https://fixture.invalid/provider',
+    image_url: '/missing-photo.jpg',
+  };
+  const { insertedIds } = await homes.insertMany([
+    { ...home, url, minio_image_path: '/vienna-small.webp', lift_present: true, floor: 0,
+      special_features: ['Balkon'], free_area_m2: 5.2, kitchen_included: false },
+    { ...home, url: url + '/no-photo', image_url: 'https://mygewo.at/data/pub/prospect/img/interessentenweb_slider_1.png' },
+    { run, url: url + '/transfer', bezirk: '1100', is_genossenschaft: true,
+      coop_kind: 'private_transfer', price_total: 26000, coordinate_source: 'publisher',
+      coordinates: { lat: 48.17, lon: 16.36 }, image_url: '/missing-photo.jpg' },
+  ]);
+  await page.route('**/missing-photo.jpg', route => route.fulfill({ status: 404 }));
+  let tileRequests = 0;
+  await page.route('https://maps.wien.gv.at/wmts/**', route => {
+    tileRequests++;
+    return route.fulfill({
+      path: 'public/vienna-small.webp', contentType: 'image/webp', headers: { 'cache-control': 'no-store' },
+    });
+  });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const path = '/dashboard/listings/' + insertedIds[0];
+  await page.goto(path + '?ltv=90&district=1100&token=private');
+  const main = page.getByRole('main');
+  const overview = main.getByRole('region', { name: 'Listing overview' });
+  const image = main.getByRole('button', { name: 'Enlarge listing photo' });
+  await expect(overview.locator('img')).toHaveAttribute('src', '/vienna-small.webp');
+  await expect(overview.locator('img')).toBeInViewport({ ratio: 1 });
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText('Inzersdorfer Straße 60');
+  await expect(main.getByTestId('address-detail')).toContainText('1100 Wien · Favoriten');
+  await expect(main.getByText('2 rooms')).toBeInViewport();
+  await expect(main.getByText('45 m²')).toBeInViewport();
+  await expect(main.getByText('€465.18')).toBeInViewport();
+  await expect(main.getByText('€13,410')).toBeInViewport();
+  await expect(main.getByText('Ground floor')).toBeVisible();
+  await expect(main.getByText('Balkon')).toBeVisible();
+  await expect(main.getByText('5.2 m²')).toBeVisible();
+  await expect(main.getByText('Lift', { exact: true }).locator('..')).toContainText('Yes');
+  await expect(main.getByText('Kitchen included').locator('..')).toContainText('No');
+  const provider = main.getByRole('link', { name: 'Visit SOZIALBAU AG' });
+  await expect(provider).toHaveAttribute('href', home.builder_url);
+  await expect(provider).toBeInViewport();
+  const original = main.getByRole('link', { name: /Original listing/ });
+  await expect(original).toHaveAttribute('href', url);
+  const dashboard = overview.getByRole('link', { name: 'Back to Dashboard' });
+  await expect(dashboard).toHaveAttribute('href', '/dashboard');
+  await expect(overview).toContainText('01.02.2027');
+  await expect(overview).toContainText('€10.34');
+  await expect(overview).toContainText('No purchase option');
+  await expect(overview.getByRole('link', { name: 'Back to co-ops' })).toHaveAttribute('href', '/coop');
+  await checkOverview(page, overview);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await main.getByRole('button', { name: 'Copy public link' }).click();
+  await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
+  await image.click();
+  await expect(page.getByRole('dialog').getByRole('img')).toHaveAttribute('src', '/vienna-small.webp');
+  await page.keyboard.press('Escape');
+  await expect(image).toBeFocused();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const rent = await main.getByText('€465.18').boundingBox();
+    const contribution = await main.getByText('€13,410').boundingBox();
+    expect(rent?.y).toBe(contribution?.y);
+  }
+
+  await page.goto('/dashboard/listings/' + insertedIds[1]);
+  const aerial = main.getByRole('button', { name: 'Enlarge aerial view' });
+  await expect(aerial).toContainText('Aerial view · Stadt Wien');
+  await expect(main.getByTestId('directions-link')).toHaveAttribute('href', /query=48\.1727\d*,16\.3645/);
+  const tiles = overview.locator('img[src*="maps.wien.gv.at/wmts/"]');
+  await expect(tiles).toHaveCount(9);
+  await expect(tiles.nth(4)).toBeInViewport();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await aerial.click();
+  await expect(page.getByRole('dialog').locator('img')).toHaveCount(9);
+  expect(await tiles.count()).toBe(9);
+  await page.getByRole('button', { name: 'Close image' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(aerial).toBeFocused();
+  expect(tileRequests).toBe(9);
+  await main.getByText('Map data and sources').click();
+  await expect(main.getByText(/Entrance coordinates/)).toBeVisible();
+  await expect(main.getByRole('link', { name: /Stop data · Wiener Linien/ })).toBeVisible();
+  await page.route('https://maps.wien.gv.at/wmts/**', route => route.abort());
+  await page.reload();
+  await expect(aerial).toHaveCount(0);
+  await expect(provider).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Back to co-ops' })).toBeVisible();
+  await checkOverview(page, overview);
+
+  await page.goto('/dashboard/listings/' + insertedIds[2]);
+  await expect(overview.getByRole('heading', { level: 1 })).toHaveText('Apartment in Favoriten');
+  await expect(main.getByText('Rent on request')).toBeVisible();
+  await expect(main.getByText('Not disclosed')).toBeVisible();
+  await expect(main).not.toContainText('26,000');
+  await expect(main.getByTestId('address-detail')).toContainText('Approximate pin');
+  await expect(main.getByTestId('directions-link')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: /Enlarge/ })).toHaveCount(0);
+  await expect(original).toHaveAttribute('href', url + '/transfer');
+  await expect(overview.getByRole('link', { name: 'Private transfer' })).toHaveAttribute('href', '/coop/private');
+  await checkOverview(page, overview);
+});
+
+test('a purchase keeps both links and costs on screen, preserving financing and the full title', async ({ page, data }) => {
+  const { homes, run, url } = data;
+  const title = 'Helle Altbauwohnung mit Balkon in der Wiener Innenstadt';
+  const { insertedId } = await homes.insertOne({
+    run, title, url, address: 'Schottengasse 1, 1010 Wien', bezirk: '1010',
+    floor_level: 4, balcony_terrace: 0, score_breakdown: { location: { normalized_score: 92 } },
+    rooms: 3, area_m2: 76.51, score: 81, price_total: 495000, available_from: '01.02.2027',
+    image_url: '/vienna-small.webp', processed_at: Math.floor(Date.now() / 1000),
+  });
+  const query = '?ltv=80&fees_pct=11&rate=4';
+  await page.goto('/dashboard/listings/' + insertedId + query);
+  const overview = page.getByRole('region', { name: 'Listing overview' });
+  await expect(overview.getByRole('heading', { level: 1 })).toHaveText('Schottengasse 1');
+  await expect(page.getByRole('main').getByText(title)).toBeVisible();
+  await expect(overview).toContainText('€495,000');
+  await expect(overview).toContainText('€6,469.74');
+  await expect(page.getByText('Floor', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Features', { exact: true })).toHaveCount(0);
+  await expect(overview.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', url);
+  await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/dashboard' + query);
+  await checkOverview(page, overview);
+  await page.getByText('Score breakdown').click();
+  await expect(page.getByRole('meter', { name: 'location' })).toHaveAttribute('value', '92');
+});
+
+test('long district and street names keep the provider fallback reachable in landscape', async ({ page, data }) => {
+  const { homes, run, url } = data;
+  const { insertedId } = await homes.insertOne({
+    run, url: 'https://?' + run, builder_url: url, bautraeger: 'LebenswertWohnen',
+    address: 'Benedikt-Schellinger-Gasse 2, 1150 Wien', bezirk: '1150',
+    is_genossenschaft: true, coop_kind: 'mygewo', buyable: false, rooms: 2, area_m2: 55,
+    price_total: 600, own_funds: 13000, first_seen_at: Date.now(), image_url: '/vienna-small.webp',
+  });
+  await page.goto('/dashboard/listings/' + insertedId);
+  const overview = page.getByRole('region', { name: 'Listing overview' });
+  await expect(overview).toContainText('Rudolfsheim-Fünfhaus');
+  await expect(overview).toContainText('Verified entrance');
+  await expect(overview.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', url);
+  await checkOverview(page, overview);
+});

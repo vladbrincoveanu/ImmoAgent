@@ -11,9 +11,17 @@ export function isPhotoUrl(value: unknown): value is string {
   return typeof value === 'string' && photoUrl.test(value);
 }
 
+function photoCandidates(row: Record<string, unknown>) {
+  return [row.image_url, row.minio_image_path].filter(isPhotoUrl);
+}
+
 export function listingPhoto(row: Record<string, unknown>): string | null {
-  for (const value of [row.image_url, row.minio_image_path]) {
-    if (isPhotoUrl(value)) return value;
-  }
-  return null;
+  return photoCandidates(row)[0] ?? null;
+}
+
+// A detail page can fall back to an aerial view. Skip the shared Sozialbau
+// slideshow here without changing which listings qualify for the search feed.
+export function detailPhotos(row: Record<string, unknown>): string[] {
+  return [...new Set(photoCandidates(row))]
+    .filter(src => !/\/interessentenweb_slider_\d+\.png(?:[?#]|$)/i.test(src));
 }

@@ -7,7 +7,7 @@ const purchase = ['district', 'max_price', 'min_rooms', 'min_area', 'min_year', 
   'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
 const coop = ['bezirk', 'q', 'bautraeger', 'rooms', 'area', 'rooms_min', 'rooms_max', 'area_min', 'area_max', 'rent', 'capital', 'feature'];
 
-export function ShareSearch({ pathname }: { pathname: string }) {
+export function ShareSearch({ pathname, listing = false }: { pathname: string; listing?: boolean }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -15,13 +15,13 @@ export function ShareSearch({ pathname }: { pathname: string }) {
     return () => clearTimeout(timeout);
   }, [copied]);
 
-  if (!['/dashboard', '/dashboard/map', '/coop', '/coop/private'].includes(pathname)) return null;
+  if (!listing && !['/dashboard', '/dashboard/map', '/coop', '/coop/private'].includes(pathname)) return null;
 
   async function copy() {
     // Share the public alias even on a protected deployment. Keep commute
     // coordinates, personal financing, tokens and tracking parameters private.
     const url = new URL(pathname, site);
-    const allowed = pathname.startsWith('/coop') ? coop : purchase;
+    const allowed = listing ? [] : pathname.startsWith('/coop') ? coop : purchase;
     for (const [name, value] of new URLSearchParams(window.location.search)) {
       if (value && allowed.includes(name)) url.searchParams.append(name, value);
     }

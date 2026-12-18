@@ -22,11 +22,13 @@ function markThumbnail(image: HTMLImageElement) {
   image.toggleAttribute('data-small', image.naturalWidth < 360 || image.naturalHeight < 210);
 }
 
-export function ListingPhoto({ src, onPhotoError, className, testId }: {
+export function ListingPhoto({ src, onPhotoError, className, testId, alt = '', loading = 'lazy' }: {
   src: string;
   onPhotoError: PhotoErrorHandler;
   className?: string;
   testId?: string;
+  alt?: string;
+  loading?: 'lazy' | 'eager';
 }) {
   const image = useRef<HTMLImageElement>(null);
 
@@ -39,7 +41,7 @@ export function ListingPhoto({ src, onPhotoError, className, testId }: {
   }, [src, onPhotoError]);
 
   return (
-    <img key={src} ref={image} src={src} alt="" width={640} height={400} loading="lazy" referrerPolicy="no-referrer"
+    <img key={src} ref={image} src={src} alt={alt} width={640} height={400} loading={loading} referrerPolicy="no-referrer"
       data-testid={testId} className={className} onLoad={event => markThumbnail(event.currentTarget)}
       onError={() => onPhotoError(src)} />
   );

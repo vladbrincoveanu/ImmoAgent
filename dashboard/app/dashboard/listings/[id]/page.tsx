@@ -1,11 +1,17 @@
 import { purchaseFacts } from '@/lib/purchase-listing-query'
-import { Neighbourhood } from '@/components/Neighbourhood'
-import { AddressBlock } from '@/components/AddressBlock'
+import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
+import { TransitCredit } from '@/components/TransitDistances'
+import { ShareSearch } from '@/components/ShareSearch'
+import { ListingMedia } from './ListingMedia'
+import { detailPhotos } from '@/lib/listing-photo'
+import { districts } from '@/lib/district-names'
+import { addressSource, entranceMapUrl, locationLabel } from '@/lib/location-label'
+import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
-import { currentListing } from '@/lib/purchase-quality';
-import { privateTransferRent } from '@/lib/coop-query';
+import { currentListing } from '@/lib/purchase-quality'
+import { privateTransferRent } from '@/lib/coop-query'
 import { cache } from 'react'
 import { pageInfo } from '@/lib/site'
 import { indexableListing } from '@/lib/indexable-listings'
@@ -36,6 +42,36 @@ export async function generateMetadata({ params }: Props) {
     `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ImmoScouter.`)
 }
 
+const amount = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 })
+const cents = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function money(value: number) {
+  return '€' + (Math.round(value * 100) % 100 ? cents : amount).format(value)
+}
+
+function firstSeen(value: unknown) {
+  if (!value) return null
+  const date = typeof value === 'number' ? new Date(value < 1e12 ? value * 1000 : value) : new Date(String(value))
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Vienna',
+  }) : null
+}
+
+function yesNo(value: unknown) {
+  return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : null
+}
+
+function externalUrl(value: unknown) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null
+  const url = new URL(value)
+  if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return null
+  return url.href
+}
+
+function Icon({ path }: { path: string }) {
+  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+}
+
 export default async function ListingDetailPage({ params, searchParams }: Props) {
   const listing = await getListing((await params).id)
   if (!listing) notFound()
@@ -51,102 +87,178 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   })
   const estimate = ltv != null && !coop && listing.price_total > 0
     ? financing(listing.price_total, ltv, fees, rate) : undefined
-  const scoreBreakdown = listing.score_breakdown || {}
-  const breakdownEntries = typeof scoreBreakdown === 'object' && !Array.isArray(scoreBreakdown)
-    ? Object.entries(scoreBreakdown)
-    : []
+  const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
+  const district = districts[(Number(listing.bezirk) - 1010) / 10]
+  const city = listing.bezirk ? listing.bezirk + ' Wien' : ''
+  const address = pin.entrance_label ?? (typeof listing.address === 'string' ? listing.address : '')
+  const street = address.replace(/,?\s*\b1\d{3}\s+Wien$/i, '').trim()
+  const builder = coop && !transfer
+  const headline = typeof listing.title === 'string' ? listing.title.trim() : ''
+  // MyGEWO repeats the address and apartment facts in its headline. Keep long
+  // editorial headlines in the details so they can't push actions off screen.
+  const generated = builder && address && (listing.coop_kind === 'mygewo' || headline.startsWith(address + ' – '))
+  const useHeadline = !generated && headline && headline.length <= 48
+  const fallbackTitle = `${builder ? 'Co-op flat' : 'Apartment'} in ${district || 'Vienna'}`
+  const title = useHeadline ? headline : street || fallbackTitle
+  const location = [street && !title.includes(street) && street, city, district && !title.includes(district) && district]
+    .filter(Boolean).join(' · ')
+  const rentalType = transfer ? 'Private transfer' : 'Co-op rental'
+  const original = externalUrl(listing.url)
+  const builderUrl = builder && externalUrl(listing.builder_url)
+  const offer = original || builderUrl
+  const providerLink = builderUrl && builderUrl !== offer ? builderUrl : null
+  const company = typeof listing.bautraeger === 'string' ? listing.bautraeger.trim() : ''
+  const provider = builder && (company || (providerLink && 'Provider website'))
+  const available = typeof listing.available_from === 'string' && listing.available_from.trim()
+  const seen = firstSeen(listing.first_seen_at ?? listing.first_scraped_at)
+  const photos = detailPhotos(listing)
+  const area = listing.area_m2
+  const priced = Number.isFinite(price) && price > 0
+  const perMetre = priced && area > 0 ? money(price / area) : null
+  const features = Array.isArray(listing.special_features)
+    ? listing.special_features.filter((s: unknown) => typeof s === 'string').join(' · ') : null
+  const floor = listing.floor
+  const score = !coop && typeof listing.score === 'number' ? listing.score + '/100' : null
+  const details = [
+    ['Listing title', !generated && !useHeadline && headline],
+    ['First seen', available && seen],
+    ['Floor', floor === 0 ? 'Ground floor' : floor],
+    ['Lift', yesNo(listing.lift_present)],
+    ['Kitchen included', yesNo(listing.kitchen_included)],
+    ['Features', features || (listing.balcony_terrace ? 'Balcony, terrace or loggia' : null)],
+    ['Outdoor space', listing.free_area_m2 > 0 && amount.format(listing.free_area_m2) + ' m²'],
+    ['Parking', listing.parking],
+    ['Year built', listing.year_built],
+    ['Condition', listing.condition],
+    ['Heating', listing.heating || listing.heating_type],
+    ['Operating costs', listing.betriebskosten > 0 &&
+      (listing.betriebskosten_estimated ? 'Est. ' : '') + money(listing.betriebskosten) + ' / month'],
+    [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
+    ['Heating demand (HWB)', listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
+  ].filter(([, value]) => typeof value === 'number' || (typeof value === 'string' && value.trim()))
+  const breakdown = listing.score_breakdown
+  const scores = breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
+    ? Object.entries(breakdown).flatMap(([name, data]) => {
+        if (!data || typeof data !== 'object' || !('normalized_score' in data) ||
+          typeof data.normalized_score !== 'number') return []
+        return [{ name, score: data.normalized_score }]
+      }) : []
 
   return (
-    <main id="top" tabIndex={-1} className="max-w-4xl mx-auto p-6">
-      <div className="bg-white rounded-lg shadow p-6">
-        <h1 className="text-2xl font-bold mb-2 text-[#3D405B]">{listing.title || 'Listing'}</h1>
-        <div className="mb-4">
-          <AddressBlock address={pin.entrance_label ?? listing.address} bezirk={listing.bezirk} coordinateSource={pin.coordinate_source}
-            coordinates={pin.coordinates} variant="detail" />
-        </div>
-
-        <div className="mb-4"><Neighbourhood transit={pin.transit} places={pin.places} profile={typeof query.profile === 'string' ? query.profile : null} /></div>
-        <div className="grid grid-cols-2 gap-4 mb-6">
-          <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">{coop ? 'Monthly rent' : 'Price'}</span>
-            <p className="font-semibold text-[#3D405B]">
-              {price ? `€${price.toLocaleString()}` : coop ? 'Rent on request' : 'N/A'}
-            </p>
-            {facts.commission_free && <span className="text-sm font-medium text-[#21655c]">Provisionsfrei</span>}
-          </div>
-          <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">Area</span>
-            <p className="font-semibold text-[#3D405B]">
-              {listing.area_m2 ? `${listing.area_m2}m²` : 'N/A'}
-            </p>
-          </div>
-          <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">Rooms</span>
-            <p className="font-semibold text-[#3D405B]">
-              {listing.rooms || 'N/A'}
-            </p>
-          </div>
-          <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">District</span>
-            <p className="font-semibold text-[#3D405B]">
-              {listing.bezirk || 'N/A'}
-            </p>
-          </div>
-          <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">{coop ? 'Upfront contribution' : 'Score'}</span>
-            <p className="font-semibold text-green-600">
-              {coop ? (typeof listing.own_funds === 'number' ? '€' + listing.own_funds.toLocaleString() : 'Not disclosed') : listing.score ? `${listing.score}/100` : 'N/A'}
-            </p>
-          </div>
-          <div className="p-3 bg-[#F9F7F4] rounded">
-            <span className="text-sm text-[#8B8B8B]">{facts.hwb_grade ? 'HWB class' : 'Reported energy class'}</span>
-            <p className="font-semibold text-[#3D405B]">
-              {facts.hwb_grade ?? (listing.energy_class || listing.hwb_value ? `${listing.energy_class || 'HWB: ' + listing.hwb_value}` : 'N/A')}
-            </p>
-          </div>
-        </div>
-
-        {estimate && <div className="mb-6"><FinancingEstimate plan={estimate} /></div>}
-
-        {breakdownEntries.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-lg font-semibold mb-3 text-[#3D405B]">Score Breakdown</h2>
-            <div className="space-y-2">
-              {breakdownEntries.map(([key, data]: [string, any]) => (
-                <div key={key} className="flex justify-between items-center p-2 bg-[#F9F7F4] rounded">
-                  <span className="text-[#2D2D2D] capitalize">{key.replace(/_/g, ' ')}</span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-24 h-2 bg-[#E8E4E0] rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-green-500"
-                        style={{ width: `${typeof data === 'object' ? (data.normalized_score || 0) : 0}%` }}
-                      />
-                    </div>
-                    <span className="text-sm font-medium text-[#3D405B]">
-                      {typeof data === 'object' ? (data.normalized_score || 0) : 0}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="flex gap-4">
-          <a
-            href={coop && listing.builder_url ? listing.builder_url : listing.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded transition-colors"
-          >
-            View on {listing.source || 'Source'}
-          </a>
-          <Link
-            href={coop ? (transfer ? '/coop/private' : '/coop') : '/dashboard' + financingQuery(estimate)}
-            className="bg-[#E8E4E0] hover:bg-[#D0CCC8] text-[#3D405B] px-4 py-2 rounded transition-colors"
-          >
-            {coop ? 'Back to co-ops' : 'Back to Dashboard'}
+    <main id="top" tabIndex={-1} className={styles.page}>
+      <section className={styles.top} aria-label="Listing overview">
+        <div className={styles.tools}>
+          <Link href={'/dashboard' + financingQuery(estimate)} aria-label="Back to Dashboard">
+            <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
+          <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing />
+        </div>
+        <ListingMedia key={String(listing._id)} photos={photos} entrance={exact} title={title} />
+        <div className={styles.summary}>
+          <div>
+            <h1>{title}</h1>
+            <div className={styles.location} data-testid="address-detail">
+              {location && <span>{location}</span>}
+              <span className={exact ? styles.verified : undefined}>
+                {exact && <Icon path="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13 0 3 3 5-6" />}
+                {locationLabel[pin.coordinate_source]}
+              </span>
+            </div>
+            <ul className={styles.specs} aria-label="Apartment overview">
+              {listing.rooms > 0 && <li><Icon path="M4 20h16M6 20V4h12v16m-4-8h1" />
+                {listing.rooms} {listing.rooms === 1 ? 'room' : 'rooms'}</li>}
+              {area > 0 && <li><Icon path="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6m4 2L17 7m-5 0h5v5" />
+                {amount.format(area)} m²</li>}
+              <li>
+                <Icon path="M3 21h18M5 21V4h9v17m0-12h5v12M8.5 8h2m-2 4h2m-2 4h2" />
+                {coop ? <Link href={transfer ? '/coop/private' : '/coop'} aria-label={rentalType + ' · Back to co-ops'}>
+                  {rentalType}
+                </Link> : 'For sale'}
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <dl className={styles.costs}>
+              <div>
+                <dt>{coop ? 'Monthly rent' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
+                <dd>{priced ? money(price) : <span>{coop ? 'Rent on request' : 'Price on request'}</span>}</dd>
+                {coop && perMetre && <dd className={styles.note}>{perMetre} per m²</dd>}
+                {facts.commission_free && <dd className={styles.note}>Provisionsfrei</dd>}
+              </div>
+              {coop ? <div>
+                <dt>Upfront contribution</dt>
+                <dd>{Number.isFinite(listing.own_funds) && listing.own_funds >= 0
+                  ? money(listing.own_funds) : <span>Not disclosed</span>}</dd>
+                {builder && typeof listing.buyable === 'boolean' &&
+                  <dd className={styles.note}>{listing.buyable ? 'Purchase option' : 'No purchase option'}</dd>}
+              </div> : perMetre && <div>
+                <dt>Price per m²</dt><dd>{perMetre}</dd>
+              </div>}
+            </dl>
+            {(provider || score || available || seen) && <dl className={styles.facts}>
+              {provider && <div>
+                <dt>Provider</dt>
+                <dd>{providerLink
+                  ? <a href={providerLink} target="_blank" rel="noopener noreferrer" aria-label={'Visit ' + provider}>
+                    {provider} <Icon path="M5 19 19 5M6 5h13v13" />
+                  </a> : provider}</dd>
+              </div>}
+              {score && <div><dt>Score</dt><dd>{score}</dd></div>}
+              {(available || seen) && <div>
+                <dt>{available ? 'Available from' : 'First seen'}</dt>
+                <dd>{available || seen}</dd>
+              </div>}
+            </dl>}
+          </div>
+        </div>
+        <div className={styles.actions}>
+          {offer && <a className={styles.offer} href={offer} target="_blank" rel="noopener noreferrer">
+            Original listing <Icon path="M5 19 19 5M6 5h13v13" />
+          </a>}
+          {exact && <a className={styles.map} data-testid="directions-link"
+            href={entranceMapUrl(exact)}
+            target="_blank" rel="noopener noreferrer" aria-label="View entrance on Google Maps">
+            <Icon path="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15" /> Map
+          </a>}
+        </div>
+      </section>
+
+      <div className={styles.more}>
+        <div className={styles.about}>
+          {details.length > 0 && <section>
+            <h2>{coop ? 'Rental details' : 'Property details'}</h2>
+            <dl className={styles.details}>
+              {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl>
+          </section>}
+          {estimate && <FinancingEstimate plan={estimate} />}
+          {scores.length > 0 && <details className={styles.breakdown}>
+            <summary>Score breakdown</summary>
+            <dl className={styles.details}>
+              {scores.map(({ name, score }) => <div key={name}>
+                <dt className="capitalize">{name.replace(/_/g, ' ')}</dt>
+                <dd><meter value={score} min="0" max="100" aria-label={name.replace(/_/g, ' ')} /> {score}</dd>
+              </div>)}
+            </dl>
+          </details>}
+        </div>
+        <div className={styles.nearby}>
+          <Neighbourhood transit={pin.transit} places={pin.places} profile={typeof query.profile === 'string' ? query.profile : null}
+            detailPage />
+          {(pin.transit || pin.places || exact || pin.coordinate_source === 'street') && (
+            <details className={styles.credit}>
+              <summary>Map data and sources</summary>
+              {exact && <p>Entrance coordinates · {exact.lat.toFixed(4)}, {exact.lon.toFixed(4)}</p>}
+              {(exact || pin.coordinate_source === 'street') && (
+                <a href={addressSource.href}>
+                  {addressSource.label}
+                </a>
+              )}
+              {pin.transit && <TransitCredit />}
+              {pin.places && <PlaceCredit />}
+            </details>
+          )}
         </div>
       </div>
     </main>

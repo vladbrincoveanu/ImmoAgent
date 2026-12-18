@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { locationLabel } from '@/lib/location-label';
+import { addressSource, entranceMapUrl, locationLabel } from '@/lib/location-label';
 import { CoordinateSource, Coordinates } from '@/lib/types';
 
 interface AddressBlockProps {
@@ -24,7 +24,7 @@ export function AddressBlock({
   const externalLink = isExact && coordinates
     ? destLat != null && destLon != null
       ? `https://www.google.com/maps/dir/?api=1&origin=${coordinates.lat},${coordinates.lon}&destination=${destLat},${destLon}&travelmode=transit`
-      : `https://www.google.com/maps/search/?api=1&query=${coordinates.lat},${coordinates.lon}`
+      : entranceMapUrl(coordinates)
     : null;
 
   if (variant === 'card') {
@@ -59,8 +59,8 @@ export function AddressBlock({
         </div>
       </div>
       {(isExact || coordinateSource === 'street') && (
-        <a className="block mt-1 text-[11px] text-neutral-500 hover:underline" href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">
-          Datenquelle: Stadt Wien – data.wien.gv.at · CC BY 4.0
+        <a className="block mt-1 text-[11px] text-neutral-500 hover:underline" href={addressSource.href}>
+          {addressSource.label}
         </a>
       )}
       {externalLink && (

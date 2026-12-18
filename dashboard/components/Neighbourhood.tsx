@@ -57,13 +57,15 @@ const labels = {
 };
 const rows = { daily: ['park', 'pharmacy'], kids: ['primary_school', 'playground', 'park'], transit: [] } as const;
 
-export function Neighbourhood({ places, transit, profile }: Props) {
+export function Neighbourhood({ places, transit, profile, detailPage }: Props & { detailPage?: boolean }) {
   const [priority, setPriority] = useState<Priority>(initialPriority(profile));
+  const variant = detailPage ? 'listing' : 'detail';
+  const Heading = detailPage ? 'h2' : 'h3';
   if (!places || !transit) return (
     <section aria-label="Neighborhood" className="border-y border-neutral-200 py-3 text-sm text-neutral-700">
-      <h3 className="font-semibold text-neutral-900">Neighborhood</h3>
+      <Heading className="font-semibold text-neutral-900">Neighborhood</Heading>
       <p>Ask for the nearest cross street to check local services and transport.</p>
-      <TransitDistances transit={transit} variant="detail" />
+      <TransitDistances transit={transit} variant={variant} />
     </section>
   );
 
@@ -72,7 +74,7 @@ export function Neighbourhood({ places, transit, profile }: Props) {
   return (
     <section aria-label="Neighborhood" className="border-y border-neutral-200 py-4 text-sm text-neutral-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold">Neighborhood</h3>
+        <Heading className="text-base font-semibold">Neighborhood</Heading>
         <div role="group" aria-label="Neighborhood priority" className="flex flex-wrap gap-0.5 rounded-lg bg-neutral-100 p-1">
           {(Object.keys(priorities) as Priority[]).map(key => (
             <button type="button" key={key} aria-pressed={key === priority} onClick={() => setPriority(key)}
@@ -87,7 +89,7 @@ export function Neighbourhood({ places, transit, profile }: Props) {
         <p className="text-lg font-semibold leading-tight">{fit.verdict}</p>
         <p className="mt-1 text-neutral-700">{fit.summary}</p>
       </div>
-      <TransitDistances transit={transit} variant="detail">
+      <TransitDistances transit={transit} variant={variant}>
         {rows[priority].map(key => (
           <span key={key} className="flex items-baseline gap-2">
             <span className="w-16 shrink-0 text-xs text-neutral-600">{labels[key]}</span>
@@ -96,7 +98,7 @@ export function Neighbourhood({ places, transit, profile }: Props) {
           </span>
         ))}
       </TransitDistances>
-      <span className="mx-1 text-xs text-neutral-400">·</span><PlaceCredit />
+      {!detailPage && <><span className="mx-1 text-xs text-neutral-400">·</span><PlaceCredit /></>}
       <p className="mt-3 text-neutral-700">{fit.tip}</p>
       <details className="mt-2 text-xs leading-relaxed text-neutral-600">
         <summary className="w-fit cursor-pointer font-medium">What counts as nearby?</summary>

@@ -7,6 +7,15 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PR_REPAIR_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "pr-repair-agent.yml"
 
 
+def test_pr_repair_uses_managed_python_before_installing_immoagent_dependencies():
+    repair = PR_REPAIR_WORKFLOW.read_text(encoding="utf-8").split("\n  repair:\n", 1)[1]
+    setup, install, _ = repair.partition("python -m pip install -r Project/requirements.txt")
+
+    assert install
+    assert "uses: actions/setup-python@" in setup
+    assert "python-version:" in setup
+
+
 def test_pr_repair_validation_skips_tests_missing_from_target_branch():
     workflow = PR_REPAIR_WORKFLOW.read_text(encoding="utf-8")
 
