@@ -1,7 +1,7 @@
 """Share one Willhaben request schedule across discovery and availability jobs."""
 import logging
 from email.utils import parsedate_to_datetime
-from time import sleep
+from time import monotonic, sleep
 
 import requests
 from bson import ObjectId
@@ -61,11 +61,18 @@ def claim_slot(meta, ticket):
 
 
 class WillhabenAdapter(requests.adapters.HTTPAdapter):
-    def __init__(self, mongo):
+    def __init__(self, mongo, *, full_scan=False):
         super().__init__()
         self.mongo = mongo
+        self.interval = 10 if full_scan else 0
+        self.next_request = 0
 
     def send(self, request, **kwargs):
+        # A long purchase pass can hit 429 even with shared slots. Slow it
+        # before joining the queue so other workers can still take a turn.
+        delay = self.next_request - monotonic()
+        if delay > 0:
+            sleep(delay)
         meta = self.mongo.source_meta_collection
         ticket = ObjectId()
         budget = MAX_WAIT_MS
@@ -79,6 +86,7 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
                 raise WillhabenPaused('Willhaben request slots are busy. Deferring this check.')
             budget -= wait
             sleep(wait / 1000)
+        self.next_request = monotonic() + self.interval
         response = super().send(request, **kwargs)
         if response.status_code == 429:
             deadline = retry_deadline(response.headers.get('Retry-After'))
@@ -87,9 +95,9 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         return response
 
 
-def paced_session(mongo):
+def paced_session(mongo, *, full_scan=False):
     session = requests.Session()
-    adapter = WillhabenAdapter(mongo)
+    adapter = WillhabenAdapter(mongo, full_scan=full_scan)
     for host in ('www.willhaben.at', 'willhaben.at'):
         session.mount(f'https://{host}/', adapter)
     return session

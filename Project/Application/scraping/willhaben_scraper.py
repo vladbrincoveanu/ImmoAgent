@@ -71,7 +71,8 @@ class WillhabenScraper(PurchaseScraper):
         self.mongo = mongo if mongo is not None else MongoDBHandler(
             uri=(config or {}).get('mongodb_uri') or mongo_uri, maintain_indexes=False)
         self._owns_mongo = mongo is None
-        self.session = paced_session(self.mongo)
+        full_scan = bool(config and config.get('rotate_pages') and not config.get('quick_scan'))
+        self.session = paced_session(self.mongo, full_scan=full_scan)
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }

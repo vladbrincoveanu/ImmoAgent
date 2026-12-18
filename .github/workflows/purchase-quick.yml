@@ -9,9 +9,13 @@ on:
   workflow_dispatch:
     inputs:
       sources:
-        description: Comma-separated purchase publishers. Leave blank for the hourly set.
+        description: Comma-separated purchase publishers. Required for a full scan.
         type: string
         required: false
+      full_scan:
+        description: Rotate through search pages and retry stale or incomplete ads
+        type: boolean
+        default: false
 
 # Share the lock with the main workflow without replacing a pending deep scan.
 concurrency:
@@ -21,7 +25,7 @@ concurrency:
 jobs:
   discover:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.full_scan && 300 || 10 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -32,10 +36,16 @@ jobs:
           cache: pip
           cache-dependency-path: Project/requirements.txt
       - run: python -m pip install -r Project/requirements.txt
-      - name: Check one page per publisher
+      - name: Refresh purchase listings
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           SOURCES: ${{ inputs.sources }}
-        run: >-
-          python Project/run.py --purchase-refresh --quick-scan
-          --sources "${SOURCES:-immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler}"
+          FULL_SCAN: ${{ inputs.full_scan }}
+          PARTIAL_RETRIES_PER_SOURCE: ${{ vars.PARTIAL_RETRIES_PER_SOURCE }}
+        run: |
+          if [[ "$FULL_SCAN" == "true" ]]; then
+            python Project/run.py --purchase-refresh --sources "${SOURCES:?Choose publishers for a full scan}"
+          else
+            python Project/run.py --purchase-refresh --quick-scan \
+              --sources "${SOURCES:-immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler}"
+          fi

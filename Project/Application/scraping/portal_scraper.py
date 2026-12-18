@@ -76,6 +76,8 @@ def parse_ad(source, url, soup):
             slide = soup.select_one('#objektdetailContainer img.sliderGal[src]')
             if slide:
                 photo = urljoin(url, slide['src'])
+                if photo.startswith('http://media01.immformer.com/immformer/MediaService?'):
+                    photo = photo.replace('http:', 'https:', 1)
         else:
             if fields.get('Objektart') != 'Wohnung':
                 return None

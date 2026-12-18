@@ -7,6 +7,26 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PR_REPAIR_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "pr-repair-agent.yml"
 
 
+def test_purchase_discovery_full_scan_only_runs_selected_publishers():
+    workflow = (REPOSITORY_ROOT / ".github/workflows/purchase-quick.yml").read_text()
+    command = workflow.rsplit("        run: ", 1)[1].split("\n", 1)[1]
+
+    def run(full, sources):
+        # Capture the actual argument vector without fetching ads or opening MongoDB.
+        return subprocess.run(
+            ["bash", "-ec", """python() { printf '%s\\n' "$@"; }\n""" + command],
+            env={"FULL_SCAN": full, "SOURCES": sources}, capture_output=True, text=True,
+        )
+
+    base = ["Project/run.py", "--purchase-refresh"]
+    sources = "findmyhome,willhaben"
+    assert run("true", sources).stdout.splitlines() == base + ["--sources", sources]
+    assert run("true", "").returncode != 0
+    assert run("false", sources).stdout.splitlines() == base + ["--quick-scan", "--sources", sources]
+    hourly = "immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler"
+    assert run("", "").stdout.splitlines() == base + ["--quick-scan", "--sources", hourly]
+
+
 def test_pr_repair_uses_managed_python_before_installing_immoagent_dependencies():
     repair = PR_REPAIR_WORKFLOW.read_text(encoding="utf-8").split("\n  repair:\n", 1)[1]
     setup, install, _ = repair.partition("python -m pip install -r Project/requirements.txt")
