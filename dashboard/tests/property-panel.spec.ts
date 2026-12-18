@@ -37,6 +37,7 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await fixtures(page);
   await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private');
   const card = page.getByRole('button', { name: home.title });
+  await expect(card).toContainText('€360,000');
   await card.press('Enter');
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await expect(panel).toBeVisible();
@@ -54,6 +55,12 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await expect(panel).toContainText('83.5');
   await panel.getByRole('button', { name: 'Enlarge photo' }).click();
   await expect(page.getByRole('dialog', { name: 'Property photo' })).toBeVisible();
+  const closePhoto = page.getByRole('button', { name: 'Close photo' });
+  await expect(closePhoto).toBeFocused();
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    await expect(closePhoto).toBeFocused();
+  }
   await page.keyboard.press('Escape');
   await expect(panel.getByRole('button', { name: 'Enlarge photo' })).toBeFocused();
   await panel.getByRole('button', { name: 'Financing' }).press('Enter');
@@ -169,12 +176,25 @@ test('directions preserve zero coordinates and skip invalid district data', asyn
 
 test('a failed detail request can be retried without losing the result list', async ({ page }) => {
   await fixtures(page);
-  await page.route(path, r => r.fulfill({ status: 503, json: { error: 'Database unavailable' } }), { times: 1 });
+  let attempts = 0;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(path, async route => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503, json: { error: 'Database unavailable' } });
+    await held;
+    return route.fulfill({ json: home });
+  });
   await page.goto('/dashboard');
   await page.getByRole('button', { name: home.title }).click();
   const panel = page.getByRole('dialog');
-  await panel.getByRole('button', { name: 'Try again' }).click({ timeout: 5000 });
+  const retry = panel.getByRole('button', { name: 'Try again' });
+  await retry.click();
+  await expect(panel.getByRole('status')).toContainText('Loading property details');
+  await expect(retry).toHaveCount(0);
+  release();
   await expect(panel.getByRole('heading', { name: home.title })).toBeVisible();
+  expect(attempts).toBe(2);
   await page.mouse.click(6, 6);
   await expect(panel).toHaveCount(0);
 });

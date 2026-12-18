@@ -38,7 +38,8 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
   const [available, setAvailable] = useState<boolean | null>();
 
   useEffect(() => {
-    const element = dialog.current!;
+    const element = dialog.current;
+    if (!element) return;
     element.showModal();
     return () => element.close();
   }, []);
@@ -160,21 +161,29 @@ function Sections({ summary, sections }: { summary: ReactNode; sections: Record<
   const labels = Object.keys(sections).filter(label => sections[label]);
 
   function trackSection() {
-    const pane = scroll.current!;
+    const pane = scroll.current;
+    const navigation = nav.current;
+    if (!pane || !navigation) return;
     // Scroll positions can be fractional while clientHeight and scrollHeight are rounded.
     const roundingTolerance = 1;
-    const start = nav.current!.getBoundingClientRect().bottom + roundingTolerance;
+    const start = navigation.getBoundingClientRect().bottom + roundingTolerance;
     const remaining = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
     const atEnd = pane.scrollTop > 0 && remaining <= roundingTolerance;
-    const visible = labels.filter(label => blocks.current[label]!.getBoundingClientRect().top <= start);
-    setCurrent(atEnd ? labels[labels.length - 1] : visible[visible.length - 1] ?? labels[0]);
+    let next = labels[0];
+    for (const label of labels) {
+      const section = blocks.current[label];
+      if (section && (atEnd || section.getBoundingClientRect().top <= start)) next = label;
+    }
+    if (next !== current) setCurrent(next);
   }
 
   function jump(label: string, moveFocus: boolean) {
-    const pane = scroll.current!;
-    const section = blocks.current[label]!;
+    const pane = scroll.current;
+    const navigation = nav.current;
+    const section = blocks.current[label];
+    if (!pane || !navigation || !section) return;
     const offset = section.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-    pane.scrollTop += offset - nav.current!.offsetHeight;
+    pane.scrollTop += offset - navigation.offsetHeight;
     if (moveFocus) section.focus({ preventScroll: true });
     setCurrent(label);
   }

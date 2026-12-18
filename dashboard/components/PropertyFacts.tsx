@@ -4,6 +4,7 @@ import { eur, type Financing } from '@/lib/financing';
 import { isPhotoUrl } from '@/lib/listing-photo';
 import { locationLabel } from '@/lib/location-label';
 import type { ListingDetail as Property } from '@/lib/types';
+import { formatPrice } from '@/lib/utils';
 import { ListingPhoto } from './ListingPhoto';
 import { PriceDropBadge, TimeOnMarketBadge } from './MarketBadges';
 import styles from './ListingDetail.module.css';
@@ -25,12 +26,9 @@ export function Icon({ path }: { path: string }) {
   );
 }
 
-function money(amount: number) {
-  return amount.toLocaleString('en-IE', { style: 'currency', currency: 'EUR', minimumFractionDigits: amount % 1 ? 2 : 0 });
-}
-
 function Photo({ src, title }: { src: string; title: string }) {
   const viewer = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   return (
@@ -41,9 +39,16 @@ function Photo({ src, title }: { src: string; title: string }) {
         <span><Icon path="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" /></span>
       </button>
       <dialog className={styles.viewer} ref={viewer} aria-label="Property photo"
+        onKeyDown={event => {
+          // WebKit can tab into the details behind the photo. Close is the only control here.
+          if (event.key === 'Tab') {
+            event.preventDefault();
+            closeButton.current?.focus();
+          }
+        }}
         onClick={event => { if (event.target === viewer.current) viewer.current?.close(); }}>
         <img src={src} alt={title} referrerPolicy="no-referrer" />
-        <button type="button" aria-label="Close photo" onClick={() => viewer.current?.close()}>
+        <button ref={closeButton} type="button" aria-label="Close photo" onClick={() => viewer.current?.close()}>
           <Icon path="m6 6 12 12M6 18 18 6" />
         </button>
       </dialog>
@@ -64,7 +69,7 @@ export function ListingSummary({ listing, rental, plan }: FactsProps & { plan?: 
       {isPhotoUrl(photo) && !/\/interessentenweb_slider_\d+\.png(?:[?#]|$)/i.test(photo) && <Photo src={photo} title={title} />}
       <div className={styles.intro}>
         <div className={styles.price}>
-          <strong>{priced ? money(price) : rental ? 'Rent on request' : 'Price on request'}</strong>
+          <strong>{priced ? formatPrice(price) : rental ? 'Rent on request' : 'Price on request'}</strong>
           {priced && rental && <span>/ month</span>}
           {listing.price_is_estimated && priced && <span>Estimated</span>}
           {priced && !rental && area != null && area > 0 && <span>{eur(price / area)} / m²</span>}
@@ -86,7 +91,7 @@ export function ListingSummary({ listing, rental, plan }: FactsProps & { plan?: 
         </dl>}
         {rental && <dl className={styles.estimate}>
           <div><dt>Upfront contribution</dt><dd>{listing.own_funds != null && listing.own_funds >= 0
-            ? money(listing.own_funds) : 'Not disclosed'}</dd></div>
+            ? formatPrice(listing.own_funds) : 'Not disclosed'}</dd></div>
           {listing.available_from && <div><dt>Available from</dt><dd>{listing.available_from}</dd></div>}
         </dl>}
       </div>
@@ -179,8 +184,8 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
         ['Available from', !rental ? listing.available_from : null],
         ['Commission', listing.commission_free ? 'Provisionsfrei' : null],
         ['Operating costs', listing.betriebskosten != null && listing.betriebskosten > 0
-          ? (listing.betriebskosten_estimated ? 'Est. ' : '') + money(listing.betriebskosten) + ' / month' : null],
-        ['Monthly reserve', listing.ruecklage_eur_month != null && listing.ruecklage_eur_month > 0 ? money(listing.ruecklage_eur_month) : null],
+          ? (listing.betriebskosten_estimated ? 'Est. ' : '') + formatPrice(listing.betriebskosten) + ' / month' : null],
+        ['Monthly reserve', listing.ruecklage_eur_month != null && listing.ruecklage_eur_month > 0 ? formatPrice(listing.ruecklage_eur_month) : null],
         ['Floor', floor === 0 ? 'Ground floor' : floor],
         ['Lift', listing.lift_present], ['Year built', listing.year_built], ['Condition', listing.condition ?? listing.building_condition],
         ['Flooring', listing.floor_surface], ['Kitchen included', listing.kitchen_included],
