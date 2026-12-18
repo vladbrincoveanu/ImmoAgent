@@ -157,6 +157,16 @@ def test_findmyhome_relative_photo_and_decimal_rooms():
     assert not parse_ad('findmyhome', url, BeautifulSoup(FMH.replace('Eigentum', 'Miete'), 'html.parser'))
 
 
+def test_findmyhome_uses_https_for_immformer_gallery_photos_only():
+    url = detail_link('findmyhome', '/1234567')
+    photo = 'http://media01.immformer.com/immformer/MediaService?scale=1234&width=800'
+    html = FMH.replace('//media.findmyhome.at/apartment.jpg', photo)
+    ad = parse_ad('findmyhome', url, BeautifulSoup(html, 'html.parser'))
+    assert ad.image_url == photo.replace('http:', 'https:')
+    other = html.replace('media01.immformer.com', 'media01.immformer.com.example.org')
+    assert parse_ad('findmyhome', url, BeautifulSoup(other, 'html.parser')).image_url is None
+
+
 def test_wohnnet_and_ohne_makler_use_labelled_living_area():
     html = """<h1>Altbau</h1><ol class="breadcrumb"><li>1190 Wien</li><li>Ad</li></ol>
         <section id="attributes-1"><div class="row">
