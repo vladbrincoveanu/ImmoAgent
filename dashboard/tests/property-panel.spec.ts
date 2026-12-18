@@ -77,6 +77,21 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   expect(errors).toEqual([]);
 });
 
+test('a broken listing photo falls back to the same image in the summary and viewer', async ({ page }) => {
+  await fixtures(page);
+  await page.route(path, route => route.fulfill({ json: {
+    ...home, image_url: '/missing-panel-photo.jpg', minio_image_path: home.image_url,
+  } }));
+  await page.route('**/missing-panel-photo.jpg', route => route.fulfill({ status: 404 }));
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: home.title }).click();
+  const expand = page.getByRole('button', { name: 'Enlarge photo' });
+  await expect(expand.locator('img')).toHaveAttribute('src', home.image_url);
+  await expand.click();
+  const viewer = page.getByRole('dialog', { name: 'Property photo' });
+  await expect(viewer.getByRole('img', { name: home.title })).toHaveAttribute('src', home.image_url);
+});
+
 test('narrow screens keep the price, room count and original link in view with section shortcuts', async ({ page }) => {
   await fixtures(page);
   await page.setViewportSize({ width: 320, height: 568 });

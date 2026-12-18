@@ -154,6 +154,7 @@ export interface ListingDetail extends PurchaseFacts {
   own_funds: number | null;
   score: number | null;
   image_url: string | null;
+  minio_image_path?: string | null;
   sent_to_telegram: boolean;
   processed_at: number | null;
   first_scraped_at?: number | string | null;

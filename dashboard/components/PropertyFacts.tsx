@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { districts } from '@/lib/district-names';
 import { eur, type Financing } from '@/lib/financing';
-import { isPhotoUrl } from '@/lib/listing-photo';
+import { detailPhotos } from '@/lib/listing-photo';
 import { locationLabel } from '@/lib/location-label';
 import type { ListingDetail as Property } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
@@ -26,16 +26,17 @@ export function Icon({ path }: { path: string }) {
   );
 }
 
-function Photo({ src, title }: { src: string; title: string }) {
+function Photo({ photos, title }: { photos: string[]; title: string }) {
   const viewer = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const [failed, setFailed] = useState(false);
-  if (failed) return null;
+  const [index, setIndex] = useState(0);
+  const src = photos[index];
+  if (!src) return null;
   return (
     <>
       <button className={styles.photo} type="button" aria-label="Enlarge photo"
         aria-haspopup="dialog" onClick={() => viewer.current?.showModal()}>
-        <ListingPhoto src={src} onPhotoError={() => setFailed(true)} />
+        <ListingPhoto src={src} loading="eager" onPhotoError={() => setIndex(index + 1)} />
         <span><Icon path="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" /></span>
       </button>
       <dialog className={styles.viewer} ref={viewer} aria-label="Property photo"
@@ -59,14 +60,14 @@ function Photo({ src, title }: { src: string; title: string }) {
 type FactsProps = { listing: Property; rental: boolean };
 
 export function ListingSummary({ listing, rental, plan }: FactsProps & { plan?: Financing }) {
-  const { price_total: price, rooms, area_m2: area, score, bezirk, image_url: photo } = listing;
+  const { price_total: price, rooms, area_m2: area, score, bezirk, image_url, minio_image_path } = listing;
   const title = listing.title || listing.entrance_label || listing.address || 'Apartment in Vienna';
   const district = bezirk ? districts[(Number(bezirk) - 1010) / 10] : null;
   const place = listing.entrance_label || [bezirk, district].filter(Boolean).join(' ');
   const priced = price != null && price > 0;
   return (
     <div className={styles.summary}>
-      {isPhotoUrl(photo) && !/\/interessentenweb_slider_\d+\.png(?:[?#]|$)/i.test(photo) && <Photo src={photo} title={title} />}
+      <Photo photos={detailPhotos({ image_url, minio_image_path })} title={title} />
       <div className={styles.intro}>
         <div className={styles.price}>
           <strong>{priced ? formatPrice(price) : rental ? 'Rent on request' : 'Price on request'}</strong>
