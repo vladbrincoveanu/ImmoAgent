@@ -141,11 +141,11 @@ test('the default purchase search has no price ceiling', async ({ page }) => {
 
 test('Share copies the public search without tokens or private commute and financing details', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-write', 'clipboard-read']);
-  await page.goto('/dashboard?district=1020&max_price=350000&commission_free=true&min_energy_class=A%2B&dest_name=Home&dest_lat=48.2&dest_lon=16.3&max_equity=50000&token=test#private');
+  await page.goto('/dashboard?district=1020&max_price=350000&commission_free=true&min_energy_class=A%2B&include_indefinitely_rented=true&include_leasehold=true&dest_name=Home&dest_lat=48.2&dest_lon=16.3&max_equity=50000&token=test#private');
   await page.getByRole('button', { name: 'Copy public link' }).click();
   await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'https://immo-wien.xyz/dashboard?district=1020&max_price=350000&commission_free=true&min_energy_class=A%2B'
+    'https://immo-wien.xyz/dashboard?district=1020&max_price=350000&commission_free=true&min_energy_class=A%2B&include_indefinitely_rented=true&include_leasehold=true'
   );
 });
 

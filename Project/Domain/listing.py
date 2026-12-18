@@ -27,7 +27,8 @@ class Listing:
     heating_type: Optional[str] = None
     energy_carrier: Optional[str] = None
     available_from: Optional[str] = None
-    special_features: Optional[List[str]] = field(default_factory=list)
+    # None means the source omitted the list. An explicit [] clears old features.
+    special_features: Optional[List[str]] = None
     monatsrate: Optional[float] = None
     own_funds: Optional[float] = None
     price_per_m2: Optional[float] = None
@@ -98,5 +99,9 @@ class Listing:
     monthly_rent_eur: Optional[float] = None
     # True only for an explicitly labelled HWB class in the source advert.
     hwb_class_verified: bool = False
+    # DerStandard and ImmoKurier ad bodies for purchase search. The legacy
+    # description field also feeds unrelated notification exclusion rules.
+    purchase_description: Optional[str] = None
+    availability_status: Optional[str] = None
     # Validated against the detail response during this scrape. Never restore from storage.
     validated_url: Optional[str] = field(default=None, init=False, repr=False, compare=False)

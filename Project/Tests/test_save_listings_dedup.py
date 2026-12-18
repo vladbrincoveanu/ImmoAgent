@@ -56,6 +56,26 @@ class TestSaveListingsDedup(unittest.TestCase):
         self.assertIsNone(set_payload['energy_class'])
         self.assertFalse(set_payload['hwb_class_verified'])
 
+    @patch('Application.main.pymongo.MongoClient')
+    @patch('Integration.mongodb_handler.MongoDBHandler')
+    def test_partial_refresh_keeps_purchase_evidence_on_same_url_and_repost(self, _, mock_client_cls):
+        collection = mock_client_cls.return_value.__getitem__.return_value.__getitem__.return_value
+        facts = dict(title="Test flat", bezirk="1100", rooms=3, area_m2=70, price_total=210000)
+        evidence = dict(purchase_description="Pachtgrund", special_features=["Baurecht"],
+                        available_from="Unbefristet vermietet", availability_status="rented_unbefristet")
+        existing = dict(_id="abc", listing_status="taken", taken_at=None, **facts, **evidence)
+        ad = Listing(url="https://www.dibeo.at/expose/123", source=Source.IMMO_KURIER,
+                     processed_at=1767225600, available_from="", **facts)
+        ad.validated_url = ad.url
+        for repost in (False, True):
+            with self.subTest(repost=repost):
+                collection.find_one.side_effect = [None, existing] if repost else [existing]
+                Application.main.save_listings_to_mongodb([ad], mongo_uri="mongodb://fake/")
+                saved = (collection.update_one.call_args.args[1]['$set'] if repost
+                         else collection.replace_one.call_args.args[1])
+                self.assertEqual({key: saved[key] for key in evidence}, evidence)
+                self.assertIsNone(saved["description"])
+
 
 if __name__ == '__main__':
     unittest.main()

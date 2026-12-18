@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.purchase_scan import search_pages
-from Application.scraping.purchase_quality import ad_text, set_advertised_walk, auction_ad, removed_redirect
+from Application.scraping.purchase_quality import set_advertised_details, auction_ad, removed_redirect
 from Domain.sources import Source
 from Application.analyzer import StructuredAnalyzer
 from Application.bank_scoring import compute_bank_score
@@ -316,7 +316,7 @@ class ImmoKurierScraper:
             if listing.price_total and listing.area_m2:
                 listing.price_per_m2 = listing.price_total / listing.area_m2
 
-            set_advertised_walk(listing, ad_text(soup, listing.title))
+            set_advertised_details(listing, soup)
             if listing.bezirk:
                 _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
 

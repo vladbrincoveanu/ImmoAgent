@@ -29,7 +29,9 @@ from Application.helpers.utils import (
     get_walking_times,
     smart_sleep,
 )
-from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, timestamp_seconds
+from Application.scraping.purchase_quality import (
+    auction_ad, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds,
+)
 from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
@@ -660,6 +662,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             listing = normalize_listing_schema(listing)
             listing_dict = asdict(listing)
             listing_dict.pop('validated_url', None)
+            # Store an array, but merge refreshes from the original observation
+            # so an omitted list remains distinct from an explicitly empty one.
+            listing_dict['special_features'] = listing_dict.get('special_features') or []
             # `asdict` keeps Enum instances intact. MongoDB cannot encode the
             # source Enum, and a missing source_enum makes downstream dedup and
             # dashboard filters disagree about the document's source.
@@ -719,6 +724,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     price_history.append({'price_total': old_price, 'recorded_at': datetime.utcnow()})
                 listing_dict['price_history'] = price_history
                 if not listing_dict.get('is_genossenschaft'):
+                    listing_dict.update(purchase_tenure_fields(existing_by_url, vars(listing)))
                     # A URL refresh replaces the document, including its relist history.
                     for field in ('relist_events', 'times_relisted'):
                         if field in existing_by_url:
@@ -768,6 +774,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 field: existing_by_fingerprint[field] for field in disclosures
                                 if existing_by_fingerprint.get(field) is not None
                             }
+                        update_payload.update(purchase_tenure_fields(existing_by_fingerprint, vars(listing)))
                         for field in ('processed_at', 'title', 'description', *disclosures,
                                       'ubahn_walk_minutes', 'ubahn_walk_source',
                                       'address', 'bezirk', 'coordinates', 'coordinate_source',

@@ -22,7 +22,7 @@ import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters } from '@/lib/useFilters';
+import { useFilters, useHomeRequirements } from '@/lib/useFilters';
 import './map.css';
 
 const MapViewDynamic = dynamic(
@@ -40,12 +40,14 @@ function MapLoadingState() {
 
 function MapPage() {
   const searchParams = useSearchParams();
+  const filters = useFilters();
+  const requirements = useHomeRequirements(filters);
   const {
-    minScore, district, sortBy, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, showUnfinanceable,
+    minScore, district, sortBy, maxPrice, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute, includeUnknownWalk, genossenschaft,
     update,
-  } = useFilters();
+  } = filters;
 
   const [rows, setListings] = useState<MapListing[]>([]);
   const { listings, onPhotoError } = usePhotographedListings(rows);
@@ -112,7 +114,7 @@ function MapPage() {
         params.set('sort', sortBy);
         if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
         if (maxPrice) params.set('max_price', maxPrice);
-        setHomeRequirements(params, { minRooms, minArea, minYear, commissionFree, minEnergyClass });
+        setHomeRequirements(params, { ...requirements, genossenschaft });
         setFinancingParams(params, { maxEquity, ltv, fees });
         if (rate) params.set('rate', rate);
         if (showUnfinanceable) params.set('unfinanceable', 'true');
@@ -135,7 +137,7 @@ function MapPage() {
     // Requery when a listing arrives so the server applies the current search and sort order.
     fetchListings();
     return () => controller.abort();
-  }, [minScore, district, sortBy, profile, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, maxEquity, ltv, fees, rate, showUnfinanceable,
+  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, rate, showUnfinanceable,
       belowAvgPct, genossenschaft, newListings, retry]);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
@@ -190,22 +192,21 @@ function MapPage() {
   const mapFilterState: MapFilterState = useMemo(() => ({
     district,
     minScore: Number(minScore) || 0,
-    maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, ltv, fees, maxEquity, genossenschaft,
+    maxPrice, ...requirements, ltv, fees, maxEquity, genossenschaft,
     commuteTo: destName,
     maxCommute: Number(maxCommute) || 45,
-  }), [district, minScore, maxPrice, minRooms, minArea, minYear, commissionFree, minEnergyClass, ltv, fees, maxEquity, genossenschaft, destName, maxCommute]);
+  }), [district, minScore, maxPrice, requirements, ltv, fees, maxEquity, genossenschaft, destName, maxCommute]);
 
   const applyMapFilters = useCallback((next: MapFilterState) => {
-    const coords = COMMUTE_COORDS[next.commuteTo] ?? null;
+    const { minScore, commuteTo, maxCommute, ...fields } = next;
+    const coords = COMMUTE_COORDS[commuteTo] ?? null;
     update({
-      district: next.district, ltv: next.ltv, fees: next.fees, maxEquity: next.maxEquity,
-      minScore: String(next.minScore),
-      maxPrice: next.maxPrice, minRooms: next.minRooms, minArea: next.minArea, minYear: next.minYear,
-      commissionFree: next.commissionFree, minEnergyClass: next.minEnergyClass,
-      destName: next.commuteTo,
+      ...fields,
+      minScore: String(minScore),
+      destName: commuteTo,
       destLat: coords?.lat ?? '',
       destLon: coords?.lon ?? '',
-      maxCommute: next.commuteTo ? String(next.maxCommute) : '',
+      maxCommute: commuteTo ? String(maxCommute) : '',
     });
   }, [update]);
 
@@ -214,15 +215,16 @@ function MapPage() {
     let n = 0;
     if (minScore && minScore !== '0') n += 1;
     if (district) n += 1;
-    n += [maxPrice, minArea, minRooms, minYear].filter(Boolean).length;
+    n += [maxPrice, ...Object.values(requirements)].filter(Boolean).length;
     if (destName) n += 1;
     if (showUnfinanceable) n += 1;
     if (belowAvgPct) n += 1;
     if (profile !== DEFAULT_PROFILE) n += 1;
     if (genossenschaft) n += 1;
-    else n += [ltv, maxEquity, commissionFree, minEnergyClass].filter(Boolean).length;
+    else n += [ltv, maxEquity].filter(Boolean).length;
     return n;
-  }, [minScore, district, maxPrice, minArea, minRooms, minYear, destName, showUnfinanceable, belowAvgPct, profile, genossenschaft, ltv, maxEquity, commissionFree, minEnergyClass]);
+  }, [minScore, district, maxPrice, requirements, destName, showUnfinanceable, belowAvgPct, profile,
+    genossenschaft, ltv, maxEquity]);
 
   // Layer counts
   const layerCounts = useMemo(() => ({

@@ -70,13 +70,41 @@ def set_advertised_walk(listing, text):
     listing.ubahn_walk_source = 'listing' if matches else None
 
 
-def ad_text(soup, title):
+def set_advertised_details(listing, soup):
     """Use only the ad's headline and description, excluding recommendations."""
     description = soup.select_one('[itemprop="description"], .detail-description, .objektbeschreibung')
     if not description:
         description = soup.select_one('meta[name="description"]')
-    return ' '.join((title or '', (description.get('content') or description.get_text(' ', strip=True))
-                     if description else ''))
+    body = (description.get('content') or description.get_text(' ', strip=True)) if description else ''
+    listing.purchase_description = body.strip() or None
+    set_advertised_walk(listing, f"{listing.title or ''} {body}")
+
+
+def purchase_tenure_fields(existing, incoming):
+    """Merge a partial scrape only after the URL or exact repost has matched."""
+    def text(row, field):
+        value = row.get(field)
+        return value.strip() if isinstance(value, str) else ''
+
+    body = text(incoming, 'purchase_description')
+    if not body and not text(incoming, 'description'):
+        # Keep the last body for tenure matching only. Copying it into description
+        # would also revive old commission claims and change notification rules.
+        body = text(existing, 'purchase_description') or text(existing, 'description')
+
+    features = incoming.get('special_features')
+    if features is None:
+        features = existing.get('special_features') or []
+
+    availability = ('available_from', 'availability_status')
+    # A new availability statement supersedes the older status and vice versa.
+    source = incoming if any(text(incoming, field) for field in availability) else existing
+    return {
+        'purchase_description': body or None,
+        'special_features': features,
+        'available_from': text(source, 'available_from') or None,
+        'availability_status': text(source, 'availability_status') or None,
+    }
 
 
 def purchase_key(row):

@@ -27,7 +27,7 @@ function PageLinks({ pathname, close, query = '' }: { pathname: string; close: (
 }
 
 function SearchLinks({ pathname, close }: { pathname: string; close: () => void }) {
-  const filters = filtersFromParams(useSearchParams());
+  const filters = filtersFromParams(useSearchParams(), pathname);
   return <PageLinks pathname={pathname} close={close} query={paramsFromFilters(filters).toString()} />;
 }
 
