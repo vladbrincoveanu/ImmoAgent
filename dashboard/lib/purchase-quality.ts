@@ -30,6 +30,12 @@ export const ordinarySale = {
   ],
 };
 
+// History follows individual sale ads, including withdrawn and relisted ones.
+export const marketSaleAd = {
+  ...ordinarySale, coop_source: { $ne: 'bautraeger_direct' },
+  url: { $not: /\/mietwohnungen\/|\/neubauprojekt\//i },
+};
+
 // A transient HEAD failure says nothing about availability. A withdrawn
 // Dibeo ad can redirect to a directory with a successful HTTP response.
 export function sourceAvailable(response: Pick<Response, 'url' | 'status'>, requested?: string): boolean | null {

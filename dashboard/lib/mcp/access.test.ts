@@ -1,5 +1,5 @@
 import type { Db } from 'mongodb';
-import { adminAllowed } from './access';
+import { adminAllowed, authorize } from './access';
 import { limited } from './demand';
 
 const original = process.env;
@@ -35,4 +35,15 @@ test('Vercel counters are shared across instances without using admin credential
   expect(await limited(instance(), request('192.0.2.2'), 'join', 1)).toBe(false);
   expect(await limited(instance(), request('192.0.2.1'), 'view', 1)).toBe(false);
   expect(JSON.stringify(findOneAndUpdate.mock.calls)).not.toMatch(/192\.0\.2\.|first-example|second-example/);
+});
+
+test('rate limit retries use the original minute even if the lookup crosses the boundary', async () => {
+  const keys = { updateOne: async () => ({ matchedCount: 0 }), findOne: async () => ({ _id: 1 }) };
+  const db = { collection: () => keys } as unknown as Db;
+  const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(119_999).mockReturnValue(120_001);
+  try {
+    expect(await authorize(db, { owner: false, key_hash: 'test' })).toEqual({ status: 429, retryAt: 120_000 });
+  } finally {
+    clock.mockRestore();
+  }
 });

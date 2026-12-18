@@ -6,11 +6,18 @@ import { purchaseTenureConditions } from './purchase-tenure';
 import { financingParams, priceForCash } from './financing';
 
 // Keep purchase-listing gates aligned with Project/Application/buyer_profiles.py.
+const minPricePerM2 = 1000;
+const maxPricePerM2 = 20000;
+
+export function plausiblePurchaseRate(eurosPerM2: number) {
+  return eurosPerM2 >= minPricePerM2 && eurosPerM2 <= maxPricePerM2;
+}
+
 export function purchasePricePerSqmConditions() {
   return [
     { is_genossenschaft: { $ne: true } },
-    { $expr: { $gte: [{ $divide: ['$price_total', '$area_m2'] }, 1000] } },
-    { $expr: { $lte: [{ $divide: ['$price_total', '$area_m2'] }, 20000] } },
+    { $expr: { $gte: [{ $divide: ['$price_total', '$area_m2'] }, minPricePerM2] } },
+    { $expr: { $lte: [{ $divide: ['$price_total', '$area_m2'] }, maxPricePerM2] } },
   ];
 }
 

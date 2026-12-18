@@ -107,6 +107,13 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
       const response = await call(key);
       if (!attempt && Math.floor(Date.now() / 60000) !== window) continue;
       expect(response.status()).toBe(429);
+      const delay = Number(response.headers()['retry-after']);
+      expect(delay).toBeGreaterThanOrEqual(1);
+      expect(delay).toBeLessThanOrEqual(60);
+      expect(await response.json()).toMatchObject({
+        jsonrpc: '2.0', id: 1, error: { code: expect.any(Number), message: expect.stringMatching(/rate limit/i),
+          data: { retry_after_seconds: delay } },
+      });
       break;
     }
     const rotated = command('rotate', '--stdout');

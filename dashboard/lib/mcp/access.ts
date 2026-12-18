@@ -84,7 +84,8 @@ export function bearer(req: Request) {
 type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 'requests'> & { _id: number | string };
 
 export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; key_hash: string }) {
-  const window = Math.floor(Date.now() / 60000);
+  const minute = 60_000;
+  const window = Math.floor(Date.now() / minute);
   // The separate owner record is provisioned offline. Both key types must
   // match a stored digest atomically and share the same per-key rate limit.
   const keys = db.collection<AccessRecord>(owner ? 'mcp_owner_keys' : seatCollection);
@@ -96,6 +97,7 @@ export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; k
   }, [{ $set: { window, last_used: '$$NOW',
     requests: { $cond: [{ $eq: ['$window', window] }, { $add: ['$requests', 1] }, 1] },
     calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } } }]);
-  if (granted.matchedCount) return 200;
-  return await keys.findOne(active, { projection: { _id: 1 } }) ? 429 : 401;
+  if (granted.matchedCount) return { status: 200 } as const;
+  if (!await keys.findOne(active, { projection: { _id: 1 } })) return { status: 401 } as const;
+  return { status: 429, retryAt: (window + 1) * minute } as const;
 }
