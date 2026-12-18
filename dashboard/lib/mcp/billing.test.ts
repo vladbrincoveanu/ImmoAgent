@@ -1,3 +1,4 @@
+import { createDecipheriv } from 'node:crypto';
 import type { Db } from 'mongodb';
 import Stripe from 'stripe';
 import { applyEvent, correctPrice, offer, stripe, syncSubscription } from './billing';
@@ -133,7 +134,35 @@ test('a missing address retries against the Stripe customer without accepting ar
   expect(mail).toHaveBeenCalledWith(expect.objectContaining({ to: 'new@example.org' }));
 });
 
-test.each([{}, { key_mail: { status: 'sent' } }])('renewals keep issued keys without sending again', async seat => {
+test('only production can queue an encrypted key email for the existing SMTP worker', async () => {
+  const { db, client, updateOne } = fixture();
+  delete process.env.SMTP_PASSWORD;
+  delete process.env.SMTP_USER;
+  process.env.MCP_MAIL_QUEUE_KEY = 'ab'.repeat(32);
+  expect((await offer(db)).checkout).toBe(false);
+  process.env.VERCEL_ENV = 'production';
+  process.env.STRIPE_SECRET_KEY = 'rk_live_example';
+  expect((await offer(db)).checkout).toBe(true);
+  await syncSubscription(db, client, 'sub_1');
+  expect(mail).not.toHaveBeenCalled();
+  const queued = updateOne.mock.calls.at(-1)?.[1].$set.key_mail;
+  expect(queued).toMatchObject({ status: 'queued', due: expect.any(Date), attempts: 0 });
+  const key = initialKey('hold');
+  expect(JSON.stringify(updateOne.mock.calls)).not.toContain(key);
+  expect(JSON.stringify(updateOne.mock.calls)).not.toContain('buyer@example.org');
+  const data = Buffer.from(queued.payload, 'base64');
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(process.env.MCP_MAIL_QUEUE_KEY, 'hex'), data.subarray(0, 12));
+  decipher.setAAD(Buffer.from('immoscouter/mcp-mail/v1/hold/' + hash(key)));
+  decipher.setAuthTag(data.subarray(-16));
+  const message = JSON.parse(Buffer.concat([decipher.update(data.subarray(12, -16)), decipher.final()]).toString());
+  expect(message.to).toBe('buyer@example.org');
+  expect(message.text).toContain(key);
+  expect(message.html).toContain(key);
+  process.env.MCP_MAIL_QUEUE_KEY = 'invalid';
+  expect((await offer(db)).checkout).toBe(false);
+});
+
+test.each([{}, { key_mail: { status: 'sent' } }, { key_mail: { status: 'queued' } }])('renewals keep issued keys without sending again', async seat => {
   const { db, client, findOneAndUpdate, updateOne } = fixture();
   findOneAndUpdate.mockResolvedValue(seat);
   delete process.env.MCP_DELIVERY_SECRET;

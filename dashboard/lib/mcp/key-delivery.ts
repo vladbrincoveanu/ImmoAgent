@@ -1,12 +1,22 @@
-import { createHmac } from 'node:crypto';
+import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { sendMail } from '@/lib/mailer';
 import { site } from '@/lib/site';
 import { hash, nonce, seats } from './access';
 
+function directMail() {
+  return !!process.env.SMTP_USER?.trim() && !!process.env.SMTP_PASSWORD?.trim();
+}
+
+function workerKey() {
+  const hex = process.env.MCP_MAIL_QUEUE_KEY?.trim();
+  return process.env.VERCEL_ENV === 'production' && hex && /^[a-f0-9]{64}$/i.test(hex)
+    ? Buffer.from(hex, 'hex') : null;
+}
+
 export function deliveryReady() {
-  return !!process.env.SMTP_USER?.trim() && !!process.env.SMTP_PASSWORD?.trim()
+  return (directMail() || !!workerKey())
     && (process.env.MCP_DELIVERY_SECRET?.trim().length ?? 0) >= 32;
 }
 
@@ -37,7 +47,7 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
   const claim = { reservation, subscription, key_hash: active.key_hash, 'key_mail.lease': lease };
   try {
     const to = recipient.parse(email);
-    const result = await sendMail({
+    const message = {
       to, subject: 'Your ImmoScouter Pro MCP key',
       text: [
         'Payment confirmed. Connect to ImmoScouter via Streamable HTTP.',
@@ -54,7 +64,20 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
         <p>Keep this key private. Save it in your client’s secret settings, never in a chat prompt.</p>
         <p>For alerts and billing, <a href="${site}/mcp/account">save your separate management key</a>
         in the checkout browser within 24 hours.</p>`,
-    });
+    };
+    const transportKey = workerKey();
+    if (!directMail() && transportKey) {
+      // Only the mail worker needs Gmail credentials. Bind the envelope to
+      // this reservation and credential so it cannot be moved to another seat.
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', transportKey, iv);
+      cipher.setAAD(Buffer.from('immoscouter/mcp-mail/v1/' + reservation + '/' + active.key_hash));
+      const payload = Buffer.concat([iv, cipher.update(JSON.stringify(message)), cipher.final(),
+        cipher.getAuthTag()]).toString('base64');
+      await collection.updateOne(claim, { $set: { key_mail: { status: 'queued', due: now, attempts: 0, payload } } });
+      return;
+    }
+    const result = await sendMail(message);
     if (!result.ok) throw new Error('Key email failed');
   } catch {
     await collection.updateOne(claim, { $set: { key_mail: { status: 'pending' } } });

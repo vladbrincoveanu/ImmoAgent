@@ -57,7 +57,7 @@ export async function syncSubscription(db: Db, client: Stripe, id: string) {
   const existing = await collection.findOneAndUpdate({ ...filter, key_hash: { $exists: true } },
     { $set: active }, { projection: { key_hash: 1, key_mail: 1 } });
   if (existing) {
-    if (!existing.key_mail || existing.key_mail.status === 'sent') return;
+    if (!existing.key_mail || existing.key_mail.status === 'sent' || existing.key_mail.status === 'queued') return;
     if (existing.key_hash !== hash(initialKey(reservation))) throw new Error('Pending key delivery configuration changed');
   } else {
     // Issue the key and schedule delivery atomically before a browser can claim it.
@@ -66,7 +66,7 @@ export async function syncSubscription(db: Db, client: Stripe, id: string) {
     }, { $set: { ...active, key_hash: hash(initialKey(reservation)), key_mail: { status: 'pending' } } });
     if (!issued.matchedCount) return;
   }
-  // Re-read the Stripe address on retries. Never take it from a request or store it on a seat.
+  // Only accept the address from Stripe. Never store it in plaintext on a seat.
   const email = invoice.customer_email || (typeof sub.customer === 'object' && !sub.customer.deleted
     ? sub.customer.email : null);
   await deliverInitialKey(db, reservation, id, email);

@@ -1,4 +1,6 @@
-"""Deliver waitlist mail and paid alert confirmations and tests."""
+"""Deliver waitlist mail, paid MCP credentials and paid alert confirmations and tests."""
+import base64
+import json
 import logging
 import os
 import smtplib
@@ -10,7 +12,11 @@ from email.headerregistry import Address
 from uuid import uuid4
 
 import certifi
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pymongo import MongoClient, ReturnDocument
+
+from Integration.mongodb_handler import KeyMailQueue
 
 SITE = "https://immo-agent-vienna.vercel.app"
 CONTACT = "contact@vladbrincoveanu.xyz"
@@ -23,7 +29,12 @@ def build_message(signup, channel, sender):
     message["From"] = Address(display_name="ImmoScouter", addr_spec=sender)
     message["Reply-To"] = CONTACT
     message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-agent-vienna.vercel.app>"
-    if channel in ("confirmation", "probe"):
+    if channel == "mcp":
+        message["To"] = Address(addr_spec=signup["to"])
+        message["Subject"] = signup["subject"]
+        message.set_content(signup["text"])
+        message.add_alternative(signup["html"], subtype="html")
+    elif channel in ("confirmation", "probe"):
         message["To"] = Address(addr_spec=signup["email"])
         if channel == "confirmation":
             message["Subject"] = "Confirm your ImmoScouter co-op alert"
@@ -172,9 +183,38 @@ def deliver_one(requests, channel, now, reservations=None):
     return True
 
 
+def deliver_key(seats, now, queue_key):
+    """Lease one sealed message. A terminated worker leaves the encrypted mail retryable."""
+    lease = uuid4().hex
+    queue = KeyMailQueue(seats)
+    seat = queue.claim(now, lease)
+    if seat is None:
+        return False
+    claim = {"_id": seat["_id"], "key_mail.lease": lease}
+    attempt = seat["key_mail"]["attempts"]
+    try:
+        data = base64.b64decode(seat["key_mail"]["payload"], validate=True)
+        aad = f"immoscouter/mcp-mail/v1/{seat['reservation']}/{seat['key_hash']}".encode()
+        message = json.loads(AESGCM(bytes.fromhex(queue_key)).decrypt(data[:12], data[12:], aad))
+        # A browser rotation removes the lease. A failed renewal suspends the seat.
+        if not queue.active(claim, seat["key_hash"]):
+            return True
+        send({**message, "_id": seat["key_hash"][:24]}, "mcp")
+    except (InvalidTag, OSError, smtplib.SMTPException, ValueError, KeyError, TypeError) as exc:
+        # Retain only ciphertext for retry. SMTP error text can contain customer data.
+        logger.warning("MCP email failed (%s), attempt %d", type(exc).__name__, attempt)
+        delay = RETRY_MINUTES[min(attempt, len(RETRY_MINUTES)) - 1]
+        queue.retry(claim, now + timedelta(minutes=delay))
+    else:
+        queue.sent(claim, datetime.now(timezone.utc))
+        logger.info("MCP email accepted by mail server")
+    return True
+
+
 def drain(requests, alerts=None):
     # Bound the runtime so a mail backlog cannot stall the property poll.
     end = time.monotonic() + 35
+    queue_key = os.getenv("MCP_MAIL_QUEUE_KEY", "").strip()
     # Candidate list for this run only. A claim still needs a live membership.
     reservations = [] if alerts is None else alerts.database["mcp_seats"].distinct("reservation", {
         "state": "active", "paid_until": {"$gt": datetime.now(timezone.utc)},
@@ -182,6 +222,10 @@ def drain(requests, alerts=None):
     })
     for _ in range(10):
         worked = False
+        if queue_key and time.monotonic() < end:
+            worked = deliver_key(requests.database["mcp_seats"], datetime.now(timezone.utc), queue_key)
+            if not worked:
+                queue_key = ""
         for channel in ("receipt", "owner"):
             if time.monotonic() >= end:
                 return

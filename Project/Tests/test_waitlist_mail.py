@@ -1,3 +1,6 @@
+import base64
+import json
+import os
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 from smtplib import SMTPAuthenticationError
@@ -7,6 +10,60 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Application import waitlist_mail as mail
+
+
+def sealed_seat():
+    key = os.urandom(32)
+    iv = os.urandom(12)
+    message = {"to": "buyer@example.org", "subject": "Your ImmoScouter Pro MCP key",
+               "text": "test-key", "html": "<p>test-key</p>"}
+    sealed = mail.AESGCM(key).encrypt(iv, json.dumps(message).encode(), b"immoscouter/mcp-mail/v1/hold/digest")
+    return key.hex(), {"_id": 7, "reservation": "hold", "key_hash": "digest",
+                       "key_mail": {"attempts": 1, "payload": base64.b64encode(iv + sealed).decode()}}
+
+
+def test_key_mail_requires_active_seat_and_removes_ciphertext_after_smtp(monkeypatch):
+    key, seat = sealed_seat()
+    monkeypatch.setenv("MCP_MAIL_QUEUE_KEY", key)
+    requests = MagicMock()
+    seats = requests.database["mcp_seats"]
+    seats.find_one_and_update.side_effect = [seat, None]
+    with patch.object(mail, "deliver_one", return_value=False), patch.object(mail, "send") as send:
+        mail.drain(requests)
+        send.assert_called_once()
+        message = mail.build_message(*send.call_args.args, "sender@example.org")
+        assert str(message["To"]) == "buyer@example.org"
+        assert "test-key" in message.get_body(("plain",)).get_content()
+        assert "test-key" in message.get_body(("html",)).get_content()
+        assert "test-key" not in str(message["Message-ID"])
+    match, lease = seats.find_one_and_update.call_args_list[0].args
+    assert match["state"] == "active" and match["paid_until"]["$gt"] == match["key_mail.due"]["$lte"]
+    claim, update = seats.update_one.call_args.args
+    assert claim["key_mail.lease"] == lease["$set"]["key_mail.lease"]
+    assert update["$set"]["key_mail"]["status"] == "sent"
+    assert "payload" not in update["$set"]["key_mail"]
+
+
+def test_invalid_or_revoked_key_mail_never_sends(caplog):
+    now = datetime.now(timezone.utc)
+    key, seat = sealed_seat()
+    seats = MagicMock()
+    seats.find_one_and_update.return_value = seat
+    with patch.object(mail, "send") as send:
+        seat["reservation"] = "another-seat"
+        assert mail.deliver_key(seats, now, key)
+        assert "InvalidTag" in caplog.text
+        seat["reservation"] = "hold"
+        seats.find_one.return_value = None
+        assert mail.deliver_key(seats, now, key)
+        send.assert_not_called()
+        assert seats.find_one.call_args.args[0]["key_hash"] == "digest"
+        seats.find_one.return_value = {"_id": 7}
+        send.side_effect = SMTPAuthenticationError(535, b"buyer@example.org test-key")
+        assert mail.deliver_key(seats, now, key)
+        retry = seats.update_one.call_args.args[1]
+        assert retry["$set"] == {"key_mail.due": now + timedelta(minutes=2)}
+        assert "buyer@example.org" not in caplog.text and "test-key" not in caplog.text
 
 
 def signup(attempt=1):
