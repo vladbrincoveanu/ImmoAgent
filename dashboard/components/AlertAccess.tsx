@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { monthlyEuro } from '@/lib/site';
 
 export function AlertAccess({ onAccess }: { onAccess: () => void }) {
@@ -15,28 +15,36 @@ export function AlertAccess({ onAccess }: { onAccess: () => void }) {
   </main>;
 }
 
-export function MemberSignIn({ onAccess, label }: { onAccess: () => void; label: string }) {
+export function MemberSignIn({ onAccess, label, market = false }: { onAccess: () => void; label: string; market?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  return <form className="beta-form" onSubmit={async event => {
+  return <form className="beta-form" method="post" aria-label={label} onSubmit={async event => {
       event.preventDefault();
-      if (busy) return;
-      const key = String(new FormData(event.currentTarget).get('key')).trim();
+      if (busy || !input.current) return;
+      // The unnamed input keeps credentials out of native submissions before hydration.
+      const key = input.current.value.trim();
       event.currentTarget.reset();
       setBusy(true);
       setProblem('');
       try {
-        const res = await fetch('/api/beta/account', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-          body: JSON.stringify({ action: 'alerts' }),
-        });
+        const headers = { Authorization: 'Bearer ' + key };
+        const res = market && key.startsWith('immo_market_')
+          ? await fetch('/api/stats/market', { method: 'POST', headers })
+          : await fetch('/api/beta/account', {
+              method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'alerts' }),
+            });
         if (res.ok) onAccess();
         else setProblem((await res.json()).error || 'Sign-in failed.');
       } catch { setProblem('Could not sign in. Please try again.'); }
       finally { setBusy(false); }
     }}>
-      <label>Management key<input type="password" name="key" required autoComplete="off" placeholder="immo_owner_…" /></label>
+      <label>{market ? 'Management key or Market key' : 'Management key'}
+        <input ref={input} type="password" required autoComplete="off" placeholder={market ? 'Paste your key' : 'immo_owner_…'} />
+      </label>
       <button className="bg-neutral-900 rounded-lg text-white py-3" disabled={busy}>{busy ? 'Signing in…' : label}</button>
       {problem && <div role="alert">{problem}</div>}
+      <noscript>Enable JavaScript to sign in securely.</noscript>
     </form>;
 }

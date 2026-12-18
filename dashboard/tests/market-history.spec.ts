@@ -1,12 +1,127 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { monthOffset } from '../lib/market-history';
 
 const pageUrl = '/dashboard/taken?district=1010';
 const endpoint = '/api/stats/market';
 const historyRoutes = [endpoint, '/api/stats/taken', '/api/stats/taken-listings', '/api/stats/timeline',
   '/api/listings/507f1f77bcf86cd799439011/taken-detail'];
+
+test('a seven-day Market key opens only the report and expires on a signed-in device', async ({ page, baseURL }) => {
+  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
+  test.skip(!/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(uri) || !baseURL?.includes('localhost'), 'local only');
+  const client = await MongoClient.connect(uri);
+  const passes = client.db('immo').collection<{ _id: string; created_at: Date; expires_at: Date; sessions: string[] }>('market_passes');
+  const key = execFileSync(process.execPath, ['scripts/market-pass.mjs', '--stdout'],
+    { env: { ...process.env, MONGODB_URI: uri }, encoding: 'utf8' }).trim();
+  const id = createHash('sha256').update(key).digest('hex');
+  const headers = { Authorization: 'Bearer ' + key };
+  try {
+    const pass = await passes.findOne({ _id: id });
+    expect(pass!.expires_at.getTime() - pass!.created_at.getTime()).toBe(7 * 86400000);
+    expect((await page.request.post(endpoint, { headers: { ...headers, Origin: 'https://example.org' } })).status()).toBe(403);
+    await page.goto(pageUrl);
+    const input = page.getByLabel('Management key or Market key');
+    await input.fill('immo_market_' + randomBytes(32).toString('base64url'));
+    await input.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: /invalid or expired/i })).toBeVisible();
+    const map = await page.locator('[data-moment-mounted]').elementHandle();
+    if (!map) throw new Error('Guest map effect did not mount');
+    const signIn = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === endpoint);
+    await input.fill(key);
+    await input.press('Enter');
+    await expect(input).toHaveCount(0);
+    await expect.poll(() => map.evaluate(el => el.hasAttribute('data-moment-mounted'))).toBe(false);
+    const request = await signIn;
+    expect(request.postData()).toBeNull();
+    expect(request.headers()['content-type']).toBeUndefined();
+    await page.reload();
+    await expect(input).toHaveCount(0);
+    const cookies = await page.context().cookies();
+    const session = cookies.find(c => c.name === 'immo_market');
+    const report = cookies.find(c => c.name === 'immo_market_report');
+    expect(session?.path).toBe('/dashboard/taken');
+    expect(report?.path).toBe(endpoint);
+    expect(report?.httpOnly).toBe(true);
+    const unrelated = await page.context().cookies(['/dashboard', '/api/saved-searches/alert'].map(path => new URL(path, baseURL).href));
+    expect(unrelated.some(c => c.name.startsWith('immo_market'))).toBe(false);
+    expect(session?.httpOnly).toBe(true);
+    expect(session?.value === key).toBe(false);
+    // HTTP cookie dates have whole-second precision. The DB owns the exact cutoff.
+    expect(Math.abs(session!.expires - pass!.expires_at.getTime() / 1000)).toBeLessThan(2);
+    expect(Math.abs(report!.expires - pass!.expires_at.getTime() / 1000)).toBeLessThan(2);
+    expect(cookies.some(c => c.name === 'immo_alerts')).toBe(false);
+    expect((await page.request.get(endpoint)).status()).toBe(200);
+    for (const path of [...historyRoutes.slice(1), '/api/saved-searches/alert']) {
+      expect((await page.request.get(path)).status()).toBe(402);
+    }
+    for (const action of ['portal', 'rotate', 'alerts']) {
+      expect((await page.request.post('/api/beta/account', { headers, data: { action } })).status()).toBe(401);
+    }
+    expect((await page.request.post('/api/mcp', { headers, data: {} })).status()).toBe(401);
+    await passes.updateOne({ _id: id }, { $set: { expires_at: new Date(0) } });
+    expect((await page.request.get(endpoint)).status()).toBe(402);
+    expect((await page.request.post(endpoint, { headers })).status()).toBe(401);
+    await page.reload();
+    await expect(input).toBeVisible();
+  } finally {
+    await passes.deleteOne({ _id: id });
+    await client.close();
+  }
+});
+
+test('the district map and sign-in still work without the optional animation', async ({ page }) => {
+  await page.route('**/moments/moments.js', route => route.abort());
+  await page.goto(pageUrl);
+  await expect(page.locator('main svg path')).toHaveCount(23);
+  await expect(page.locator('main svg')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Stadt Wien/ })).toBeVisible();
+  const field = page.getByLabel('Management key or Market key');
+  await field.fill('immo_market_invalid');
+  await field.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: /complete Market key/i })).toBeVisible();
+});
+
+test('a native form submission cannot put a key into the URL or body before hydration', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
+  try {
+    await page.goto('/dashboard/taken');
+    const submission = await page.locator('main form').evaluate((form: HTMLFormElement) => {
+      form.querySelector('input')!.value = 'synthetic-key';
+      return { method: form.method, values: Array.from(new FormData(form).values()) };
+    });
+    expect(submission).toEqual({ method: 'post', values: [] });
+  } finally {
+    await page.close();
+  }
+});
+
+test('the signed-out screen keeps the map attribution and key form together', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.locator('#site-links').getByRole('link', { name: 'Market' }).click();
+  const entry = page.locator('main > section');
+  await expect(entry.locator('svg path')).toHaveCount(23);
+  const field = await entry.locator('input').boundingBox();
+  const button = await entry.getByRole('button', { name: 'Open market dashboard' }).boundingBox();
+  expect(field!.width).toBeCloseTo(button!.width, 0);
+  expect(field!.y + field!.height).toBeLessThan(button!.y);
+  const box = await entry.boundingBox();
+  expect(box!.y + box!.height).toBeCloseTo(900, 0);
+  await expect(entry.getByRole('link', { name: /Stadt Wien/ })).toBeInViewport();
+  const map = await entry.locator('svg').boundingBox();
+  expect(map!.x).toBeCloseTo(1440 / 2 + 12, 0);
+  await expect(entry.locator('[data-moment-mounted]')).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(entry.getByRole('link', { name: /Stadt Wien/ })).toBeInViewport({ ratio: 1 });
+  for (const width of [1024, 820, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width < 400 ? 660 : 900 });
+    await expect(entry.getByRole('button', { name: 'Open market dashboard' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
 
 test('a guest or forged device receives no market or historical data', async ({ context, page, baseURL }) => {
   await context.addCookies([{ name: 'immo_alerts', value: 'forged', url: baseURL! }]);

@@ -7,12 +7,14 @@ import { marketSaleAd } from '@/lib/purchase-quality';
 import { purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
 
+export { openMarketPass as POST } from '@/lib/market-access';
+
 const areas = {
   all: { $gt: 0 }, small: { $gt: 0, $lt: 50 }, medium: { $gte: 50, $lt: 80 }, large: { $gte: 80 },
 };
 
 export async function GET(req: NextRequest) {
-  const db = await marketAccess(req);
+  const db = await marketAccess(req, 'report');
   if (db instanceof Response) return db;
   const query = req.nextUrl.searchParams;
   const district = validateDistrict(query.get('district'));
