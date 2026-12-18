@@ -1,0 +1,190 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const home = {
+  _id: '111111111111111111111112', url: 'https://fixture.invalid/flat', source_enum: 'willhaben',
+  title: 'Neuwertige Wohnung mit Terrasse und Lift in Wien', image_url: '/vienna-small.webp',
+  address: 'Schottengasse 1, 1010 Wien', bezirk: '1010', coordinate_source: 'exact',
+  coordinates: { lat: 48.21225, lon: 16.363872 }, area_m2: 80, rooms: 3, price_total: 360000,
+  price_history: [{ price_total: 385000 }], score: 74.7, betriebskosten: 179.85, betriebskosten_estimated: true,
+  floor: 0, lift_present: false, available_from: '01.02.2027', special_features: ['Terrasse', 'Keller'],
+  balcony_terrace: 1, infrastructure_distances: { Schule: { raw: 'Schule <250m', distance_m: 250 } },
+  score_breakdown: { public_transport: { normalized_score: 83.5, weight: 0.1 }, condition: 61, other: {} },
+};
+const path = '**/api/listings/' + home._id;
+
+async function fixtures(page: Page) {
+  for (const feed of ['top', 'map']) {
+    await page.route('**/api/listings/' + feed + '**', r => r.fulfill({ json: { listings: [home], inventoryTotal: 1, nextOffset: null } }));
+  }
+  await page.route(path + '/comparables', r => r.fulfill({ json: { comparables: [] } }));
+  await page.route(path + '/zone-stats', r => r.fulfill({ json: {
+    district: '1010', total_in_district: 12, avg_price: 400000, avg_price_per_m2: 6000,
+    this_listing: { price_per_m2: 4500, price_per_m2_vs_avg_pct: -25, price_vs_avg_pct: -10 },
+    matching_budget: 7,
+  } }));
+  await page.route('**/api/district-trend/1010', r => r.fulfill({ json: { months: [
+    { ym: '2026-03', count: 15, avg_price: 315000 }, { ym: '2026-04', count: 8, avg_price: 335000 },
+  ] } }));
+  await page.route(new RegExp('/api/listings/' + home._id + '(?:\\?.*)?$'), r => {
+    const family = new URL(r.request().url()).searchParams.get('profile') === 'growing_family';
+    return r.fulfill({ json: { ...home, score: family ? 74.7 : 69 } });
+  });
+}
+
+test('the property summary keeps the search profile, actions and keyboard focus', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', e => errors.push(e));
+  await fixtures(page);
+  await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private');
+  const card = page.getByRole('button', { name: home.title });
+  await card.press('Enter');
+  const panel = page.getByRole('dialog', { name: 'Property details' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', home.url);
+  await expect(panel.getByRole('link', { name: 'Full page' })).toHaveAttribute('href',
+    '/dashboard/listings/' + home._id + '?ltv=90&fees_pct=11&rate=3.8');
+  await expect(panel).toContainText('74.7');
+  await expect(panel).toContainText('Ground floor');
+  await expect(panel).toContainText('LiftNo');
+  await expect(panel).toContainText('Balcony or terraceYes');
+  await expect(panel).toContainText('Schule< 250 m');
+  await expect(panel).toContainText('Est. €179.85');
+  await panel.getByText('Scoring factors').click();
+  await expect(panel).toContainText('83.5');
+  await panel.getByRole('button', { name: 'Enlarge photo' }).click();
+  await expect(page.getByRole('dialog', { name: 'Property photo' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel.getByRole('button', { name: 'Enlarge photo' })).toBeFocused();
+  await panel.getByRole('button', { name: 'Financing' }).press('Enter');
+  await page.keyboard.press('Tab');
+  const limits = panel.getByRole('button', { name: 'Show fees and limits' });
+  await expect(limits).toBeFocused();
+  await expect(panel.getByTestId('bank-financing-panel')).toContainText(
+    'Illustrative 20-year fixed rates. Payments assume the same rate over the full 30-year term with 10% down.');
+  await limits.click();
+  await expect(panel.getByTestId('bank-rate-bawag')).toContainText('fee');
+  await page.keyboard.press('Escape');
+  await expect(card).toBeFocused();
+  await expect(page).toHaveURL(/profile=growing_family/);
+  expect(errors).toEqual([]);
+});
+
+test('narrow screens keep the price, room count and original link in view with section shortcuts', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: home.title }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByText('€360,000', { exact: true }).first()).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByText('3 rooms')).toBeInViewport({ ratio: 1 });
+  for (const [label, target] of [
+    ['Area', 'address-detail'], ['Financing', 'financing-estimate'], ['Market', 'district-comparison'],
+  ]) {
+    const button = panel.getByRole('button', { name: label, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-current', 'location');
+    await expect(panel.getByTestId(target)).toBeInViewport();
+    await expect(panel.getByRole('link', { name: 'Original listing' })).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate(el => Array.from(el.querySelectorAll('*')).filter(node =>
+      node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX === 'visible'
+    ).map(node => node.tagName))).toEqual([]);
+  }
+  const comparison = panel.getByTestId('district-comparison');
+  await expect(comparison).toContainText('Price per m² · 25% below district average');
+  await expect(comparison).toContainText('Total asking price10% below district average');
+  await panel.getByText('Monthly prices').click();
+  const march = panel.getByRole('row', { name: /2026-03/ });
+  await expect(march).toContainText('15');
+  await expect(march).toContainText('€315,000');
+  await panel.getByRole('button', { name: 'Details', exact: true }).press('Enter');
+  await expect(panel.getByRole('heading', { name: 'Apartment' })).toBeInViewport({ ratio: 1 });
+  await panel.getByRole('button', { name: 'Back to dashboard' }).click();
+  await expect(panel).toHaveCount(0);
+});
+
+test('map details return to the selected home, even with missing photos or an inconclusive availability check', async ({ page }) => {
+  await fixtures(page);
+  await page.route(path, r => r.fulfill({ json: { ...home, image_url: null, score_breakdown: null } }));
+  await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: null } }));
+  await page.goto('/dashboard/map');
+  await page.getByTestId('slim-listing-card').first().click();
+  const trigger = page.getByTestId('view-listing-cta');
+  await trigger.click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByRole('heading', { name: home.title })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Enlarge photo' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Check availability' }).click();
+  await expect(panel).toContainText('Couldn’t confirm availability');
+  await panel.getByRole('button', { name: 'Back to map' }).click();
+  await expect(trigger).toBeFocused();
+});
+
+test('a failed detail request can be retried without losing the result list', async ({ page }) => {
+  await fixtures(page);
+  await page.route(path, r => r.fulfill({ status: 503, json: { error: 'Database unavailable' } }), { times: 1 });
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: home.title }).click();
+  const panel = page.getByRole('dialog');
+  await panel.getByRole('button', { name: 'Try again' }).click({ timeout: 5000 });
+  await expect(panel.getByRole('heading', { name: home.title })).toBeVisible();
+  await page.mouse.click(6, 6);
+  await expect(panel).toHaveCount(0);
+});
+
+test('co-op transfers separate rent from capital and exclude purchase estimates', async ({ page }) => {
+  await fixtures(page);
+  await page.route(path, r => r.fulfill({ json: {
+    ...home, is_genossenschaft: true, coop_kind: 'private_transfer', price_total: null, own_funds: 13000,
+    url: 'javascript:void(0)', image_url: '/missing-property.webp', coordinate_source: 'district',
+  } }));
+  await page.route('**/missing-property.webp', r => r.fulfill({ contentType: 'image/webp', body: 'broken image' }));
+  const requests: string[] = [];
+  page.on('request', r => { if (/rent-estimate|zone-stats|comparables/.test(r.url())) requests.push(r.url()); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard/map?genossenschaft=true');
+  const card = page.getByTestId('slim-listing-card').first();
+  await card.click();
+  await card.click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByText('Rent on request')).toBeInViewport();
+  await expect(panel.getByText('€13,000', { exact: true })).toBeInViewport();
+  await expect(panel.getByRole('button', { name: 'Enlarge photo' })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveCount(0);
+  await expect(panel.getByTestId('financing-estimate')).toHaveCount(0);
+  await expect(panel.getByTestId('directions-link')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test('removed properties and failed availability checks have distinct messages', async ({ page }) => {
+  await fixtures(page);
+  await page.route(path, r => r.fulfill({ status: 404, json: { error: 'Not found' } }), { times: 1 });
+  await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: false } }));
+  await page.goto('/dashboard');
+  const card = page.getByRole('button', { name: home.title });
+  await card.click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByRole('alert')).toContainText('no longer available');
+  await page.keyboard.press('Escape');
+  await card.click();
+  await panel.getByRole('button', { name: 'Check availability' }).click();
+  await expect(panel.getByText('Original listing unavailable')).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Check again' })).toHaveCount(0);
+});
+
+test('co-op rent is never compared with past fees and the provider is separate from the ad', async ({ page }) => {
+  await fixtures(page);
+  const provider = 'https://fixture.invalid/reserve';
+  await page.route(path, r => r.fulfill({ json: {
+    ...home, is_genossenschaft: true, coop_kind: 'mygewo', price_total: 465.18, own_funds: 13410,
+    builder_url: provider, bautraeger: 'Housing association',
+  } }));
+  await page.goto('/dashboard/map?genossenschaft=true');
+  await page.getByTestId('slim-listing-card').first().click();
+  await page.getByTestId('view-listing-cta').click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByText('€465.18')).toBeVisible();
+  await expect(panel.getByTestId('price-drop-badge')).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'Visit Housing association' })).toHaveAttribute('href', provider);
+  await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', home.url);
+});

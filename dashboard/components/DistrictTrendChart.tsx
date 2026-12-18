@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { eur } from '@/lib/financing';
+import styles from './ListingDetail.module.css';
 
 interface MonthData {
   ym: string;
@@ -32,8 +34,6 @@ export function DistrictTrendChart({ bezirk }: DistrictTrendChartProps) {
   if (!data || data.length < 2) return null;
 
   const maxPrice = Math.max(...data.map((m) => m.avg_price));
-  const minPrice = Math.min(...data.map((m) => m.avg_price));
-  const range = maxPrice - minPrice || 1;
 
   // Compute trend: compare first half vs second half
   const half = Math.floor(data.length / 2);
@@ -42,31 +42,31 @@ export function DistrictTrendChart({ bezirk }: DistrictTrendChartProps) {
   const trendPct = ((second - first) / first) * 100;
 
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-4" data-testid="district-trend-chart">
-      <div className="flex items-baseline justify-between mb-2">
-        <h4 className="text-sm font-semibold text-gray-800">District {bezirk} · 12-month price trend</h4>
-        <span className={`text-xs font-medium ${trendPct > 0 ? 'text-red-600' : 'text-green-600'}`} data-testid="district-trend-pct">
-          {trendPct > 0 ? '+' : ''}{trendPct.toFixed(1)}%
-        </span>
-      </div>
-      <div className="flex items-end gap-1 h-20">
-        {data.map((m) => {
-          const h = ((m.avg_price - minPrice) / range) * 100;
-          return (
-            <div key={m.ym} className="flex-1 flex flex-col items-center" title={`${m.ym}: €${m.avg_price.toLocaleString('de-AT')} (n=${m.count})`}>
-              <div
-                className="w-full bg-blue-400 rounded-t min-h-[2px]"
-                style={{ height: `${h}%` }}
-                data-testid={`bar-${m.ym}`}
-              />
-              <p className="text-[8px] text-muted mt-0.5">{m.ym.slice(5)}</p>
-            </div>
-          );
-        })}
-      </div>
-      <p className="text-[10px] text-muted mt-1">
-        Avg price per month from {data.length} months of listings
+    <div data-testid="district-trend-chart">
+      <h3>District price trend</h3>
+      <p className={styles.note}>
+        Average asking prices in {bezirk} for {data.length} months with listings over the past year.
       </p>
+      <div className={styles.chart} aria-hidden="true">
+        {data.map(m => (
+          <div key={m.ym} title={m.ym + ' · ' + eur(m.avg_price) + ' · ' + m.count + ' listings'}>
+            <div style={{ height: m.avg_price / maxPrice * 100 + '%' }} data-testid={'bar-' + m.ym} />
+          </div>
+        ))}
+      </div>
+      <div className={styles.dates}><span>{data[0].ym}</span><span>{data[data.length - 1].ym}</span></div>
+      <p className={styles.note} data-testid="district-trend-pct">
+        {trendPct > 0 ? '+' : ''}{trendPct.toFixed(1)}% in the second half compared with the first.
+      </p>
+      <details className={styles.breakdown}>
+        <summary>Monthly prices</summary>
+        <table className={styles.table}>
+          <thead><tr><th>Month</th><th>Listings</th><th>Average price</th></tr></thead>
+          <tbody>{data.map(m => (
+            <tr key={m.ym}><th scope="row">{m.ym}</th><td>{m.count}</td><td>{eur(m.avg_price)}</td></tr>
+          ))}</tbody>
+        </table>
+      </details>
     </div>
   );
 }

@@ -57,7 +57,10 @@ const labels = {
 };
 const rows = { daily: ['park', 'pharmacy'], kids: ['primary_school', 'playground', 'park'], transit: [] } as const;
 
-export function Neighbourhood({ places, transit, profile, detailPage }: Props & { detailPage?: boolean }) {
+export function Neighbourhood({ places, transit, profile, detailPage, addressShown }: Props & {
+  detailPage?: boolean;
+  addressShown?: boolean;
+}) {
   const [priority, setPriority] = useState<Priority>(initialPriority(profile));
   const variant = detailPage ? 'listing' : 'detail';
   const Heading = detailPage ? 'h2' : 'h3';
@@ -85,20 +88,20 @@ export function Neighbourhood({ places, transit, profile, detailPage }: Props & 
         </div>
       </div>
       <div aria-live="polite" className="my-3 border-l-2 border-[#21655c] pl-3">
-        {approximate && <p className="text-xs text-neutral-600">{transit.origin === 'street' ? 'Street estimate' : 'Approximate pin'} · Confirm the address</p>}
+        {approximate && !addressShown && <p className="text-xs text-neutral-600">{transit.origin === 'street' ? 'Street estimate' : 'Approximate pin'} · Confirm the address</p>}
         <p className="text-lg font-semibold leading-tight">{fit.verdict}</p>
         <p className="mt-1 text-neutral-700">{fit.summary}</p>
       </div>
       <TransitDistances transit={transit} variant={variant}>
         {rows[priority].map(key => (
           <span key={key} className="flex items-baseline gap-2">
-            <span className="w-16 shrink-0 text-xs text-neutral-600">{labels[key]}</span>
+            <span className="w-[var(--distance-label-width,4rem)] shrink-0 text-xs text-neutral-600">{labels[key]}</span>
             <span className="min-w-0 break-words">{places[key].name}</span>
             <span className="ml-auto whitespace-nowrap font-medium tabular-nums">{displayDistance(places[key].distance_m, approximate)}</span>
           </span>
         ))}
       </TransitDistances>
-      {!detailPage && <><span className="mx-1 text-xs text-neutral-400">·</span><PlaceCredit /></>}
+      {!detailPage && <PlaceCredit />}
       <p className="mt-3 text-neutral-700">{fit.tip}</p>
       <details className="mt-2 text-xs leading-relaxed text-neutral-600">
         <summary className="w-fit cursor-pointer font-medium">What counts as nearby?</summary>

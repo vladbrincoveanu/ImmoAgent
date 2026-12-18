@@ -63,7 +63,7 @@ export function TransitDistances({ transit, children, variant = 'card' }: {
           return (
             <span key={mode} data-testid={'transit-' + mode} title={description}
               className={detail ? 'flex items-baseline gap-2 text-sm' : 'min-w-0'}>
-              <span className={'flex items-center gap-1 text-xs text-neutral-600' + (detail ? ' w-16 shrink-0' : '')}>
+              <span className={'flex items-center gap-1 text-xs text-neutral-600' + (detail ? ' w-[var(--distance-label-width,4rem)] shrink-0' : '')}>
                 {!compact && <ModeIcon mode={mode} />}{labels[mode]}
               </span>
               {detail && <span className="min-w-0 break-words">{stop.name} <span className="text-neutral-600">{stop.lines}</span></span>}
