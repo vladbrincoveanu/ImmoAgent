@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { revalidateTag, unstable_cache } from 'next/cache';
 import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
@@ -11,6 +12,12 @@ const mockDb = {
   collection: jest.fn(() => mockCollection),
 };
 const mockGetDb = jest.fn();
+
+// Exercise the real Next.js data cache in first-purchase-page.spec.ts.
+jest.mock('next/cache', () => ({
+  unstable_cache: jest.fn(load => load),
+  revalidateTag: jest.fn(),
+}));
 
 jest.mock('@/lib/mongodb', () => ({
   getDb: mockGetDb,
@@ -29,10 +36,6 @@ function listingFilter(): Record<string, unknown> {
   return filter;
 }
 
-jest.mock('@/lib/profile', () => ({
-  DEFAULT_PROFILE: 'default',
-  isValidProfile: () => false,
-}), { virtual: true });
 jest.mock('@/lib/coop-query', () => ({
   coopBaseQuery: () => ({
     is_genossenschaft: true,
@@ -60,6 +63,74 @@ beforeEach(() => {
 });
 
 describe('GET /api/listings/top', () => {
+  it('waits for fresh listings after more than five minutes without a refresh', async () => {
+    jest.mocked(unstable_cache).mockReturnValueOnce(async () => ({
+      loadedAt: Date.now() - 301_000, page: { listings: [{ _id: 'stale' }], total: 1 },
+    }));
+    const response = await getTop(request('http://localhost/api/listings/top'));
+    expect(await response.json()).toMatchObject({ listings: [], total: 0 });
+    expect(mockAggregate).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares simultaneous misses by page size and releases the query after a failure', async () => {
+    const url = 'http://localhost/api/listings/top';
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockAggregate.mockReturnValueOnce({ toArray: async () => { throw new Error('offline'); } });
+      const responses = await Promise.all([url, url + '?sort=score_desc', url + '?limit=20'].map(
+        path => getTop(request(path))));
+      expect(responses.map(r => r.status)).toEqual([500, 500, 200]);
+      expect(mockAggregate).toHaveBeenCalledTimes(2);
+      expect((await getTop(request(url))).status).toBe(200);
+      expect(mockAggregate).toHaveBeenCalledTimes(3);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('does not let a query started before Refresh put withdrawn rows back into the cache', async () => {
+    const url = 'http://localhost/api/listings/top';
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    mockAggregate.mockReturnValueOnce({ toArray: async () => {
+      await wait;
+      return [{ rows: [{ _id: 'withdrawn' }], count: [{ n: 1 }] }];
+    } });
+    const old = getTop(request(url));
+    const refreshed = await getTop(request(url + '?refresh=1'));
+    expect(await refreshed.json()).toMatchObject({ total: 0 });
+    expect(revalidateTag).toHaveBeenCalled();
+    finish();
+    expect(await (await old).json()).toMatchObject({ total: 0 });
+  });
+
+  it.each([
+    ['', 40],
+    ['sort=score_desc', 40],
+    ['offset=0&min_score=0&profile=default&limit=20', 20],
+  ])('caches the default purchase page for "%s" with a limit of %i', async (query, limit) => {
+    const response = await getTop(request('http://localhost/api/listings/top?' + query));
+    expect(response.status).toBe(200);
+    expect(unstable_cache).toHaveBeenCalledWith(expect.any(Function), expect.arrayContaining([limit + '-all']),
+      expect.objectContaining({ revalidate: 60 }));
+    const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: { rows: object[] } }>;
+    expect(pipeline.at(-1)?.$facet?.rows).toContainEqual({ $limit: limit });
+  });
+
+  it.each([
+    'offset=40', 'limit=100', 'district=1020', 'min_score=50', 'sort=price_asc', 'profile=budget_buyer',
+    'genossenschaft=true', 'sources=willhaben', 'include_leasehold=true', 'status=taken', 'future_filter=1',
+    'unfinanceable=true', 'sort=score_desc&sort=price_asc',
+  ])('keeps %s out of the default cache even on Refresh', async query => {
+    for (const suffix of ['', '&refresh=1']) {
+      const response = await getTop(request('http://localhost/api/listings/top?' + query + suffix));
+      expect(response.status).toBe(200);
+    }
+    expect(unstable_cache).not.toHaveBeenCalled();
+    expect(revalidateTag).not.toHaveBeenCalled();
+    expect(mockAggregate).toHaveBeenCalledTimes(2);
+  });
+
   it('narrows the first scan by district and applies budget and rooms after deduplication', async () => {
     const response = await getTop(request('http://localhost/api/listings/top?district=02&max_price=500000&min_rooms=3'));
     expect(response.status).toBe(200);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { currentListing, sourceAvailable } from '@/lib/purchase-quality';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -40,6 +41,7 @@ export async function POST(
         { $set: { url_is_valid: false, listing_status: 'taken', taken_at: new Date(), offline_reason: 'removed' } }
       );
       if (!result.modifiedCount) return NextResponse.json({ url_is_valid: null });
+      if (!listing.is_genossenschaft) invalidatePurchasePages();
     }
 
     return NextResponse.json({ url_is_valid: isValid });
