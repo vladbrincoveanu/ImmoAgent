@@ -18,7 +18,8 @@ from Application.helpers.listing_validator import compute_content_fingerprint, c
 from Application.helpers.url_hash import url_hash
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_quality import (
-    AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, auction_ad, observation_seconds, timestamp_seconds,
+    AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
+    observation_seconds, timestamp_seconds,
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
@@ -778,12 +779,15 @@ class MongoDBHandler:
                 return
             # A subsequent run confirms persistence after either a normal scrape or a retry.
             # Do not resolve a newer partial that replaced this one during the check.
-            if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [row['url']]):
+            url = detail_link(source, row['url'], absolute=True) if source in PORTALS else row['url']
+            if not url:
+                continue
+            if self.has_purchase_observation(timestamp_seconds(row['observed_at']), [url], source=source):
                 partials.update_one(
                     {'_id': row['_id'], 'observed_at': row['observed_at'], 'next_retry_at': next_retry},
                     {'$set': {'resolved_at': now}, '$unset': {'next_retry_at': ''}})
-            elif row['url'] not in seen:
-                yield row['url']
+            elif url not in seen:
+                yield url
 
     @staticmethod
     def _observation_windows(since: float) -> List[Dict]:

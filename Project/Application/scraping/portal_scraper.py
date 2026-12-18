@@ -2,7 +2,7 @@
 import json
 import re
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
@@ -11,36 +11,11 @@ from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
 from Application.scraping.energy_certificate import verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
-from Application.scraping.purchase_quality import auction_ad, set_advertised_walk
+from Application.scraping.purchase_quality import NEWSPAPERS, PORTALS, auction_ad, detail_link, set_advertised_walk
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Domain.listing import Listing
 from Domain.location import Coordinates
 from Domain.sources import Source
-
-# Only individual ads on the publisher's own host, including on backlog retries.
-NEWSPAPERS = {
-    'nachrichten': 'immobilien.nachrichten.at',
-    'immo_sn': 'immo.sn.at',
-    'tips': 'immobilien.tips.at',
-}
-PORTALS = {
-    'wohnnet': ('https://www.wohnnet.at/immobilien/wohnungen-kaufen/wien/',
-                r'/immobilien/[\w-]+-kauf-[\w-]+-\d+'),
-    'findmyhome': ('https://www.findmyhome.at/immo/wohnung-kaufen/wien', r'/\d{6,}'),
-    **{source: (f'https://{host}/kaufen/wohnung/wien', r'/immobilien/[\w-]+-[A-Z0-9]{6,}')
-       for source, host in NEWSPAPERS.items()},
-    'ohne_makler': ('https://www.ohne-makler.at/immobilien/wohnung-kaufen/wien/', r'/immobilie/\d+/'),
-}
-
-
-def detail_link(source, href):
-    base, path = PORTALS[source]
-    try:
-        link = urlsplit(urljoin(base, href))
-    except ValueError:
-        return None
-    if link.scheme == 'https' and link.netloc == urlsplit(base).netloc and re.fullmatch(path, link.path):
-        return link._replace(query='', fragment='').geturl()
 
 
 def text(node):

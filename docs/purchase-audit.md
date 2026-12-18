@@ -11,7 +11,7 @@ This review assumes one purchase job at a time, hundreds of ads per run, a separ
 1. **One blocked site kept the reports from running. Fixed.** `Project/Application/main.py:802–820`, `.github/workflows/scrapeJob.yml:44–66`
    - **Role** — The job checks each site's stored ads before starting the Top 5 reports.
    - **Problem** — In [run 50282419412](https://github.com/vladbrincoveanu/ImmoAgent/actions/runs/50282419412), derStandard returned HTTP 403 while Willhaben and Dibeo delivered ads. The whole job failed. The recovery guard then repeated expensive work.
-   - **Fix** — Scheduled jobs warn on explicit blocks without eligible results when at least two other sites pass. Missing writes, empty search pages, parser errors and insufficient coverage still fail. Manual checks stay strict by default.
+   - **Fix** — The full job names derStandard as its only exception. It warns if derStandard explicitly blocks access, returns no eligible ads and at least two other sites pass. Missing writes, empty search pages, parser errors and any other site outage still fail. The hourly job requires all seven sites. Manual checks stay strict by default.
    - **Consequence** — Without this exception, one publisher can stop reports across Vienna. With it, read the warning before treating coverage as complete.
 
 2. **Atlas connections accepted invalid certificates. Fixed.** `Project/Integration/mongodb_handler.py:239–261`
@@ -90,9 +90,11 @@ The last 24 main-branch purchase runs sampled through 11:06 UTC on 18 December a
 
 Live HTTP checks used a separate local MongoDB instance, with no production writes or messages. The first page of seven sites yielded 135 new records in 37 seconds. An immediate repeat took 25 seconds and added 21 records. A subsequent two-page pass added 168 in 60 seconds. These figures exclude runner startup and dependency installation. Promoted ads rotate, so newly discovered ads can already have been on the market for some time.
 
-The cumulative local sample held 408 source records. Grouping exact reposts left 386 results. Four lacked usable photo URLs, leaving **382 dashboard listings**. The map limits results per request. Each of the seven individual site filters returned matching ads and photos in Chromium. A purchase ad needs a verified detail page, price and area to qualify. A map pin supplied by a publisher may be approximate.
+The cumulative local sample held 408 source records. Grouping exact reposts left 386 results. Four lacked usable photo URLs, leaving **382 distinct listings with photos** before buyer preferences. The map limits results per request. Each of the seven individual site filters returned matching ads and photos in Chromium. A purchase ad needs a verified detail page, price and area to qualify. A map pin supplied by a publisher may be approximate.
 
-A final run of the exact hourly command against an empty local database took 35 seconds. It stored 135 validated source records with financing estimates and profile scores. Of those, 133 had photo URLs and 86 had verified heating-demand classes. Grouping exact reposts produced 122 results before the photo requirement. The list and map each returned 120 distinct ads with photos and agreed on the counts for every individual site.
+The final hourly command, with all seven sites required, took 39 seconds against an empty local database. It stored 134 validated source records with financing estimates and profile scores. Of those, 132 had photo URLs and 86 had verified heating-demand classes. Grouping exact reposts produced 121 results before the photo requirement. The list and map agreed for all seven sites. Each returned 119 distinct ads with photos, or 115 with the default exclusions for leased land and indefinite tenancies.
+
+A repeat with the cache in place took 24 seconds and stored 35 more records. Both views then showed 148 homes by default, or 153 with both exclusions off. One newly seen ad was over the configured €20,000 per square metre limit and stayed out of inventory.
 
 Start with the [hourly schedule](../.github/workflows/purchase-quick.yml) for the seven verified sites. Keep the [full schedule](../.github/workflows/scrapeJob.yml) for older pages and reports. The hourly path skips cached details and unpriced newspaper cards. A run can still encounter new ads on every page. Review HTTP 403 and 429 responses, time per run and the number of new distinct homes before increasing any site's frequency. The measured runtime establishes capacity on this machine. It does not establish a publisher's permitted request rate.
 
@@ -100,6 +102,6 @@ Willhaben was checked through existing run evidence and fixtures. derStandard re
 
 **Verdict** — Seven websites delivered verified ads locally. Watch the first hosted runs for access blocks and track how long the withdrawal job takes.
 
-**Lean** — The purchase scraper directory shrank by 609 lines including the six new publishers. No runtime dependencies were added.
+**Lean** — The purchase scraper directory shrank by 599 lines including the six new publishers. No runtime dependencies were added.
 
 **Not checked** — The review followed the main purchase, database, dashboard, scheduling and notification paths. It sampled access checks, billing webhooks, co-op delivery and outreach. It did not inspect every legacy script, generated data file, marketing page or dependency. No live Atlas, payment, Telegram, SMTP or MinIO operation was performed. No claim is made about every Vienna portal or continuous availability.

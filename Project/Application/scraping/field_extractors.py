@@ -281,12 +281,16 @@ def apply_bank_score(listing, description=None):
     """Use the same financing estimates for every publisher, including single-ad calls."""
     if description is not None:
         text = description.lower()
-        listing.lift_present = extract_lift_present(text)
-        listing.facade_renovated = extract_facade_renovated(text)
-        listing.parifizierung_complete = extract_parifizierung_complete(text)
-        listing.roof_renovated = extract_roof_renovated(text)
-        listing.kitchen_included = extract_kitchen_included(text)
-        listing.window_type = extract_window_type(text)
-        listing.sonderumlage_risk = extract_sonderumlage_risk(text)
-        listing.doppelmakler = extract_doppelmakler(text)
+        for field, extract in (
+            ('lift_present', extract_lift_present),
+            ('facade_renovated', extract_facade_renovated),
+            ('parifizierung_complete', extract_parifizierung_complete),
+            ('roof_renovated', extract_roof_renovated),
+            ('kitchen_included', extract_kitchen_included),
+            ('window_type', extract_window_type),
+            ('sonderumlage_risk', extract_sonderumlage_risk),
+            ('doppelmakler', extract_doppelmakler),
+        ):
+            if getattr(listing, field) is None:
+                setattr(listing, field, extract(text))
     vars(listing).update(vars(compute_bank_score(listing)))

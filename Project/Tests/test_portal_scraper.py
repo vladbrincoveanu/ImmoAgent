@@ -12,7 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Application import main
 from Application.rating_calculator import calculate_floor_level, calculate_potential_growth_rating
-from Application.scraping.portal_scraper import NEWSPAPERS, PORTALS, PortalScraper, detail_link, number, parse_ad
+from Application.scraping.field_extractors import apply_bank_score
+from Application.scraping.portal_scraper import PortalScraper, number, parse_ad
+from Application.scraping.purchase_quality import NEWSPAPERS, PORTALS, detail_link
+from Domain.listing import Listing
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler
 
@@ -72,6 +75,42 @@ def test_newspaper_discovery_and_verified_detail_share_one_parser(source):
     assert (ad.hwb_value, ad.fgee_value) == (30.5, 0.87)
     assert ad.estimated_equity_eur == round(ad.price_total * ad.estimated_down_pct / 100)
     assert ad.bank_score_confidence == 'medium'
+
+
+def test_bank_estimate_preserves_explicit_fields_and_fills_gaps_from_text():
+    ad = Listing(detail_link('tips', AD), Source.TIPS, price_total=300000, lift_present=False,
+                 roof_renovated=True, window_type='holz-alu')
+    apply_bank_score(ad, 'Aufzug, Kunststofffenster und Einbauküche')
+    assert ad.lift_present is False and ad.roof_renovated is True
+    assert ad.window_type == 'holz-alu' and ad.kitchen_included is True
+    assert ad.estimated_equity_eur == round(ad.price_total * ad.estimated_down_pct / 100)
+
+
+def test_search_skips_a_rental_and_keeps_the_verified_purchase():
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    links = f'<a href="{AD}"></a><a href="{AD}2"></a>'
+    sale = detail_link('tips', AD + '2')
+    pages = [response(PORTALS['tips'][0], links), response(detail_link('tips', AD), NEWS.replace('Kaufpreis', 'Miete')),
+             response(sale, NEWS)]
+    with patch('requests.Session.get', side_effect=pages), patch('Application.scraping.purchase_scan.smart_sleep'):
+        ads, source, healthy, blocked = main.scrape_portal('tips', mongo, {'quick_scan': True}, 1)
+    assert source == 'tips' and healthy and not blocked
+    assert [ad.validated_url for ad in ads] == [sale]
+
+
+def test_retry_fetches_each_first_party_detail_once_under_its_canonical_url():
+    url = detail_link('tips', AD)
+    scraper = PortalScraper('tips', MagicMock(), {})
+    scraper.mongo.claim_partial_purchases.return_value = [
+        'https://other.invalid' + AD, 'https://[bad', AD, PORTALS['tips'][0], url + '/?ref=home#images', url + '?a=1',
+    ]
+    ads = []
+    with patch.object(main, 'smart_sleep'), patch.object(scraper.session, 'get', return_value=response(url, NEWS)) as get:
+        main.retry_partial_purchases(scraper, 'tips', ads)
+    get.assert_called_once_with(url, timeout=15, allow_redirects=False)
+    assert [ad.validated_url for ad in ads] == [url]
+    assert detail_link('ohne_makler', '/immobilie/123') == 'https://www.ohne-makler.at/immobilie/123/'
 
 
 def test_findmyhome_relative_photo_and_decimal_rooms():
@@ -166,27 +205,36 @@ def test_only_explicit_blocks_can_warn_when_two_other_publishers_have_coverage(c
     blocked = dict(source_available=False, blocked=True, listings=[])
     results = {'tips': healthy, 'derstandard': blocked}
     with pytest.raises(RuntimeError):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked=True)
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
     results['wohnnet'] = healthy
-    main.check_purchase_coverage(mongo, results, 100000, allow_blocked=True)
+    main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
     assert 'Incomplete purchase coverage: derstandard' in caplog.text
     with pytest.raises(RuntimeError):
         main.check_purchase_coverage(mongo, results, 100000)
+    with pytest.raises(RuntimeError, match='willhaben'):
+        main.check_purchase_coverage(mongo, {**results, 'willhaben': blocked}, 100000, allow_blocked='derstandard')
+    with pytest.raises(RuntimeError, match='derstandard'):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='tips')
+    ad = Listing('https://immobilien.derstandard.at/detail/1', Source.DERSTANDARD, price_total=300000, area_m2=70)
+    results['derstandard'] = dict(blocked, listings=[ad])
+    with pytest.raises(RuntimeError, match='derstandard'):
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
     results['derstandard'] = dict(blocked, blocked=False)
     with pytest.raises(RuntimeError):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked=True)
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
     results['derstandard'] = healthy
     mongo.has_purchase_observation.side_effect = [True, False, True]
     with pytest.raises(RuntimeError):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked=True)
+        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
 
 
 def test_source_selection_and_depth():
     assert main.parse_args(['--sources', 'tips,wohnnet,tips']).sources == ['tips', 'wohnnet']
     assert main.parse_args(['--immo-kurier-only']).sources == ['immo_kurier']
     assert main.parse_args(['--ohne-makler-only']).sources == ['ohne_makler']
-    for args in (['--sources', 'unknown'], ['--quick-scan', '--deep-scan'], ['--max-pages', '0'],
-                 ['--purchase-refresh', '--genossenschaft-only']):
+    assert main.parse_args(['--allow-blocked', 'derstandard']).allow_blocked == 'derstandard'
+    for args in (['--allow-blocked'], ['--allow-blocked', 'unknown'], ['--sources', 'unknown'], ['--max-pages', '0'],
+                 ['--quick-scan', '--deep-scan'], ['--purchase-refresh', '--genossenschaft-only']):
         with pytest.raises(SystemExit):
             main.parse_args(args)
 

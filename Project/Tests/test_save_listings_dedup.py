@@ -55,10 +55,9 @@ class TestSaveListingsDedup(unittest.TestCase):
         self.assertIsNone(set_payload['energy_class'])
         self.assertFalse(set_payload['hwb_class_verified'])
 
-    @patch('Application.main.pymongo.MongoClient')
     @patch('Integration.mongodb_handler.MongoDBHandler')
-    def test_partial_refresh_keeps_purchase_evidence_on_same_url_and_repost(self, _, mock_client_cls):
-        collection = mock_client_cls.return_value.__getitem__.return_value.__getitem__.return_value
+    def test_partial_refresh_keeps_purchase_evidence_on_same_url_and_repost(self, mock_handler_cls):
+        collection = mock_handler_cls.return_value.collection
         facts = dict(title="Test flat", bezirk="1100", rooms=3, area_m2=70, price_total=210000)
         evidence = dict(purchase_description="Pachtgrund", special_features=["Baurecht"],
                         available_from="Unbefristet vermietet", availability_status="rented_unbefristet")

@@ -3,7 +3,7 @@ import math
 import re
 import time
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 AUCTION_URL = re.compile(r'/expose/(?:123zwangsversteigerung|asyndrom)/', re.I)
 AUCTION_TITLE = re.compile(r'\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b', re.I)
@@ -15,6 +15,37 @@ _WALKS = [
     re.compile(_STATION + r'\s*(?:in|:|ist in|ca\.?)?\s*(?:ca\.?\s*)?' + _WALK, re.I),
     re.compile(_WALK + r'\s+(?:(?:bis\s+)?zu[rm]?|bis)\s+(?:der\s+)?' + _STATION, re.I),
 ]
+
+# Only individual ads on the publisher's own host, including on backlog retries.
+NEWSPAPERS = {
+    'nachrichten': 'immobilien.nachrichten.at',
+    'immo_sn': 'immo.sn.at',
+    'tips': 'immobilien.tips.at',
+}
+PORTALS = {
+    'wohnnet': ('https://www.wohnnet.at/immobilien/wohnungen-kaufen/wien/',
+                r'/immobilien/[\w-]+-kauf-[\w-]+-\d+'),
+    'findmyhome': ('https://www.findmyhome.at/immo/wohnung-kaufen/wien', r'/\d{6,}'),
+    **{source: (f'https://{host}/kaufen/wohnung/wien', r'/immobilien/[\w-]+-[A-Z0-9]{6,}')
+       for source, host in NEWSPAPERS.items()},
+    'ohne_makler': ('https://www.ohne-makler.at/immobilien/wohnung-kaufen/wien/', r'/immobilie/\d+/'),
+}
+
+
+def detail_link(source, href, *, absolute=False):
+    if not isinstance(href, str):
+        return None
+    base, path = PORTALS[source]
+    try:
+        link = urlsplit(href if absolute else urljoin(base, href))
+    except ValueError:
+        return None
+    if link.scheme != 'https' or link.netloc != urlsplit(base).netloc:
+        return None
+    # Match the publisher's slash convention before deduplication and storage.
+    target = link.path.removesuffix('/') + ('/' if path.endswith('/') else '')
+    if re.fullmatch(path, target):
+        return link._replace(path=target, query='', fragment='').geturl()
 
 
 def timestamp_seconds(value):

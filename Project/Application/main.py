@@ -24,8 +24,10 @@ from Application.helpers.utils import (
     get_walking_times,
     smart_sleep,
 )
-from Application.scraping.portal_scraper import PORTALS, PortalScraper, detail_link
-from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds
+from Application.scraping.portal_scraper import PortalScraper
+from Application.scraping.purchase_quality import (
+    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds,
+)
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
@@ -378,7 +380,8 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
             if not isinstance(url, str) or auction_ad(url, None):
                 continue
             if source in PORTALS:
-                if detail_link(source, url) != url:
+                url = detail_link(source, url, absolute=True)
+                if not url:
                     continue
             elif not url.startswith(_DETAIL_PREFIXES[source]):
                 continue
@@ -555,8 +558,9 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
 
 
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
-                            db_name: str = "immo", collection_name: str = "listings") -> int:
-    """Save listings to MongoDB with deduplication"""
+                            db_name: str = "immo", collection_name: str = "listings", *,
+                            raise_on_error: bool = False) -> int:
+    """Return new inserts, or zero on failure for legacy callers. Jobs must stop before delivery."""
     if not listings:
         return 0
 
@@ -704,7 +708,14 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                                "taken_at": existing_by_fingerprint.get('taken_at')},
                                               {"$set": update_payload})
                     continue
-                result = collection.insert_one(listing_dict)
+                try:
+                    result = collection.insert_one(listing_dict)
+                except pymongo.errors.DuplicateKeyError:
+                    # Only a competing insert of this URL is safe to skip.
+                    if not collection.find_one({"url": listing.url}, {"_id": 1}):
+                        raise
+                    duplicate_count += 1
+                    continue
                 listing_dict['_id'] = result.inserted_id
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
@@ -713,19 +724,20 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {duplicate_count} updated")
         return saved_count
         
-    except Exception as e:
-        logging.error(f"❌ Error saving to MongoDB: {e}")
-        raise
+    except Exception as exc:
+        logging.error("Error saving to MongoDB (%s)", type(exc).__name__)
+        if raise_on_error:
+            raise RuntimeError("Could not save listings to MongoDB") from None
+        return 0
     finally:
         if mongodb_handler is not None:
             mongodb_handler.close()
 
 
-def check_purchase_coverage(mongo, results, started, *, allow_blocked=False):
+def check_purchase_coverage(mongo, results, started, *, allow_blocked=None):
     """Report partial outages even when another portal saved fresh homes."""
-    missing = []
+    missing = {}
     healthy_count = 0
-    only_blocks = True
     for source, result in results.items():
         if source not in PURCHASE_SOURCES:
             continue
@@ -739,13 +751,11 @@ def check_purchase_coverage(mongo, results, started, *, allow_blocked=False):
         if healthy:
             healthy_count += 1
         else:
-            missing.append(source)
-            if not result.get('blocked') or urls:
-                only_blocks = False
+            missing[source] = result.get('blocked', False) and not urls
     if missing:
         problem = "Incomplete purchase coverage: " + ", ".join(sorted(missing))
         # A failed save must still fail the run, even if other publishers succeeded.
-        if not allow_blocked or healthy_count < 2 or not only_blocks:
+        if len(missing) != 1 or not missing.get(allow_blocked) or healthy_count < 2:
             raise RuntimeError(problem)
         logging.warning(problem)
         if os.getenv('GITHUB_ACTIONS'):
@@ -756,7 +766,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Vienna real estate scraper")
     parser.add_argument("--require-fresh-purchases", action="store_true", help="Check persisted inventory per publisher")
     parser.add_argument("--purchase-refresh", action="store_true", help="Refresh purchases without cleanup or reports")
-    parser.add_argument("--allow-blocked", action="store_true", help="Warn on access blocks if two others are healthy")
+    parser.add_argument("--allow-blocked", choices=PURCHASE_SOURCES,
+                        help="Warn on a block for this publisher only if two others have current inventory")
     parser.add_argument("--skip-images", action="store_true")
     parser.add_argument("--download-only", action="store_true")
     parser.add_argument("--optimize-only", action="store_true")
@@ -993,7 +1004,7 @@ def main(args=None):
                     logging.info(f"⏭️  Low score listing ({score:.1f}): {listing.title} - skipping Telegram (threshold: {telegram_bot.min_score_threshold})")
         
         # Save all listings to MongoDB (regardless of score)
-        saved_count = save_listings_to_mongodb(all_listings)
+        saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True)
 
         # Broadcast new co-op units to the dedicated Genossenschaft channel,
         # independent of the main channel's score threshold.

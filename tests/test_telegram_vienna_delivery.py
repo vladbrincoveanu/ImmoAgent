@@ -538,7 +538,8 @@ def test_main_coop_candidates_exclude_existing_urls_and_lookup_errors():
     assert main_module.new_coop_candidates(mongo, [fresh]) == []
 
 
-def test_main_completes_coop_route_without_dev_or_vienna_bot():
+@pytest.mark.parametrize("storage_error", [False, True])
+def test_main_completes_coop_route_without_dev_or_vienna_bot(storage_error):
     from Application import main as main_module
 
     coop_listing = Listing(
@@ -590,11 +591,17 @@ def test_main_completes_coop_route_without_dev_or_vienna_bot():
             patch("Application.rating_calculator.calculate_all_ratings", return_value=ratings), \
             patch("Application.scoring.set_buyer_profile"), \
             patch("Application.scoring.score_apartment_simple", return_value=12.5) as score_listing:
+        if storage_error:
+            save_listings.side_effect = RuntimeError("Could not save listings to MongoDB")
+            with pytest.raises(RuntimeError, match="MongoDB"):
+                main_module.main()
+            send_coop.assert_not_called()
+            return
         main_module.main()
 
     telegram_bot.assert_called_once_with("main-token", "coop-chat")
     score_listing.assert_called_once_with(coop_listing.__dict__)
-    save_listings.assert_called_once_with([coop_listing])
+    save_listings.assert_called_once_with([coop_listing], raise_on_error=True)
     coop_bot.send_message.assert_not_called()
     send_coop.assert_called_once()
     send_args, send_kwargs = send_coop.call_args

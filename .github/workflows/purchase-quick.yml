@@ -31,5 +31,5 @@ jobs:
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
         run: >-
-          python Project/run.py --purchase-refresh --quick-scan --allow-blocked
+          python Project/run.py --purchase-refresh --quick-scan
           --sources immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler

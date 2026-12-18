@@ -84,7 +84,7 @@ python Project/run.py --purchase-refresh --max-pages 2 --ohne-makler-only
 
 Each publisher gets one sequential stream of requests. A batch lookup skips recently checked, complete active ads for 24 hours. Full runs revisit the first two pages, rotate deeper pages and retry incomplete or stale ads. The new sites default to at most six pages per full pass. The separate daily job checks withdrawals. Public access and publisher limits may change. See the [audit and measurements](docs/purchase-audit.md) before increasing the rate.
 
-Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. By default a missing source fails the check. Scheduled runs add `--allow-blocked` so an explicit access block with no eligible ads produces a visible warning when at least two other sites have current inventory. Empty searches, missing writes and stale inventory still fail. A warm first page can pass without new writes. A full recovery needs a fresh write.
+Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. The hourly job requires all seven publishers. Full jobs use `--allow-blocked derstandard` to warn only when derStandard explicitly blocks access, returns no eligible ads and at least two other sites have current inventory. Any other missing site, empty search, failed write or stale inventory fails the check. A warm first page can pass without new writes. A full recovery needs a fresh write.
 
 ## 🏠 Buyer Profiles
 

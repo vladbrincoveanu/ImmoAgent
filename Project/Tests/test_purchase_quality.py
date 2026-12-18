@@ -927,5 +927,22 @@ def test_recovery_saves_healthy_portals_before_reporting_missing_source(monkeypa
          patch.object(main, 'save_listings_to_mongodb', return_value=1) as save:
         with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
             main.main()
-        save.assert_called_once_with([sample])
+        save.assert_called_once_with([sample], raise_on_error=True)
         details.assert_not_called()
+
+
+def test_tracked_partial_resolves_only_after_the_canonical_ad_is_saved():
+    canonical = 'https://www.findmyhome.at/1234567'
+    raw = canonical + '/?ref=search'
+    handler = object.__new__(MongoDBHandler)
+    handler.db = MagicMock()
+    partials = handler.db['partial_purchases']
+    observed = datetime.now(timezone.utc)
+    row = {'_id': 1, 'url': raw, 'observed_at': observed}
+    partials.find_one_and_update.side_effect = [row, None, row, None]
+    handler.has_purchase_observation = MagicMock(side_effect=[False, True])
+    assert list(handler.claim_partial_purchases('findmyhome', [])) == [canonical]
+    partials.update_one.assert_not_called()
+    assert not list(handler.claim_partial_purchases('findmyhome', []))
+    assert canonical in handler.has_purchase_observation.call_args.args[1]
+    assert 'resolved_at' in partials.update_one.call_args.args[1]['$set']

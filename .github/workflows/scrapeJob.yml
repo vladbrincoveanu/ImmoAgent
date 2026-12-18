@@ -46,9 +46,9 @@ jobs:
       - name: Scrape listings
         run: |
           if [[ "$RECOVERY" == true ]]; then
-            python Project/run.py --purchase-refresh --allow-blocked
+            python Project/run.py --purchase-refresh --allow-blocked derstandard
           else
-            python Project/run.py --require-fresh-purchases --skip-images --allow-blocked
+            python Project/run.py --require-fresh-purchases --skip-images --allow-blocked derstandard
           fi
         env:
           RECOVERY: ${{ inputs.recovery }}
