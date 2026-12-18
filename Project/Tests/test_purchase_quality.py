@@ -1106,6 +1106,10 @@ def test_same_portal_ads_keep_independent_removal_dates_and_sellers():
             c = save(3, 'Third agency')
             assert rows.find_one({'url': a})['taken_at']
             assert rows.find_one({'url': c})['agency_name'] == 'Third agency'
+            anonymous = save(4, None)
+            assert rows.find_one({'url': anonymous})['agency_name'] is None
+            assert rows.find_one({'url': a})['taken_at']
+            assert rows.count_documents({}) == 4
         finally:
             rows.drop()
 
@@ -1235,3 +1239,15 @@ def test_low_price_cleanup_uses_purchase_evidence_and_preserves_every_ad():
             assert cleanup_price_on_request(handler) == 0
         finally:
             rows.drop()
+
+
+def test_expired_sweep_budget_starts_no_checks_on_any_host():
+    from Application.cleanup import scheduled_revalidation
+
+    handler = MagicMock()
+    handler.active_listing_snapshots.return_value = [{'url': f'https://host{i}.invalid/1'} for i in range(8)]
+    with patch('Application.cleanup.probe_listing') as probe:
+        stats = scheduled_revalidation(handler, budget_seconds=0)
+    assert stats['due'] == 8 and stats['checked'] == 0
+    probe.assert_not_called()
+    handler.record_availability.assert_not_called()

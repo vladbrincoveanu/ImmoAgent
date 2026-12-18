@@ -248,6 +248,8 @@ def due_checks(rows, now):
         checked = timestamp_seconds(row.get('availability_checked_at')) or 0
         observed = timestamp_seconds(row.get('processed_at')) or 0
         current = row.get('url_is_valid') is not False and (row.get('is_genossenschaft') or now - observed <= 7 * 86400)
+        # Leave one hour of tolerance for shifts in each ad's position within
+        # the 4-hour schedule. An exact cutoff could skip the entire next run.
         if now - checked >= (3 * 3600 if current else 23 * 3600):
             hosts[host.removeprefix('www.')][0 if current else 1].append((checked, row))
     for host, queues in hosts.items():

@@ -657,7 +657,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     new_agency = listing_dict.get('agency_name')
                     if (existing_by_fingerprint.get('listing_status') != 'taken'
                             or purchase_key(existing_by_fingerprint) != purchase_key(listing_dict)
-                            or (prior_agency and new_agency and prior_agency != new_agency)):
+                            or prior_agency != new_agency):
                         existing_by_fingerprint = None
                 if existing_by_fingerprint:
                     duplicate_count += 1

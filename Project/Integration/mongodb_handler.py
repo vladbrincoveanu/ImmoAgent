@@ -430,9 +430,11 @@ class MongoDBHandler:
                     return False
 
         try:
-            existing_fingerprint = self.collection.find_one(
-                {"content_fingerprint": fingerprint, "source_enum": listing_data.get('source_enum', listing_data.get('source'))}
-            )
+            identity = {"content_fingerprint": fingerprint,
+                        "source_enum": listing_data.get('source_enum', listing_data.get('source'))}
+            if not listing_data.get('is_genossenschaft'):
+                identity["agency_name"] = listing_data.get('agency_name')
+            existing_fingerprint = self.collection.find_one(identity)
             if existing_fingerprint:
                 logging.info(f"🚫 Skipping duplicate by content fingerprint: {listing_data.get('title')} (URL: {listing_data.get('url')})")
                 return True
@@ -591,7 +593,8 @@ class MongoDBHandler:
         try:
             existing = self.collection.find_one({
                 "content_fingerprint": fingerprint,
-                "source_enum": listing.get('source_enum', listing.get('source'))
+                "source_enum": listing.get('source_enum', listing.get('source')),
+                "agency_name": listing.get('agency_name'),
             })
 
             if not existing:
@@ -746,9 +749,8 @@ class MongoDBHandler:
         return self.collection.bulk_write(operations, ordered=False).modified_count
 
     def mark_listing_taken(self, url: str, *, processed_at=...) -> bool:
-        """Mark a listing as taken (offline/404)."""
+        """Record removal now. The last price observation guards against a concurrent scrape."""
         try:
-            from datetime import datetime
             query = {"url": url, "listing_status": {"$ne": "taken"}}
             if processed_at is not ...:
                 query['processed_at'] = processed_at
@@ -756,7 +758,7 @@ class MongoDBHandler:
                 query,
                 {"$set": {
                     "listing_status": "taken",
-                    "taken_at": datetime.utcnow(),
+                    "taken_at": datetime.now(timezone.utc),
                     "offline_reason": "removed",
                     "url_is_valid": False
                 }}
