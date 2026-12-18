@@ -54,7 +54,7 @@ Personal co-op alerts require an active [ImmoScouter Pro subscription](mcp-launc
 
 Each alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
 
-The beta has 50 seats. Each subscription can keep 50 alert rules, including those awaiting email confirmation. Deleting a rule frees a slot. Free saved searches have no such limit.
+Pro has 50 seats. Each subscription can keep 50 alert rules, including those awaiting email confirmation. Deleting a rule frees a slot. Free saved searches have no such limit.
 
 The poller refreshes the active list before each delivery query. The mail worker loads eligible reservations once per run and rechecks the individual subscription before sending a confirmation or test. If the subscription has lapsed, the worker releases the job without using a retry.
 

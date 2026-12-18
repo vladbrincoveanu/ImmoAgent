@@ -69,7 +69,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
         </>}
         <button className="beta-button" disabled={busy}>{de
           ? (busy ? 'Einen Moment…' : wait ? 'Zur Warteliste' : 'Abo starten')
-          : (busy ? 'One moment…' : wait ? (compact ? 'Join waitlist' : 'Join the beta waitlist') : 'Get a beta spot')}</button>
+          : (busy ? 'One moment…' : wait ? 'Join waitlist' : 'Subscribe to Pro')}</button>
         {message && <p role="alert">{message}</p>}
         <p className="fine">{wait
           ? (de ? 'Kostenlos und ohne Reservierung. Den MCP-Schlüssel bekommst du nach der Zahlung per E-Mail.' : 'Free waitlist. No spot reserved. We email your MCP key after payment.')
