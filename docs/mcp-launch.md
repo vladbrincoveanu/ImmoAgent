@@ -42,6 +42,32 @@ If they ask to hear about the next listing, offer the paid alert.
 
 > I run ImmoScouter, a paid housing alert service, and can show readers how to check the Finanzierungsbeitrag using two Vienna co-op listings where €34.84 less in monthly rent meant €10,227.09 more upfront.
 
+### Find Vienna referral partners with Apollo
+
+Look for teams that already help people budget for a long-term home. A relocation adviser can use the free comparison during a search. An editor can use the two dated ads above to explain the upfront contribution.
+
+Run two **Organization Lookup** searches in the connected Apollo tool. Use `organization_locations: ["Vienna, Austria"]` for both. Save each result's `organizations` array inside a JSON object in the ignored `scratchpad/` directory, for example `{"organizations":[{"domain":"example.at"}]}`.
+
+| File | `q_organization_keyword_tags` |
+| --- | --- |
+| `relocation.json` | `["relocation services", "employee relocation", "expat services", "home search"]` |
+| `community.json` | `["expat community", "expat support", "living in vienna", "expats in vienna", "international families", "newcomers", "international community", "expatriate services"]` |
+
+From the repository root, use the [project Python environment](../README.md#installation) to build a private review sheet. Pass additional pages as extra files.
+
+```sh
+python3 scripts/apollo_partners.py --placement guide01 \
+  scratchpad/relocation.json scratchpad/community.json > scratchpad/partners.csv
+```
+
+The [script](../scripts/apollo_partners.py) runs offline. It skips missing or invalid domains and combines repeats, including `www.` variants. Each domain gets English and German links to the free comparison with one shared `utm_source`. Use a different placement label for a second feature or workshop. Labels are public, so keep them generic. Use 1–28 lowercase letters, digits, hyphens or underscores.
+
+Check each organization's own site for Vienna housing guidance or a relevant editorial brief. Skip freight movers and visa-only services. Keep the evidence, contact route and CSV private. An Apollo match alone gives no permission to contact anyone. For an introduction where the adviser has asked for an example, try this question.
+
+> When you help someone compare Vienna co-ops, do you ask for a maximum rent and a separate limit for the Finanzierungsbeitrag? I built ImmoScouter to check both. Would the free comparison be useful in your next housing session?
+
+Share only the relevant language link for an agreed placement. Match its source to the [first-week report](#first-week). A reader can see the comparison without scrolling to the Pro offer, so an offer view measures something different from a link click.
+
 ## Other launch posts
 
 Use one tagged link per placement. The graphics below show an older address that redirects to the current site. Link previews use the current domain. Search results and listing details are in English.
@@ -214,7 +240,7 @@ Only send feedback at the user's request. The tool accepts `message` (1–1,500 
 
 Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-wien.xyz/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
 
-The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts` and `Project/Application/waitlist_mail.py` in sync when changing it.
+The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts`, `Project/Application/waitlist_mail.py` and `scripts/apollo_partners.py` in sync when changing it.
 
 ## Purchase data quality
 
