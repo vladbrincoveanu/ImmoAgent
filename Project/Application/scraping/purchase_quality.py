@@ -80,6 +80,17 @@ def observation_seconds(value):
     return stamp
 
 
+def verified_return(existing, *, url, validated_url, processed_at):
+    """Only an exact, freshly validated detail page can reopen a withdrawn ad."""
+    observed = observation_seconds(processed_at)
+    if not url or validated_url != url or observed is None:
+        return False
+    if existing.get('taken_at') is None:
+        return True
+    withdrawn = timestamp_seconds(existing['taken_at'])
+    return withdrawn is not None and observed > withdrawn
+
+
 def auction_ad(url, title):
     return bool(AUCTION_URL.search(url or '') or AUCTION_TITLE.search(title or ''))
 

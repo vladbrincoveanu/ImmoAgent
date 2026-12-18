@@ -20,7 +20,7 @@ Counts describe recorded observations. A gap in coverage can look like zero acti
 
 ## Availability and retention
 
-The scheduled sweep starts at 01:43, 05:43, 09:43, 13:43, 17:43 and 21:43 UTC. Recent visible listings are eligible on each run. Older and hidden ads are normally due daily. The worker prioritizes the oldest attempts, reserves one in four slots for the backlog when both queues have work, and runs up to four hosts in parallel with serial requests on each host. It saves results every 50 checks and at the end of each host’s work. A block stops that host. Delayed jobs, blocks and the time budget can extend the observed interval. The dashboard shows check coverage and the last attempt.
+The scheduled sweep starts at 01:43, 05:43, 09:43, 13:43, 17:43 and 21:43 UTC. Recent visible listings are eligible on each run. Older and hidden ads are normally due daily. The worker prioritizes the oldest attempts, reserves one in four slots for the backlog when both queues have work, and runs up to four hosts in parallel with serial requests on each host. It saves results every 50 checks and at the end of each host’s work. A host with more ads returns to the back of the queue after each batch, so smaller portals also get a turn. A block stops that host. Delayed jobs, blocks and the time budget can extend the observed interval. The dashboard shows check coverage and the last attempt.
 
 Purchase discovery is separate from availability. A reachable page cannot refresh a price. Active purchases need a price observation within seven days. Private co-op transfers use their dedicated rent and status check at 04:17 UTC.
 

@@ -8,6 +8,8 @@ import logging
 import requests
 from bs4 import BeautifulSoup
 from collections import defaultdict, Counter
+from itertools import islice
+from queue import Empty, SimpleQueue
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import re
@@ -141,7 +143,9 @@ def probe_listing(row, http, timeout, *, detail=False):
         if not body:
             head = http.head(url, **opts)
             state = _response_state(url, head, wh)
-            if state != 'reachable' or row.get('source_enum') != 'derstandard':
+            # A portal may support GET but explicitly reject the HEAD method.
+            # Do not retry a block, a server outage or a broken redirect.
+            if row.get('source_enum') != 'derstandard' or (state != 'reachable' and head.status_code not in (405, 501)):
                 return state
         response = http.get(url, stream=True, **opts)
         try:
@@ -259,33 +263,46 @@ def due_checks(rows, now):
 def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5):
     """Bound wall time, reuse connections and checkpoint per host even on partial runs."""
     deadline = time.monotonic() + budget_seconds
-    queues = list(due_checks(mongo_handler.active_listing_snapshots(), time.time()))
+    pending = SimpleQueue()
+    totals = {}
+    for host, queue in due_checks(mongo_handler.active_listing_snapshots(), time.time()):
+        totals[host] = Counter(due=len(queue))
+        pending.put((host, iter(queue), 0))
 
-    def sweep(item):
-        host, queue = item
-        counts = Counter(due=len(queue))
-        batch = []
-        failures = 0
+    def sweep():
         with requests.Session() as session:
-            for row, current in queue:
-                if time.monotonic() >= deadline:
-                    break
-                state = probe_listing(row, session, 8, detail=current)
-                batch.append((row, state, datetime.now(timezone.utc)))
-                counts['checked'] += 1
-                counts[state] += 1
-                failures = failures + 1 if state == 'unknown' else 0
-                if len(batch) == 50:
+            while time.monotonic() < deadline:
+                try:
+                    host, rows, failures = pending.get_nowait()
+                except Empty:
+                    return
+                counts = totals[host]
+                batch = []
+                stopped = False
+                # A host owns one slot for at most a checkpoint, then goes to the
+                # back of the queue. Never run two requests for that host in parallel.
+                for row, current in islice(rows, 50):
+                    if time.monotonic() >= deadline:
+                        stopped = True
+                        break
+                    state = probe_listing(row, session, 8, detail=current)
+                    batch.append((row, state, datetime.now(timezone.utc)))
+                    counts['checked'] += 1
+                    counts[state] += 1
+                    failures = failures + 1 if state == 'unknown' else 0
+                    if state == 'blocked' or failures >= 10:
+                        stopped = True
+                        break
+                    time.sleep(delay)
+                if batch:
                     counts['saved'] += mongo_handler.record_availability(batch)
-                    batch.clear()
-                if state == 'blocked' or failures >= 10:
-                    break
-                time.sleep(delay)
-            if batch:
-                counts['saved'] += mongo_handler.record_availability(batch)
-        print(f'{host}: {dict(counts)}', flush=True)
-        return counts
+                if not stopped and counts['checked'] < counts['due']:
+                    pending.put((host, rows, failures))
 
-    # A slow portal cannot hold up the others. Never parallelize requests to the same host.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return sum(pool.map(sweep, sorted(queues, key=lambda entry: -len(entry[1]))), Counter())
+        workers = [pool.submit(sweep) for _ in range(min(4, len(totals)))]
+        for worker in workers:
+            worker.result()
+    for host, counts in totals.items():
+        print(f'{host}: {dict(counts)}', flush=True)
+    return sum(totals.values(), Counter())

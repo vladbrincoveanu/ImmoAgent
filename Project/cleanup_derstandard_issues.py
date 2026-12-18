@@ -13,7 +13,7 @@ import pymongo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from Integration.mongodb_handler import MongoDBHandler
+from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Application.helpers.utils import load_config
 from Application.helpers.listing_validator import compute_content_fingerprint
 
@@ -36,26 +36,22 @@ def cleanup_price_on_request(mongo: MongoDBHandler) -> int:
 
     hidden = 0
     try:
-        suspicious = list(mongo.collection.find({
+        candidates = {
             "source_enum": {"$in": ["derstandard", "derStandard"]},
-            "price_total": {"$lt": 10000}
-        }))
-
-        logger.info(f"Found {len(suspicious)} derstandard listings with price_total < €10,000")
-
-        for listing in suspicious:
-            url = listing.get('url', 'N/A')
-            price = listing.get('price_total', 'N/A')
-            title = listing.get('title', 'N/A')
-
-            if price is not None and isinstance(price, (int, float)) and price < 10000:
-                if price < 1000:
-                    logger.info(f"🚫 HIDING obviously wrong price ({price}) for: {title}")
-                    logger.info(f"   URL: {url}")
-                    hidden += mongo.hide_invalid({"_id": listing['_id'], "price_total": price})
-                else:
-                    logger.info(f"⚠️  Price €{price} seems low for: {title}")
-                    logger.info(f"   URL: {url} — keeping for manual review (not deleting)")
+            "price_total": {"$lt": 10000},
+            "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
+            "is_genossenschaft": {"$ne": True}, "coop_kind": {"$ne": "private_transfer"},
+            "coop_source": {"$ne": "bautraeger_direct"},
+        }
+        for listing in mongo.collection.find(candidates, {"price_total": 1, "area_m2": 1, "processed_at": 1}):
+            # A total alone cannot distinguish a very small unit from a running cost
+            # parsed as a purchase price. Apply the same range as the purchase feed.
+            price = listing.get('price_total')
+            if price < 1000 or not is_valid_listing_data(listing, require_purchase_fields=True)[0]:
+                hidden += mongo.hide_invalid({
+                    **candidates, "_id": listing["_id"], "price_total": price,
+                    "area_m2": listing.get("area_m2"), "processed_at": listing.get("processed_at"),
+                })
 
     except Exception as e:
         logger.error(f"Error during price cleanup: {e}")

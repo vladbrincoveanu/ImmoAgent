@@ -19,7 +19,7 @@ from Application.helpers.url_hash import url_hash
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
-    observation_seconds, timestamp_seconds,
+    observation_seconds, timestamp_seconds, verified_return,
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
@@ -198,7 +198,7 @@ def observation_filter(row: Dict) -> Dict:
                                           'transfer_checked_at', 'availability_checked_at', 'first_scraped_at')}
 
 
-def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=True) -> Dict:
+def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False) -> Dict:
     """
     Build the $set payload for an existing_by_fingerprint match (main.py's
     save loop). Replaces a bare `continue` (silent skip) with an actual update:
@@ -414,7 +414,7 @@ class MongoDBHandler:
                         # Prefer Bauträger-direct (canonical apply URL) over Willhaben.
                         if (listing_data.get('coop_source') == 'bautraeger_direct'
                                 and existing.get('coop_source') == 'willhaben'):
-                            self._replace_preserving_state(existing, listing_data)
+                            return self._replace_preserving_state(existing, listing_data)
                         logging.info(f"🚫 Skipping cross-source co-op duplicate: {xfp}")
                         return True
                 except pymongo.errors.DuplicateKeyError:
@@ -450,7 +450,7 @@ class MongoDBHandler:
             print(f"MongoDB insert error: {e}")
             return False
 
-    def _replace_preserving_state(self, existing: Dict, listing: Dict) -> None:
+    def _replace_preserving_state(self, existing: Dict, listing: Dict) -> bool:
         """Replace an existing co-op doc with fresh data, carrying over the state
         the scrape can't know: delivery state and the detail-page-resolved
         builder/image fields. Fresh resolved values win, while an existing empty
@@ -463,7 +463,10 @@ class MongoDBHandler:
                     and checked is not None and withdrawn is not None and checked > withdrawn)
         replacement = refreshed_listing(existing, listing, reactivate=returned)
         replacement['_id'] = existing['_id']
-        self.collection.replace_one(observation_filter(existing), replacement)
+        matched = self.collection.replace_one(observation_filter(existing), replacement).matched_count
+        if not matched:
+            logger.info("Skipped co-op replacement after a concurrent update")
+        return bool(matched)
 
     def upsert_coop_listing(self, listing: Dict) -> str:
         """Upsert a co-op listing WITHOUT the price>0 gate (co-op units often
@@ -498,7 +501,8 @@ class MongoDBHandler:
                             # one: replace wholesale (not a 4-field $set) so rent,
                             # area, features, coordinates etc. don't go stale.
                             listing_data['content_fingerprint'] = compute_content_fingerprint(listing_data)
-                            self._replace_preserving_state(existing, listing_data)
+                            if not self._replace_preserving_state(existing, listing_data):
+                                return "duplicate"
                             logging.info(f"🔁 coop xsrc migrated to bautraeger_direct: {xfp}")
                             return "updated"
                         logging.info(f"🚫 coop xsrc duplicate: {xfp}")
@@ -508,8 +512,7 @@ class MongoDBHandler:
 
             existing_by_url = self.collection.find_one({"url": listing_data.get('url')})
             if existing_by_url:
-                self._replace_preserving_state(existing_by_url, listing_data)
-                return "updated"
+                return "updated" if self._replace_preserving_state(existing_by_url, listing_data) else "duplicate"
 
             source_enum = listing_data.get('source_enum', listing_data.get('source', ''))
             existing_by_fp = self.collection.find_one(
@@ -557,6 +560,8 @@ class MongoDBHandler:
         On existing listing with price change: push old price to price_history
         Returns True on success, False on validation failure.
         """
+        listing = dict(listing)
+        validated_url = listing.pop('validated_url', None)
         price_val = listing.get('price_total')
         if not isinstance(price_val, (int, float)) or price_val <= 0:
             logging.info(f"🚫 Skipping: invalid price_total ({price_val})")
@@ -600,15 +605,19 @@ class MongoDBHandler:
                     existing = self.collection.find_one({"url": listing.get('url')})
                     if not existing:
                         return False
-            observed = observation_seconds(listing.get('processed_at')) or time.time()
-            if existing.get('taken_at') and observed <= (timestamp_seconds(existing['taken_at']) or float('inf')):
+            withdrawn = existing.get('listing_status') == 'taken'
+            if withdrawn and (existing.get('coop_kind') == 'private_transfer' or not verified_return(
+                    existing, url=listing.get('url'), validated_url=validated_url, processed_at=listing.get('processed_at'))):
                 return False
+            observed = observation_seconds(listing.get('processed_at')) or time.time()
             update = {
                 **history_fields(existing, listing),
-                **handle_fingerprint_match(existing, listing),
+                **handle_fingerprint_match(existing, listing, reactivate=withdrawn),
                 'price_total': price_val, 'processed_at': observed,
                 'unit_fingerprint': listing.get('unit_fingerprint'),
             }
+            if withdrawn:
+                update['url'] = listing['url']
             return bool(self.collection.update_one(observation_filter(existing), {"$set": update}).matched_count)
         except Exception as e:
             logging.error(f"❌ upsert_listing_with_history error: {e}")

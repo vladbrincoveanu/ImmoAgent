@@ -26,7 +26,7 @@ from Application.helpers.utils import (
 )
 from Application.scraping.portal_scraper import PortalScraper
 from Application.scraping.purchase_quality import (
-    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds,
+    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds, verified_return,
 )
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
@@ -527,17 +527,8 @@ def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
 
 
 def can_reactivate(existing: Dict, listing: Listing) -> bool:
-    """Only reuse the scraper's validation of this exact URL and a newer observation."""
-    if not listing.url or listing.validated_url != listing.url:
-        return False
-    observed = observation_seconds(listing.processed_at)
-    if observed is None:
-        return False
-    if existing.get('taken_at') is not None:
-        taken = timestamp_seconds(existing['taken_at'])
-        if taken is None or taken >= observed:
-            return False
-    return True
+    return verified_return(existing, url=listing.url, validated_url=listing.validated_url,
+                           processed_at=listing.processed_at)
 
 
 def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
@@ -623,7 +614,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             listing_dict['content_fingerprint'] = compute_content_fingerprint(listing_dict)
                             listing_dict['_id'] = existing_xsrc['_id']
                             listing_dict = refreshed_listing(existing_xsrc, listing_dict)
-                            collection.replace_one(observation_filter(existing_xsrc), listing_dict)
+                            if not collection.replace_one(observation_filter(existing_xsrc), listing_dict).matched_count:
+                                logging.info("Skipped co-op migration after a concurrent update")
                         logging.info(f"🚫 Skipping cross-source co-op duplicate: {xfp}")
                         duplicate_count += 1
                         continue
@@ -649,6 +641,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     listing_dict.update(purchase_tenure_fields(existing_by_url, vars(listing)))
                 listing_dict = refreshed_listing(existing_by_url, listing_dict, reactivate=reactivate)
                 if not collection.replace_one(observation_filter(existing_by_url), listing_dict).matched_count:
+                    logging.info("Skipped listing replacement after a concurrent update")
                     continue
                 duplicate_count += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
@@ -673,7 +666,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         if (listing_dict.get('coop_kind') == 'private_transfer'
                                 or not can_reactivate(existing_by_fingerprint, listing)):
                             continue
-                    update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict)
+                    update_payload = handle_fingerprint_match(existing_by_fingerprint, listing_dict,
+                                                              reactivate=True)
                     if purchase:
                         update_payload.update(history_fields(existing_by_fingerprint, listing_dict))
                         if listing_dict.get('agency_name'):
@@ -696,8 +690,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         # A repost may be the only working link to the same property.
                         update_payload.update(url=listing.url, url_is_valid=True)
                     if update_payload:
-                        collection.update_one(observation_filter(existing_by_fingerprint),
-                                              {"$set": update_payload})
+                        result = collection.update_one(observation_filter(existing_by_fingerprint),
+                                                       {"$set": update_payload})
+                        if not result.matched_count:
+                            logging.info("Skipped repost after a concurrent update")
                     continue
                 try:
                     result = collection.insert_one(listing_dict)
