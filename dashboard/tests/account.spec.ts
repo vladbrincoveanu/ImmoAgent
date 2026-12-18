@@ -153,7 +153,10 @@ test('listing history is opt-in, exportable and erased on withdrawal or deletion
 
 test('account and legal links work on small screens without sharing data with Google on page load', async ({ page }) => {
   const google: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).hostname.endsWith('google.com')) google.push(request.url()); });
+  page.on('request', request => {
+    const { hostname } = new URL(request.url());
+    if (hostname === 'google.com' || hostname.endsWith('.google.com')) google.push(request.url());
+  });
   await page.setViewportSize({ width: 320, height: 758 });
   const ready = page.waitForResponse(response => response.url().endsWith('/api/account'));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
