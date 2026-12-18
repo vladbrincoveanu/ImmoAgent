@@ -38,7 +38,7 @@ function ModeIcon({ mode }: { mode: Mode }) {
 export function TransitDistances({ transit, children, variant = 'card' }: {
   transit?: Transit | null;
   children?: React.ReactNode;
-  variant?: 'card' | 'compact' | 'detail';
+  variant?: 'card' | 'compact' | 'detail' | 'listing';
 }) {
   if (!transit) return (
     <span className="block text-xs text-neutral-600" data-testid="transit-unavailable">
@@ -47,14 +47,15 @@ export function TransitDistances({ transit, children, variant = 'card' }: {
   );
 
   const compact = variant === 'compact';
-  const detail = variant === 'detail';
+  const listing = variant === 'listing';
+  const detail = listing || variant === 'detail';
   const estimated = transit.origin !== 'exact';
   return (
-    <span className="relative block text-neutral-900" data-testid="transit-distances">
+    <span className={'relative block text-neutral-900' + (listing ? ' listing-distances' : '')} data-testid="transit-distances">
       <span className="block text-xs text-neutral-600 mb-1">
         Straight line {basis[transit.origin]}
       </span>
-      <span className={detail ? 'grid gap-2' : 'grid grid-cols-3 gap-1'}>
+      <span className={listing ? 'grid gap-3 mt-3' : detail ? 'grid gap-2' : 'grid grid-cols-3 gap-1'}>
         {children}
         {modes.map(mode => {
           const stop = transit[mode];
@@ -74,7 +75,7 @@ export function TransitDistances({ transit, children, variant = 'card' }: {
           );
         })}
       </span>
-      {detail && <TransitCredit />}
+      {variant === 'detail' && <TransitCredit />}
     </span>
   );
 }

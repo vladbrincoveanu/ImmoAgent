@@ -1,4 +1,4 @@
-import { isPhotoUrl, listingPhoto } from './listing-photo';
+import { isPhotoUrl, listingPhoto, detailPhotos } from './listing-photo';
 
 describe('listing photos', () => {
   it.each([undefined, null, '', '   ', 'photos/key.jpg', 'javascript:alert(1)', '//host/x.jpg', {}, 42])(
@@ -7,6 +7,12 @@ describe('listing photos', () => {
 
   it('ignores the publisher logo used for listings without a photo', () => {
     expect(isPhotoUrl('https://mygewo.at/assetversion-751132/img/layout/og-image.png')).toBe(false);
+  });
+
+  it('skips the shared provider banner and tries each distinct listing image once', () => {
+    const banner = 'https://mygewo.at/data/pub/prospect/img/interessentenweb_slider_1.png';
+    expect(detailPhotos({ image_url: banner, minio_image_path: '/flat.jpg' })).toEqual(['/flat.jpg']);
+    expect(detailPhotos({ image_url: '/flat.jpg', minio_image_path: '/flat.jpg' })).toEqual(['/flat.jpg']);
   });
 
   it('uses the original URL or a public image path if available', () => {
