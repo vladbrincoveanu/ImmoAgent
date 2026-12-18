@@ -54,6 +54,7 @@ def search_pages(scraper, source, max_pages, fetch):
             logging.error("Error extracting URLs from %s search page %s (%s)", source, page, type(exc).__name__)
             break
         new = [url for url in dict.fromkeys(urls) if url not in seen]
+        logging.info("Purchase search %s page %d: %d distinct links first seen this pass", source, page, len(new))
         if new:
             seen.update(new)
             yield page, new
