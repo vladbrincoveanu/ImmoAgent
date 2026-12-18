@@ -73,7 +73,7 @@ type Unit = {
   source_enum?: string; source?: string; score?: number; scores?: { default?: number }; first_scraped_at?: unknown; first_seen_estimated?: boolean;
   monthly_rent_eur?: number | null;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
-  previous_price?: number; estimated_rental_yield_pct?: number;
+  previous_price?: number | null; estimated_rental_yield_pct?: number;
 };
 type Filter = z.infer<typeof saleFilters> | z.infer<typeof rentFilters>;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -120,6 +120,8 @@ async function* inventory(db: Db, f: Filter, { photos, location, listingId, sort
   const base = rent
     ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
+  // Apply any requested commission waiver and energy grade in the Mongo match,
+  // before inventory yields even the first candidate for counting or paging.
   const conditions = [
     ...(photos ? [PHOTO_QUERY] : []),
     ...(rent ? [] : purchaseDisclosures(f.commission_free, f.min_energy_class)),
@@ -222,31 +224,50 @@ export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) 
 export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
   const sort: View['sort'] = f.sort === 'area_desc' ? { area_m2: -1, _id: 1 }
     : { price_total: f.sort === 'price_desc' ? -1 : 1, _id: 1 };
-  const rows = inventory(db, f, { photos: true, location: true, listingId: f.listing_id, sort });
-  // Precision comes from the local entrance index. Mongo supplies a stable order
-  // within each group. Count all hits, retaining at most the requested prefix.
-  const buckets: { row: Unit; pin: ReturnType<typeof listingLocation> }[][] = [[], [], []];
-  let candidates = 0, verified = 0, matched = 0;
-  for await (const row of rows) {
-    if (!/^[a-f0-9]{24}$/.test(String(row._id))) continue;
-    const pin = listingLocation(row);
-    if (f.max_ubahn_distance_m != null && (metroDistance(pin) ?? Infinity) > f.max_ubahn_distance_m) continue;
-    candidates++;
-    const exact = pin.coordinate_source === 'exact';
-    if (exact) verified++;
-    if (f.verified_only && !exact) continue;
-    matched++;
-    const rank = f.sort !== 'precision' || exact ? 0 : pin.coordinate_source === 'street' ? 1 : 2;
-    const bucket = buckets[rank];
-    if (bucket.length < f.offset + f.limit) bucket.push({ row, pin });
+  // The local address index determines precision. Mongo supplies a stable
+  // order within each group. Keep at most one page per group at any offset.
+  async function scan(skip: number[]) {
+    const rows = inventory(db, f, { photos: true, location: true, listingId: f.listing_id, sort });
+    const buckets: { row: Unit; pin: ReturnType<typeof listingLocation> }[][] = [[], [], []];
+    const counts = [0, 0, 0];
+    let candidates = 0, verified = 0, matched = 0;
+    for await (const row of rows) {
+      if (!/^[a-f0-9]{24}$/.test(String(row._id))) continue;
+      const pin = listingLocation(row);
+      if (f.max_ubahn_distance_m != null && (metroDistance(pin) ?? Infinity) > f.max_ubahn_distance_m) continue;
+      candidates++;
+      const exact = pin.coordinate_source === 'exact';
+      if (exact) verified++;
+      if (f.verified_only && !exact) continue;
+      matched++;
+      const rank = f.sort !== 'precision' || exact ? 0 : pin.coordinate_source === 'street' ? 1 : 2;
+      const index = counts[rank]++;
+      if (index >= skip[rank] && buckets[rank].length < f.limit) buckets[rank].push({ row, pin });
+    }
+    const page = f.offset >= matched ? [] : buckets.flat().slice(0, f.limit);
+    return { candidates, verified, matched, counts, page };
   }
-  const page = buckets.flat().slice(f.offset, f.offset + f.limit);
-  // A requested commission filter ran before paging. Otherwise evaluate lengthy
-  // ad descriptions only for this page, returning just the matching IDs.
-  const ids = page.map(({ row }) => row._id);
-  const waived = !ids.length || f.commission_free ? ids : await db.collection(COLLECTIONS.LISTINGS)
-    .distinct('_id', { _id: { $in: ids }, $expr: commissionFreeExpression() }, { timeoutMS: 4000 });
-  const free = new Set(waived.map(String));
+
+  // A single scan suffices for global sorts, the first page and pages starting
+  // in the first group. For later groups the first scan tells us how many
+  // entrances and streets to subtract from the global offset.
+  let result = await scan([f.offset, 0, 0]);
+  const [entrances, streets] = result.counts;
+  if (f.offset > entrances && f.offset < result.matched) {
+    const afterEntrances = f.offset - entrances;
+    result = await scan([f.offset, afterEntrances, Math.max(0, afterEntrances - streets)]);
+  }
+  const { candidates, verified, matched, page } = result;
+
+  // Without a commission filter, annotate only the returned page. A filtered
+  // search already required the same waiver in purchaseDisclosures above.
+  const free = new Set<string>();
+  if (!f.commission_free && page.length) {
+    const ids = page.map(({ row }) => row._id);
+    const waived = await db.collection(COLLECTIONS.LISTINGS)
+      .distinct('_id', { _id: { $in: ids }, $expr: commissionFreeExpression() }, { timeoutMS: 4000 });
+    for (const id of waived) free.add(String(id));
+  }
   const plan = f.financing;
   const listings = page.map(({ row, pin }) => {
     const id = String(row._id);
@@ -264,14 +285,14 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
       district: row.bezirk, area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
       asking_eur: row.price_total, eur_per_m2: Math.round(rate(row) * 100) / 100,
       ubahn_walk_minutes: walkMinutes(row),
-      commission_free: free.has(id) ? true : null,
+      commission_free: f.commission_free || free.has(id) ? true : null,
       hwb_grade: energyGrade(row), ...(estimate && { financing: estimate }),
       pin, precision: exact ? 'entrance' : pin.coordinate_source, coordinates: exact ? pin.coordinates : null,
     });
   });
   const next = f.offset + listings.length;
   return { candidates, verified_entrances: verified, matched_listings: matched,
-    sort: f.sort, offset: f.offset, next_offset: next < matched ? next : null, listings, source: locationCredit, ...areaNotes,
+    sort: f.sort, offset: f.offset, next_offset: listings.length > 0 && next < matched ? next : null, listings, source: locationCredit, ...areaNotes,
     note: 'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
 }
 
@@ -334,7 +355,8 @@ export async function compare(db: Db, f: Filter, publicPreview = false) {
 
 export async function benchmark(db: Db, f: z.infer<typeof comparable>) {
   const rates = [];
-  for await (const row of inventory(db, { districts: [f.district] })) {
+  const filter = saleFilters.parse({ districts: [f.district] });
+  for await (const row of inventory(db, filter)) {
     if (Math.abs(row.area_m2 - f.area_m2) <= .15 * f.area_m2) rates.push(rate(row));
   }
   const prices = distribution(rates);

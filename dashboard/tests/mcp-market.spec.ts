@@ -119,6 +119,35 @@ test('commission disclosures agree on the page and in the citywide filter', asyn
   expect(free.listings.map((row: Document) => row.listing_id)).toEqual([ids[1], ids[2], ids[4]].map(String));
 });
 
+test('commission filtering precedes totals and pages across all three location groups', async ({ market: { add, call } }) => {
+  const ids = await add(Array.from({ length: 87 }, (_, i) => ({
+    price_total: 300000 + i, maklerprovision_pct: i < 27 ? 3 : 0,
+    address: ['Schottengasse 1', 'Schottengasse', ''][i % 3],
+  })));
+  const search = (args: object) => call('search_listings', { districts: ['1010'], limit: 25, ...args });
+  const unfiltered = await search({ sort: 'price_asc' });
+  expect(unfiltered.listings.map((row: Document) => row.commission_free)).toEqual(Array(25).fill(null));
+  const eligible = ids.slice(27).map(String);
+  for (const sort of ['price_asc', 'precision']) {
+    const found = [];
+    for (const offset of [0, 25, 50]) {
+      const data = await search({ commission_free: true, offset, sort });
+      expect(data).toMatchObject({ candidates: 60, verified_entrances: 20, matched_listings: 60,
+        next_offset: offset < 50 ? offset + 25 : null });
+      expect(data.listings.every((row: Document) => row.commission_free === true)).toBe(true);
+      found.push(...data.listings.map((row: Document) => row.listing_id));
+    }
+    const byPrecision = [0, 1, 2].flatMap(rank => eligible.filter((_, i) => i % 3 === rank));
+    expect(found).toEqual(sort === 'precision' ? byPrecision : eligible);
+  }
+  expect(await search({ commission_free: true, offset: 1000000 })).toMatchObject({
+    matched_listings: 60, next_offset: null, listings: [],
+  });
+  const benchmark = await call('benchmark_apartment', { district: '1010', area_m2: 60, asking_price_eur: 300000 });
+  expect(benchmark.comparable_eur_per_m2.n).toBe(87);
+  expect((await call('price_cuts', { districts: ['1010'] })).listings_with_previous_price).toBe(0);
+});
+
 test('district yield uses the same explicit gross rent assumption as the listing', async ({ market: { add, call }, request }) => {
   await add([{}]);
   const comparison = await call('compare_districts', { districts: ['1010'] });

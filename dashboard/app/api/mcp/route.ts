@@ -20,6 +20,7 @@ async function rateLimited(req: Request, retryAt: number) {
     const body = await readRequestBody(req, maxRequestBodySize);
     if (!body.tooLarge) {
       const request = JSON.parse(body.text);
+      // JSON-RPC 2.0 §4.1 forbids a response object for a notification.
       if (isJSONRPCNotification(request)) return new Response(null, init);
       if (isJSONRPCRequest(request)) id = request.id;
     }

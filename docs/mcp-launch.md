@@ -173,7 +173,7 @@ The command refuses to print the key to a terminal. The server stores only its S
 
 ## Connect a client
 
-Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key. On HTTP 429, wait the number of seconds in `Retry-After` before retrying. The JSON-RPC error carries the request ID, code `-32029` and the same delay in `error.data.retry_after_seconds`.
+Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key. On HTTP 429, wait the number of seconds in `Retry-After` before retrying. For requests, the JSON-RPC error carries the request ID, code `-32029` and the same delay in `error.data.retry_after_seconds`. Notifications receive the HTTP status and header with an empty body.
 
 | Tool | Example |
 | --- | --- |
