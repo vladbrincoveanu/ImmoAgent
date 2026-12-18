@@ -70,6 +70,7 @@ class WillhabenScraper(PurchaseScraper):
                  *, mongo: Optional[MongoDBHandler] = None):
         self.mongo = mongo if mongo is not None else MongoDBHandler(
             uri=(config or {}).get('mongodb_uri') or mongo_uri, maintain_indexes=False)
+        self._owns_mongo = mongo is None
         self.session = paced_session(self.mongo)
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
@@ -285,7 +286,8 @@ class WillhabenScraper(PurchaseScraper):
                 response.raise_for_status()
                 return response
                 
-            except WillhabenPaused:
+            except WillhabenPaused as exc:
+                logger.warning("Willhaben paused: %s", exc)
                 self.blocked = True
                 self.source_available = False
                 raise
@@ -1582,8 +1584,9 @@ class WillhabenScraper(PurchaseScraper):
             return str(data)
 
     def close(self):
-        """Close all connections and cleanup resources"""
-        if hasattr(self, 'mongo') and self.mongo:
+        """The caller still needs its shared client for saves and coverage checks."""
+        if getattr(self, '_owns_mongo', False):
+            self._owns_mongo = False
             self.mongo.close()
         if hasattr(self, 'session'):
             self.session.close()
