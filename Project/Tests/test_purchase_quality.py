@@ -694,7 +694,15 @@ def test_willhaben_first_waiter_keeps_its_turn_when_a_faster_job_wakes_first():
             meta.update_one(KEY, {'$currentDate': {'until': True}})
             assert claim_slot(meta, fast) > 0
             assert claim_slot(meta, slow) == 0
+            # The winner asks for its next detail before the other job wakes.
+            # The waiting job must keep its place across that grant.
+            next_detail = ObjectId()
+            assert claim_slot(meta, next_detail) > 0
             assert claim_slot(meta, fast) > 0
+            meta.update_one(KEY, {'$currentDate': {'until': True}})
+            assert claim_slot(meta, next_detail) > 0
+            assert claim_slot(meta, fast) == 0
+            assert claim_slot(meta, next_detail) > 0
             # A cancelled job must not hold its turn indefinitely.
             meta.update_one(KEY, {'$set': {'until': datetime(2000, 1, 1)}})
             assert claim_slot(meta, ObjectId()) == 0
