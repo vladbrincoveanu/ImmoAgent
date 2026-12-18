@@ -1,15 +1,101 @@
+import { randomBytes } from 'node:crypto';
+import type { ClientSession, Db } from 'mongodb';
 import type { NextRequest, NextResponse } from 'next/server';
-import crypto from 'crypto';
+import { hash, nonce } from './mcp/access';
+import { localHost } from './operator';
+import { site } from './site';
 
-export const COOKIE_NAME = 'immo_user';
+type Cookies = Pick<NextRequest['cookies'], 'get'>;
+export const guestCookie = 'immo_user';
+export const sessionCookie = process.env.VERCEL_ENV === 'production' ? '__Host-immo_session' : 'immo_session';
+const lifetime = 30 * 86400;
 
+export type Account = {
+  _id: string;
+  name: string;
+  email: string;
+  created_at: Date;
+  last_sign_in: Date;
+  sessions: { digest: string; expires: Date }[];
+  history_since?: Date;
+  recent?: { id: string; viewed_at: Date }[];
+  search_revision?: number;
+};
 
-export function getOrCreateUserId(req: NextRequest): string {
-  const existing = req.cookies.get(COOKIE_NAME)?.value;
-  if (existing) return existing;
-  return `u_${crypto.randomBytes(12).toString('hex')}`;
+export const accounts = (db: Db) => db.collection<Account>('web_accounts');
+
+export type AccountWriteOptions = { session: ClientSession; maxTimeMS: number };
+
+// This driver ignores withTransaction's timeoutMS. Limit each command and
+// check the same deadline across retries before allowing the driver to commit.
+export function accountTransaction<T>(db: Db, work: (options: AccountWriteOptions) => Promise<T>) {
+  const limit = 8000;
+  const deadline = Date.now() + limit;
+  return db.client.withSession(session => session.withTransaction(async () => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error('Account transaction timed out');
+    const result = await work({ session, maxTimeMS: remaining });
+    if (Date.now() >= deadline) throw new Error('Account transaction timed out');
+    return result;
+  }, { maxCommitTimeMS: limit }));
 }
 
-export function setUserCookie(res: NextResponse, userId: string): void {
-  res.cookies.set(COOKIE_NAME, userId, { maxAge: 60 * 60 * 24 * 365, httpOnly: false, sameSite: 'lax' });
+// Never let an untrusted browser bookmark ID address an account's searches.
+export function guestId(cookies: Cookies) {
+  const value = cookies.get(guestCookie)?.value;
+  return value && /^u_[0-9a-f]{24}$/.test(value) ? value : null;
+}
+
+export const newGuestId = () => 'u_' + randomBytes(12).toString('hex');
+
+export function cookieOptions(req: NextRequest, maxAge: number) {
+  return { maxAge, httpOnly: true, sameSite: 'lax' as const, path: '/',
+    secure: process.env.VERCEL_ENV === 'production' || req.nextUrl.protocol === 'https:' };
+}
+
+export function sessionFilter(cookies: Cookies) {
+  const token = cookies.get(sessionCookie)?.value;
+  if (!token || !/^[\w-]{43}$/.test(token)) return null;
+  return { sessions: { $elemMatch: { digest: hash(token), expires: { $gt: new Date() } } } };
+}
+
+export async function currentAccount(db: Db, cookies: Cookies) {
+  const active = sessionFilter(cookies);
+  return active && accounts(db).findOne(active, { projection: { sessions: 0 } });
+}
+
+// The marker binds a tab to the session it rendered. It is never a credential.
+export function profileMarker(cookies: Cookies) {
+  const token = cookies.get(sessionCookie)?.value;
+  return token ? hash('form/' + token) : 'guest';
+}
+
+export async function signIn(db: Db, req: NextRequest, res: NextResponse,
+  identity: { sub: string; email: string; name: string }) {
+  const now = new Date();
+  const token = nonce();
+  const device = { digest: hash(token), expires: new Date(now.getTime() + lifetime * 1000) };
+  // Email can change. Only the issuer's verified subject identifies the account.
+  const _id = 'acct_' + hash('google/' + identity.sub);
+  await accounts(db).createIndex({ 'sessions.digest': 1 });
+  await accounts(db).updateOne({ _id }, {
+    $setOnInsert: { name: identity.name, created_at: now },
+    $set: { email: identity.email, last_sign_in: now },
+    $push: { sessions: { $each: [device], $slice: -5 } },
+  }, { upsert: true });
+  res.cookies.set(sessionCookie, token, cookieOptions(req, lifetime));
+}
+
+// Pin OAuth and form redirects to the public site, except for local development.
+export function accountOrigin(req: NextRequest) {
+  const host = req.headers.get('host');
+  if (host && localHost(host)) {
+    return req.nextUrl.protocol + '//' + host;
+  }
+  return site;
+}
+
+export function accountRequest(req: NextRequest) {
+  const origin = accountOrigin(req);
+  return req.headers.get('host') === new URL(origin).host && req.headers.get('origin') === origin;
 }

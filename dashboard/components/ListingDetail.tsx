@@ -6,6 +6,7 @@ import { financing, financingParams, financingQuery } from '@/lib/financing';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property } from '@/lib/types';
+import { ListingVisit } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
 import { BankFinancingPanel } from './BankFinancingPanel';
 import { CommuteAndRentPanel } from './CommuteAndRentPanel';
@@ -106,6 +107,7 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
             </a>}
           </>}
         </header>
+        {listing && <ListingVisit id={id} />}
 
         {listing ? (
           <Sections summary={<ListingSummary listing={listing} rental={rental} plan={plan} />}

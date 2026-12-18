@@ -1,5 +1,6 @@
 'use client';
 
+import { AccountLink } from './AccountStatus';
 import Link from 'next/link';
 import { ShareSearch } from './ShareSearch';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -75,6 +76,7 @@ export function SiteHeader() {
             </Suspense>
           ) : <PageLinks pathname={pathname} close={close} />}
           <ShareSearch key={pathname} pathname={pathname} />
+          <AccountLink de={de} close={close} />
         </nav>
         <Suspense fallback={<ProLink href="/mcp" close={close} />}>
           <CampaignProLink close={close} />

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useProfileMarker } from './AccountStatus';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 interface SavedSearch {
@@ -12,30 +13,35 @@ interface SavedSearch {
 
 export function SaveSearchButton() {
   const searchParams = useSearchParams();
+  const marker = useProfileMarker();
   const [saved, setSaved] = useState(false);
   const [list, setList] = useState<SavedSearch[]>([]);
   const [open, setOpen] = useState(false);
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
+    if (!marker) return setList([]);
     try {
-      const res = await fetch('/api/saved-searches');
+      const res = await fetch('/api/saved-searches', { headers: { 'X-Immo-Profile': marker } });
+      if (res.status === 409) return location.reload();
       const data = await res.json();
       setList(data.items ?? []);
-    } catch {}
-  };
+    } catch { setList([]); }
+  }, [marker]);
 
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   const handleSave = async () => {
+    if (!marker) return;
     const paramsObj: Record<string, string> = {};
     searchParams.forEach((v, k) => { paramsObj[k] = v; });
     const name = prompt('Name this search:', `Search ${new Date().toLocaleDateString()}`);
     if (!name) return;
     const res = await fetch('/api/saved-searches', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Immo-Profile': marker },
       body: JSON.stringify({ name, params: paramsObj }),
     });
+    if (res.status === 409) return location.reload();
     if (res.ok) {
       setSaved(true);
       await refresh();
@@ -46,8 +52,8 @@ export function SaveSearchButton() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this saved search?')) return;
-    await fetch(`/api/saved-searches?id=${id}`, { method: 'DELETE' });
+    if (!marker || !confirm('Delete this saved search?')) return;
+    await fetch(`/api/saved-searches?id=${id}`, { method: 'DELETE', headers: { 'X-Immo-Profile': marker } });
     await refresh();
   };
 
@@ -60,6 +66,7 @@ export function SaveSearchButton() {
     <div className="relative">
       <button
         type="button"
+        disabled={!marker}
         onClick={handleSave}
         className="inline-flex items-center gap-1.5 rounded-md border border-border bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-muted transition-colors"
         data-testid="save-search-btn"

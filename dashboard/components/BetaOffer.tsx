@@ -73,7 +73,10 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
         {message && <p role="alert">{message}</p>}
         <p className="fine">{wait
           ? (de ? 'Kostenlos und ohne Reservierung. Den MCP-Schlüssel bekommst du nach der Zahlung per E-Mail.' : 'Free waitlist. No spot reserved. We email your MCP key after payment.')
-          : (de ? 'Nach der Zahlung bei Stripe kommt dein MCP-Schlüssel per E-Mail. Monatlich kündbar.' : 'We’ll email your MCP key after payment. Renews monthly via Stripe. Cancel in your account.')}</p>
+          : (de ? 'Nach der Zahlung bei Stripe kommt dein MCP-Schlüssel per E-Mail. Monatlich kündbar.' : 'We’ll email your MCP key after payment. Renews monthly via Stripe. Cancel in your account.')}{' '}
+          <a className="underline" href={de ? '/legal?lang=de#privacy' : '/legal#privacy'}>{de ? 'Datenschutz' : 'Privacy'}</a>
+          {' · '}<a className="underline" href={de ? '/legal?lang=de#terms' : '/legal#terms'}>{de ? 'Bedingungen' : 'Terms'}</a>
+        </p>
       </form>}
   </div>;
 }

@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { COOKIE_NAME } from '@/lib/user';
+import { searchOwner } from '@/lib/saved-searches';
 import { paidAlerts } from '@/lib/mcp/alert-access';
-import { privateHeaders } from '@/lib/mcp/access';
+import { error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-  const userId = req.cookies.get(COOKIE_NAME)?.value;
   try {
+    const { id: userId } = await searchOwner(db, req);
     const [pro, count] = await Promise.all([
       paidAlerts(db, req),
       userId ? db.collection('saved_searches').countDocuments({ user_id: userId }) : 0,

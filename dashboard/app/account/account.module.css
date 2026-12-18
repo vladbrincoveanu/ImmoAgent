@@ -1,0 +1,45 @@
+.page { max-width: 1080px; padding-block: clamp(36px, 7vw, 96px); min-height: calc(100dvh - var(--nav) - 100px); overflow-wrap: anywhere; }
+.grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: clamp(44px, 9vw, 136px); }
+.page h1, .page h2 { font-weight: 550; line-height: 1.08; letter-spacing: -.04em; }
+.page h1 { font-size: clamp(40px, 5vw, 60px); }
+.page h1 span, .page .danger { color: #b92218; }
+.page h2 { font-size: 26px; margin-bottom: 12px; }
+.page section:not(:first-child) { margin-top: 32px; border-top: 1px solid #d6d3ce; padding-top: 28px; }
+.page p, .page dt, .page time { color: var(--p-muted); line-height: 1.55; }
+.page strong { font-weight: 550; color: var(--p-ink); }
+.page .lead { font-size: 21px; margin-block: 18px 26px; line-height: 1.4; max-width: 32ch; }
+.page .note { font-size: 15px; margin-top: 14px; }
+.page a, .page button, .page summary {
+  font-weight: 500; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: #928f8b;
+  color: var(--p-ink); cursor: pointer;
+}
+.page :is(a, button, summary):hover { text-decoration-color: currentColor; color: #b92218; }
+.page .google {
+  display: inline-flex; gap: 10px; align-items: center; justify-content: center;
+  font: 500 14px/20px "Google Sans", Arial, sans-serif; color: #1f1f1f;
+  border: 1px solid #747775; padding: 12px; border-radius: 6px; background: white; text-decoration: none; width: 100%;
+}
+.page .google:hover { background: #f5f7fb; color: #1f1f1f; }
+.page .browse { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; margin-top: 18px; text-decoration: none; }
+.identity { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.identity h1 { font-size: 32px; margin-bottom: 4px; }
+.identity span { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--p-ink); color: white; font-size: 30px; flex: none; }
+.action { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.action label { display: grid; gap: 6px; flex: 1 1 160px; }
+.action input { background: white; min-height: 44px; width: 100%; padding: 8px 12px; border: 1px solid #aaa8a3; border-radius: 7px; }
+.action button, .page summary { min-height: 44px; text-align: left; }
+.page .solid { background: var(--p-ink); color: white; padding-inline: 16px; text-decoration: none; border-radius: 7px; }
+.page .solid:hover { color: white; background: #383836; }
+.page dl { margin-block: 22px 10px; }
+.page dl > div, .page li, .links { display: flex; align-items: center; gap: 4px 20px; flex-wrap: wrap; }
+.page dl > div { justify-content: space-between; font-size: 15px; margin-top: 6px; }
+.page li { margin-top: 6px; border-top: 1px solid var(--rule); justify-content: space-between; padding-block: 6px; }
+.page li a, .links a { display: inline-flex; align-items: center; min-height: 44px; }
+.page li button, .page time { font-size: 14px; }
+.page details p { margin-bottom: 16px; }
+.page summary { padding-block: 10px; }
+.import, .page .problem { background: white; border-left: 3px solid var(--p-action); padding: 16px; margin-block: 12px 24px; }
+@media (max-width: 760px) {
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .grid > div + div { padding-top: 28px; border-top: 1px solid #d6d3ce; }
+}

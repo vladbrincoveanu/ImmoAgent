@@ -201,6 +201,19 @@ Project/
 └── UI/                      # Web interface
 ```
 
+## Dashboard accounts
+
+Visitors can browse and save searches without registering. The free Google profile at [/account](https://immo-wien.xyz/account) syncs saved searches across devices. A guest must explicitly move local saves into a profile. Pro alerts, Market access and billing use their own keys and sessions.
+
+To enable sign-in, set the server variables in [dashboard/.env.local.example](dashboard/.env.local.example) on the intended deployment. Leave the Google credentials unset to keep sign-in off.
+
+1. Set `MONGODB_URI` to a replica set with transaction support. The dashboard uses the `immo` database. Account searches and deletion use transactions. Login creates an index on session digests in `web_accounts`.
+2. Fill in the public `SITE_OPERATOR_NAME`, `SITE_OPERATOR_ADDRESS` and applicable `SITE_OPERATOR_DETAILS` (registration number, court, VAT and professional disclosures). Check the contact address in [site.ts](dashboard/lib/site.ts). Review both languages at `/legal` and `/legal?lang=de` against actual service providers, transfers, retention and consumer terms before launch.
+3. Create a Google OAuth web client with the [OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect). Register `https://immo-wien.xyz/api/auth/google` as the redirect URI. For local testing, use a separate client and register `http://localhost:3000/api/auth/google` with the exact port in use. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the server. Keep secrets out of public environment variables and source control.
+4. Sign in, save a search, then sign in to a second browser with the same test account. Confirm that searches sync, recent listings stay empty until history is enabled, and signing out removes profile access on that device. Use test data for the export and account deletion checks.
+
+Only the five most recent device sessions can be active, each for up to 30 days. The app stores session digests and a hash of the Google subject. It discards Google tokens after verification. Account deletion removes the profile, its sessions, listing history and associated saved searches. A separate Pro subscription continues until cancelled.
+
 ## 🧪 Testing
 
 ```bash

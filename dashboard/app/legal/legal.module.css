@@ -1,0 +1,13 @@
+.page { max-width: 760px; padding-block: clamp(32px, 6vw, 80px); overflow-wrap: anywhere; font-size: 17px; line-height: 1.6; }
+.page h1, .page h2, .page h3 { font-weight: 550; letter-spacing: -.035em; line-height: 1.15; }
+.page h1 { font-size: clamp(36px, 6vw, 66px); }
+.page h1 span, .page a:hover { color: #b92218; }
+.page h2 { font-size: clamp(26px, 4vw, 36px); }
+.page h3 { font-size: 22px; margin-top: 32px; }
+.page p, .page address { margin-top: 14px; color: #40403e; }
+.page address { font-style: normal; white-space: pre-line; }
+.page a { text-decoration: underline; text-underline-offset: 4px; }
+.page nav { display: flex; gap: 0 24px; flex-wrap: wrap; margin-block: 20px; }
+.page nav a, .lang { display: inline-flex; align-items: center; min-height: 44px; }
+.lang { font-size: 15px; margin-bottom: 12px; }
+.page section { border-top: 1px solid #d6d3ce; padding-block: 36px; }
