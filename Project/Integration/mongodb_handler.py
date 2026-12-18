@@ -235,30 +235,10 @@ class MongoDBHandler:
                  *, maintain_indexes: bool = True):
         config = load_config()
         self.uri = uri or config.get("mongodb_uri") or os.environ.get("MONGODB_URI", "mongodb://localhost:27017/")
-        
-        # Handle SSL connection for MongoDB Atlas in GitHub Actions
-        if "mongodb.net" in self.uri:
-            # Add TLS parameters for GitHub Actions compatibility
-            separator = "&" if "?" in self.uri else "?"
-            if "tlsAllowInvalidCertificates=true" not in self.uri:
-                self.uri = f"{self.uri}{separator}tlsAllowInvalidCertificates=true"
-            logging.info("🔧 Added TLS parameters to MongoDB URI for GitHub Actions compatibility")
-        
+
         try:
-            # Create MongoDB client with specific options for GitHub Actions
-            client_options = {
-                'serverSelectionTimeoutMS': 30000,
-                'connectTimeoutMS': 30000,
-                'socketTimeoutMS': 30000,
-            }
-            
-            # Add TLS options if using MongoDB Atlas
-            if "mongodb.net" in self.uri:
-                client_options.update({
-                    'tlsAllowInvalidCertificates': True,
-                })
-            
-            self.client = MongoClient(self.uri, **client_options)
+            self.client = MongoClient(self.uri, serverSelectionTimeoutMS=30000,
+                                      connectTimeoutMS=30000, socketTimeoutMS=30000)
             self.db = self.client[db_name]
             self.collection = self.db[collection_name]
             self.metrics_collection = self.db["validation_metrics"]
@@ -866,19 +846,23 @@ class MongoDBHandler:
             return any(row.get('url') and is_valid_listing_data(row, require_purchase_fields=True)[0]
                        for row in rows)
 
-    def recently_scraped(self, url: str) -> bool:
-        """Only complete purchases start the daily cooldown. Older rows may use ms or UTC dates."""
-        row = self.collection.find_one({
-            "url": url,
-            "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
-        }, {"_id": 0, "processed_at": 1, "price_total": 1, "area_m2": 1, "is_genossenschaft": 1})
-        if not row:
-            return False
-        observed = timestamp_seconds(row.get("processed_at"))
+    def recently_scraped_urls(self, urls):
+        """One indexed lookup per search page. Incomplete and withdrawn ads need a fresh visit."""
+        rows = self.collection.find({
+            "url": {"$in": urls}, "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
+        }, {"_id": 0, "url": 1, "processed_at": 1, "price_total": 1, "area_m2": 1, "is_genossenschaft": 1})
         now = time.time()
-        if observed is None or not now - 86400 <= observed <= now + CLOCK_SKEW_SECONDS:
-            return False
-        return bool(row.get("is_genossenschaft")) or is_valid_listing_data(row, require_purchase_fields=True)[0]
+        cached = set()
+        for row in rows:
+            observed = timestamp_seconds(row.get("processed_at"))
+            if observed is None or not now - 86400 <= observed <= now + CLOCK_SKEW_SECONDS:
+                continue
+            if row.get("is_genossenschaft") or is_valid_listing_data(row, require_purchase_fields=True)[0]:
+                cached.add(row["url"])
+        return cached
+
+    def recently_scraped(self, url: str) -> bool:
+        return url in self.recently_scraped_urls([url])
 
     def listing_exists(self, url: str) -> bool:
         try:

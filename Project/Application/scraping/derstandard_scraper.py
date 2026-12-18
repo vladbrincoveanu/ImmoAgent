@@ -13,32 +13,19 @@ import json
 import math
 import time
 from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.options import Options
-from selenium.common.exceptions import NoSuchElementException, WebDriverException
+from selenium.common.exceptions import WebDriverException
 import logging
 from urllib.parse import urljoin, urlsplit
 
-from Application.scraping.field_extractors import (
-    extract_lift_present, extract_facade_renovated,
-    extract_parifizierung_complete, extract_roof_renovated,
-    extract_kitchen_included, extract_window_type,
-    extract_sonderumlage_risk, extract_doppelmakler,
-)
+from Application.scraping.field_extractors import apply_bank_score
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import same_detail_page, validated_detail_url
-from Application.scraping.purchase_scan import search_pages
+from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.purchase_quality import set_advertised_details
-from Domain.sources import Source
-from Integration.telegram_bot import TelegramBot
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
-from Application.analyzer import StructuredAnalyzer
-from Application.bank_scoring import compute_bank_score
-from Application.helpers.geocoding import ViennaGeocoder
-from Application.helpers.utils import calculate_ubahn_proximity, format_currency, get_walking_times, smart_sleep
+from Application.helpers.utils import smart_sleep
 from Application.buyer_profiles import GLOBAL_VALIDATION
 
 
@@ -64,7 +51,7 @@ HTTP_RETRYABLE_EXCEPTIONS = (
 )
 
 
-class DerStandardScraper:
+class DerStandardScraper(PurchaseScraper):
     # URLs will be loaded from config.json
     
     def __init__(self, config=None, use_selenium=True):  # Enable Selenium by default for derStandard
@@ -98,46 +85,14 @@ class DerStandardScraper:
         
         self.driver = None
         
-        # Initialize components
-        self.geocoder = ViennaGeocoder()
-        
-        # Initialize Structured analyzer with config
-        self.structured_analyzer = StructuredAnalyzer(
-            api_key=self.config.get('openai_api_key'),
-            model=self.config.get('openai_model', 'gpt-4o-mini')
-        )
-        
-        # Load criteria from the main config
         self.criteria = self.config.get('criteria', {})
-        if self.criteria:
-            print(f"📋 Loaded criteria from config: {len(self.criteria)} rules")
-            print(f"   Price max: €{self.criteria.get('price_max', 'N/A'):,}")
-            print(f"   Price per m² max: €{self.criteria.get('price_per_m2_max', 'N/A'):,}")
-            print(f"   Area min: {self.criteria.get('area_m2_min', 'N/A')}m²")
-            print(f"   Rooms min: {self.criteria.get('rooms_min', 'N/A')}")
-        else:
-            print(f"⚠️  No criteria found in config.json. Filtering will be disabled.")
-            self.criteria = {}
-        
-        print(f"🧠 Structured analyzer available: {'✅' if self.structured_analyzer.is_available() else '❌'}")
-        
-        # Initialize Telegram bot if config provided (main channel for properties)
-        self.telegram_bot = None
-        telegram_config = self.config.get('telegram', {})
-        if telegram_config.get('telegram_main', {}).get('bot_token') and telegram_config.get('telegram_main', {}).get('chat_id'):
-            main_config = telegram_config['telegram_main']
-            self.telegram_bot = TelegramBot(
-                main_config['bot_token'],
-                main_config['chat_id']
-            )
-        
         # Set source information
         self.source = "derstandard"
         self.source_enum = "derstandard"
         
         # Initialize MongoDB handler
         mongo_uri = self.config.get('mongodb_uri') or "mongodb://localhost:27017/"
-        self.mongo = MongoDBHandler(uri=mongo_uri)
+        self.mongo = MongoDBHandler(uri=mongo_uri, maintain_indexes=False)
         
         if self.use_selenium:
             self._setup_selenium()
@@ -534,7 +489,6 @@ class DerStandardScraper:
                     )
                 )
             # Additional wait for dynamic content
-            import time
             smart_sleep(3)
             html_content = self.driver.page_source
             if self._is_waf_challenge_page(html_content):
@@ -556,9 +510,9 @@ class DerStandardScraper:
 
     def extract_listing_urls(self, search_url: str, max_pages: int = 5) -> List[str]:
         """Return all discovered URLs for callers that only need the search results."""
-        return list(self.iter_listing_urls(search_url, max_pages))
+        return [url for _, urls in self.listing_pages(search_url, max_pages) for url in urls]
 
-    def iter_listing_urls(self, search_url: str, max_pages: int):
+    def listing_pages(self, search_url: str, max_pages: int):
         """Finish a page's detail requests before advancing its saved cursor."""
         self.source_available = True
         self.source_unavailable_reason = None
@@ -588,8 +542,7 @@ class DerStandardScraper:
                     last_page = max((int(label) for label in labels if label.isdecimal()), default=None)
             return self.extract_listing_urls_from_page(html)
 
-        for _, urls in search_pages(self, 'derstandard', max_pages, fetch):
-            yield from urls
+        return search_pages(self, 'derstandard', max_pages, fetch)
 
     def _mark_source_unavailable(self, reason: str) -> None:
         self.source_available = False
@@ -661,6 +614,7 @@ class DerStandardScraper:
 
             if attempt == HTTP_RETRY_ATTEMPTS - 1:
                 if mark_source_unavailable:
+                    self.blocked = True
                     self._mark_source_unavailable(reason)
                 logging.error(
                     "❌ DerStandard source unavailable after %d attempts: %s",
@@ -853,25 +807,9 @@ class DerStandardScraper:
                 listing.floor_level = self.extract_floor_level(soup)
                 listing.balcony_terrace = self.extract_balcony_terrace(soup)
 
-                # New fields for bank_loan_ready profile
-                _full_text = soup.get_text().lower()
-                listing.lift_present = extract_lift_present(_full_text)
-                listing.facade_renovated = extract_facade_renovated(_full_text)
-                listing.parifizierung_complete = extract_parifizierung_complete(_full_text)
-                listing.roof_renovated = extract_roof_renovated(_full_text)
-                listing.kitchen_included = extract_kitchen_included(_full_text)
-                listing.window_type = extract_window_type(_full_text)
-                listing.sonderumlage_risk = extract_sonderumlage_risk(_full_text)
-                listing.doppelmakler = extract_doppelmakler(_full_text)
-
                 # Validate that we have essential data
                 if self.validate_listing_data(listing):
-                    _bank = compute_bank_score(listing)
-                    listing.belehnungswert_factor   = _bank.belehnungswert_factor
-                    listing.estimated_down_pct      = _bank.estimated_down_pct
-                    listing.estimated_down_pct_kimv = _bank.estimated_down_pct_kimv
-                    listing.estimated_equity_eur    = _bank.estimated_equity_eur
-                    listing.bank_score_confidence   = _bank.bank_score_confidence
+                    apply_bank_score(listing, soup.get_text())
                     logging.info("Successfully scraped DerStandard listing")
                     return listing
                 else:
@@ -1298,12 +1236,7 @@ class DerStandardScraper:
             
             # Check if we have enough data to consider this a valid listing
             if listing.title and listing.price_total and listing.area_m2:
-                _bank = compute_bank_score(listing)
-                listing.belehnungswert_factor   = _bank.belehnungswert_factor
-                listing.estimated_down_pct      = _bank.estimated_down_pct
-                listing.estimated_down_pct_kimv = _bank.estimated_down_pct_kimv
-                listing.estimated_equity_eur    = _bank.estimated_equity_eur
-                listing.bank_score_confidence   = _bank.bank_score_confidence
+                apply_bank_score(listing, soup.get_text())
                 logging.info("✅ Successfully extracted data using HTML selectors")
                 return listing
             else:
@@ -1611,60 +1544,6 @@ class DerStandardScraper:
         
         return None
     
-    def calculate_monthly_rate(self, purchase_price: float) -> Optional[float]:
-        """Calculate monthly mortgage payment using realistic Austrian rates"""
-        try:
-            # Realistic Austrian mortgage calculation based on loan calculator example
-            # €244,299 loan → €1,069 monthly payment (3.815% rate, 35 years)
-            # This gives us a ratio of approximately 0.00437
-            
-            # Calculate loan amount: 80% of property price + 10% extra fees
-            # (20% down payment, 80% loan for property + 100% loan for fees)
-            down_payment = purchase_price * 0.20  # 20% down payment
-            property_loan = purchase_price * 0.80  # 80% loan for property
-            extra_fees = purchase_price * 0.10    # 10% extra fees
-            total_loan = property_loan + extra_fees
-            
-            # Use realistic ratio from loan calculator example
-            realistic_ratio = 0.00437  # Based on €244,299 → €1,069 monthly (3.815% rate)
-            monthly_payment = total_loan * realistic_ratio
-            
-            return round(monthly_payment, 2)
-        except Exception as e:
-            logging.warning(f"Error calculating monthly rate: {e}")
-            return None
-    
-    def get_mortgage_breakdown(self, purchase_price: float) -> Dict:
-        """Get detailed breakdown of monthly payment components using realistic Austrian rates"""
-        try:
-            # Realistic Austrian mortgage calculation based on loan calculator example
-            # €244,299 loan → €1,069 monthly payment (3.815% rate, 35 years)
-            # This gives us a ratio of approximately 0.00437
-            
-            # Calculate loan amount: 80% of property price + 10% extra fees
-            # (20% down payment, 80% loan for property + 100% loan for fees)
-            down_payment = purchase_price * 0.20  # 20% down payment
-            property_loan = purchase_price * 0.80  # 80% loan for property
-            extra_fees = purchase_price * 0.10    # 10% extra fees
-            total_loan = property_loan + extra_fees
-            
-            # Use realistic ratio from loan calculator example
-            realistic_ratio = 0.00437  # Based on €244,299 → €1,069 monthly (3.815% rate)
-            monthly_payment = total_loan * realistic_ratio
-            
-            return {
-                'base_payment': round(monthly_payment * 0.85, 2),  # 85% of total is base loan
-                'extra_fees': round(monthly_payment * 0.15, 2),    # 15% of total is extra fees
-                'total_monthly': round(monthly_payment, 2),
-                'down_payment': round(down_payment, 2),
-                'property_loan': round(property_loan, 2),
-                'extra_fees_amount': round(extra_fees, 2),
-                'total_loan': round(total_loan, 2)
-            }
-        except Exception as e:
-            logging.warning(f"Error calculating mortgage breakdown: {e}")
-            return {}
-    
     def extract_energy_class(self, energy_text: Optional[str]) -> Optional[str]:
         """Accept only a complete grade from a labelled HWB property."""
         if not isinstance(energy_text, str):
@@ -1816,44 +1695,6 @@ class DerStandardScraper:
         return (all(row.get(field) for field in ('url', 'title', 'bezirk'))
                 and is_valid_listing_data(row, require_purchase_fields=True)[0])
 
-    def meets_criteria(self, listing: Listing) -> bool:
-        """Check if a Listing object meets the defined criteria."""
-        if not self.criteria:
-            # No criteria defined, so all listings meet the criteria.
-            return True
-
-        # Price
-        if 'price_min' in self.criteria and listing.price_total and listing.price_total < self.criteria['price_min']:
-            return False
-        if 'price_max' in self.criteria and listing.price_total and listing.price_total > self.criteria['price_max']:
-            return False
-
-        # Area
-        if 'area_m2_min' in self.criteria and listing.area_m2 and listing.area_m2 < self.criteria['area_m2_min']:
-            return False
-        if 'area_m2_max' in self.criteria and listing.area_m2 and listing.area_m2 > self.criteria['area_m2_max']:
-            return False
-
-        # Rooms
-        if 'rooms_min' in self.criteria and listing.rooms and listing.rooms < self.criteria['rooms_min']:
-            return False
-        if 'rooms_max' in self.criteria and listing.rooms and listing.rooms > self.criteria['rooms_max']:
-            return False
-        
-        # Bezirk
-        if 'bezirk' in self.criteria and listing.bezirk and listing.bezirk not in self.criteria['bezirk']:
-            return False
-
-        # Year built
-        if 'year_built_min' in self.criteria and listing.year_built and listing.year_built < self.criteria['year_built_min']:
-            return False
-        
-        # Price per m2
-        if 'price_per_m2_max' in self.criteria and listing.price_per_m2 and listing.price_per_m2 > self.criteria['price_per_m2_max']:
-            return False
-
-        return True
-    
     def _ensure_serializable(self, data):
         """Ensure all data is JSON serializable for MongoDB"""
         if isinstance(data, dict):
@@ -1871,129 +1712,6 @@ class DerStandardScraper:
             # Convert anything else to string
             return str(data)
     
-    def scrape_search_results(self, search_url: str, max_pages: int = 5) -> List[Listing]:
-        """Scrape all listings from search results with MongoDB integration"""
-        logging.info(f"🔍 Starting derStandard scraping: {search_url}")
-        
-        # Get listing URLs
-        listing_urls = self.iter_listing_urls(search_url, max_pages)
-        
-        # Scrape individual listings
-        all_listings: List[Listing] = []
-        valid_count = 0
-        invalid_count = 0
-        saved_count = 0
-        
-        for i, url in enumerate(listing_urls, 1):
-            logging.info(f"🔍 Scraping listing {i}: {url}")
-            
-            # Check if already exists in MongoDB (check the input URL first)
-            if self.detail_checks.on_cooldown(self.mongo, url):
-                logging.info(f"⏭️  Skipping recently processed: {url}")
-                continue
-            
-            listing = self.scrape_single_listing(url)
-            
-            if listing:
-                # Check if the listing's actual URL (which may differ from input URL for collections) already exists
-                if listing.url != url and self.mongo.recently_scraped(listing.url):
-                    logging.info(f"⏭️  Skipping recently processed (individual property): {listing.url}")
-                    continue
-                if self.meets_criteria(listing):
-                    # Calculate score for logging
-                    try:
-                        from Application.scoring import score_apartment_simple
-                        score = score_apartment_simple(listing.__dict__)
-                        listing.score = score
-                        
-                    except Exception as exc:
-                        logging.warning("Could not calculate DerStandard score (%s)", type(exc).__name__)
-                        listing.score = 0
-
-                    all_listings.append(listing)
-                    
-                    # Normalize the listing schema to match Willhaben format
-                    from Application.main import normalize_listing_schema
-                    listing = normalize_listing_schema(listing)
-                    
-                    # Ensure source_enum is properly set as lowercase string
-                    listing.source_enum = "derstandard"
-                    
-                    # Convert to dict and ensure serializable
-                    listing_dict = self._ensure_serializable(listing)
-                    
-                    # Ensure all required fields are present with proper defaults
-                    required_fields = {
-                        'url': listing.url,
-                        'source': 'derstandard',
-                        'source_enum': 'derstandard',
-                        'title': listing.title,
-                        'bezirk': listing.bezirk,
-                        'address': listing.address,
-                        'price_total': listing.price_total,
-                        'area_m2': listing.area_m2,
-                        'rooms': listing.rooms,
-                        'year_built': listing.year_built,
-                        'floor': listing.floor,
-                        'condition': listing.condition,
-                        'heating': listing.heating,
-                        'parking': listing.parking,
-                        'betriebskosten': listing.betriebskosten,
-                        'energy_class': listing.energy_class,
-                        'hwb_class_verified': listing.hwb_class_verified,
-                        'hwb_value': listing.hwb_value,
-                        'fgee_value': listing.fgee_value,
-                        'heating_type': listing.heating_type,
-                        'energy_carrier': listing.energy_carrier,
-                        'available_from': listing.available_from,
-                        'special_features': listing.special_features or [],
-                        'monatsrate': listing.monatsrate,
-                        'own_funds': listing.own_funds,
-                        'price_per_m2': listing.price_per_m2,
-                        'ubahn_walk_minutes': listing.ubahn_walk_minutes,
-                        'school_walk_minutes': listing.school_walk_minutes,
-                        'calculated_monatsrate': listing.calculated_monatsrate,
-                        'mortgage_details': listing.mortgage_details or {},
-                        'total_monthly_cost': listing.total_monthly_cost,
-                        'infrastructure_distances': listing.infrastructure_distances or {},
-                        'image_url': listing.image_url,
-                        'structured_analysis': listing.structured_analysis or {},
-                        'sent_to_telegram': False,
-                        'processed_at': time.time(),
-                        'local_image_path': listing.local_image_path,
-                        'coordinates': listing.coordinates,
-                        'score': getattr(listing, 'score', None)
-                    }
-                    
-                    # Update listing_dict with required fields
-                    listing_dict.update(required_fields)
-                    
-                    if self.mongo.insert_listing(listing_dict):
-                        logging.info(f"💾 Saved to MongoDB: {listing.url}")
-                        saved_count += 1
-                        # Note: Telegram notifications are handled centrally in main.py
-                    else:
-                        logging.warning(f"⚠️  Already exists in MongoDB: {listing.url}")
-                else:
-                    logging.info(f"❌ Does not match criteria: {listing.url}")
-                
-                valid_count += 1
-            else:
-                invalid_count += 1
-            
-            # Rate limiting
-            smart_sleep(1)
-        
-        # Count high-score listings
-        score_threshold = 40  # Default threshold
-        if self.config and 'telegram' in self.config:
-            score_threshold = self.config['telegram'].get('min_score_threshold', 40)
-        
-        high_score_count = sum(1 for listing in all_listings if hasattr(listing, 'score') and listing.score > score_threshold)
-        
-        logging.info(f"✅ derStandard scraping complete: {valid_count} valid, {invalid_count} invalid, {saved_count} saved to MongoDB")
-        logging.info(f"📊 Score summary: {high_score_count}/{len(all_listings)} listings with score > {score_threshold}")
-        return all_listings
 
 def test_derstandard_scraper():
     """Test the derStandard scraper"""
@@ -2003,7 +1721,7 @@ def test_derstandard_scraper():
     scraper = DerStandardScraper(use_selenium=True)
     
     try:
-        print("🔍 Running full scrape and saving to MongoDB...")
+        print("🔍 Checking the first search page...")
         listings = scraper.scrape_search_results(scraper.search_url, max_pages=1)
         print(f"✅ Scraped and processed {len(listings)} listings.")
     except Exception as e:

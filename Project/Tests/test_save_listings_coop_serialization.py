@@ -11,11 +11,10 @@ from Domain.sources import Source
 
 
 def test_generic_save_serializes_coop_metadata_and_source_values():
-    client = MagicMock()
-    collection = client.__getitem__.return_value.__getitem__.return_value
+    handler = MagicMock()
+    collection = handler.collection
     collection.find_one.return_value = None
     collection.insert_one.return_value.inserted_id = "coop-1"
-    handler = MagicMock()
 
     listing = Listing(
         url="https://mygewo.at/angebot/coop-1",
@@ -33,8 +32,7 @@ def test_generic_save_serializes_coop_metadata_and_source_values():
         builder_url="https://builder.example/coop-1",
     )
 
-    with patch.object(main_module.pymongo, "MongoClient", return_value=client), \
-            patch.object(mongodb_handler_module, "MongoDBHandler", return_value=handler), \
+    with patch.object(mongodb_handler_module, "MongoDBHandler", return_value=handler), \
             patch.object(main_module, "geocode_listing", return_value={"coordinate_source": "none"}):
         assert main_module.save_listings_to_mongodb([listing], mongo_uri="mongodb://fake/") == 1
 

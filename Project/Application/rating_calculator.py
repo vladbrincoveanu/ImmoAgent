@@ -6,6 +6,7 @@ Calculates potential_growth_rating and renovation_needed_rating based on propert
 
 from typing import Dict, Any, Optional
 import logging
+import re
 
 def calculate_potential_growth_rating(listing: Dict[str, Any]) -> int:
     """
@@ -73,7 +74,7 @@ def calculate_potential_growth_rating(listing: Dict[str, Any]) -> int:
                 score += 0.2
         
         # Condition factor (0-0.5 points)
-        condition = listing.get('condition', '').lower()
+        condition = (listing.get('condition') or '').lower()
         if 'erstbezug' in condition or 'neu' in condition or 'neubau' in condition:
             score += 0.5
         elif 'gut' in condition or 'sehr gut' in condition:
@@ -211,7 +212,7 @@ def calculate_balcony_terrace(listing: Dict[str, Any]) -> bool:
                     return True
         
         # Check title and description
-        title = listing.get('title', '').lower()
+        title = (listing.get('title') or '').lower()
         if any(keyword in title for keyword in ['balkon', 'terrasse', 'loggia']):
             return True
         
@@ -238,29 +239,14 @@ def calculate_floor_level(listing: Dict[str, Any]) -> int:
         int: Floor level (0 for ground floor, 1+ for upper floors)
     """
     try:
-        # Check if floor is already available
         floor = listing.get('floor')
-        if floor is not None:
+        if isinstance(floor, (int, float)):
             return int(floor)
-        
-        # Try to extract from title or description
-        title = listing.get('title', '').lower()
-        if 'erdgeschoss' in title or 'parterre' in title:
-            return 0
-        elif '1. stock' in title or '1. og' in title:
-            return 1
-        elif '2. stock' in title or '2. og' in title:
-            return 2
-        elif '3. stock' in title or '3. og' in title:
-            return 3
-        elif '4. stock' in title or '4. og' in title:
-            return 4
-        elif '5. stock' in title or '5. og' in title:
-            return 5
-        
-        # Default to ground floor if unknown
-        return 0
-        
+        if floor and str(floor).strip().lstrip('-').isdigit():
+            return int(floor)
+        text = str(floor or listing.get('title') or '')
+        level = re.search(r'\b(\d{1,2})\.\s*(?:stock|og)\b', text, re.I)
+        return int(level[1]) if level else 0
     except Exception as e:
         logging.warning(f"Error calculating floor level: {e}")
         return 0

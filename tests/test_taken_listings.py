@@ -101,6 +101,23 @@ def test_mark_taken_listings_probes_builder_url_but_marks_canonical_url():
 
 print("✅ Tests written")
 
+def test_revalidation_pauses_a_rate_limited_host_but_keeps_other_sites():
+    from Application.cleanup import mark_taken_listings
+    from unittest.mock import MagicMock, patch
+
+    mongo = MagicMock()
+    mongo.active_listing_snapshots.return_value = [
+        {'url': 'https://one.test/1'}, {'url': 'https://one.test/2'}, {'url': 'https://two.test/3'},
+    ]
+    with patch('Application.cleanup.requests.head', side_effect=[
+        MagicMock(status_code=429), MagicMock(status_code=410),
+    ]) as head:
+        stats = mark_taken_listings(mongo)
+    assert [c.args[0] for c in head.call_args_list] == ['https://one.test/1', 'https://two.test/3']
+    assert stats['checked'] == 2
+    mongo.mark_listing_taken.assert_called_once_with('https://two.test/3', processed_at=None)
+
+
 if __name__ == '__main__':
     test_mark_taken_listings_head_404()
     test_mark_taken_listings_head_200_derstandard_soft404()

@@ -7,6 +7,8 @@ import re
 from typing import Dict, Optional
 from bs4 import BeautifulSoup
 
+from Application.bank_scoring import compute_bank_score
+
 
 def _any_match(text: str, patterns: list) -> bool:
     return any(re.search(p, text) for p in patterns)
@@ -273,3 +275,18 @@ def extract_document_urls(soup: BeautifulSoup) -> Dict[str, str]:
         if text in label_map and href:
             result[label_map[text]] = href
     return result
+
+
+def apply_bank_score(listing, description=None):
+    """Use the same financing estimates for every publisher, including single-ad calls."""
+    if description is not None:
+        text = description.lower()
+        listing.lift_present = extract_lift_present(text)
+        listing.facade_renovated = extract_facade_renovated(text)
+        listing.parifizierung_complete = extract_parifizierung_complete(text)
+        listing.roof_renovated = extract_roof_renovated(text)
+        listing.kitchen_included = extract_kitchen_included(text)
+        listing.window_type = extract_window_type(text)
+        listing.sonderumlage_risk = extract_sonderumlage_risk(text)
+        listing.doppelmakler = extract_doppelmakler(text)
+    vars(listing).update(vars(compute_bank_score(listing)))

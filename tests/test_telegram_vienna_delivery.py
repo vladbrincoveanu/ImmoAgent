@@ -242,11 +242,7 @@ def test_main_cross_source_migration_replaces_fresh_listing_and_preserves_state(
         "special_features": ["old feature"],
     }
     collection.find_one.return_value = existing_xsrc
-    database = MagicMock()
-    database.__getitem__.return_value = collection
-    client = MagicMock()
-    client.__getitem__.return_value = database
-    mongo_handler = Mock()
+    mongo_handler = Mock(collection=collection)
     fresh = Listing(
         url="https://builder.test/fresh",
         source=Source.GENOSSENSCHAFT,
@@ -256,6 +252,7 @@ def test_main_cross_source_migration_replaces_fresh_listing_and_preserves_state(
         area_m2=70.0,
         rooms=3.0,
         coordinates=Coordinates(48.2, 16.3),
+        coordinate_source="publisher",
         source_enum=Source.GENOSSENSCHAFT,
         is_genossenschaft=True,
         bautraeger="ÖVW",
@@ -263,12 +260,10 @@ def test_main_cross_source_migration_replaces_fresh_listing_and_preserves_state(
         special_features=["fresh feature"],
     )
 
-    with patch("Integration.mongodb_handler.MongoDBHandler", return_value=mongo_handler), \
-            patch.object(main_module.pymongo, "MongoClient", return_value=client):
+    with patch("Integration.mongodb_handler.MongoDBHandler", return_value=mongo_handler):
         assert main_module.save_listings_to_mongodb([fresh]) == 0
 
     mongo_handler.close.assert_called_once()
-    client.close.assert_called_once()
     collection.update_one.assert_not_called()
     collection.replace_one.assert_called_once()
     replaced = collection.replace_one.call_args.args[1]
@@ -320,6 +315,7 @@ def test_insert_listing_cross_source_migration_replaces_without_mutating_input()
         "buyable": False,
         "special_features": ["fresh feature"],
         "coordinates": {"lat": 48.2, "lon": 16.3},
+        "coordinate_source": "publisher",
         "builder_url": "https://example.test/fresh-builder",
         "image_url": "https://example.test/fresh-image.jpg",
         "image_probe_v": None,
@@ -581,7 +577,6 @@ def test_main_completes_coop_route_without_dev_or_vienna_bot():
         clear=True,
     ), patch("sys.argv", ["main.py", "--skip-images", "--willhaben-only", "--send-to-telegram"]), \
             patch("Application.main.load_config", return_value=config), \
-            patch("Application.main.test_system_components", return_value={"mongodb": True}), \
             patch("Application.main.MongoDBHandler", return_value=mongo), \
             patch("Application.main.scrape_willhaben", return_value=([coop_listing], "genossenschaft")), \
             patch("Application.main.mark_taken_listings", return_value={"newly_taken": 0, "already_taken": 0}), \

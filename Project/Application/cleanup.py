@@ -9,6 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 from datetime import datetime
 from typing import Dict
+from urllib.parse import urlsplit
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Integration.telegram_bot import TelegramBot
 from Application.scraping.purchase_quality import removed_redirect
@@ -336,6 +337,7 @@ def mark_taken_listings(
     stats = {"checked": 0, "newly_taken": 0, "already_taken": 0}
 
     listings = mongo_handler.active_listing_snapshots(source_filter)
+    blocked_hosts = set()
 
     for idx, doc in enumerate(listings):
         url = doc.get('url')
@@ -344,16 +346,29 @@ def mark_taken_listings(
         if not url or not probe_url:
             continue
 
+        try:
+            host = urlsplit(probe_url).hostname
+        except ValueError:
+            continue
+        if host in blocked_hosts:
+            continue
         stats["checked"] += 1
         url_invalid = False
 
         try:
             resp = requests.head(probe_url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout)
-            if resp.status_code in (404, 410) or removed_redirect(resp.url):
+            if resp.status_code in (403, 429):
+                blocked_hosts.add(host)
+                logger.warning("Pausing revalidation of %s after HTTP %s", host, resp.status_code)
+            elif resp.status_code in (404, 410) or removed_redirect(resp.url):
                 url_invalid = True
             elif resp.status_code == 200 and source == 'derstandard':
                 try:
                     get_resp = requests.get(url, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout, stream=True)
+                    if get_resp.status_code in (403, 429):
+                        blocked_hosts.add(host)
+                        get_resp.close()
+                        continue
                     chunk = b''
                     try:
                         for c in get_resp.iter_content(8192):

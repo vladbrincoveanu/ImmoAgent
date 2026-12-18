@@ -37,3 +37,11 @@ test('switching to the co-op map clears purchase-only preferences', () => {
     .toMatchObject({ commissionFree: false, minEnergyClass: '', minRooms: '2',
       includeIndefinitelyRented: false, includeLeasehold: false });
 });
+
+test('website choices are allowlisted, deduplicated and cleared when switching to co-ops', () => {
+  const filters = filtersFromParams(new URLSearchParams('sources=wohnnet,not-a-portal,willhaben,wohnnet,__proto__'));
+  expect(filters.sources).toBe('willhaben,wohnnet');
+  expect(paramsFromFilters(filters).get('sources')).toBe('willhaben,wohnnet');
+  expect(paramsFromFilters({ ...filters, genossenschaft: true }).has('sources')).toBe(false);
+  expect(filtersFromParams(new URLSearchParams('sources=findmyhome&genossenschaft=true')).sources).toBe('');
+});

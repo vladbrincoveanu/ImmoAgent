@@ -93,12 +93,17 @@ def advertised_energy(soup: BeautifulSoup, advert: Optional[dict] = None) -> Cer
                 if match:
                     fields[key].append(match.group(1))
 
-    hwb = _number(fields['ENERGY_HWB'], 1000, _HWB_UNIT)
-    fgee = _number(fields['ENERGY_FGEE'], 10)
-    grades = {str(value).strip().upper() for value in fields['ENERGY_HWB_CLASS']}
+    return verified_certificate(fields['ENERGY_HWB_CLASS'], fields['ENERGY_HWB'], fields['ENERGY_FGEE'])
+
+
+def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
+    """Keep labelled heat-demand grades distinct from overall efficiency grades."""
+    hwb = _number(hwb_values, 1000, _HWB_UNIT)
+    fgee = _number(fgee_values, 10)
+    grades = {str(value).strip().upper() for value in grades}
     grade = grades.pop() if len(grades) == 1 else ''
     # OIB Richtlinie 6 §6 (2019) tops out at A++. Never truncate a different
     # scale or resolve contradictory readings in favour of a better class.
-    if not re.fullmatch(r'A\+{0,2}|[B-G]', grade) or (fields['ENERGY_HWB'] and hwb is None):
+    if not re.fullmatch(r'A\+{0,2}|[B-G]', grade) or (hwb_values and hwb is None):
         return Certificate(None, hwb, fgee)
     return Certificate(grade, hwb, fgee)

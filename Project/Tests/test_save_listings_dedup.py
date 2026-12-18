@@ -9,13 +9,12 @@ from Domain.sources import Source
 
 
 class TestSaveListingsDedup(unittest.TestCase):
-    @patch('Application.main.pymongo.MongoClient')
     @patch('Integration.mongodb_handler.MongoDBHandler')
-    def test_fingerprint_match_reactivates_taken_listing(self, mock_handler_cls, mock_client_cls):
+    def test_fingerprint_match_reactivates_taken_listing(self, mock_handler_cls):
         from Application.main import save_listings_to_mongodb
 
         mock_collection = MagicMock()
-        mock_client_cls.return_value.__getitem__.return_value.__getitem__.return_value = mock_collection
+        mock_handler_cls.return_value.collection = mock_collection
         # url match -> None (not a re-scrape of the same URL)
         # fingerprint match -> a previously-taken doc
         mock_collection.find_one.side_effect = [

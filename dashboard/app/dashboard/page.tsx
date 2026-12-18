@@ -46,7 +46,7 @@ function DashboardContent() {
   const searchParams = useSearchParams();
   const filters = useFilters();
   const requirements = useHomeRequirements(filters);
-  const { minEnergyClass, commissionFree } = requirements;
+  const { minEnergyClass, commissionFree, sources } = requirements;
   const {
     minScore, district, sortBy, maxPrice, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
@@ -189,6 +189,10 @@ function DashboardContent() {
           </div>
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
+        {sources && <button type="button" onClick={() => update({ sources: '' })}
+          className="mb-3 text-sm underline underline-offset-4">
+          Show all websites
+        </button>}
         {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} />}
 
         {statsOpen && <SmartInsightsPanel listings={filteredListings} />}

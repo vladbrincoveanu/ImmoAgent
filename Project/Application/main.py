@@ -1,16 +1,13 @@
-import json
+import argparse
+from functools import partial
 import math
 import os
 import time
-import html
 import requests
 import pymongo
-import glob
-import threading
 from itertools import chain
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import asdict
 
@@ -18,21 +15,18 @@ from Application.scraping.willhaben_scraper import WillhabenScraper
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.genossenschaft_scraper import scrape_all as scrape_all_genossenschaft
-from Application.analyzer import StructuredAnalyzer
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Integration.telegram_bot import TelegramBot
 from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
     format_currency,
-    format_walking_time,
     load_config,
     get_walking_times,
     smart_sleep,
 )
-from Application.scraping.purchase_quality import (
-    auction_ad, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds,
-)
-from Application.helpers.listing_validator import filter_valid_listings, get_validation_stats, compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
+from Application.scraping.portal_scraper import PORTALS, PortalScraper, detail_link
+from Application.scraping.purchase_quality import auction_ad, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds
+from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
 from Application.feasibility import derive_profile_fields
@@ -178,92 +172,6 @@ def json_serializable(obj):
         return [json_serializable(item) for item in obj]
     else:
         return obj
-
-def test_system_components(config):
-    """Test all system components before running main job"""
-    logging.info("🧪 Testing system components...")
-    
-    # Test MongoDB connection
-    try:
-        mongo = MongoDBHandler(uri=config.get('mongodb_uri'))
-        test_doc = {"test": "connection", "timestamp": time.time()}
-        mongo.collection.insert_one(test_doc)
-        found = mongo.collection.find_one({"test": "connection"})
-        mongo.collection.delete_one({"test": "connection"})
-        if found:
-            logging.info("✅ MongoDB connection successful!")
-            mongo_ok = True
-        else:
-            logging.error("❌ MongoDB test document not found!")
-            mongo_ok = False
-    except Exception as e:
-        logging.error(f"❌ MongoDB connection failed: {e}")
-        mongo_ok = False
-    
-    # Test Structured Analyzer
-    try:
-        analyzer = StructuredAnalyzer(
-            api_key=config.get('openai_api_key'),
-            model=config.get('openai_model', 'gpt-4o-mini')
-        )
-        analyzer_ok = analyzer.is_available()
-        if analyzer_ok:
-            logging.info("✅ Structured Analyzer available!")
-        else:
-            logging.warning("⚠️  Structured Analyzer not available - will use fallback")
-    except Exception as e:
-        logging.error(f"❌ Structured Analyzer error: {e}")
-        analyzer_ok = False
-    
-    # Test Telegram Bots
-    telegram_ok = False
-    telegram_config = config.get('telegram', {})
-    
-    # Test main Telegram bot
-    if os.getenv('TELEGRAM_MAIN_BOT_TOKEN') and os.getenv('TELEGRAM_MAIN_CHAT_ID'):
-        bot_token = os.getenv('TELEGRAM_MAIN_BOT_TOKEN')
-        bot_chat_id = os.getenv('TELEGRAM_MAIN_CHAT_ID')
-        bot = TelegramBot(bot_token, bot_chat_id)
-        telegram_ok = bot.test_connection()
-    elif telegram_config.get('telegram_main', {}).get('bot_token') and telegram_config.get('telegram_main', {}).get('chat_id'):
-        try:
-            main_config = telegram_config['telegram_main']
-            bot = TelegramBot(main_config['bot_token'], main_config['chat_id'])
-            telegram_ok = bot.test_connection()
-            if telegram_ok:
-                logging.info("✅ Telegram main bot connection successful!")
-            else:
-                logging.warning("⚠️  Telegram main bot connection failed")
-        except Exception as e:
-            logging.error(f"❌ Telegram main bot error: {e}")
-    else:
-        logging.warning("⚠️  Telegram main bot not configured")
-    
-    # Test dev Telegram bot
-    if os.getenv('TELEGRAM_DEV_BOT_TOKEN') and os.getenv('TELEGRAM_DEV_CHAT_ID'):
-        bot_token = os.getenv('TELEGRAM_DEV_BOT_TOKEN')
-        bot_chat_id = os.getenv('TELEGRAM_DEV_CHAT_ID')
-        dev_bot = TelegramBot(bot_token, bot_chat_id)
-        dev_ok = dev_bot.test_connection()
-    elif telegram_config.get('telegram_dev', {}).get('bot_token') and telegram_config.get('telegram_dev', {}).get('chat_id'):
-        try:
-            dev_config = telegram_config['telegram_dev']
-            dev_bot = TelegramBot(dev_config['bot_token'], dev_config['chat_id'])
-            dev_ok = dev_bot.test_connection()
-            if dev_ok:
-                logging.info("✅ Telegram dev bot connection successful!")
-            else:
-                logging.warning("⚠️  Telegram dev bot connection failed")
-        except Exception as e:
-            logging.error(f"❌ Telegram dev bot error: {e}")
-    else:
-        logging.warning("⚠️  Telegram dev bot not configured")
-    
-    return {
-        'mongodb': mongo_ok,
-        'analyzer': analyzer_ok,
-        'telegram': telegram_ok
-    }
 
 def download_images_for_listings(mongo_uri: str = "mongodb://localhost:27017/", db_name: str = "immo", collection_name: str = "listings"):
     """Download images for listings that have image_url but no minio_image_path"""
@@ -451,6 +359,7 @@ _DETAIL_PREFIXES = {
                     'https://immobilien.derstandard.at/immobiliendetail/',
                     'https://immobilien.derstandard.at/immobiliensuche/neubau/detail/'),
 }
+PURCHASE_SOURCES = (*_DETAIL_PREFIXES, *PORTALS)
 
 
 def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> None:
@@ -466,7 +375,12 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
         for url in chain(pending, stale):
             if getattr(scraper, 'source_available', True) is False:
                 break
-            if not isinstance(url, str) or not url.startswith(_DETAIL_PREFIXES[source]) or auction_ad(url, None):
+            if not isinstance(url, str) or auction_ad(url, None):
+                continue
+            if source in PORTALS:
+                if detail_link(source, url) != url:
+                    continue
+            elif not url.startswith(_DETAIL_PREFIXES[source]):
                 continue
             if url in attempted:
                 continue
@@ -493,35 +407,39 @@ def _finish_search(scraper, source, listings):
     reachable = getattr(scraper, 'source_available', True)
     checks = getattr(scraper, 'detail_checks', None)
     available = reachable and bool(listings or (checks and checks.fully_cached is True))
-    if reachable:
+    if reachable and getattr(scraper, 'quick_scan', False) is not True:
         retry_partial_purchases(scraper, source, listings)
-    return listings, source, bool(available and getattr(scraper, 'source_available', True))
+    available = bool(available and getattr(scraper, 'source_available', True))
+    return listings, source, available, getattr(scraper, 'blocked', False) is True
 
 
-def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool]:
+def scrape_willhaben(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool, bool]:
     scraper = WillhabenScraper(config=config)
     scraper.rotate_pages = config.get('rotate_pages', False)
+    scraper.quick_scan = config.get('quick_scan', False)
     settings = config.get('willhaben', {})
     url = settings.get('search_url', 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien')
     listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', max_pages))
     return _finish_search(scraper, 'willhaben', listings)
 
 
-def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool]:
+def scrape_immo_kurier(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool, bool]:
     scraper = ImmoKurierScraper(config=config)
     scraper.rotate_pages = config.get('rotate_pages', False)
+    scraper.quick_scan = config.get('quick_scan', False)
     settings = config.get('immo_kurier', {})
     url = settings.get('search_url', DEFAULT_IMMO_KURIER_SEARCH_URL)
     listings = scraper.scrape_search_results(url, max_pages=settings.get('max_pages', max_pages))
     return _finish_search(scraper, 'immo_kurier', listings)
 
 
-def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool]:
+def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str, bool, bool]:
     """Scrape derStandard listings"""
     logging.info("🔍 Starting derStandard scraping...")
     try:
         scraper = DerStandardScraper(config=config, use_selenium=True)
         scraper.rotate_pages = config.get('rotate_pages', False)
+        scraper.quick_scan = config.get('quick_scan', False)
         
         # Get max_pages from config or use default
         derstandard_config = config.get('derstandard', {})
@@ -539,7 +457,17 @@ def scrape_derstandard(config: Dict, max_pages: int) -> Tuple[List[Listing], str
         return _finish_search(scraper, "derstandard", listings)
     except Exception as e:
         logging.error(f"❌ derStandard scraping failed: {e}")
-        return [], "derstandard", False
+        return [], "derstandard", False, False
+
+
+def scrape_portal(source, mongo, config, max_pages):
+    scraper = PortalScraper(source, mongo, config.get('criteria', {}))
+    scraper.rotate_pages = config.get('rotate_pages', False)
+    scraper.quick_scan = config.get('quick_scan', False)
+    with scraper.session:
+        pages = config.get(source, {}).get('max_pages', min(max_pages, 6))
+        listings = scraper.scrape_search_results(PORTALS[source][0], pages)
+        return _finish_search(scraper, source, listings)
 
 
 def revalidate_scraped_source(
@@ -552,13 +480,7 @@ def revalidate_scraped_source(
         logging.warning(f"⏭️ Skipping revalidation for unavailable {source} source")
         return
 
-    source_enum_map = {
-        'willhaben': 'willhaben',
-        'immo_kurier': 'immo_kurier',
-        'derstandard': 'derstandard',
-    }
-    source_enum = source_enum_map.get(source, source)
-    rev_stats = mark_taken_listings(mongo, source_filter=[source_enum])
+    rev_stats = mark_taken_listings(mongo, source_filter=[source])
     logging.info(
         f"   🔍 Revalidation: {rev_stats['newly_taken']} newly taken, "
         f"{rev_stats['already_taken']} already marked"
@@ -639,6 +561,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         return 0
 
     load_address_index()  # Direct callers must also fail before the first write.
+    mongodb_handler = None
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
@@ -646,12 +569,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         from types import SimpleNamespace
         mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
 
-        client = pymongo.MongoClient(mongo_uri)
-        db = client[db_name]
-        collection = db[collection_name]
-
-        collection.create_index([("content_fingerprint", 1), ("source_enum", 1)])
-
+        collection = mongodb_handler.collection
         saved_count = 0
         duplicate_count = 0
 
@@ -755,7 +673,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         and purchase_key(existing_by_fingerprint) != purchase_key(listing_dict)):
                     existing_by_fingerprint = None
                 if existing_by_fingerprint:
-                    logging.info(f"🚫 Skipping duplicate by content fingerprint: {listing.title} (URL: {listing.url})")
                     duplicate_count += 1
                     purchase = not listing_dict.get('is_genossenschaft')
                     if purchase and not can_reactivate(existing_by_fingerprint, listing):
@@ -793,49 +710,85 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 logging.debug(f"💾 Saved new listing: {listing.title}")
                 _persist_profile_scores(mongodb_handler, listing_dict)
 
-        mongodb_handler.close()
-        client.close()
-        
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {duplicate_count} updated")
         return saved_count
         
     except Exception as e:
         logging.error(f"❌ Error saving to MongoDB: {e}")
-        if 'mongodb_handler' in dir():
+        raise
+    finally:
+        if mongodb_handler is not None:
             mongodb_handler.close()
-        return 0
 
 
-def check_purchase_coverage(mongo, results, started):
+def check_purchase_coverage(mongo, results, started, *, allow_blocked=False):
     """Report partial outages even when another portal saved fresh homes."""
     missing = []
+    healthy_count = 0
+    only_blocks = True
     for source, result in results.items():
-        if source not in _DETAIL_PREFIXES:
+        if source not in PURCHASE_SOURCES:
             continue
         urls = [ad.url for ad in result['listings'] if not ad.is_genossenschaft
                 and not auction_ad(ad.url, ad.title)
                 and is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]]
-        # An entirely cached search is healthy only during the daily detail cooldown.
-        healthy = result['source_available'] and (bool(urls) or not result['listings'])
-        if healthy:
-            healthy = mongo.has_purchase_observation(
-                started if urls else started - 86400, urls or None, source=source)
+        # A warm page can contain only cached homes and one ineligible ad.
+        healthy = result['source_available'] and mongo.has_purchase_observation(
+            started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
-        if not healthy:
+        if healthy:
+            healthy_count += 1
+        else:
             missing.append(source)
+            if not result.get('blocked') or urls:
+                only_blocks = False
     if missing:
-        raise RuntimeError("Incomplete purchase coverage: " + ", ".join(sorted(missing)))
+        problem = "Incomplete purchase coverage: " + ", ".join(sorted(missing))
+        # A failed save must still fail the run, even if other publishers succeeded.
+        if not allow_blocked or healthy_count < 2 or not only_blocks:
+            raise RuntimeError(problem)
+        logging.warning(problem)
+        if os.getenv('GITHUB_ACTIONS'):
+            print('::warning::' + problem)
 
 
-def main():
-    """Main function to run the integrated property scraper"""
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Vienna real estate scraper")
+    parser.add_argument("--require-fresh-purchases", action="store_true", help="Check persisted inventory per publisher")
+    parser.add_argument("--purchase-refresh", action="store_true", help="Refresh purchases without cleanup or reports")
+    parser.add_argument("--allow-blocked", action="store_true", help="Warn on access blocks if two others are healthy")
+    parser.add_argument("--skip-images", action="store_true")
+    parser.add_argument("--download-only", action="store_true")
+    parser.add_argument("--optimize-only", action="store_true")
+    parser.add_argument("--send-to-telegram", action="store_true")
+    parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument("--buyer-profile", default="owner_occupier")
+    depth = parser.add_mutually_exclusive_group()
+    depth.add_argument("--quick-scan", action="store_true", help="First page only, without backlog or revalidation")
+    depth.add_argument("--deep-scan", action="store_true")
+    depth.add_argument("--max-pages", "--max_pages", type=int)
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--sources", help="Comma-separated publishers: " + ", ".join(PURCHASE_SOURCES))
+    for source in (*PURCHASE_SOURCES, 'genossenschaft'):
+        sources.add_argument('--' + source.replace('_', '-') + '-only', dest='sources', action='store_const', const=source)
+    args = parser.parse_args(argv)
+    if args.max_pages is not None and args.max_pages < 1:
+        parser.error("--max-pages must be positive")
+    if args.sources is not None:
+        args.sources = list(dict.fromkeys(name.strip().replace('-', '_') for name in args.sources.split(',')))
+        if any(name not in (*PURCHASE_SOURCES, 'genossenschaft') for name in args.sources):
+            parser.error("Unknown publisher. Choose from " + ", ".join((*PURCHASE_SOURCES, 'genossenschaft')))
+        if (args.purchase_refresh or args.require_fresh_purchases or args.quick_scan) and 'genossenschaft' in args.sources:
+            parser.error("Select purchase publishers for a purchase refresh")
+    return args
+
+
+def main(args=None):
     load_address_index()
-    logging.info("🚀 Starting Integrated Immo-Scouter Main Job")
-    logging.info("=" * 60)
-    
-    import sys
-    recovery = "--purchase-refresh" in sys.argv
-    require_inventory = "--require-fresh-purchases" in sys.argv
+    args = args or parse_args()
+    logging.info("Starting Immo-Scouter")
+    recovery = args.purchase_refresh
+    require_inventory = args.require_fresh_purchases
     refresh_started = time.time()
     config = load_config()
     if not config:
@@ -854,11 +807,6 @@ def main():
     bot_token = os.getenv('TELEGRAM_DEV_BOT_TOKEN') or dev_config.get('bot_token')
     bot_chat_id = os.getenv('TELEGRAM_DEV_CHAT_ID') or dev_config.get('chat_id')
 
-    # Test system components
-    # Recovery runs use the real database operation below as their health check.
-    # Avoid the normal integration self-test that writes a sentinel and sends chat pings.
-    component_status = None if recovery else test_system_components(config)
-    
     # Setup Telegram error logging if configured
     if bot_token and bot_chat_id:
         bot = TelegramBot(bot_token, bot_chat_id)
@@ -872,44 +820,23 @@ def main():
     else:
         logging.info("ℹ️ Telegram not configured, skipping error logging setup")
     
-    # Check MongoDB status
-    if component_status is not None and not component_status['mongodb']:
-        if require_inventory:
-            raise RuntimeError("Purchase scrape could not connect to MongoDB")
-        logging.error("❌ MongoDB is required but not working. Please fix the connection.")
-        return
-    
-    # Initialize MongoDB handler
+    # The handler already pings MongoDB. Do not write a dummy listing or send chat probes.
     mongo = MongoDBHandler(uri=config.get('mongodb_uri'))
-    
-    skip_images = "--skip-images" in sys.argv
-    willhaben_only = "--willhaben-only" in sys.argv
-    immo_kurier_only = "--immo-kurier-only" in sys.argv
-    derstandard_only = "--derstandard-only" in sys.argv
-    genossenschaft_only = "--genossenschaft-only" in sys.argv
-    send_to_telegram = "--send-to-telegram" in sys.argv
-    deep_scan = "--deep-scan" in sys.argv
-    quick_scan = "--quick-scan" in sys.argv
-    run_cleanup = "--cleanup" in sys.argv
-    
-    # Parse buyer profile from command line arguments
-    buyer_profile = "owner_occupier"  # Default to Owner Occupier profile
-    for i, arg in enumerate(sys.argv):
-        if arg == "--buyer-profile" and i + 1 < len(sys.argv):
-            buyer_profile = sys.argv[i + 1]
-        elif arg.startswith("--buyer-profile="):
-            buyer_profile = arg.split("=", 1)[1]
-    
-    # Set the buyer profile for scoring
+    if mongo.collection is None:
+        raise RuntimeError("Scrape could not connect to MongoDB")
+
+    skip_images = args.skip_images or args.quick_scan or recovery
+    send_to_telegram = args.send_to_telegram
+    run_cleanup = args.cleanup
     from Application.scoring import set_buyer_profile
-    set_buyer_profile(buyer_profile)
+    set_buyer_profile(args.buyer_profile)
 
     # Clean up stale/broken listings before scraping to avoid dead links. The
     # comprehensive URL sweep is deliberately limited to the morning run (or
     # an explicit --cleanup) so it cannot rate-limit a source before scraping.
     cleanup_config = config.get('cleanup', {})
     cleanup_enabled = cleanup_config.get('enabled', True)
-    should_cleanup = not recovery and should_run_cleanup(cleanup_enabled, run_cleanup)
+    should_cleanup = not recovery and not args.quick_scan and should_run_cleanup(cleanup_enabled, run_cleanup)
     max_age_days = cleanup_config.get('max_age_days', 180)
     if should_cleanup:
         # Run comprehensive cleanup first (checks ALL listings for broken URLs)
@@ -931,67 +858,27 @@ def main():
     elif cleanup_enabled:
         logging.info("⏭️ Skipping cleanup (not the morning run; pass --cleanup to force)")
 
-    # CLI override for crawl depth
-    cli_max_pages = None
-    for i, arg in enumerate(sys.argv):
-        if arg in ("--max-pages", "--max_pages") and i + 1 < len(sys.argv):
-            try:
-                cli_max_pages = int(sys.argv[i + 1])
-            except ValueError:
-                logging.warning(f"⚠️ Invalid --max-pages value: {sys.argv[i + 1]}")
-        elif arg.startswith("--max-pages="):
-            try:
-                cli_max_pages = int(arg.split("=", 1)[1])
-            except ValueError:
-                logging.warning(f"⚠️ Invalid --max-pages value: {arg}")
-
-    max_pages = cli_max_pages or config.get('max_pages', 24)
-
-    scan_depth_config = config.get('scan_depth', {})
-    if quick_scan:
-        quick_pages = scan_depth_config.get('quick_max_pages', max(2, max_pages // 2))
-        max_pages = min(max_pages, quick_pages)
-        logging.info(f"⏩ Quick scan enabled: limiting sources to {max_pages} pages each")
-    elif deep_scan:
-        deep_pages = scan_depth_config.get('deep_max_pages', max_pages * 2)
-        if deep_pages > max_pages:
-            max_pages = deep_pages
-        logging.info(f"🔎 Deep scan enabled: crawling up to {max_pages} pages per source")
-    if cli_max_pages or quick_scan or deep_scan:
-        for source in _DETAIL_PREFIXES:
+    max_pages = args.max_pages or config.get('max_pages', 24)
+    if args.quick_scan:
+        max_pages = 1
+    elif args.deep_scan:
+        max_pages = config.get('scan_depth', {}).get('deep_max_pages', max_pages * 2)
+    config = {**config, 'quick_scan': args.quick_scan}
+    if args.max_pages or args.quick_scan or args.deep_scan:
+        for source in PURCHASE_SOURCES:
             config[source] = {**config.get(source, {}), 'max_pages': max_pages}
-    logging.info(f"📋 Max pages per source: {max_pages}")
-    
-    # Log scraping configuration
-    scraping_config = config.get('scraping', {})
-    logging.info(f"📋 Scraping configuration:")
-    logging.info(f"   Timeout: {scraping_config.get('timeout', 30)}s")
-    logging.info(f"   Delay between requests: {scraping_config.get('delay_between_requests', 1)}s")
-    logging.info(f"   Selenium wait time: {scraping_config.get('selenium_wait_time', 10)}s")
-    
-    criteria = config.get('criteria', {})
-    logging.info(f"📋 Using {len(criteria)} criteria:")
-    for key, value in criteria.items():
-        logging.info(f"   {key}: {value}")
-    
-    scrapers_to_run = []
-    if willhaben_only:
-        scrapers_to_run.append(('willhaben', scrape_willhaben))
-    elif immo_kurier_only:
-        scrapers_to_run.append(('immo_kurier', scrape_immo_kurier))
-    elif derstandard_only:
-        scrapers_to_run.append(('derstandard', scrape_derstandard))
-    elif genossenschaft_only:
-        scrapers_to_run.append(('genossenschaft', scrape_genossenschaft))
-    else:
-        scrapers_to_run.extend([
-            ('willhaben', scrape_willhaben),
-            ('immo_kurier', scrape_immo_kurier),
-            ('derstandard', scrape_derstandard),
-        ])
-        if not recovery:
-            scrapers_to_run.append(('genossenschaft', scrape_genossenschaft))
-    
+
+    scrapers = {
+        'willhaben': scrape_willhaben,
+        'immo_kurier': scrape_immo_kurier,
+        'derstandard': scrape_derstandard,
+        **{src: partial(scrape_portal, src, mongo) for src in PORTALS},
+        'genossenschaft': scrape_genossenschaft,
+    }
+    selected = args.sources or (PURCHASE_SOURCES if recovery or args.quick_scan else scrapers)
+    scrapers_to_run = [(source, scrapers[source]) for source in selected]
+    logging.info("Publishers: %s, max pages: %d", ', '.join(selected), max_pages)
+
     all_listings: List[Listing] = []
     scraping_results = {}
     
@@ -1010,6 +897,7 @@ def main():
                     'listings': listings,
                     'count': len(listings),
                     'source_available': source_available,
+                    'blocked': len(result) > 3 and result[3],
                 }
                 all_listings.extend(listings)
                 if source_available:
@@ -1023,7 +911,7 @@ def main():
                 try:
                     # Scheduled runs rotate detailed refreshes. The daily job handles
                     # withdrawals separately, without delaying every purchase save.
-                    if not recovery and not require_inventory:
+                    if not recovery and not require_inventory and not args.quick_scan:
                         revalidate_scraped_source(mongo, source, source_available)
                 except Exception as rev_e:
                     logging.warning(f"   ⚠️ Revalidation failed for {source}: {rev_e}")
@@ -1077,7 +965,6 @@ def main():
             listing.balcony_terrace = ratings['balcony_terrace']
             listing.floor_level = ratings['floor_level']
             
-            logging.info(f"📊 Calculated ratings for {listing.title}: Growth={ratings['potential_growth_rating']}, Renovation={ratings['renovation_needed_rating']}, Balcony={ratings['balcony_terrace']}, Floor={ratings['floor_level']}")
         
         # Process each listing: save to MongoDB and collect listings scoring above the threshold.
         saved_count = 0
@@ -1104,9 +991,6 @@ def main():
                     logging.info(f"🔥 High score listing ({score:.1f}): {listing.title}")
                 else:
                     logging.info(f"⏭️  Low score listing ({score:.1f}): {listing.title} - skipping Telegram (threshold: {telegram_bot.min_score_threshold})")
-            else:
-                # If no Telegram bot, still calculate score for UI display and MongoDB storage
-                logging.info(f"📊 Listing score ({score:.1f}): {listing.title}")
         
         # Save all listings to MongoDB (regardless of score)
         saved_count = save_listings_to_mongodb(all_listings)
@@ -1148,7 +1032,7 @@ def main():
         logging.info(f"📱 {len(high_score_listings)} listings with score > {score_threshold}")
         
         # Scheduled logs only need the aggregate counts above.
-        if not recovery and not require_inventory:
+        if not recovery and not require_inventory and not args.quick_scan:
             for listing in all_listings:
                 print_listing_summary(asdict(listing))
 
@@ -1169,13 +1053,13 @@ def main():
         logging.info("❌ No listings found matching your criteria.")
         logging.info("💡 Consider adjusting your criteria in config.json")
     
-    if require_inventory and not mongo.has_purchase_observation(refresh_started - 86400):
-        raise RuntimeError("No current purchase observations in the last day")
-    if recovery and not mongo.has_purchase_observation(refresh_started, [ad.url for ad in all_listings]):
-        raise RuntimeError("No current purchase observations after refresh")
-
     if recovery or require_inventory:
-        check_purchase_coverage(mongo, scraping_results, refresh_started)
+        if recovery and not args.quick_scan and not mongo.has_purchase_observation(
+                refresh_started, [ad.url for ad in all_listings]):
+            raise RuntimeError("No current purchase observations after refresh")
+        if not mongo.has_purchase_observation(refresh_started - 86400):
+            raise RuntimeError("No current purchase observations in the last day")
+        check_purchase_coverage(mongo, scraping_results, refresh_started, allow_blocked=args.allow_blocked)
 
     logging.info("\n✅ Integrated Immo-Scouter Main Job Completed")
     logging.info("=" * 60)
@@ -1190,22 +1074,7 @@ def main():
             logging.warning(f"⚠️ Failed to send rejection rate alert: {e}")
 
 if __name__ == "__main__":
-    import argparse
-    
-    parser = argparse.ArgumentParser(description="Integrated Immo-Scouter: Vienna Real Estate Scraper with Parallel Processing")
-    parser.add_argument("--require-fresh-purchases", action="store_true", help="Fail a scheduled run if no purchases were observed in the last day")
-    parser.add_argument("--purchase-refresh", action="store_true", help="Recover a missed purchase scrape without cleanup or reports")
-    parser.add_argument("--skip-images", action="store_true", help="Skip image downloading and optimization")
-    parser.add_argument("--download-only", action="store_true", help="Only download images (skip scraping)")
-    parser.add_argument("--optimize-only", action="store_true", help="Only optimize existing images (skip scraping)")
-    parser.add_argument("--max-pages", type=int, help="Override the search page budget for every purchase source")
-    parser.add_argument("--willhaben-only", action="store_true", help="Only scrape Willhaben")
-    parser.add_argument("--immo-kurier-only", action="store_true", help="Only scrape Immo Kurier")
-    parser.add_argument("--derstandard-only", action="store_true", help="Only scrape derStandard")
-    parser.add_argument("--send-to-telegram", action="store_true", help="Send property notifications to Telegram (disabled by default)")
-    
-    args = parser.parse_args()
-    
+    args = parse_args()
     if args.download_only:
         logging.info("📸 Running image download only...")
         download_images_for_listings()
@@ -1214,4 +1083,4 @@ if __name__ == "__main__":
         logging.info("🔧 Running image optimization only...")
         optimize_images()
     else:
-        main()
+        main(args)

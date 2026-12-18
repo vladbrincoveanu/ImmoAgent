@@ -24,9 +24,9 @@ export function useFilters() {
 
 // Keep the list and map requests stable when unrelated URL preferences change.
 export function useHomeRequirements({
-  minRooms, minArea, minYear, commissionFree, minEnergyClass, includeIndefinitelyRented, includeLeasehold,
+  minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
 }: Requirements): Requirements {
   return useMemo(() => ({
-    minRooms, minArea, minYear, commissionFree, minEnergyClass, includeIndefinitelyRented, includeLeasehold,
-  }), [minRooms, minArea, minYear, commissionFree, minEnergyClass, includeIndefinitelyRented, includeLeasehold]);
+    minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
+  }), [minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold]);
 }
