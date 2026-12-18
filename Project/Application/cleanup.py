@@ -293,30 +293,30 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                     return
                 counts = totals[host]
                 batch = []
-                stopped = False
+                host_stopped = False
                 # A host owns one slot for at most a checkpoint, then goes to the
                 # back of the queue. Never run two requests for that host in parallel.
                 for row, current in islice(rows, 50):
                     if time.monotonic() >= deadline:
-                        stopped = True
+                        host_stopped = True
                         break
                     try:
                         state = probe_listing(row, session, 8, detail=current)
                     except WillhabenPaused as exc:
-                        logger.warning("%s. Leaving remaining checks due.", exc)
-                        stopped = True
+                        logger.warning("%s. Deferring %s and continuing with other hosts.", exc, host)
+                        host_stopped = True
                         break
                     batch.append((row, state, datetime.now(timezone.utc)))
                     counts['checked'] += 1
                     counts[state] += 1
                     failures = failures + 1 if state == 'unknown' else 0
                     if state == 'blocked' or failures >= 10:
-                        stopped = True
+                        host_stopped = True
                         break
                     time.sleep(delay)
                 if batch:
                     counts['saved'] += mongo_handler.record_availability(batch)
-                if not stopped and counts['checked'] < counts['due']:
+                if not host_stopped and counts['checked'] < counts['due']:
                     pending.put((host, rows, failures))
 
     with ThreadPoolExecutor(max_workers=4) as pool:

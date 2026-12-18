@@ -65,8 +65,11 @@ class Amenity:
     type: str
 
 class WillhabenScraper(PurchaseScraper):
-    def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json", telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None):
-        self.mongo = MongoDBHandler(uri=(config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
+    def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json",
+                 telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None,
+                 *, mongo: Optional[MongoDBHandler] = None):
+        self.mongo = mongo if mongo is not None else MongoDBHandler(
+            uri=(config or {}).get('mongodb_uri') or mongo_uri, maintain_indexes=False)
         self.session = paced_session(self.mongo)
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'

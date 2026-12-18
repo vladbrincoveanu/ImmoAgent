@@ -678,6 +678,7 @@ class TestWillhabenPrivateCoopWiring(unittest.TestCase):
                         clear=True):
             rc = run_coop.run(no_send=True)
         self.assertEqual(rc, 0)
+        self.assertIs(WS.call_args.kwargs["mongo"], MH.return_value)
         self.assertEqual(transfer.coop_kind, "private_transfer")
         MH.return_value.upsert_coop_listing.assert_called_once()
 

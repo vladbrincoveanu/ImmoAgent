@@ -672,7 +672,9 @@ def test_willhaben_full_run_bounds_depth_and_preserves_a_one_page_scan():
     with patch.object(main, 'WillhabenScraper') as factory:
         scraper = factory.return_value
         scraper.scrape_search_agent_page.return_value = []
-        main.scrape_willhaben({'rotate_pages': True}, 24)
+        mongo = MagicMock()
+        main.scrape_willhaben({'rotate_pages': True}, 24, mongo=mongo)
+        assert factory.call_args.kwargs['mongo'] is mongo
         assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 8
         main.scrape_willhaben({'quick_scan': True}, 1)
         assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 1
@@ -707,11 +709,10 @@ def test_willhaben_shares_request_spacing_and_retry_after_with_sweep(retry_after
             return r
 
         try:
-            with patch('Application.scraping.willhaben_scraper.MongoDBHandler', return_value=mongo), \
-                 patch('requests.adapters.HTTPAdapter.send', side_effect=send), \
+            with patch('requests.adapters.HTTPAdapter.send', side_effect=send), \
                  patch('Application.scraping.willhaben_rate.INTERVAL_MS', 150):
-                a = WillhabenScraper(config={'criteria': {}})
-                b = WillhabenScraper(config={'criteria': {}})
+                a = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
+                b = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
                 assert a._fetch_with_retry(url).ok
                 assert scheduled_revalidation(mongo, delay=0)['blocked'] == 1
                 assert calls[1] - calls[0] >= timedelta(milliseconds=150)
@@ -1300,6 +1301,26 @@ def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
     rows.replace_one.return_value.matched_count = 0
     assert handler.upsert_coop_listing(dict(url='https://fixture.invalid/1', is_genossenschaft=True,
                                            coop_source='bautraeger_direct', processed_at=now)) != 'updated'
+
+
+def test_willhaben_pause_preserves_partial_batch_and_continues_with_next_host():
+    from concurrent.futures import ThreadPoolExecutor
+    from Application.cleanup import scheduled_revalidation
+    from Application.scraping.willhaben_rate import WillhabenPaused
+
+    handler = MagicMock()
+    other = {'url': 'https://immobilien.derstandard.at/detail/877'}
+    handler.active_listing_snapshots.return_value = [
+        {'url': f'https://www.willhaben.at/{i}'} for i in range(3)
+    ] + [other]
+    handler.record_availability.side_effect = len
+    with patch('Application.cleanup.ThreadPoolExecutor', lambda **kw: ThreadPoolExecutor(max_workers=1)), \
+         patch('Application.cleanup.probe_listing', side_effect=['active', WillhabenPaused(), 'reachable']) as probe:
+        stats = scheduled_revalidation(handler, delay=0)
+    assert stats['due'] == 4 and stats['checked'] == stats['saved'] == 2
+    assert stats['active'] == stats['reachable'] == 1
+    assert probe.call_count == 3 and probe.call_args.args[0] == other
+    handler.record_availability.assert_called_with([(other, 'reachable', ANY)])
 
 
 def test_sweep_shares_a_worker_between_hosts_before_draining_a_large_backlog():
