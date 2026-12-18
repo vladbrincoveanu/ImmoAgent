@@ -115,24 +115,26 @@ def test_retry_fetches_each_first_party_detail_once_under_its_canonical_url():
     assert detail_link('ohne_makler', '/immobilie/123') == 'https://www.ohne-makler.at/immobilie/123/'
 
 
-def test_findmyhome_retries_connect_timeouts_on_search_and_detail():
+@pytest.mark.parametrize('timeout', [requests.ConnectTimeout, requests.ReadTimeout])
+def test_findmyhome_retries_timeouts_on_search_and_detail(timeout):
     base = PORTALS['findmyhome'][0]
     url = detail_link('findmyhome', '/1234567')
     scraper = PortalScraper('findmyhome', MagicMock(), {})
     with patch('Application.scraping.portal_scraper.time.sleep') as wait, \
          patch.object(scraper.session, 'get', side_effect=[
-             requests.ConnectTimeout(), response(base, '<a href="/1234567"></a>'),
-             requests.ConnectTimeout(), response(url, FMH),
+             timeout(), response(base, '<a href="/1234567"></a>'),
+             timeout(), response(url, FMH),
          ]) as get:
         assert list(scraper.listing_pages(base, 1)) == [(1, [url])]
         assert scraper.scrape_single_listing(url).validated_url == url
     assert wait.call_count == 2
+    assert [c.kwargs['timeout'] for c in get.call_args_list] == [15, 30, 15, 30]
     assert [c.args[0] for c in get.call_args_list] == [base, base, url, url]
     assert all(c.kwargs['allow_redirects'] is False for c in get.call_args_list)
 
 
 @pytest.mark.parametrize('error, requests_expected', [
-    (requests.ConnectTimeout(), 2), (requests.ReadTimeout(), 1), (403, 1), (429, 1),
+    (requests.ConnectTimeout(), 2), (requests.ReadTimeout(), 2), (403, 1), (429, 1),
 ])
 def test_findmyhome_persistent_failure_stays_visible(error, requests_expected):
     base = PORTALS['findmyhome'][0]

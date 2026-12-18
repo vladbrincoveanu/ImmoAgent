@@ -127,12 +127,12 @@ class PortalScraper(PurchaseScraper):
     def _get(self, url, **kwargs):
         try:
             return self.session.get(url, timeout=15, allow_redirects=False, **kwargs)
-        except requests.ConnectTimeout:
+        except requests.Timeout:
             if self.source != 'findmyhome':
                 raise
-            logging.warning("FindMyHome connection timed out. Retrying once in 5 seconds.")
+            logging.warning("FindMyHome request timed out. Retrying once in 5 seconds.")
             time.sleep(5)
-            return self.session.get(url, timeout=(30, 15), allow_redirects=False, **kwargs)
+            return self.session.get(url, timeout=30, allow_redirects=False, **kwargs)
 
     def listing_pages(self, search_url, max_pages):
         def fetch(page):

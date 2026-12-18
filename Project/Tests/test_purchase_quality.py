@@ -627,12 +627,24 @@ def test_scheduled_search_rotates_beyond_first_pages_without_losing_a_failed_pag
 
 
 def test_willhaben_respects_both_retry_after_formats_and_defaults_to_an_hour():
-    from Application.scraping.willhaben_rate import retry_seconds
+    from Application.scraping.willhaben_rate import retry_deadline
 
-    with patch('Application.scraping.willhaben_rate.time', return_value=60):
-        assert retry_seconds('Thu, 01 Jan 1970 00:03:00 GMT') == 120
-        assert retry_seconds('7200') == 7200
-        assert retry_seconds(None) == retry_seconds('later') == 3600
+    assert retry_deadline('Thu, 01 Jan 1970 00:03:00 GMT') == datetime.fromtimestamp(180, timezone.utc)
+    assert retry_deadline('7200') == {'$add': ['$$NOW', 7_200_000]}
+    for bad in (None, '', 'later', '9' * 40):
+        assert retry_deadline(bad) == {'$add': ['$$NOW', 3_600_000]}
+
+
+def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
+    from Application.scraping.willhaben_rate import WillhabenAdapter, WillhabenPaused
+
+    mongo = MagicMock()
+    mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 4000}
+    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+         patch('requests.adapters.HTTPAdapter.send') as send, pytest.raises(WillhabenPaused):
+        WillhabenAdapter(mongo).send(None)
+    assert sum(c.args[0] for c in wait.call_args_list) == 20
+    send.assert_not_called()
 
 
 def test_willhaben_project_throttle_stops_without_losing_the_previous_page():
@@ -667,7 +679,8 @@ def test_willhaben_full_run_bounds_depth_and_preserves_a_one_page_scan():
 
 
 @pytest.mark.integration
-def test_willhaben_shares_request_spacing_and_retry_after_with_sweep():
+@pytest.mark.parametrize('retry_after', ['120', 'Fri, 01 Jan 2100 00:00:00 GMT'])
+def test_willhaben_shares_request_spacing_and_retry_after_with_sweep(retry_after):
     from concurrent.futures import ThreadPoolExecutor
     from pymongo import MongoClient
     from uuid import uuid4
@@ -690,7 +703,7 @@ def test_willhaben_shares_request_spacing_and_retry_after_with_sweep():
             r = requests.Response()
             r.url, r._content = request.url, b'<h1>Flat</h1>'
             r.status_code = 429 if len(calls) == 2 else 200
-            r.headers['Retry-After'] = '120'
+            r.headers['Retry-After'] = retry_after
             return r
 
         try:
@@ -708,7 +721,10 @@ def test_willhaben_shares_request_spacing_and_retry_after_with_sweep():
                 assert scheduled_revalidation(mongo, delay=0)['checked'] == 0
                 assert len(calls) == 2 and mongo.record_availability.call_count == 1
                 meta = mongo.source_meta_collection
-                assert 110000 < meta.find_one()['wait_ms'] <= 120000
+                if retry_after == '120':
+                    assert 110000 < meta.find_one()['wait_ms'] <= 120000
+                else:
+                    assert meta.find_one()['until'] == datetime(2100, 1, 1)
                 meta.update_one({}, {'$set': {'until': datetime(2000, 1, 1)}})
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     assert all(r.ok for r in pool.map(lambda s: s._fetch_with_retry(url), (a, b)))

@@ -84,7 +84,7 @@ python Project/run.py --purchase-refresh --max-pages 2 --ohne-makler-only
 
 Each publisher gets one sequential stream of discovery requests. A batch lookup skips recently checked, complete active ads for 24 hours. Full runs revisit the first two pages, rotate deeper pages and retry incomplete or stale ads. The new sites default to at most six pages per full pass. Public access and publisher limits may change. See the [audit and measurements](docs/purchase-audit.md) before increasing the rate.
 
-FindMyHome retries a connection timeout once after five seconds. Willhaben defaults to eight search pages per full pass. MongoDB grants one request slot every four seconds across discovery, availability, rent and certificate checks. HTTP 429 stops purchase discovery and sets a shared pause according to `Retry-After`, or one hour if no usable delay is provided. These are local limits. Publishers may impose stricter ones.
+FindMyHome retries a connection or read timeout once after five seconds. Willhaben defaults to eight search pages per full pass. MongoDB grants one request slot every four seconds across discovery, availability, rent and certificate checks. A worker defers its request after at most 20 seconds of contention waits. HTTP 429 stops Willhaben purchase discovery and sets a shared pause according to `Retry-After`, or one hour if no usable delay is provided. These are local limits. Publishers may impose stricter ones.
 
 To recheck just those two publishers once, run [Vienna purchase discovery](.github/workflows/purchase-quick.yml) manually with `sources` set to `findmyhome,willhaben`. It checks one page per site, uses the usual detail cache and skips reports and cleanup. Scheduled discovery keeps its seven-site selection.
 
