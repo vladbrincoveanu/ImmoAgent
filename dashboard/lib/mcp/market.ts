@@ -115,6 +115,8 @@ async function* inventory(db: Db, f: Filter, { photos, location, listingId, sort
   const cap = plan?.max_cash_eur == null ? undefined
     : priceForCash(plan.max_cash_eur, plan.ltv_pct, plan.fees_pct ?? defaultFees);
   const max = rent ? f.max_monthly_rent_eur : Math.min(f.max_price_eur ?? Infinity, cap ?? Infinity);
+  // Older private transfers can store a one-time fee in price_total.
+  // An unknown monthly rent can qualify only when there is no rent cap.
   const transfer = rent && f.source === 'private_transfer';
   const allowUnknownRent = transfer && max == null;
   const base = rent
@@ -296,15 +298,6 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
     note: 'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
 }
 
-function drop(u: Unit) {
-  const before = u.previous_price;
-  if (!positive(before) || before <= u.price_total) return null;
-  const id = String(u._id);
-  return { ...(/^[a-f0-9]{24}$/.test(id) && { listing: site + '/dashboard/listings/' + id }),
-    district: u.bezirk, area_m2: u.area_m2, previous_eur: before, asking_eur: u.price_total,
-    reduction_pct: Math.round(1000 * (1 - u.price_total / before)) / 10 };
-}
-
 function districtSummary(group: Unit[], f: Filter) {
   const postcode = group[0].bezirk;
   const stats = (key: keyof Unit) => distribution(group.map(u => u[key]));
@@ -368,21 +361,29 @@ export async function benchmark(db: Db, f: z.infer<typeof comparable>) {
 
 export async function reductions(db: Db, f: z.infer<typeof saleFilters>) {
   let matched = 0, compared = 0, reduced = 0;
-  const cuts = [];
+  const limit = 25;
+  const cuts: { row: Unit; id: string; previous: number; pct: number }[] = [];
   for await (const row of inventory(db, f, { location: true })) {
     matched++;
-    if (!positive(row.previous_price)) continue;
+    const previous = row.previous_price;
+    if (!positive(previous)) continue;
     compared++;
-    const change = drop(row);
-    if (!change) continue;
+    if (previous <= row.price_total) continue;
     reduced++;
-    cuts.push({ row, change });
-    cuts.sort((a, b) => b.change.reduction_pct - a.change.reduction_pct || String(a.row._id).localeCompare(String(b.row._id)));
-    if (cuts.length > 25) cuts.pop();
+
+    // Search from the tail so a cut below the current top 25 needs one comparison.
+    const id = String(row._id);
+    const pct = Math.round(1000 * (1 - row.price_total / previous)) / 10;
+    const index = cuts.findLastIndex(cut => cut.pct > pct || (cut.pct === pct && cut.id < id)) + 1;
+    if (index >= limit) continue;
+    cuts.splice(index, 0, { row, id, previous, pct });
+    if (cuts.length > limit) cuts.pop();
   }
   return { matched_listings: matched, listings_with_previous_price: compared, reduced_listings: reduced, transit_note: transitNote,
-    largest_reductions: cuts.map(({ row, change }) => ({
-      ...change, transit: listingWithTransit(row).transit,
+    largest_reductions: cuts.map(({ row, id, previous, pct }) => ({
+      ...(/^[a-f0-9]{24}$/.test(id) && { listing: site + '/dashboard/listings/' + id }),
+      district: row.bezirk, area_m2: row.area_m2, previous_eur: previous, asking_eur: row.price_total,
+      reduction_pct: pct, transit: listingWithTransit(row).transit,
     })) };
 }
 

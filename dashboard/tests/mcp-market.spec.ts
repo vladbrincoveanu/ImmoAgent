@@ -77,6 +77,22 @@ test('ID lookup and Vienna-wide totals work above 10,000 homes', async ({ market
   });
 });
 
+test('price cuts count all reductions and break ties by ID at the 25th result', async ({ market: { add, call } }) => {
+  const discounts = Array.from({ length: 75 }, (_, i) => 1 + (i * 7) % 10);
+  const previous = { price_history: [{ price_total: 400000 }] };
+  const ids = await add([
+    ...discounts.map(pct => ({ ...previous, price_total: 400000 - pct * 4000 })),
+    { ...previous, price_total: 400000 }, { ...previous, price_total: 410000 }, {},
+  ]);
+  const result = await call('price_cuts', { districts: ['1010'] });
+  expect(result).toMatchObject({ matched_listings: 78, listings_with_previous_price: 77, reduced_listings: 75 });
+  const expected = discounts.map((pct, i) => ({ id: String(ids[i]), pct }))
+    .sort((a, b) => b.pct - a.pct || a.id.localeCompare(b.id)).slice(0, 25);
+  expect(result.largest_reductions.map((cut: Document) => ({
+    id: cut.listing.split('/').at(-1), pct: cut.reduction_pct,
+  }))).toEqual(expected);
+});
+
 test('a stable second page can reach approximate pins and price sorting is independent of precision', async ({ market: { add, call } }) => {
   const first = new Date('2025-11-30T12:00Z');
   const ids = await add([
