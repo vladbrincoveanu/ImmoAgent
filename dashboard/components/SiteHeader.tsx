@@ -2,6 +2,7 @@
 
 import { AccountLink } from './AccountStatus';
 import Link from 'next/link';
+import { ThemeToggle } from './ThemeToggle';
 import { ShareSearch } from './ShareSearch';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useRef, useState } from 'react';
@@ -78,9 +79,12 @@ export function SiteHeader() {
           <ShareSearch key={pathname} pathname={pathname} />
           <AccountLink de={de} close={close} />
         </nav>
-        <Suspense fallback={<ProLink href="/mcp" close={close} />}>
-          <CampaignProLink close={close} />
-        </Suspense>
+        <div className="nav-actions">
+          <ThemeToggle german={de} />
+          <Suspense fallback={<ProLink href="/mcp" close={close} />}>
+            <CampaignProLink close={close} />
+          </Suspense>
+        </div>
       </div>
     </header>
   );

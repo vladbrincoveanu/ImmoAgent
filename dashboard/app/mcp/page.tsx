@@ -26,7 +26,7 @@ export default async function MCPPage() {
           <h2>Get new offers by email or Telegram</h2>
           <p>Choose your district, rent and upfront contribution. Set separate alerts for housing providers and private transfers.</p>
           <h2><a className="beta-link" href="/dashboard/taken">Compare Vienna’s property market</a></h2>
-          <p>Track asking prices, price cuts and time online by district and agency each month.</p>
+          <p>Track asking prices, price cuts and time online by district and agency each month. Open Market with your MCP key or management key.</p>
           <h2>Search with your AI assistant</h2>
           <p>Compare contributions across flats, open the listings and check price drops on homes for sale. Alerts work without AI.</p>
         </div>
@@ -55,6 +55,7 @@ export default async function MCPPage() {
           <p id="connect">After payment, your MCP key goes to the email address you entered at Stripe. Store it in a client that supports Streamable HTTP and custom headers. Keep the management key private.</p>
           <code>{site}/api/mcp</code>
           <code>Authorization: Bearer YOUR_MCP_KEY</code>
+          <p>For market insights, ask “Use market_insights to compare asking prices and time online in 1020 over the last year.”</p>
           <p>Try “Find three-room co-ops in 1020 with rent under €900. Compare upfront costs and give me the links.”</p>
         </details>
         <details>

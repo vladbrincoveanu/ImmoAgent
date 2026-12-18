@@ -81,13 +81,13 @@ export function Neighbourhood({ places, transit, profile, detailPage, addressSho
         <div role="group" aria-label="Neighborhood priority" className="flex flex-wrap gap-0.5 rounded-lg bg-neutral-100 p-1">
           {(Object.keys(priorities) as Priority[]).map(key => (
             <button type="button" key={key} aria-pressed={key === priority} onClick={() => setPriority(key)}
-              className="rounded-md px-2 py-2 text-xs font-medium text-neutral-600 aria-pressed:bg-white aria-pressed:text-neutral-950 aria-pressed:shadow-sm">
+              className="rounded-md px-2 py-2 text-xs font-medium text-neutral-600 aria-pressed:bg-[var(--p-card)] aria-pressed:text-[var(--p-ink)] aria-pressed:shadow-sm">
               {priorities[key]}
             </button>
           ))}
         </div>
       </div>
-      <div aria-live="polite" className="my-3 border-l-2 border-[#21655c] pl-3">
+      <div aria-live="polite" className="my-3 border-l-2 border-[var(--p-positive)] pl-3">
         {approximate && !addressShown && <p className="text-xs text-neutral-600">{transit.origin === 'street' ? 'Street estimate' : 'Approximate pin'} · Confirm the address</p>}
         <p className="text-lg font-semibold leading-tight">{fit.verdict}</p>
         <p className="mt-1 text-neutral-700">{fit.summary}</p>

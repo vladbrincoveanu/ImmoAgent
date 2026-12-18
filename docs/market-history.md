@@ -1,6 +1,8 @@
 # Vienna market history
 
-Open **Market** in the listings navigation. A district selected on Listings or Map carries over. Pro members use the same management key and device session as alerts.
+Open **Market** in the listings navigation. A district selected on Listings or Map carries over. Sign in with your Pro management key or a valid ImmoScouter MCP key. A management key uses the same device session as alerts. A subscriber or operator MCP key opens only the Market dashboard and report for up to seven days on each of the last five signed-in devices. Access ends when the key is replaced or revoked or the subscription expires. Report requests with an MCP session share the key’s rate limit. Signing out of Market or Alerts ends both sessions on this device. Other history routes still require a paid Pro session.
+
+In a connected assistant, ask for `market_insights` to see the same monthly measures and timing signals. [MCP setup and filters](mcp-launch.md#connect-a-client)
 
 ## Temporary Market access
 
@@ -10,7 +12,7 @@ Operators can run `node dashboard/scripts/market-pass.mjs --stdout` with `MONGOD
 
 The database holds the key digest and up to five device digests in `market_passes`. Each sign-in creates one device session with the original expiry. Two HttpOnly cookies carry it on the Market page and report API paths. The server checks the expiry on every request. MongoDB removes expired records asynchronously. Issuing a pass leaves the subscription and operator MCP records untouched.
 
-On Vercel, the existing abuse limiter allows 20 Market key verification attempts per network address per hour. This limit applies to sign-in. It does not count dashboard views or filter changes.
+On Vercel, the existing abuse limiter allows 20 Market or MCP key sign-in attempts on Market per network address per hour. This limit applies to sign-in. It does not count dashboard views or filter changes.
 
 ## How to compare places and months
 

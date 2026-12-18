@@ -1,5 +1,6 @@
 import { McpServer, createMcpHandler, isJSONRPCNotification, isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
+import { insightFilters, marketInsights } from '@/lib/mcp/market-insights';
 import { feedbackInput, sendFeedback } from '@/lib/mcp/feedback';
 import { getDb } from '@/lib/mongodb';
 import { authorize, bearer, error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
@@ -67,6 +68,10 @@ function createServer(db: Db, keyHash: string) {
     description: 'Compare monthly rents and upfront contributions for Vienna co-op flats. Choose builder listings or private transfers.',
     inputSchema: rentFilters, annotations,
   }, input => report(compare(db, input)));
+  server.registerTool('market_insights', {
+    description: 'Read the Vienna Market dashboard for the whole city or one postcode. Current asking prices, monthly opening asks, price cuts, time online, and buyer timing signals for the last 12 complete months plus the month in progress.',
+    inputSchema: insightFilters, annotations,
+  }, input => report(marketInsights(db, input)));
   server.registerTool('district_history', {
     description: 'Monthly recorded removals, time on market and final asking prices in a Vienna district. The current month is partial. Zero records can mean missing coverage. Removal does not confirm a sale.',
     inputSchema: historyFilter, annotations,

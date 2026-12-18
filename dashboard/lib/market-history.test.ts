@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { buildMarketReport, buyingSignals } from './market-history';
+import { buildMarketReport, buyingSignals, fullMarketMonths } from './market-history';
 
 const now = Date.parse('2026-03-19T12:00Z');
 const home = { bezirk: '1020', price_total: 270000, area_m2: 60, processed_at: now - 1000,
@@ -39,9 +39,19 @@ test('scopes by district, keeps historical rows, excludes uncertain dates from m
   expect(data.recent['2026-02']).toHaveLength(5);
 });
 
+test('even without observations the timing window covers the same twelve complete Vienna months', async () => {
+  const { months } = await buildMarketReport([], null, now);
+  const period = fullMarketMonths(months);
+  expect(months).toHaveLength(25);
+  expect(period).toHaveLength(12);
+  expect(period[0].month).toBe('2025-03');
+  expect(period.at(-1)?.month).toBe('2026-02');
+  expect(fullMarketMonths(months.slice(-13))).toEqual(period);
+});
+
 test('timing signals require at least three eligible months and ignore thin observations and the open month', async () => {
   const report = await buildMarketReport([], null, now);
-  const sample = report.months.slice(-13, -1).map((m, i) => ({ ...m, added: i, days: i, timed: i, priced: i, ask: 4000 + i }));
+  const sample = fullMarketMonths(report.months).map((m, i) => ({ ...m, added: i, days: i, timed: i, priced: i, ask: 4000 + i }));
   expect(buyingSignals(sample.slice(0, 7)).ask).toBeNull();
   expect(buyingSignals(sample)).toMatchObject({ ask: { ask: 4005 }, days: { days: 11 },
     added: { added: 11 }, reducedPct: null });

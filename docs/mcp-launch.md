@@ -187,7 +187,7 @@ Visit `/mcp/account` in the checkout browser within 24 hours to see the same MCP
 
 ## Private operator access
 
-The site operator can provision one MCP key without a Stripe subscription. It has the same eight tools and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.
+The site operator can provision one MCP key without a Stripe subscription. It has the same nine tools, Market report and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.
 
 Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.
 
@@ -209,6 +209,7 @@ Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`.
 | `price_cuts` | Find the largest asking-price reductions and check how many listings have a recorded previous price. |
 | `search_coops` | Find matching co-op listings with links. Choose `builder` or `private_transfer` and set `max_monthly_rent_eur` or `max_contribution_eur`. A contribution limit requires a disclosed amount. |
 | `compare_coops` | Compare monthly rent and upfront funds for builder-direct co-ops, then repeat for private transfers. |
+| `market_insights` | Show the Market dashboard’s monthly trends, current inventory and buyer timing signals for all Vienna, or filter by postcode and floor area. |
 | `district_history` | Track final asking prices and time on market for ads marked taken in 1120 over the last six months. |
 | `send_feedback` | Send ImmoScouter a correction about a listing, report a bug or suggest a feature. |
 
@@ -225,6 +226,8 @@ Purchase searches, comparisons and price cuts accept inclusive `min_price_eur` a
 For example, to find photographed homes with a matched entrance, 100% financing and at most €45,000 available for fees, call `search_listings` with `{"verified_only":true,"financing":{"ltv_pct":100,"max_cash_eur":45000}}`.
 
 ### Reading market results
+
+Call `market_insights` with `{}` for Vienna or `{"district":"1020","size":"medium"}` for apartments from 50 to under 80 m² in Leopoldstadt. The other sizes are `small` (under 50 m²), `large` (80 m² and up) and `all` (default). The last 12 complete Vienna calendar months feed the timing signals. The current month is marked partial. A missing signal means too few observations or no variation. The tool returns aggregates only. Use [Market](https://immo-wien.xyz/dashboard/taken) for the map and publisher comparisons. Either an operator or subscriber MCP key can open the report.
 
 Check `yield_basis` for each district. When there are stored estimates, `estimated_yield_pct` summarises just those observations. Otherwise `district_rent_model` uses the dashboard's fixed monthly rent per m² for the district. It estimates gross annual rent as a percentage of asking price. The result includes the assumed rent and sample size. Actual rents and costs can differ.
 

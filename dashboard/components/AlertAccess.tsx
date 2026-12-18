@@ -19,32 +19,58 @@ export function MemberSignIn({ onAccess, label, market = false }: { onAccess: ()
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  return <form className="beta-form" method="post" aria-label={label} onSubmit={async event => {
-      event.preventDefault();
-      if (busy || !input.current) return;
-      // The unnamed input keeps credentials out of native submissions before hydration.
-      const key = input.current.value.trim();
-      event.currentTarget.reset();
-      setBusy(true);
-      setProblem('');
-      try {
-        const headers = { Authorization: 'Bearer ' + key };
-        const res = market && key.startsWith('immo_market_')
-          ? await fetch('/api/stats/market', { method: 'POST', headers })
-          : await fetch('/api/beta/account', {
-              method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'alerts' }),
-            });
-        if (res.ok) onAccess();
-        else setProblem((await res.json()).error || 'Sign-in failed.');
-      } catch { setProblem('Could not sign in. Please try again.'); }
-      finally { setBusy(false); }
-    }}>
-      <label>{market ? 'Management key or Market key' : 'Management key'}
-        <input ref={input} type="password" required autoComplete="off" placeholder={market ? 'Paste your key' : 'immo_owner_…'} />
-      </label>
-      <button className="bg-neutral-900 rounded-lg text-white py-3" disabled={busy}>{busy ? 'Signing in…' : label}</button>
-      {problem && <div role="alert">{problem}</div>}
-      <noscript>Enable JavaScript to sign in securely.</noscript>
-    </form>;
+
+  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !input.current) return;
+    // The unnamed input keeps keys out of native submissions before hydration.
+    const key = input.current.value.trim();
+    event.currentTarget.reset();
+    setBusy(true);
+    setProblem('');
+    try {
+      const headers = { Authorization: 'Bearer ' + key };
+      const res = market && (key.startsWith('immo_market_') || key.startsWith('immo_mcp_'))
+        ? await fetch('/api/stats/market', { method: 'POST', headers })
+        : await fetch('/api/beta/account', {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'alerts' }),
+          });
+      if (res.ok) onAccess();
+      else setProblem((await res.json()).error || 'Sign-in failed.');
+    } catch { setProblem('Could not sign in. Please try again.'); }
+    finally { setBusy(false); }
+  }
+
+  return <form className="beta-form" method="post" aria-label={label} onSubmit={signIn}>
+    <label>{market ? 'Management key, Market key or MCP key' : 'Management key'}
+      <input ref={input} type="password" required autoComplete="off" placeholder={market ? 'Paste your key' : 'immo_owner_…'} />
+    </label>
+    <button className="bg-[var(--p-ink)] rounded-lg text-[var(--p-bg)] py-3" disabled={busy}>{busy ? 'Signing in…' : label}</button>
+    {problem && <div role="alert">{problem}</div>}
+    <noscript>Enable JavaScript to sign in securely.</noscript>
+  </form>;
+}
+
+export function SignOut() {
+  const [failed, setFailed] = useState(false);
+  async function signOut() {
+    try {
+      // A Market cookie is only sent to the report endpoint, never to the account API.
+      const [member, market] = await Promise.all([
+        fetch('/api/beta/account', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'signout' }),
+        }),
+        fetch('/api/stats/market', { method: 'DELETE' }),
+      ]);
+      if (!member.ok || !market.ok) throw new Error();
+      window.location.reload();
+    } catch { setFailed(true); }
+  }
+
+  return <span>
+    <button type="button" className="underline underline-offset-4" onClick={signOut}>Sign out</button>
+    {failed && <span role="alert"> Could not sign out. Please try again.</span>}
+  </span>;
 }

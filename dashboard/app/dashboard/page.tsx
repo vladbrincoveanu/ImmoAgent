@@ -163,7 +163,7 @@ function DashboardContent() {
   }, [enrichedListings, maxPrice, ltv, showUnfinanceable, maxEquity, belowAvgPct, walk]);
 
   return (
-    <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-white pt-8 pb-24">
+    <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-[var(--p-bg)] pt-8 pb-24">
       <div className="wrap">
         <header className="search-heading">
           <div className="search-title">

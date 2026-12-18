@@ -32,12 +32,12 @@ export function CoopDistricts({ counts, district, highlighted, choose }: {
             const { number, x, y } = districtLabel(id);
             const share = (counts[id] || 0) / peak;
             const active = selected === id;
-            const fill = active ? 'var(--p-ink)' : share > .65 ? '#b12820' : share > .3 ? '#f38e78' : share > 0 ? '#facbbd' : '#e8e7e2';
+            const fill = active ? 'var(--p-ink)' : share > .65 ? '#b12820' : share > .3 ? '#f38e78' : share > 0 ? '#facbbd' : 'light-dark(#e8e7e2, #484846)';
             return (
               <g key={id} onMouseEnter={() => setHover(id)} onClick={() => choose(id === district ? '' : id)}>
                 <title>{districtName(id)}</title>
-                <path d={d} fill={fill} stroke="white" strokeWidth="4" strokeLinejoin="round" />
-                <text x={x} y={y} dy=".34em" textAnchor="middle" fill={active || share > .65 ? 'white' : 'var(--p-ink)'}
+                <path d={d} fill={fill} stroke="var(--p-bg)" strokeWidth="4" strokeLinejoin="round" />
+                <text x={x} y={y} dy=".34em" textAnchor="middle" fill={active ? 'var(--p-bg)' : share > .65 ? 'white' : share > 0 ? '#171716' : 'var(--p-ink)'}
                   fontWeight={550} fontSize={number >= 10 ? 36 : 30}>{number}</text>
               </g>
             );

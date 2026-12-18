@@ -1,4 +1,4 @@
-.home { background: white; }
+.home { background: var(--p-bg); }
 .pro-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr);
@@ -51,11 +51,11 @@
 .street, .street img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 45% 45%; z-index: -1; }
 .pro-example {
   width: min(100%, 398px); min-width: 0; padding: 10px 10px 4px;
-  background: #fff; border-radius: 16px; box-shadow: 0 12px 42px #24170833;
+  background: var(--p-card); border-radius: 16px; box-shadow: 0 12px 42px #24170833;
 }
-.example-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #f3f2ef; padding: 4px; border-radius: 10px; }
+.example-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: light-dark(#f3f2ef, var(--p-surface)); padding: 4px; border-radius: 10px; }
 .example-modes button { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 15px; min-height: 44px; font-weight: 500; border-radius: 7px; color: var(--p-muted); }
-.example-modes button[aria-pressed=true] { color: var(--p-ink); background: white; box-shadow: 0 1px 5px #17171617; }
+.example-modes button[aria-pressed=true] { color: var(--p-ink); background: var(--p-card); box-shadow: 0 1px 5px #17171617; }
 .example-modes button[aria-pressed=true] svg, .example-modes button:hover { color: var(--p-action); }
 .example-body { margin: 16px 14px 12px; line-height: 1.35; min-height: 124px; }
 .example-body p { font-size: 20px; letter-spacing: -.02em; font-weight: 520; overflow-wrap: anywhere; }
@@ -67,7 +67,7 @@
 .example-foot { border-top: 1px solid var(--rule); justify-content: space-between; gap: 8px; margin: 0 14px; min-height: 46px; }
 .example-foot a { font-weight: 520; color: var(--p-ink); }
 
-.comparison { background: #f6f5f1; padding-block: clamp(32px, 4vw, 60px); }
+.comparison { background: light-dark(#f6f5f1, var(--p-card)); padding-block: clamp(32px, 4vw, 60px); }
 .home h2 { font-size: clamp(29px, 2.8vw, 42px); font-weight: 520; letter-spacing: -.04em; line-height: 1.1; text-wrap: balance; }
 :where(.home) .hero-text h2 { font-size: clamp(32px, 4vw, 56px); line-height: 1.04; margin-block: 10px 18px; }
 .comparison p, .pro-info p { color: var(--p-muted); font-size: 18px; max-width: 48ch; margin-top: 14px; line-height: 1.5; text-wrap: pretty; }
@@ -78,13 +78,13 @@
 .cost-pair th { font-weight: 480; }
 .cost-pair tr > :first-child { text-align: left; }
 .cost-pair thead th { padding-bottom: 10px; color: var(--p-muted); font-size: 14px; }
-.cost-pair tbody tr { border-top: 1px solid #d5d3cc; }
+.cost-pair tbody tr { border-top: 1px solid light-dark(#d5d3cc, var(--rule)); }
 .cost-pair td { font-size: clamp(18px, 1.6vw, 24px); font-weight: 510; letter-spacing: -.015em; white-space: nowrap; }
 .cost-pair td, .cost-pair th + th { padding-left: 12px; }
 .cost-pair a { display: block; padding-block: 14px; font-size: 18px; overflow-wrap: anywhere; }
 .cost-pair a span { color: var(--p-action); }
 .cost-pair small { display: block; font-size: 14px; font-weight: 400; color: var(--p-muted); }
-.compare-links { border-top: 1px solid #d5d3cc; padding-top: 14px; margin-top: 22px; }
+.compare-links { border-top: 1px solid light-dark(#d5d3cc, var(--rule)); padding-top: 14px; margin-top: 22px; }
 .pro-info { padding-block: clamp(36px, 5vw, 72px); }
 .pro-info h2 { margin-bottom: 20px; }
 .pro-info summary { font-size: 20px; cursor: pointer; font-weight: 500; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
@@ -97,7 +97,7 @@
 .pro-info p { margin: 0 0 18px; font-size: 17px; max-width: 61ch; }
 .pro-info a { display: inline-flex; min-height: 44px; align-items: center; }
 .pro-info details a { margin: -14px 0 8px; }
-.home-footer { background: var(--p-ink); color: white; }
+.home-footer { background: #171716; color: white; }
 .home-footer .wrap { padding-block: 24px; gap: 4px 32px; flex-wrap: wrap; }
 .home-footer a { color: #e7e6e1; font-size: 15px; padding-block: 12px; }
 .home-footer a:last-child { margin-left: auto; font-size: 14px; color: #c1c1bc; }
@@ -142,7 +142,7 @@
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) 1.36fr 1fr auto;
   align-items: center;
-  background: white;
+  background: var(--p-card);
   border: 1px solid var(--rule);
   border-radius: 16px;
   padding: 11px 15px;
@@ -188,6 +188,9 @@
   cursor: pointer;
   text-overflow: ellipsis;
 }
+.dark .apartment-search select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23bbbbbb' stroke-linecap='round' stroke-width='1.7'%3E%3Cpath d='m3 6 5 5 5-5'/%3E%3C/svg%3E");
+}
 .apartment-search label:is(:hover, :focus-within) svg { color: var(--p-action); }
 .apartment-search select:focus-visible { outline: 2px solid var(--p-action); outline-offset: 4px; border-radius: 4px; }
 .apartment-search button {
@@ -195,7 +198,7 @@
   justify-content: center;
   align-items: center;
   gap: 10px;
-  color: white;
+  color: var(--p-bg);
   background: var(--p-ink);
   border-radius: 9px;
   padding-inline: clamp(20px, 2.4vw, 36px);
@@ -204,7 +207,7 @@
   font-weight: 500;
   transition: transform 150ms var(--ease), background-color 150ms;
 }
-.apartment-search button:hover { background: #393936; transform: translateY(-1px); }
+.apartment-search button:hover { background: var(--p-hover); transform: translateY(-1px); }
 .apartment-search button:active { transform: translateY(1px) scale(.985); }
 @media (max-width: 1160px) {
   .apartment-search { padding: 8px 12px; }

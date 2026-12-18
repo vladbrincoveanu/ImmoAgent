@@ -189,6 +189,12 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
 }
 export type MarketReport = Awaited<ReturnType<typeof buildMarketReport>>;
 
+// The dashboard has 25 calendar buckets including empty months. Drop the
+// month in progress before picking the most recent full year for both clients.
+export function fullMarketMonths(months: Month[]) {
+  return months.slice(0, -1).slice(-12);
+}
+
 export function buyingSignals(period: Month[]) {
   function pick(metric: 'days' | 'ask' | 'added' | 'reducedPct', base: 'timed' | 'priced' | 'added' | 'paired') {
     const eligible = period.filter(m => m[base] >= 5 && m[metric] != null);

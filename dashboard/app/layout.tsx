@@ -1,9 +1,10 @@
 import { site } from '@/lib/site';
-import type { Metadata, Viewport } from 'next';
+import type { Metadata } from 'next';
 import '@fontsource-variable/outfit';
 import './globals.css';
 import { LegalFooter } from '@/components/LegalLinks';
 import { AccountStatus } from '@/components/AccountStatus';
+import { ThemeProvider } from '@/components/ThemeProvider';
 import { SiteHeader } from '@/components/SiteHeader';
 
 export const metadata: Metadata = {
@@ -21,17 +22,17 @@ export const metadata: Metadata = {
   other: { 'page-type': 'software', 'site-kind': 'software' },
 };
 
-export const viewport: Viewport = { themeColor: '#ffffff' };
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-type="software" data-radius="soft">
+    <html suppressHydrationWarning lang="en" data-type="software" data-radius="soft">
       <body>
-        <AccountStatus>
-          <SiteHeader />
-          {children}
-          <LegalFooter />
-        </AccountStatus>
+        <ThemeProvider>
+          <AccountStatus>
+            <SiteHeader />
+            {children}
+            <LegalFooter />
+          </AccountStatus>
+        </ThemeProvider>
       </body>
     </html>
   );

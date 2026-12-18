@@ -38,7 +38,7 @@ export function ListingCard({ listing, onPhotoError, onClick, profile, destLat, 
         }
       }}
       onClick={() => onClick(listing._id)}
-      className="group listing-card bg-white rounded-xl border border-[#dededb] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200"
+      className="group listing-card bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200"
     >
       <div className="aspect-[16/10] overflow-hidden bg-neutral-100">
         <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError}
@@ -94,10 +94,10 @@ export function ListingCard({ listing, onPhotoError, onClick, profile, destLat, 
             {listing.area_m2 != null && <span>{listing.area_m2} m²</span>}
             {listing.rooms != null && <span>· {listing.rooms} rooms</span>}
             {listing.hwb_grade && <span>· HWB {listing.hwb_grade}</span>}
-            {listing.commission_free && <span className="font-medium text-[#21655c]">Provisionsfrei</span>}
+            {listing.commission_free && <span className="font-medium text-[var(--p-positive)]">Provisionsfrei</span>}
           </div>
           {listing.bezirk && (
-            <span className="text-xs font-medium text-neutral-600 bg-[#F9F7F4] px-1.5 py-0.5 rounded">
+            <span className="text-xs font-medium text-neutral-600 bg-[var(--color-bg)] px-1.5 py-0.5 rounded">
               {listing.bezirk}
             </span>
           )}

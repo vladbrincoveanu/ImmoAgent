@@ -21,9 +21,9 @@ function ModeIcon({ mode }: { mode: Mode }) {
     <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none"
       stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       {mode === 'metro' ? (
-        <path stroke="#15559b" strokeWidth="3" d="M5 3v9a5 5 0 0 0 10 0V3" />
+        <path stroke="light-dark(#15559b, #96c5ff)" strokeWidth="3" d="M5 3v9a5 5 0 0 0 10 0V3" />
       ) : (
-        <g stroke={mode === 'tram' ? '#be3028' : '#21655c'}>
+        <g stroke={mode === 'tram' ? 'light-dark(#be3028, var(--p-action))' : 'var(--p-positive)'}>
           <rect x="4" y={mode === 'bus' ? 2 : 5} width="12" height={mode === 'bus' ? 14 : 10} rx="2" />
           <path d="M4 10h12M7 13h.1M13 13h.1" />
           {mode === 'tram'
