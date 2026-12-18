@@ -49,6 +49,18 @@ function takenRow(suffix: string) {
 
 let client: MongoClient | undefined;
 
+function comparisonRows() {
+  // Fill the 24 most recent preview slots so unrelated inventory cannot change the pairs.
+  const costs = [
+    { bezirk: '1100', price_total: 595.34, own_funds: 16890 },
+    { bezirk: '1220', price_total: 630.18, own_funds: 6662.91 },
+    { bezirk: '1210', price_total: 693.01, own_funds: 28591.73 },
+  ];
+  return Array.from({ length: 24 }, (_, i) => ({
+    ...coopRow('comparison-' + i), ...costs[i % costs.length], rooms: 2, processed_at: Date.now() / 1000 + 60,
+  }));
+}
+
 test.beforeAll(async () => {
   const nextClient = new MongoClient(URI);
   try {
@@ -57,6 +69,7 @@ test.beforeAll(async () => {
     const listings = nextClient.db('immo').collection('listings');
     await listings.deleteMany({ url: { $regex: `^${FIXTURE_PREFIX}` } });
     await listings.insertMany([
+      ...comparisonRows(),
       coopRow('coop'),
       purchaseRow('purchase'),
       { ...purchaseRow('no-photo'), price_total: 299000, image_url: '  ' },
@@ -96,6 +109,17 @@ test('landing page shows non-zero active listings for producer-shaped rows', asy
   const stat = page.getByTestId('active-count');
   await expect(stat).toHaveText(expectedActive.toLocaleString('en-GB'));
   expect(expectedActive).toBeGreaterThan(0);
+});
+
+test('the homepage skips repeated costs throughout the comparison rotation', async ({ page }) => {
+  await page.goto('/#compare');
+  const next = page.getByRole('button', { name: 'Compare another pair' });
+  const first = page.getByText('The monthly rents differ by €34.84. The upfront contributions differ by €10,227.09.');
+  await expect(first).toBeVisible();
+  await next.click();
+  await expect(page.getByText('The monthly rents differ by €62.83. The upfront contributions differ by €21,928.82.')).toBeVisible();
+  await next.click();
+  await expect(first).toBeVisible();
 });
 
 test('photo and budget filters apply before the list and map result limits', async ({ request }) => {
