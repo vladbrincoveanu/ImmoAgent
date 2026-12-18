@@ -340,7 +340,8 @@ export default function AlertsPage() {
             </label>
           </div>
           <p className="mt-3 text-neutral-600">
-            Confirm your email or <a className="underline" href="/api/saved-searches/alert/telegram" target="_blank" rel="noopener noreferrer">start the Telegram bot</a> and enter your numeric chat ID from @userinfobot.
+            Confirm your email or <a className="underline" href="/api/saved-searches/alert/telegram" target="_blank" rel="noopener noreferrer">start the Telegram bot</a> and enter your numeric chat ID from @userinfobot. Use only a destination you control.{' '}
+            <a className="underline" href="/legal#privacy">How we use your contact details</a>
           </p>
         </fieldset>
         <button

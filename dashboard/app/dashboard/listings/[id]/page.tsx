@@ -1,3 +1,4 @@
+import { ListingVisit } from '@/components/AccountStatus'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
 import { TransitCredit } from '@/components/TransitDistances'
@@ -146,6 +147,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
   return (
     <main id="top" tabIndex={-1} className={styles.page}>
+      <ListingVisit id={String(listing._id)} />
       <section className={styles.top} aria-label="Listing overview">
         <div className={styles.tools}>
           <Link href={'/dashboard' + financingQuery(estimate)} aria-label="Back to Dashboard">

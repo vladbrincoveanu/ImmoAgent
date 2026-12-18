@@ -2,6 +2,8 @@ import { site } from '@/lib/site';
 import type { Metadata, Viewport } from 'next';
 import '@fontsource-variable/outfit';
 import './globals.css';
+import { LegalFooter } from '@/components/LegalLinks';
+import { AccountStatus } from '@/components/AccountStatus';
 import { SiteHeader } from '@/components/SiteHeader';
 
 export const metadata: Metadata = {
@@ -25,8 +27,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" data-type="software" data-radius="soft">
       <body>
-        <SiteHeader />
-        {children}
+        <AccountStatus>
+          <SiteHeader />
+          {children}
+          <LegalFooter />
+        </AccountStatus>
       </body>
     </html>
   );

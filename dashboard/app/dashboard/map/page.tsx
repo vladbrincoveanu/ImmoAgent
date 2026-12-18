@@ -354,6 +354,9 @@ function MapPage() {
           </div>
         )}
       </div>
+      {(failed || !filteredListings.length) && !loading && (
+        <a href="/legal" className="py-2 text-center text-sm underline">Privacy, terms &amp; legal notice</a>
+      )}
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
       {detailId && <ListingDetail id={detailId} onClose={() => setDetailId(null)} />}
     </main>

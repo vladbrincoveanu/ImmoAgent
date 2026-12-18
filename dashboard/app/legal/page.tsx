@@ -1,0 +1,86 @@
+import { contact, monthlyEuro } from '@/lib/site';
+import { operator } from '@/lib/operator';
+import styles from './legal.module.css';
+
+export const metadata = { title: 'Privacy, terms & legal notice' };
+
+function Contact() {
+  return <a href={'mailto:' + contact}>{contact}</a>;
+}
+
+export default async function Legal({ searchParams }: { searchParams: Promise<{ lang?: string }> }) {
+  const de = (await searchParams).lang === 'de';
+  const business = operator();
+  return <main className={'wrap ' + styles.page} id="top" tabIndex={-1} lang={de ? 'de-AT' : 'en'}>
+    <a className={styles.lang} href={de ? '/legal' : '/legal?lang=de'} hrefLang={de ? 'en' : 'de-AT'}>{de ? 'English' : 'Deutsch'}</a>
+    <h1>{de ? 'Rechtliches' : 'Privacy & terms'}<span>.</span></h1>
+    <nav aria-label={de ? 'Abschnitte' : 'On this page'}>
+      <a href="#privacy">{de ? 'Datenschutz & Cookies' : 'Privacy & cookies'}</a>
+      <a href="#terms">{de ? 'Nutzungsbedingungen' : 'Terms of use'}</a>
+      <a href="#imprint">{de ? 'Impressum' : 'Legal notice'}</a>
+    </nav>
+    <section id="privacy">
+      <h2>{de ? 'Datenschutz & Cookies' : 'Privacy & cookies'}</h2>
+      <p>{de ? 'Verantwortlich ist der im ' : 'The operator in the '}<a href="#imprint">{de ? 'Impressum' : 'legal notice'}</a>
+        {de ? ' genannte Anbieter. Fragen und Anträge bitte an ' : ' is the data controller. Send questions or requests to '}<Contact />.</p>
+      {de ? <GermanPrivacy /> : <Privacy />}
+      <h3>{de ? 'Deine Rechte' : 'Your choices and rights'}</h3>
+      <p>{de ? <>Unter <a href="/account">Konto</a> kannst du deinen Namen ändern, deine Daten herunterladen, den Verlauf deaktivieren oder dein Suchprofil löschen. Für Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit oder Widerspruch gegen eine Verarbeitung auf Grundlage berechtigter Interessen schreib uns. Du kannst dich bei der <a href="https://dsb.gv.at/">österreichischen Datenschutzbehörde</a> beschweren.</>
+        : <>In <a href="/account">your account</a> you can edit your name, download your data, switch off history or delete your search profile. Contact us for access, correction, erasure, restriction or portability, or to object to processing based on legitimate interests. You can complain to the <a href="https://dsb.gv.at/">Austrian Data Protection Authority</a>.</>}</p>
+    </section>
+    <section id="terms">
+      <h2>{de ? 'Nutzungsbedingungen' : 'Terms of use'}</h2>
+      {de ? <>
+        <p>ImmoScouter hilft beim Vergleich von Wohnungsangeboten in Wien. Wir vermitteln keine Immobilien. Angebote, Fotos und Beschreibungen stammen von Dritten. Rechte bleiben bei den jeweiligen Inhabern. Bitte melde Fehler oder Rechteverletzungen mit dem Link zum Inserat.</p>
+        <p>Preise, Verfügbarkeit, Förderbedingungen, Adressen und Entfernungen können unvollständig, geschätzt oder veraltet sein. Prüfe sie direkt beim Anbieter. Ein entferntes Inserat belegt keinen Verkauf. Bewertungen, Finanzierungsbeispiele und Renditen dienen der Orientierung. Sie ersetzen weder eine Kreditentscheidung noch eine Finanz-, Rechts- oder Steuerberatung.</p>
+        <p>Suche und Suchprofil sind kostenlos. Pro kostet €{monthlyEuro} pro Monat und verlängert sich monatlich bis zur Kündigung über <a href="/mcp/account">Keys &amp; billing</a>. Die Warteliste ist kostenlos. Das Löschen des Suchprofils beendet das Abo nicht. Benachrichtigungen können ausfallen oder verspätet eintreffen.</p>
+        <p>Schütze deine Schlüssel, verwende nur eigene Kontaktwege und umgehe keine Zugriffsbeschränkungen. Gesetzliche Verbraucherrechte und zwingende Haftung bleiben unberührt.</p>
+      </> : <>
+        <p>ImmoScouter helps you compare homes in Vienna. We do not broker transactions. Third parties supply listings, photos and descriptions and retain their rights. To report an error or request removal, email us the listing link.</p>
+        <p>Prices, availability, eligibility, addresses and distances may be incomplete, approximate or out of date. Verify them with the advertiser. A removed listing does not prove a sale. Scores, financing examples and yield estimates are for comparison only. They are neither loan approvals nor financial, legal or tax advice.</p>
+        <p>Search and search profiles are free. Pro costs €{monthlyEuro} per month and renews monthly until cancelled in <a href="/mcp/account">Keys &amp; billing</a>. The waitlist is free. Deleting a profile leaves Pro billing and alerts active. Alerts may arrive late or fail to arrive.</p>
+        <p>Protect your keys, use only contact details you control and respect access limits. These terms preserve statutory consumer rights and any liability that cannot be excluded by law.</p>
+      </>}
+    </section>
+    <section id="imprint">
+      <h2>{de ? 'Impressum' : 'Legal notice'}</h2>
+      <address>
+        <strong>{business?.name ?? 'ImmoScouter'}</strong>
+        {business && <><br />{business.address}</>}
+        {business?.details && <><br />{business.details}</>}
+        <br /><Contact />
+      </address>
+      <p>{de ? 'Zweck der Website ist die Suche und der Vergleich von Immobilien in Wien.' : 'This website provides search and comparison tools for Vienna real estate.'}</p>
+    </section>
+  </main>;
+}
+
+function Privacy() {
+  return <>
+    <h3>Searches and sign-in</h3>
+    <p>Browse without an account. When you save a search, we store its name and filters, which can include a budget or commute destination. As a guest you access these records with a random browser ID. You choose whether to move them into an account. Remove searches in Listings before clearing your cookies, or contact us for help. Expiring a cookie does not erase server records.</p>
+    <p>If you choose Google sign-in, Google supplies your account identifier, verified email and profile name. We keep a hash of the identifier, your email, display name, registration and latest sign-in times, and session records to run the account. We keep searches until removed and profile data until account deletion. We use this information to provide the features you request (GDPR Art. 6(1)(b)).</p>
+    <p>Listing history is optional and off by default. With your consent (Art. 6(1)(a)), we keep the IDs and times of the last 20 distinct listings you open here. Clear the list or withdraw consent in your account at any time. Switching it off erases the list and leaves past lawful processing unaffected. We do not read Chrome browsing history.</p>
+    <h3>Cookies and site operation</h3>
+    <p>We use first-party cookies for guest saves (one year from the last save), Google sign-in verification (10 minutes), account and Pro sessions (30 days each) and checkout claims (one day). Blocking cookies limits those features. We use no advertising cookies.</p>
+    <p>Hosting and database providers process requests and stored records. For security and to measure demand, we use technical logs, short-lived abuse counters and aggregate campaign counts (legitimate interests, Art. 6(1)(f)). Abuse counters expire after about two hours. Maps and images can send your IP address and requested area or image to OpenStreetMap, the City of Vienna and listing hosts.</p>
+    <h3>Pro and communications</h3>
+    <p>To provide requested services (Art. 6(1)(b)), we process waitlist email, language, source and preferences, alert filters and destinations, delivery records, subscription references and API usage. Stripe handles payment. Email providers and Telegram deliver messages to your chosen destinations. Feedback includes your message and any reply address you supply.</p>
+    <p>We need these details for the relevant request or subscription. Remove alerts in <a href="/alerts">My alerts</a> or contact us to leave the waitlist. We retain service records while needed for delivery, support and disputes, and billing records for legally required periods (Art. 6(1)(c)). Providers may process data outside the EEA. Contact us for information on destinations and applicable transfer safeguards.</p>
+  </>;
+}
+
+function GermanPrivacy() {
+  return <>
+    <h3>Suche und Anmeldung</h3>
+    <p>Du kannst ohne Konto suchen. Beim Speichern einer Suche speichern wir Namen und Filter, etwa Budget und Pendelziel. Als Gast greifst du über eine zufällige Browserkennung darauf zu. Du entscheidest, ob du die Suchen ins Konto verschiebst. Lösche Suchen vor dem Löschen der Cookies unter „Listings“ oder kontaktiere uns. Der Ablauf des Cookies löscht keine Serverdaten.</p>
+    <p>Bei der Google-Anmeldung erhalten wir Kennung, bestätigte E-Mail-Adresse und Profilnamen. Für das Konto speichern wir einen Hash der Kennung, E-Mail, Anzeigenamen, Registrierungszeitpunkt, letzte Anmeldung und Sitzungsdaten. Suchen bleiben bis zur Entfernung, Profildaten bis zur Kontolöschung gespeichert. Grundlage ist die Bereitstellung der angeforderten Funktionen (Art. 6 Abs. 1 lit. b DSGVO).</p>
+    <p>Der Verlauf ist freiwillig und zunächst ausgeschaltet. Mit deiner Einwilligung (lit. a) speichern wir Kennungen und Zeitpunkte der letzten 20 verschiedenen hier geöffneten Inserate. Du kannst die Liste jederzeit leeren oder die Einwilligung im Konto widerrufen. Ausschalten löscht die Liste. Die Rechtmäßigkeit der bisherigen Verarbeitung bleibt unberührt. Wir lesen keinen Chrome-Browserverlauf aus.</p>
+    <h3>Cookies und Betrieb</h3>
+    <p>Eigene Cookies dienen gespeicherten Gastsuchen (ein Jahr ab dem letzten Speichern), der Google-Anmeldung (10 Minuten), Konto- und Pro-Sitzungen (je 30 Tage) und der Zuordnung nach der Zahlung (ein Tag). Blockieren schränkt diese Funktionen ein. Wir setzen keine Werbecookies.</p>
+    <p>Hosting- und Datenbankanbieter verarbeiten Anfragen und gespeicherte Daten. Für Sicherheit und Nachfrageanalyse nutzen wir technische Protokolle, kurzzeitige Missbrauchszähler und aggregierte Kampagnenzahlen (berechtigte Interessen, lit. f). Die Zähler verfallen nach etwa zwei Stunden. Karten und Bilder können IP-Adresse und angeforderten Ausschnitt oder Bild an OpenStreetMap, die Stadt Wien und Bildanbieter übermitteln.</p>
+    <h3>Pro und Kontakt</h3>
+    <p>Für angeforderte Leistungen (lit. b) verarbeiten wir E-Mail, Sprache, Herkunft und Wünsche zur Warteliste, Suchaufträge, Empfänger, Zustellung, Abodaten und API-Nutzung. Stripe wickelt Zahlungen ab. E-Mail-Anbieter und Telegram stellen Nachrichten zu. Bei Feedback erhalten wir Nachricht und freiwillige Antwortadresse.</p>
+    <p>Diese Daten benötigen wir für die jeweilige Anfrage oder das Abo. Lösche Suchaufträge unter <a href="/alerts">My alerts</a> oder kontaktiere uns zum Austragen aus der Warteliste. Wir behalten Unterlagen, solange sie für die Leistung, den Support oder Streitfälle erforderlich sind, und Abrechnungsdaten während gesetzlicher Fristen (lit. c). Anbieter können Daten außerhalb des EWR verarbeiten. Informationen zu Empfängerländern und Garantien erhältst du auf Anfrage.</p>
+  </>;
+}

@@ -1,3 +1,4 @@
+import { LegalLinks } from '@/components/LegalLinks';
 import { cookies } from 'next/headers';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
 import { BetaOffer } from '@/components/BetaOffer';
@@ -168,6 +169,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
         <div className="wrap">
           <a href={mcpLink}>{de ? 'Pro und Preise' : 'Pro & pricing'}</a>
           <a href={`mailto:${contact}?subject=ImmoScouter`}>{contact}</a>
+          <LegalLinks de={de} />
           <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">{de ? 'Foto von Hervé Papaux auf Unsplash' : 'Photo by Hervé Papaux on Unsplash'}</a>
         </div>
       </footer>

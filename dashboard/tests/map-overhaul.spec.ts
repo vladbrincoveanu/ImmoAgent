@@ -12,6 +12,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
       winH: window.innerHeight,
       overflow: document.documentElement.scrollHeight - window.innerHeight,
     }));
+    await expect(page.getByRole('link', { name: 'Privacy, terms & legal notice' })).toBeInViewport();
     expect(bodyOverflow.overflow).toBeLessThanOrEqual(8); // <= 8px tolerance
 
     // Both map and desktop listing rail should be visible

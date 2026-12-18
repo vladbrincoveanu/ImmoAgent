@@ -305,3 +305,26 @@ body:has(.search-sheet[open]) { overflow: hidden; }
   .search-sheet[open] { animation: slide-sheet .2s var(--ease); }
   @keyframes slide-sheet { from { transform: translateX(30px); opacity: .2; } }
 }
+
+.account-link strong {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--p-ink);
+  color: white;
+  font-size: 15px;
+}
+.account-link { white-space: nowrap; }
+@media (min-width: 721px) and (max-width: 1240px) {
+  .site-header nav, .site-header .wrap { gap: clamp(10px, 1.65vw, 20px); }
+  .site-header nav .account-link svg { display: block; }
+  .account-link { justify-content: center; min-width: 40px; }
+  .account-link span, .site-header .nav-pro-label { display: none; }
+}
+.legal-footer { font-size: 14px; background: white; color: var(--p-muted); border-top: 1px solid var(--rule); }
+.legal-footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; padding-block: 18px; }
+.legal-footer p { margin-right: auto; padding-block: 8px; }
+.legal-footer a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.legal-footer a:hover { color: var(--p-action); }
