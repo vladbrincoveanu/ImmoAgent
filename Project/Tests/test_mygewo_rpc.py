@@ -133,7 +133,7 @@ def test_fetch_all_mygewo_pages_until_complete_and_dedups(monkeypatch):
     }
     calls = []
 
-    def fake_page(states, page):
+    def fake_page(states, page, feed=None):
         calls.append(page)
         # already in _mygewo_units shape; map to the raw-json shape fetch expects
         raw, total, nxt = pages[page]
@@ -157,7 +157,7 @@ def test_fetch_all_mygewo_returns_partial_results_on_page_failure(monkeypatch):
               "company": "B", "has_balcony": False, "has_terrace": False,
               "has_garden": False, "has_loggia": False}]
 
-    def fake_page(states, page):
+    def fake_page(states, page, feed=None):
         if page == 0:
             return [dict(page0[0])], 5, True
         raise ConnectionError("mygewo RPC unreachable")
@@ -172,7 +172,7 @@ def test_fetch_all_mygewo_returns_partial_results_on_page_failure(monkeypatch):
 
 def test_fetch_all_mygewo_stops_on_max_pages(monkeypatch):
     # has_next never flips False and total never reached → must stop at the cap.
-    def fake_page(states, page):
+    def fake_page(states, page, feed=None):
         return ([{"uuid": f"u{page}", "url": f"https://b.at/{page}", "buyable": False,
                   "rooms": "2.0", "rent": "500", "capital": "0", "area": "50", "street": "S",
                   "zipcode": "1100", "company": "B", "has_balcony": False,
@@ -194,7 +194,7 @@ def _ssr_unit(uuid="s1", zipcode="1150"):
 def test_page0_rpc_failure_falls_back_to_ssr_page(monkeypatch):
     # mygewo redeploys → the pinned server-fn hash 404s. The crawl must degrade to
     # the SSR page instead of silently reporting an empty inventory.
-    def fake_page(states, page):
+    def fake_page(states, page, feed=None):
         raise ConnectionError("404 server-fn id stale")
 
     monkeypatch.setattr(g, "_fetch_mygewo_page", fake_page)
@@ -208,7 +208,7 @@ def test_page0_rpc_failure_falls_back_to_ssr_page(monkeypatch):
 
 def test_page0_empty_rpc_falls_back_to_ssr_page(monkeypatch):
     # RPC answers 200 but with zero units (shape drift) — same fallback path.
-    monkeypatch.setattr(g, "_fetch_mygewo_page", lambda states, page: ([], 0, False))
+    monkeypatch.setattr(g, "_fetch_mygewo_page", lambda states, page, feed=None: ([], 0, False))
     monkeypatch.setattr(g, "fetch", lambda url: "<html>ssr</html>")
     monkeypatch.setattr(g, "_offer_url_map", lambda html: {})
     monkeypatch.setattr(g, "_mygewo_units", lambda html: [_ssr_unit("s2", "1160")])
@@ -220,7 +220,7 @@ def test_page0_empty_rpc_falls_back_to_ssr_page(monkeypatch):
 def test_dead_rpc_and_dead_ssr_raises_so_the_poll_fails_loudly(monkeypatch):
     # Both paths dead → must RAISE, so run_coop counts the adapter as failed and
     # exits non-zero rather than reporting "0 new listings" on a dead feed.
-    def fake_page(states, page):
+    def fake_page(states, page, feed=None):
         raise ConnectionError("404 server-fn id stale")
 
     monkeypatch.setattr(g, "_fetch_mygewo_page", fake_page)
@@ -237,7 +237,7 @@ def test_dead_rpc_and_dead_ssr_raises_so_the_poll_fails_loudly(monkeypatch):
 
 
 def test_max_pages_truncation_is_logged_as_error(monkeypatch, caplog):
-    def fake_page(states, page):
+    def fake_page(states, page, feed=None):
         return ([{**_ssr_unit(f"u{page}")}], 9999, True)
     monkeypatch.setattr(g, "_fetch_mygewo_page", fake_page)
     monkeypatch.setattr(g, "_mygewo_units_from_rpc", lambda units: list(units))
@@ -245,3 +245,76 @@ def test_max_pages_truncation_is_logged_as_error(monkeypatch, caplog):
     with caplog.at_level("ERROR"):
         g.fetch_all_mygewo("28_")
     assert any("TRUNCATED" in r.message for r in caplog.records)
+
+
+# --- the full read through a fake HTTP layer ----------------------------------
+_NEW_ID = "ab" * 32
+_SSR = '<link rel="modulepreload" href="/assets/api-Other1.js"><link rel="modulepreload" href="/assets/api-Units2.js">'
+_UNITS_SCRIPT = ("var a=e().handler(t(`%s`)),o=e().handler(t(`%s`)),"
+                 "c=(e,t=0)=>n({queryKey:[`units`,e,t],queryFn:()=>a({data:{search:e,page:t}})})"
+                 % (_NEW_ID, "cd" * 32))
+
+
+class _Reply:
+    def __init__(self, text="", status=200):
+        self.text, self.status_code = text, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise g.requests.HTTPError(f"{self.status_code} Client Error")
+
+
+def _fake_site(monkeypatch, feed_reply):
+    requested = []
+
+    def get(url, headers=None, timeout=None):
+        requested.append((url, headers))
+        if "/_serverFn/" in url:
+            return feed_reply(url)
+        if url.endswith("api-Units2.js"):
+            return _Reply(_UNITS_SCRIPT)
+        if url.endswith("api-Other1.js"):
+            return _Reply("var n=e().handler(t(`%s`))" % ("ef" * 32))
+        return _Reply(_SSR)
+
+    monkeypatch.setattr(g.requests, "get", get)
+    return requested
+
+
+def test_full_read_finds_the_feed_address_on_the_site_and_reads_every_page(monkeypatch):
+    def feed_reply(url):
+        page = int(url.split("%22s%22%3A")[-1].split("%7D")[0])  # the page number in the payload
+        comp, units = _company(50, "B"), []
+        for n in range(2):
+            i = page * 2 + n
+            units.append(_unit(10 + i, f"u{i}", f"https://b.at/{i}", "2.00", "600.00", "60.00",
+                               _city(60 + i, "1100"), comp if not n else _ref(50)))
+        return _Reply(g.json.dumps(_response(units, total=6, has_next=page < 2)))
+
+    requested = _fake_site(monkeypatch, feed_reply)
+    listings = g.fetch_all_mygewo("28_")
+
+    feed_calls = [(url, headers) for url, headers in requested if "/_serverFn/" in url]
+    assert len(listings) == 6 and len(feed_calls) == 3
+    assert all(url.startswith(f"https://mygewo.at/_serverFn/{_NEW_ID}?") for url, _ in feed_calls)
+    assert all(headers["Sec-Fetch-Site"] == "same-origin" for _, headers in feed_calls)
+
+
+def test_refused_feed_falls_back_to_the_first_page_with_a_warning(monkeypatch, caplog):
+    _fake_site(monkeypatch, lambda url: _Reply("Forbidden", 403))
+    monkeypatch.setattr(g, "_offer_url_map", lambda html: {})
+    monkeypatch.setattr(g, "_mygewo_units", lambda html: [_ssr_unit()])
+
+    with caplog.at_level("WARNING"):
+        listings = g.fetch_all_mygewo("28_")
+
+    assert [ad.bezirk for ad in listings] == ["1150"]
+    warnings = [r for r in caplog.records if "SSR fallback" in r.message]
+    assert warnings and all(r.levelname == "WARNING" for r in caplog.records)
+
+
+def test_unreadable_site_scripts_keep_the_last_known_feed_address(monkeypatch, caplog):
+    monkeypatch.setattr(g, "fetch", lambda url: "<html></html>")
+    with caplog.at_level("WARNING"):
+        assert g._mygewo_feed_url("<html></html>") == g._MYGEWO_SERVERFN
+    assert any("last known" in r.message for r in caplog.records)

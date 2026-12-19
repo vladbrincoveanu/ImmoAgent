@@ -80,7 +80,8 @@ jobs:
              Project/Tests/test_coop_channel_ledger.py \
              Project/Tests/test_run_coop.py \
              Project/Tests/test_upsert_coop.py \
-             Project/Tests/test_save_listings_coop_serialization.py
+             Project/Tests/test_save_listings_coop_serialization.py \
+             Project/Tests/test_mygewo_rpc.py
 
       - name: Upload Python diagnostics
         if: always()
