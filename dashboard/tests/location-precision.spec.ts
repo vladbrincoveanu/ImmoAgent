@@ -213,6 +213,17 @@ test('a later result opens at the same registered entrance on the map, keeping s
     await page.reload();
     await expect(page.locator('.map-deck [aria-pressed=true]')).toContainText(label);
     await expect(marker).toBeInViewport();
+    const mobilePin = await marker.evaluate(el => {
+      const target = el.getBoundingClientRect();
+      const dot = getComputedStyle(el, '::after');
+      return {
+        tapHeight: target.height,
+        labelBottom: el.querySelector('.map-pin')!.getBoundingClientRect().bottom - target.top,
+        dotTop: parseFloat(dot.top) - parseFloat(dot.height) / 2,
+      };
+    });
+    expect(mobilePin.tapHeight).toBeGreaterThanOrEqual(44);
+    expect(mobilePin.labelBottom).toBeLessThan(mobilePin.dotTop);
 
     await page.goto('/dashboard?district=1210&max_price=340000&include_leasehold=true');
     await expect(card).toContainText('over budget');

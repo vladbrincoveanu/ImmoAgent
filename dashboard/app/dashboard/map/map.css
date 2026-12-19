@@ -126,7 +126,8 @@
 .map-pin {
   display: grid;
   place-items: center;
-  height: 100%;
+  /* Match the Leaflet icon height while the mobile tap target stays 44px tall. */
+  height: 26px;
   color: var(--p-bg);
   font: 550 13px/1 'Outfit Variable', sans-serif;
   background: var(--p-ink);
