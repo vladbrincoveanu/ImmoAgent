@@ -383,6 +383,7 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
     monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images', '--sources', 'willhaben,immo_kurier,derstandard'])
     fake = MagicMock()
     fake.has_purchase_observation.return_value = False
+    fake.purchase_failures.return_value = 0
     with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
          patch.object(main, 'MongoDBHandler', return_value=fake), \
          patch.object(main.TelegramBot, 'test_connection') as probe, \
@@ -392,7 +393,7 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
          patch.object(main, 'scrape_derstandard', return_value=([], 'derstandard')), \
          patch.object(main, 'scrape_genossenschaft') as coops, \
          patch.object(main, 'revalidate_scraped_source') as sweep:
-        with pytest.raises(RuntimeError, match='No current purchase'):
+        with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
             main.main()
         fake.collection.insert_one.assert_not_called()
         for unused in [probe, cleanup, coops, sweep]:

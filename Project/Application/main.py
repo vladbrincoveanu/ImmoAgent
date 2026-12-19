@@ -1060,12 +1060,13 @@ def main(args=None):
         logging.info("💡 Consider adjusting your criteria in config.json")
     
     if recovery or require_inventory:
+        # Record each publisher's outcome before a run-wide check can end the run.
+        check_purchase_coverage(mongo, scraping_results, refresh_started)
         if recovery and not args.quick_scan and not mongo.has_purchase_observation(
                 refresh_started, [ad.url for ad in all_listings]):
             raise RuntimeError("No current purchase observations after refresh")
         if not mongo.has_purchase_observation(refresh_started - 86400):
             raise RuntimeError("No current purchase observations in the last day")
-        check_purchase_coverage(mongo, scraping_results, refresh_started)
 
     logging.info("\n✅ Integrated Immo-Wien Main Job Completed")
     logging.info("=" * 60)
