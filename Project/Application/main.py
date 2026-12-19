@@ -1,5 +1,6 @@
 import argparse
-from functools import partial
+from collections import Counter
+from functools import partial, wraps
 import math
 import os
 import time
@@ -7,7 +8,7 @@ import requests
 import pymongo
 from itertools import chain
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from dataclasses import asdict
 
@@ -510,6 +511,10 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
     return valid
 
 
+# What main() and the save step learn about the current run, for its scan record.
+scan_run = {}
+
+
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings", *,
                             raise_on_error: bool = False, deferred_urls: Optional[set[str]] = None) -> int:
@@ -519,6 +524,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
     load_address_index()  # Direct callers must also fail before the first write.
     mongodb_handler = None
+    saved_count = 0
+    updated_count = 0
+    written = Counter()  # per publisher, for the scan record
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
@@ -530,8 +538,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
 
         collection = mongodb_handler.collection
-        saved_count = 0
-        updated_count = 0
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -544,6 +550,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             # so an omitted list remains distinct from an explicitly empty one.
             listing_dict['special_features'] = listing_dict.get('special_features') or []
             normalize_source(listing_dict)
+            publisher = listing_dict['source_enum']
             if not listing_dict.get('is_genossenschaft'):
                 # Invalid supplied times have already been staged for a retry.
                 supplied = listing_dict.get('processed_at')
@@ -571,6 +578,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             listing_dict = refreshed_listing(existing_xsrc, listing_dict)
                             if collection.replace_one(observation_filter(existing_xsrc), listing_dict).matched_count:
                                 updated_count += 1
+                                written[publisher] += 1
                                 logging.info("Migrated cross-source co-op to bautraeger_direct: %s", xfp)
                             else:
                                 logging.info("Skipped co-op migration after a concurrent update")
@@ -610,6 +618,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     logging.info("Skipped listing replacement after a concurrent update")
                     continue
                 updated_count += 1
+                written[publisher] += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
             else:
                 existing_by_fingerprint = collection.find_one(
@@ -667,6 +676,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                                        {"$set": update_payload})
                         if result.matched_count:
                             updated_count += 1
+                            written[publisher] += 1
                         else:
                             logging.info("Skipped repost after a concurrent update")
                     continue
@@ -679,6 +689,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     continue
                 listing_dict['_id'] = result.inserted_id
                 saved_count += 1
+                written[publisher] += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
@@ -690,6 +701,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             raise RuntimeError("Could not save listings to MongoDB") from None
         return 0
     finally:
+        # Writes made before a failure still count in the scan record.
+        scan_run.update(new=saved_count, updated=updated_count, saved=written)
         if mongodb_handler is not None:
             mongodb_handler.close()
 
@@ -707,6 +720,7 @@ def check_purchase_coverage(mongo, results, started, deferred_urls=()):
         healthy = result['source_available'] and mongo.has_purchase_observation(
             started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
+        result['healthy'] = bool(healthy)
         if healthy:
             mongo.clear_purchase_failures(source)
             continue
@@ -755,6 +769,39 @@ def parse_args(argv=None):
     return args
 
 
+def recorded(scan):
+    """Store one record for each run that reaches the scraping step, whatever its outcome."""
+    @wraps(scan)
+    def wrapper(args=None):
+        scan_run.clear()
+        try:
+            return scan(args)
+        except BaseException as exc:
+            scan_run['error'] = (str(exc) or type(exc).__name__)[:300]
+            raise
+        finally:
+            if 'results' in scan_run:
+                try:
+                    scan_run['mongo'].record_scan_run({
+                        'started_at': datetime.fromtimestamp(scan_run['started'], timezone.utc),
+                        'finished_at': datetime.now(timezone.utc),
+                        'kind': scan_run['kind'],
+                        'ok': 'error' not in scan_run,
+                        'error': scan_run.get('error'),
+                        'new': scan_run.get('new', 0),
+                        'updated': scan_run.get('updated', 0),
+                        'publishers': {source: {'returned': result['count'],
+                                                'saved': scan_run.get('saved', {}).get(source, 0),
+                                                # Without a coverage check, the scraper's own verdict, if it gave one.
+                                                'healthy': result.get('healthy', result['reported_available'])}
+                                       for source, result in scan_run['results'].items()},
+                    })
+                except Exception as exc:
+                    logging.warning("Could not record the scan run (%s)", type(exc).__name__)
+    return wrapper
+
+
+@recorded
 def main(args=None):
     load_address_index()
     args = args or parse_args()
@@ -853,6 +900,9 @@ def main(args=None):
 
     all_listings: List[Listing] = []
     scraping_results = {}
+    # From here the run is recorded, whatever its outcome.
+    scan_run.update(mongo=mongo, results=scraping_results, started=refresh_started,
+                    kind='hourly' if args.quick_scan else 'full')
     
     logging.info(f"🔍 Starting parallel scraping of {len(scrapers_to_run)} sources...")
     
@@ -869,6 +919,7 @@ def main(args=None):
                     'listings': listings,
                     'count': len(listings),
                     'source_available': source_available,
+                    'reported_available': bool(result[2]) if len(result) > 2 else None,
                 }
                 all_listings.extend(listings)
                 if source_available:
@@ -892,6 +943,7 @@ def main(args=None):
                     'listings': [],
                     'count': 0,
                     'source_available': False,
+                    'reported_available': False,
                     'error': str(e),
                 }
     

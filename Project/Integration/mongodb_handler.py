@@ -1027,6 +1027,11 @@ class MongoDBHandler:
         self.source_meta_collection.update_one(
             {'_id': 'purchase-failures:' + source}, {'$set': {'failures': 0}}, upsert=True)
 
+    def record_scan_run(self, doc: Dict) -> None:
+        # shortcut: records are never pruned (about 40 a day), add a TTL index if the collection grows
+        with pymongo.timeout(5):  # the scan is over; do not hold the job for the client's 30 seconds
+            self.db["scan_runs"].insert_one(doc)
+
     def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
         """Revisit older ads before the seven-day cutoff. Attempts never renew a price."""
         now = datetime.now(timezone.utc)

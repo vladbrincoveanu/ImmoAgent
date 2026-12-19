@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getDb } from '@/lib/mongodb';
 import { adminMarker } from '@/lib/user';
 import { BankScores } from './BankScores';
+import { ScanStats } from './ScanStats';
 import '../mcp/mcp.css';
 
 export const metadata = { title: 'Admin tools', robots: { index: false, follow: false } };
@@ -17,5 +18,6 @@ export default async function AdminPage() {
     <h2><a className="beta-link" href="/admin/demand">Pro demand</a></h2>
     <p>See signups, paid subscriptions, waitlist requests and MCP feedback.</p>
     <BankScores marker={marker} />
+    <ScanStats marker={marker} />
   </main>;
 }
