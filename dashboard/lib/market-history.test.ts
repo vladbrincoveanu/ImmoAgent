@@ -18,7 +18,6 @@ test('Vienna calendar, prior asking prices, and a return with a second spell and
   ]);
   expect(data.recent['2026-01'][0].returned).toBe(Date.parse('2026-02-12T12:00Z'));
   expect(data.agencies.find(a => a.label === 'First agency')?.months['2026-01'].offline).toBe(1);
-  expect(data.districts.find(d => d.id === '1020')).toMatchObject({ days: 5, offline: 2, sold: 1 });
   expect(data.active).toBe(0);
 });
 
@@ -35,7 +34,6 @@ test('scopes by district, keeps historical rows, excludes uncertain dates from m
   ], '1020', now);
   expect(data).toMatchObject({ active: 1, checked: 1, lower: 1, liveAsk: 4500 });
   expect(data.months.at(-2)).toMatchObject({ days: 2, timed: 3, offline: 5 });
-  expect(data.districts.find(d => d.id === '1100')?.offline).toBe(1);
   expect(data.recent['2026-02']).toHaveLength(5);
 });
 
@@ -88,6 +86,9 @@ test('a portal read for the first time is catch-up, not new supply, and its ads 
   expect(report.days.find(d => d.day === '2026-03-10')).toMatchObject({ added: 1, backlogIn: 30, scanned: true });
   expect(report.widened).toBe('2026-03-10');
   expect(report.week).toEqual({ added: 0, offline: 2, backlog: 0 });
+  // A floor-area selection sees five of the swept ads. They stay catch-up because the portal is judged as a whole.
+  const small = await buildMarketReport(swept.map((ad, i) => ({ ...ad, area_m2: i < 5 ? 40 : 60 })), null, now, [], row => row.area_m2 < 50);
+  expect(small.months.at(-1)).toMatchObject({ added: 0, backlogIn: 5 });
   const earlier = await buildMarketReport(swept, null, Date.parse('2026-03-14T12:00Z'));
   expect(earlier.week).toBeNull();
 });
@@ -97,11 +98,12 @@ test('the first scan after a pause records removals without dating them', async 
   const ad = { ...home, first_scraped_at: at('2026-02-10') };
   const report = await buildMarketReport([{ ...ad, ...taken('2026-03-01') }, { ...ad, ...taken('2026-03-05') }], null, now, scans);
   expect(report.gaps).toEqual([{ from: '2026-02-22', to: '2026-02-28', resumed: '2026-03-01' }]);
-  expect(report.months.at(-1)).toMatchObject({ offline: 1, backlogOut: 1, timed: 1, days: 23, partial: false });
+  expect(report.months.at(-1)).toMatchObject({ offline: 1, backlogOut: 1, timed: 1, days: 23, partial: true });
+  expect(report.recent['2026-03']).toHaveLength(1);
   expect(report.months.at(-2)).toMatchObject({ added: 2, partial: true });
   expect(report.days.find(d => d.day === '2026-02-25')?.scanned).toBe(false);
-  // The ad found gone on 1 March was last seen online before the pause, so it only counts as followed until then.
-  expect(report.staying.followed).toBe(2);
+  // The ad found gone on 1 March has no removal date. It counts as online until we last read it, here never.
+  expect(report.staying.followed).toBe(1);
   const stopped = await buildMarketReport([], null, now, daily('2026-03-01', '2026-03-10'));
   expect(stopped.gaps).toEqual([{ from: '2026-03-11', to: '2026-03-19', resumed: null }]);
   expect(stopped.week).toBeNull();

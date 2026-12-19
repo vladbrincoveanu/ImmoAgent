@@ -251,7 +251,7 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     ...Array.from({ length: 5 }, () => live('1080', 500000)),
     // One portal appears in full on a single day, and one ad is found gone on the first scan after a pause.
     ...Array.from({ length: 25 }, () => live('1090', 300000, { source_enum: 'tips', first_scraped_at: noon(1) })),
-    live('1090', 300000, { listing_status: 'taken', taken_at: noon(9), url_is_valid: false }),
+    live('1090', 300000, { listing_status: 'taken', taken_at: noon(9), url_is_valid: false, processed_at: noon(21).getTime() }),
   ];
   const scans = Array.from({ length: 46 }, (_, ago) => ago).filter(ago => ago < 10 || ago > 20)
     .map(ago => ({ reservation, started_at: noon(ago), finished_at: noon(ago), kind: 'full', ok: true }));

@@ -20,9 +20,12 @@ export async function loadMarketReport(db: Db, district: string | null, size: ke
   const scans = await db.collection('scan_runs').find({}, { ...options, projection: { _id: 0, started_at: 1 } }).toArray();
   const rows = db.collection('listings').aggregate([
     { $match: { ...marketSaleAd, bezirk,
-      price_total: { $gt: 0 }, area_m2: areas[size] } },
+      price_total: { $gt: 0 }, area_m2: areas.all } },
     { $match: { $and: [...purchasePricePerSqmConditions(), ...(summary ? [summary.sourceFilter] : [])] } },
     { $project: marketProjection },
   ], options);
-  return buildMarketReport(rows, district, Date.now(), scans.map(run => run.started_at));
+  // Catch-up is also judged on every floor area, so the size selection is applied to the rows afterwards.
+  const { $gte = 0, $lt = Infinity } = areas[size] as { $gte?: number; $lt?: number };
+  return buildMarketReport(rows, district, Date.now(), scans.map(run => run.started_at),
+    row => row.area_m2 >= $gte && row.area_m2 < $lt);
 }

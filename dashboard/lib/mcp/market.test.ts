@@ -41,7 +41,6 @@ test('district insights read every district, like the dashboard, so catch-up day
   };
   const db = { collection: () => ({ aggregate, find: () => ({ toArray: async () => [] }) }) } as unknown as Db;
   await marketInsights(mcpMarket(db, false), { district: '1020', size: 'medium' });
-  await marketInsights(mcpMarket(db, false), { size: 'medium' });
   await loadMarketReport(db, '1020', 'medium');
   expect(queries[0].options).toMatchObject({ signal: expect.any(AbortSignal) });
   expect(queries[0].district.$in).toHaveLength(23);
