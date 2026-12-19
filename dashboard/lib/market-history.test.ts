@@ -88,7 +88,8 @@ test('a portal read for the first time is catch-up, not new supply, and its ads 
   expect(report.week).toEqual({ added: 0, offline: 2, backlog: 0 });
   // A floor-area selection sees five of the swept ads. They stay catch-up because the portal is judged as a whole.
   const small = await buildMarketReport(swept.map((ad, i) => ({ ...ad, area_m2: i < 5 ? 40 : 60 })), null, now, [], row => row.area_m2 < 50);
-  expect(small.months.at(-1)).toMatchObject({ added: 0, backlogIn: 5 });
+  expect(small.months.at(-1)).toMatchObject({ added: 0, backlogIn: 5, partial: true });
+  expect(small.widened).toBe('2026-03-10');
   const earlier = await buildMarketReport(swept, null, Date.parse('2026-03-14T12:00Z'));
   expect(earlier.week).toBeNull();
 });
