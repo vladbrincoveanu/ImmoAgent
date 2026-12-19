@@ -14,7 +14,6 @@ const FIXTURE_PREFIX = `https://fixture.invalid/landing-active/${FIXTURE_ID}/`;
 function coopRow(suffix: string) {
   return {
     url: FIXTURE_PREFIX + suffix,
-    image_url: '/vienna-small.webp',
     title: `Landing fixture ${suffix}`,
     is_genossenschaft: true,
     buyable: false,
@@ -74,7 +73,7 @@ test.beforeAll(async () => {
       purchaseRow('purchase'),
       { ...purchaseRow('no-photo'), price_total: 299000, image_url: '  ' },
       { ...purchaseRow('over-budget'), price_total: 450000 },
-      coopRow('coop-taken'),
+      { ...coopRow('private'), coop_kind: 'private_transfer', coop_source: 'willhaben' },
       takenRow('taken-explicit'),
     ]);
   } catch (error) {
@@ -96,12 +95,12 @@ test.afterAll(async () => {
 });
 
 test('landing page shows non-zero active listings for producer-shaped rows', async ({ page }) => {
-  // The offer should count searchable homes, excluding the blank-photo fixture.
+  // Both co-op feeds accept missing photos. Purchases still require one.
   const expectedActive = await client!.db('immo').collection('listings').countDocuments({
     url_is_valid: { $ne: false },
     listing_status: { $ne: 'taken' },
     $nor: [{ coop_kind: 'private_transfer', transfer_status: 'reserved' }],
-    image_url: { $regex: /\S/ },
+    $or: [{ is_genossenschaft: true }, { image_url: { $regex: /\S/ } }],
   });
 
   await page.goto('/');

@@ -85,9 +85,11 @@ test('/coop/private lists only private transfers', async ({ page }) => {
   expect(joined).not.toContain('reserved');
   await expect(page.getByTestId('private-item').filter({ hasText: 'transfer-a' }).getByTestId('private-rent')).toContainText('€890');
   await expect(page.getByTestId('private-item').filter({ hasText: 'transfer-b' }).getByTestId('private-rent')).toHaveText('Rent on request');
+  const noPhoto = page.getByTestId('private-item').filter({ hasText: 'missing-image' });
+  await expect(noPhoto.getByRole('link').first()).toHaveAttribute('href', FIXTURE_PREFIX + 'missing-image');
+  await expect(noPhoto.locator('img')).toHaveCount(0);
   // The two that must never appear.
   expect(joined).not.toContain('builder-direct');
-  expect(joined).not.toContain('missing-image');
   expect(joined).not.toContain('kitchen-abloese');
 });
 

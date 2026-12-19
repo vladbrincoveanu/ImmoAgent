@@ -6,7 +6,7 @@ import { SlimListingCard } from './SlimListingCard';
 import { SortOption } from '@/lib/filters';
 
 interface ListingRailProps {
-  listings: (MapListing & { image_url: string })[];
+  listings: MapListing[];
   onPhotoError: PhotoErrorHandler;
   selectedId: string | null;
   onSelect: (id: string) => void;

@@ -8,7 +8,7 @@ import { Document } from 'mongodb';
 import { FEATURE_OPTIONS, RENT_BUCKETS } from '@/lib/coop-rent';
 import { coopOffers, coopSort, type CoopSort } from '@/lib/coop-sort';
 import { coopBaseQuery, monthlyRent, upfrontContribution } from '@/lib/coop-query';
-import { detailPhotos, listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
+import { detailPhotos } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
 import { CoopFilters } from '@/components/CoopFilters';
@@ -19,7 +19,7 @@ export const metadata = pageInfo('/coop', 'Vienna co-op rentals from builders', 
 
 // Shared with /api/listings/map so this page and the map agree on what a
 // listable co-op unit is — see lib/coop-query.ts for the full rationale.
-const BASE_QUERY: Document = { $and: [coopBaseQuery(), PHOTO_QUERY] };
+const BASE_QUERY = coopBaseQuery();
 
 type Filters = {
   q: string;
@@ -142,8 +142,7 @@ async function getCoopListings(
         own_funds: upfrontContribution(d.own_funds),
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: (d.builder_url as string) ?? null,
-        image_url: photo ?? listingPhoto(d),
-        providerArtwork: !photo,
+        image_url: photo ?? null,
         entrance: !photo && location.coordinate_source === 'exact' ? location.coordinates : null,
         ...surroundings(location),
         special_features: Array.isArray(d.special_features) ? (d.special_features as string[]) : [],

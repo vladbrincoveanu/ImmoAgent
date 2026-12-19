@@ -3,7 +3,7 @@ import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coopBaseQuery, MIN_LIVABLE_AREA_M2, monthlyRent, privateCoopQuery, privateTransferRent, upfrontContribution } from './coop-query';
 import type { Rental } from './coop-directory';
 import { DISTRICT_CENTROIDS } from './district-centroids';
-import { PHOTO_QUERY } from './listing-photo';
+import { listingPhoto, PHOTO_QUERY } from './listing-photo';
 
 const area = { $convert: { input: '$area_m2', to: 'double', onError: 0, onNull: 0 } };
 
@@ -49,7 +49,7 @@ function recent(value: unknown, now: number) {
 export async function indexableRentals(db: Db, postcode?: string): Promise<Rental[]> {
   const now = Date.now();
   const rows = await db.collection(COLLECTIONS.LISTINGS).find({
-    $and: [PHOTO_QUERY, { $or: [coopBaseQuery(), privateCoopQuery()] }],
+    $or: [coopBaseQuery(), privateCoopQuery()],
     bezirk: { $in: Object.keys(DISTRICT_CENTROIDS).filter(code => !postcode || postcode === code) },
     area_m2: { $gte: MIN_LIVABLE_AREA_M2 }, rooms: { $gt: 0 },
     title: { $type: 'string', $regex: /\S/ },
@@ -59,10 +59,12 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     sort: { _id: 1 }, timeoutMS: 3000,
     projection: { bezirk: 1, url: 1, builder_url: 1, address: 1, bautraeger: 1, coop_kind: 1,
       area_m2: 1, rooms: 1, price_total: 1, monthly_rent_eur: 1, own_funds: 1,
+      image_url: 1, minio_image_path: 1,
       first_scraped_at: 1, processed_at: 1, transfer_checked_at: 1, transfer_status: 1,
       availability_result: 1, availability_checked_at: 1 },
   }).toArray();
   const units = new Map<string, Rental>();
+  const photographed = new Set<string>();
   for (const row of rows) {
     const transfer = row.coop_kind === 'private_transfer';
     const rent = transfer ? privateTransferRent(row) : monthlyRent(row.price_total);
@@ -75,7 +77,10 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     if (!recent(row.processed_at ?? row.first_scraped_at, now) && !recent(checked, now)) continue;
     const builder = !transfer ? sourceKey(row.builder_url) : null;
     const key = builder?.startsWith('gesiba:') ? builder : sourceKey(row.url) ?? builder;
-    if (!key || units.has(key)) continue;
+    // Keep the previously indexed URL for duplicates. Otherwise the oldest eligible copy wins.
+    if (!key || photographed.has(key)) continue;
+    if (listingPhoto(row)) photographed.add(key);
+    else if (units.has(key)) continue;
     units.set(key, {
       id: String(row._id), postcode: row.bezirk, transfer,
       provider: transfer ? 'Private Weitergabe' : clean(row.bautraeger) || 'Bauträger',

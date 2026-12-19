@@ -6,7 +6,7 @@ import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { coopOffers, coopSort } from '@/lib/coop-sort';
 import { privateCoopQuery, privateTransferRent, upfrontContribution } from '@/lib/coop-query';
-import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
+import { detailPhotos } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
 import '../coop.css';
@@ -29,7 +29,7 @@ function escapeRegex(s: string): string {
 }
 
 function buildQuery(q: string, bezirk: string): Document {
-  const and: Document[] = [privateCoopQuery(), PHOTO_QUERY];
+  const and: Document[] = [privateCoopQuery()];
   if (bezirk) and.push({ bezirk });
   if (q) {
     // Across title, address AND the ad body. Body matters most here: "Nachmieter
@@ -75,7 +75,7 @@ export default async function PrivateCoopPage({
         area_m2: (d.area_m2 as number) ?? null,
         price_total: privateTransferRent(d),
         own_funds: upfrontContribution(d.own_funds),
-        image_url: listingPhoto(d),
+        image_url: detailPhotos(d)[0] ?? null,
         ...surroundings(listingLocation(d)),
       }));
     } catch (err) {

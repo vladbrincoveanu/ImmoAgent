@@ -112,7 +112,9 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await expect(compare).toContainText('€8,468.38');
     await expect(compare).toContainText('€18,037.50');
     const links = compare.locator('tbody a');
-    for (const i of [0, 1]) await expect(links.nth(i)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[i]);
+    // The newest offer with the same costs wins even when it lacks a photo.
+    await expect(links.first()).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[3]);
+    await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[1]);
     await compare.getByRole('button').click();
     await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[2]);
     await expect(compare.locator('tbody tr').last().locator('td').last()).toHaveText('€0');

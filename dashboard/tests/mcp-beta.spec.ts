@@ -255,11 +255,11 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect(JSON.stringify(direct)).not.toMatch(/Schottengasse|coordinates|entrance_label/);
     for (const i of [1, 2, 3]) expect(JSON.stringify(direct)).not.toContain(String(fixtures.insertedIds[i]));
     const transfers = await search('private_transfer', 7000);
-    for (const i of [3, 6]) {
+    for (const i of [3, 4, 6]) {
       expect(transfers.listings).toContainEqual(expect.objectContaining({ contribution_eur: 7000,
         listing: expect.stringContaining(String(fixtures.insertedIds[i])) }));
     }
-    for (const i of [4, 5, 7, 8]) expect(JSON.stringify(transfers)).not.toContain(String(fixtures.insertedIds[i]));
+    for (const i of [5, 7, 8]) expect(JSON.stringify(transfers)).not.toContain(String(fixtures.insertedIds[i]));
     expect(JSON.stringify(transfers)).not.toContain('Wien');
     const uncapped = await search('private_transfer', 7000, null);
     const legacy = String(fixtures.insertedIds[7]);
