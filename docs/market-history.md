@@ -63,7 +63,7 @@ python3 scripts/recover_actions_listings.py "$dir/zips" "$dir/observations.jsonl
 python3 scripts/recover_actions_listings.py "$dir/zips" "$dir/references.jsonl" --references-only
 ```
 
-- ZIP names are `<run_id>.zip` or `<run_id>-<attempt>.zip`. Only numbered top-level `*_scrape.txt` job logs are read. Per-step logs repeat them. A corrupt ZIP stops the export. Existing outputs are never replaced.
+- ZIP names are `<run_id>.zip` or `<run_id>-<attempt>.zip`. Only numbered top-level `*_scrape.txt` job logs are read. Per-step logs repeat them. A corrupt ZIP or invalid UTF-8 in a scraper log stops the export. Choose a destination that supports hard links. Existing outputs are never replaced.
 - Use `run_id`, `job` and the one-based `line` to verify a row. `logged_at` is the UTC log time. `summary` comes from a listing block with a printed link. `match` uses Dibeo's page, score and ordered detail messages. Parallel jobs and URL-only messages cannot supply prices. Matching reprints are folded together, with the original detail location in `match_line`. Repeated scrapes can still yield several rows per URL.
 - Co-op links use the path plus `tx_mhimmo_pi1[erpId]` for ÖSW or `objektnummer` for GESIBA. The other eight supported co-op sites used paths alone in the archived logs. The exporter drops all other query parameters. Check for new identifiers before processing a different URL format.
 - Exclude null URLs, explicit co-ops (`genossenschaft`) and incomplete prices from purchase statistics. Willhaben summaries omitted the separate co-op flag. Verify the listing type independently before counting a Willhaben amount as a purchase ask, even for an ad in the ownership category.

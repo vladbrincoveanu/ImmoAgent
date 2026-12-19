@@ -2,6 +2,7 @@
 
 import argparse
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from io import TextIOWrapper
 import json
 import os
@@ -152,6 +153,7 @@ def summaries(lines):
 # and 51 from the match title.
 MAX_PAGE_SPAN = 200
 MAX_MATCH_SPAN = 100
+# Both portals emitted this order. A mismatch can indicate overlapping listings.
 DETAILS = [
     re.compile(r"💰 Price: (N/A|€\d+(?:,\d{3})*)"),
     re.compile(r"📐 Area: (N/A|\d+(?:\.\d+)?m²)"),
@@ -282,16 +284,29 @@ def references(lines):
             )
 
 
+@contextmanager
+def new_export(output):
+    """Close the file before linking it, and never replace a concurrent export."""
+    if output.exists():
+        raise FileExistsError(output)
+    out = NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=output.parent, delete=False
+    )
+    try:
+        with out:
+            yield out
+        os.link(out.name, output)
+    finally:
+        os.unlink(out.name)
+
+
 def recover(directory, output, *, references_only=False):
     paths = sorted(
         p for p in directory.glob("*.zip") if re.fullmatch(r"\d+(?:-\d+)?", p.stem)
     )
     if not paths:
         raise ValueError("Expected Actions logs named <run_id>.zip")
-    if output.exists():
-        raise FileExistsError(output)
-    # Publish a complete, private file only once all archives have been read.
-    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent) as out:
+    with new_export(output) as out:
         for path in paths:
             run_id, _, attempt = path.stem.partition("-")
             with ZipFile(path) as archive:
@@ -301,7 +316,7 @@ def recover(directory, output, *, references_only=False):
                         continue
                     with (
                         archive.open(job) as raw,
-                        TextIOWrapper(raw, "utf-8-sig", errors="replace") as stream,
+                        TextIOWrapper(raw, "utf-8-sig") as stream,
                     ):
                         records = (
                             references(messages(stream))
@@ -316,8 +331,6 @@ def recover(directory, output, *, references_only=False):
                                 json.dumps(record, ensure_ascii=False, allow_nan=False)
                                 + "\n"
                             )
-        out.flush()
-        os.link(out.name, output)
 
 
 if __name__ == "__main__":

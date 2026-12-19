@@ -136,7 +136,7 @@ def test_bad_archive_cannot_publish_partial_output(tmp_path):
     (tmp_path / "999.zip").write_bytes(b"gone")
     with pytest.raises(BadZipFile):
         run(tmp_path, SUMMARY)
-    assert not (tmp_path / "out.jsonl").exists()
+    assert {p.name for p in tmp_path.iterdir()} == {"123.zip", "999.zip"}
 
 
 def test_references_are_opt_in_and_skip_searches_and_failed_requests(tmp_path):
