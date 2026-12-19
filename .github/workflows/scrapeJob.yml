@@ -20,40 +20,11 @@ concurrency:
 
 jobs:
   scrape:
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Update CA certificates
-        run: sudo apt-get update && sudo apt-get install -y ca-certificates
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-          cache-dependency-path: Project/requirements.txt
-
-      - name: Install dependencies
-        run: |
-          pip install -r Project/requirements.txt
-
-      - name: Scrape listings
-        run: |
-          if [[ "$RECOVERY" == true ]]; then
-            python Project/run.py --purchase-refresh
-          else
-            python Project/run.py --require-fresh-purchases --skip-images
-          fi
-        env:
-          RECOVERY: ${{ inputs.recovery }}
-          PARTIAL_RETRIES_PER_SOURCE: ${{ vars.PARTIAL_RETRIES_PER_SOURCE }}
-          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+    uses: ./.github/workflows/purchase-scan.yml
+    with:
+      mode: ${{ inputs.recovery && 'recovery' || 'scheduled' }}
+    secrets:
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
 
   top5:
     if: inputs.recovery != true
