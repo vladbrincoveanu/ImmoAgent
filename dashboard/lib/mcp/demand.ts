@@ -14,27 +14,35 @@ export const waitlist = z.strictObject({
 
 const initialized = new WeakSet<Db>();
 
-// Use the trusted platform address only for short-lived abuse limits. Store no raw IPs.
+// Share a random key across instances for one purpose and time window.
+export async function temporaryKey(db: Db, id: string, expires: Date) {
+  const keys = db.collection<{ _id: string; key: string; expires: Date }>('mcp_limits');
+  const current = await keys.findOneAndUpdate(
+    { _id: id }, { $setOnInsert: { key: nonce(), expires } },
+    { upsert: true, returnDocument: 'after' });
+  return current?.key;
+}
+
+export function platformAddress(request: Request) {
+  return request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip');
+}
+
 export async function limited(db: Db, request: Request, action: string, max: number) {
   if (!process.env.VERCEL) return false;
-  const ip = request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip');
+  const ip = platformAddress(request);
   if (!ip) return false;
   // All serverless instances share one short-lived blinding key per hour.
   // Never reuse an administrator credential or store a raw address.
   const bucket = hourBucket();
-  const keys = db.collection<{ _id: string; key: string; expires: Date }>('mcp_limits');
-  const current = await keys.findOneAndUpdate(
-    { _id: `ip-key/${bucket}` },
-    { $setOnInsert: { key: nonce(), expires: new Date((bucket + 2) * 3600000) } },
-    { upsert: true, returnDocument: 'after' });
-  if (!current) return true;
-  const identity = createHmac('sha256', current.key).update(ip).digest('hex');
+  const key = await temporaryKey(db, `ip-key/${bucket}`, new Date((bucket + 2) * 3600000));
+  if (!key) return true;
+  const identity = createHmac('sha256', key).update(ip).digest('hex');
   return hourlyLimit(db, action, identity, max, bucket);
 }
 
 export const hourBucket = (now = Date.now()) => Math.floor(now / 3600000);
 
-async function limitCounters(db: Db, timeout?: ReturnType<typeof deadline>) {
+export async function limitCounters(db: Db, timeout?: ReturnType<typeof deadline>) {
   const counters = db.collection<{ _id: string; count: number; expires: Date; receipts?: string[] }>('mcp_limits');
   if (!initialized.has(db)) {
     await counters.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, timeout);

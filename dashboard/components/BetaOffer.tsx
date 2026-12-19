@@ -1,37 +1,21 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { campaignSource } from '@/lib/campaign';
+import { useState } from 'react';
 import { monthlyEuro } from '@/lib/site';
-
-function source() {
-  return campaignSource(new URLSearchParams(location.search).get('utm_source')) || 'direct';
-}
+import { offerSource, useOfferTracking } from './useOfferTracking';
 
 export function BetaOffer({ checkout, remaining, compact = false, german: de = false }: {
   checkout: boolean; remaining: number | null; compact?: boolean; german?: boolean;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [wait, setWait] = useState(!checkout || remaining === 0);
+  const { price, onClick } = useOfferTracking(wait ? 'waitlist' : 'subscribe');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      observer.disconnect();
-      void fetch('/api/beta/view', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: source() }), keepalive: true }).catch(() => {});
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-
-  return <div id="access" ref={ref}>
+  return <div id="access">
     <p className="beta-rate">
-      <strong>{de ? `${monthlyEuro} €` : `€${monthlyEuro}`}</strong> {de ? 'pro Monat' : '/ month'}
+      <strong ref={price}>{de ? `${monthlyEuro} €` : `€${monthlyEuro}`}</strong> {de ? 'pro Monat' : '/ month'}
     </p>
     {done ? <p className="beta-thanks" role="status">{de
       ? 'Du stehst auf der Warteliste. Wir schreiben dir, sobald ein Platz frei ist. Du hast kein Abo abgeschlossen.'
@@ -45,7 +29,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
         try {
           const res = await fetch(wait ? '/api/upgrade' : '/api/beta/checkout', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...fields, source: source(), ...(wait && de && { language: 'de' }) }),
+            body: JSON.stringify({ ...fields, source: offerSource(), ...(wait && de && { language: 'de' }) }),
           });
           const data = await res.json();
           if (!res.ok) {
@@ -67,7 +51,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
             <textarea name="interest" maxLength={320} aria-label="What would you like to find?" rows={2} placeholder="Compare co-op costs near the U3" />
           </details>}
         </>}
-        <button className="beta-button" disabled={busy}>{de
+        <button className="beta-button" onClick={onClick} disabled={busy}>{de
           ? (busy ? 'Einen Moment…' : wait ? 'Zur Warteliste' : 'Abo starten')
           : (busy ? 'One moment…' : wait ? 'Join waitlist' : 'Subscribe to Pro')}</button>
         {message && <p role="alert">{message}</p>}

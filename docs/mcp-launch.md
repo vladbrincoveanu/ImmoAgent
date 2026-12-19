@@ -161,6 +161,14 @@ Offer views include repeat visits and can miss people who go straight to the com
 
 When checkout is unavailable or all 50 seats are taken, the offer collects interest. Pending checkouts count toward capacity. Joining the waitlist is free and reserves no seat. Use `MONGODB_URI` and a strong `ADMIN_PASSWORD` for the demand report. The report shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message. The [Immo-Wien contact address](https://immo-wien.xyz/legal#contact) uses Cloudflare Email Routing.
 
+## Measuring the €19 offer
+
+Open [Pro demand](https://immo-wien.xyz/admin/demand) and choose today, the last seven days or the last 30 days. Use **Subscribe to Pro** for paid intent. The German “Abo starten” button goes into the same row. **Explore Pro** on the alerts page and **Join waitlist** are separate. A click can happen even if Stripe never opens or the waitlist form is incomplete.
+
+The price must be at least half visible in a visible tab for one continuous second. An immediate click counts as a view too. Each row counts a visitor once per Vienna day. The overall row removes repeats across actions for that day. Click rate is daily clickers divided by daily viewers, summed over the chosen period before division. Visitors on a shared network and browser version may merge. Changing networks or returning another day can count someone again.
+
+These counts start with the release of offer tracking. The all-time campaign table includes older, repeated displays. Keep it separate from the daily visitor estimates. Signed-in admins, deployment previews, common bots and links tagged `utm_source=analytics_check` are excluded from the offer counts. Test payment and waitlist flows locally to avoid real checkouts or emails.
+
 ## Waitlist mail
 
 The co-op polling workflow processes pending messages using the repository’s MongoDB connection. Set the GitHub Actions secrets `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` to the sending Gmail address and its Google app password. Recipients see the sender account in the From header. Missing credentials pause delivery without consuming retries. Listing alerts have separate credentials.
