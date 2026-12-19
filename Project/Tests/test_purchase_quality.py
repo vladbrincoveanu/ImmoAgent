@@ -402,6 +402,55 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
             unused.assert_not_called()
 
 
+def scan(monkeypatch, fake, *flags):
+    """Run main() offline: Willhaben returns nothing, Kurier one ad, and the save reports 1 new, 2 updated."""
+    ad = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER, price_total=230000, area_m2=59)
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--sources', 'willhaben,immo_kurier', *flags])
+    monkeypatch.delenv('TELEGRAM_DEV_BOT_TOKEN', raising=False)
+    with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
+         patch.object(main, 'MongoDBHandler', return_value=fake), \
+         patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben')), \
+         patch.object(main, 'scrape_immo_kurier', return_value=([ad], 'immo_kurier')), \
+         patch.object(main, 'save_listings_to_mongodb',
+                      side_effect=lambda *a, **k: main.scan_run.update(new=1, updated=2)):
+        main.main()
+
+
+def test_successful_hourly_scan_stores_one_record(monkeypatch):
+    fake = MagicMock()
+    fake.has_purchase_observation.return_value = True
+    scan(monkeypatch, fake, '--quick-scan')
+    (record,), _ = fake.record_scan_run.call_args
+    fake.record_scan_run.assert_called_once()
+    assert timezone.utc == record['started_at'].tzinfo and record.pop('started_at') <= record.pop('finished_at')
+    assert record == {
+        'kind': 'hourly', 'ok': True, 'error': None, 'new': 1, 'updated': 2,
+        'publishers': {'willhaben': {'returned': 0, 'saved': 0, 'healthy': True},
+                       'immo_kurier': {'returned': 1, 'saved': 1, 'healthy': True}},
+    }
+
+
+def test_scan_that_fails_run_health_stores_the_error_and_still_raises(monkeypatch):
+    fake = MagicMock()
+    fake.has_purchase_observation.return_value = False
+    fake.add_purchase_failure.return_value = 1
+    with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
+        scan(monkeypatch, fake)
+    (record,), _ = fake.record_scan_run.call_args
+    fake.record_scan_run.assert_called_once()
+    assert (record['kind'], record['ok'], record['error']) == ('full', False, 'Incomplete purchase coverage: willhaben')
+    assert record['publishers'] == {'willhaben': {'returned': 0, 'saved': 0, 'healthy': False},
+                                    'immo_kurier': {'returned': 1, 'saved': 1, 'healthy': False}}
+
+
+def test_failed_record_write_does_not_fail_the_scan(monkeypatch, caplog):
+    fake = MagicMock()
+    fake.has_purchase_observation.return_value = True
+    fake.record_scan_run.side_effect = RuntimeError('database down')
+    scan(monkeypatch, fake, '--quick-scan')
+    assert 'Could not record the scan run' in caplog.text
+
+
 @pytest.fixture
 def purchase_writer(monkeypatch):
     from uuid import uuid4

@@ -1,5 +1,5 @@
 import argparse
-from functools import partial
+from functools import partial, wraps
 import math
 import os
 import time
@@ -7,7 +7,7 @@ import requests
 import pymongo
 from itertools import chain
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from dataclasses import asdict
 
@@ -510,6 +510,10 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
     return valid
 
 
+# What main() and the save step learn about the current run, for its scan record.
+scan_run = {}
+
+
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings", *,
                             raise_on_error: bool = False, deferred_urls: Optional[set[str]] = None) -> int:
@@ -682,6 +686,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
+        scan_run.update(new=saved_count, updated=updated_count)
         return saved_count
 
     except Exception as exc:
@@ -707,6 +712,7 @@ def check_purchase_coverage(mongo, results, started, deferred_urls=()):
         healthy = result['source_available'] and mongo.has_purchase_observation(
             started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
+        result.update(saved=len(urls), healthy=bool(healthy))
         if healthy:
             mongo.clear_purchase_failures(source)
             continue
@@ -755,6 +761,37 @@ def parse_args(argv=None):
     return args
 
 
+def recorded(scan):
+    """Store one record for each run that reaches the scraping step, whatever its outcome."""
+    @wraps(scan)
+    def wrapper(args=None):
+        scan_run.clear()
+        try:
+            return scan(args)
+        except BaseException as exc:
+            scan_run['error'] = (str(exc) or type(exc).__name__)[:300]
+            raise
+        finally:
+            if 'results' in scan_run:
+                try:
+                    scan_run['mongo'].record_scan_run({
+                        'started_at': datetime.fromtimestamp(scan_run['started'], timezone.utc),
+                        'finished_at': datetime.now(timezone.utc),
+                        'kind': scan_run['kind'],
+                        'ok': 'error' not in scan_run,
+                        'error': scan_run.get('error'),
+                        'new': scan_run.get('new', 0),
+                        'updated': scan_run.get('updated', 0),
+                        'publishers': {source: {'returned': result['count'], 'saved': result.get('saved'),
+                                                'healthy': result.get('healthy')}
+                                       for source, result in scan_run['results'].items()},
+                    })
+                except Exception as exc:
+                    logging.warning("Could not record the scan run (%s)", type(exc).__name__)
+    return wrapper
+
+
+@recorded
 def main(args=None):
     load_address_index()
     args = args or parse_args()
@@ -853,6 +890,9 @@ def main(args=None):
 
     all_listings: List[Listing] = []
     scraping_results = {}
+    # From here the run is recorded, whatever its outcome.
+    scan_run.update(mongo=mongo, results=scraping_results, started=refresh_started,
+                    kind='hourly' if args.quick_scan else 'full')
     
     logging.info(f"🔍 Starting parallel scraping of {len(scrapers_to_run)} sources...")
     
