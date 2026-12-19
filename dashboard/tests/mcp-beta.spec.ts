@@ -12,7 +12,7 @@ test('pricing and contact are discoverable from free search, with public canonic
   await page.goto('/?utm_source=launch');
   await expect(page.getByRole('search')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp?utm_source=launch');
-  await expect(page.locator('a[href^="mailto:contact@vladbrincoveanu.xyz"]')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Contact', exact: true })).toHaveAttribute('href', '/legal#contact');
   await page.getByRole('button', { name: 'Ask via MCP' }).click();
   await expect(page.getByText(/One match at/)).toBeVisible();
   await page.getByRole('link', { name: 'Explore Pro' }).click();

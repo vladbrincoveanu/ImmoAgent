@@ -1,4 +1,4 @@
-import { contact, site } from '@/lib/site';
+import { site } from '@/lib/site';
 import { cookies } from 'next/headers';
 import { getDb } from '@/lib/mongodb';
 import { currentAccount, profileMarker } from '@/lib/user';
@@ -19,6 +19,6 @@ export default async function Account() {
     <KeyForm profile={member ? { form: profileMarker(jar), hasKey: member.hasKey } : undefined} />
     <h2>Connect by Streamable HTTP</h2>
     <code>{site}/api/mcp</code><code>Authorization: Bearer YOUR_MCP_KEY</code>
-    {!member && <p>Missing your email? Check spam, then <a className="beta-link" href={`mailto:${contact}?subject=MCP%20access`}>contact support</a> from your billing address. Keep both keys private.</p>}
+    {!member && <p>Missing your email? Check spam, then <a className="beta-link" href="/legal#contact">contact support</a> from your billing address. Keep both keys private.</p>}
   </main>;
 }

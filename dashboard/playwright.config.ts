@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
+import { testOperator } from './tests/operator-fixture';
 
 const port = Number(process.env.PLAYWRIGHT_PORT || 3010);
 const mongodbUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
@@ -37,6 +38,7 @@ export default defineConfig({
     env: {
       PORT: String(port),
       MONGODB_URI: mongodbUri,
+      ...testOperator,
     },
     port,
     reuseExistingServer: true,
