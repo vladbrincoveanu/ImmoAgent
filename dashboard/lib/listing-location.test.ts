@@ -19,6 +19,9 @@ test('build rejects incomplete data and live reads recover after a transient ind
       const read = jest.spyOn(fs, 'readFileSync');
       read.mockReturnValueOnce(gzipSync('{}'));
       expect(() => nextConfig(PHASE_PRODUCTION_BUILD)).toThrow('checksum mismatch');
+      const payload = fs.readFileSync('data/vienna-addresses.json.gz');
+      read.mockReturnValueOnce(payload).mockReturnValueOnce('{"features":[]}');
+      expect(() => nextConfig(PHASE_PRODUCTION_BUILD)).toThrow('Incomplete Vienna district boundaries');
       read.mockImplementationOnce(() => { throw new Error('unavailable'); });
       expect(locate(ad).coordinate_source).toBe('district');
       expect(locate(ad).coordinate_source).toBe('district');
@@ -32,11 +35,16 @@ test('build rejects incomplete data and live reads recover after a transient ind
   });
 });
 
-test('edge pins keep their original approximate source without becoming verified', () => {
-  for (const coordinate_source of ['publisher', 'landmark']) {
-    for (const coordinates of [{ lat: 48.21, lon: 16.61 }, { lat: 48.1, lon: 16.26 }]) {
-      expect(listingLocation({ ...legacy, coordinate_source, coordinates })).toEqual({ coordinate_source, coordinates });
-    }
+test('approximate pins keep their original position near district boundaries', () => {
+  for (const coordinates of [{ lat: 48.225, lon: 16.55 }, { lat: 48.21, lon: 16.425 }]) {
+    expect(listingLocation({ ...legacy, coordinate_source: 'publisher', coordinates })).toEqual({
+      coordinate_source: 'publisher', coordinates,
+    });
+  }
+  for (const coordinates of [{ lat: 48.21, lon: 16.61 }, { lat: 48.1, lon: 16.26 }]) {
+    expect(listingLocation({ ...legacy, coordinate_source: 'landmark', coordinates })).toEqual({
+      coordinate_source: 'landmark', coordinates,
+    });
   }
 });
 
@@ -80,7 +88,8 @@ test('district-only, conflicting, ambiguous, or corrupt evidence cannot yield a 
   for (const coordinates of [null, { lat: Infinity, lon: 16.4 }, { lat: 16.4, lon: 48.2 }, { lat: 49, lon: 16.4 }]) {
     expect(listingLocation({ ...legacy, coordinate_source: 'publisher', coordinates }).coordinate_source).toBe('district');
   }
-  expect(listingLocation({ ...legacy, coordinate_source: 'publisher' }).coordinate_source).toBe('publisher');
+  expect(listingLocation({ ...legacy, coordinate_source: 'publisher' }).coordinate_source).toBe('district');
+  expect(listingLocation({ ...legacy, bezirk: '1010', coordinate_source: 'publisher' }).coordinate_source).toBe('publisher');
   expect(listingLocation({ ...legacy, bezirk: '__proto__' })).toEqual({ coordinate_source: 'none', coordinates: null });
 });
 
@@ -111,11 +120,12 @@ test('a missing district can use the postcode from the advertised address', () =
   const ad = { address: 'Hausfeldstraße 116, 1220 Wien' };
   expect(listingLocation(ad)).toEqual(listingLocation({ ...ad, bezirk: '1220' }));
   expect(listingLocation({ ...ad, bezirk: '9999' }).coordinate_source).toBe('none');
+  expect(listingLocation({ address: 'Wien, 14. Bezirk, Hietzing' }).coordinate_source).toBe('none');
 });
 
 test('a publisher pin can contradict a title address but never supply a missing house number', () => {
   const ad = { address: 'Wien, 17. Bezirk, Hernals', bezirk: '1170', coordinate_source: 'publisher',
-    coordinates: { lat: 48.21, lon: 16.371 } };
+    coordinates: { lat: 48.216, lon: 16.3249 } };
   expect(listingLocation({ ...ad, title: 'Altbau || Sandleitengasse 68' })).toEqual({
     coordinates: ad.coordinates, coordinate_source: 'publisher',
   });

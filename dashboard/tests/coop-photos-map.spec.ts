@@ -47,7 +47,7 @@ test.beforeAll(async () => {
     coopDoc('with-photo', { image_url: IMAGE_URL }),
     coopDoc('no-photo', { image_url: null, coordinate_source: 'publisher' }),
     coopDoc('broken-photo', { image_url: BROKEN_IMAGE_URL,
-      coordinate_source: 'publisher', coordinates: { lat: 48.21, lon: 16.42 } }),
+      coordinate_source: 'publisher', coordinates: { lat: 48.21, lon: 16.432 } }),
     coopDoc('high-price', { image_url: IMAGE_URL, price_total: 350000 }),
   ]);
 });

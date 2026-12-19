@@ -7,30 +7,31 @@ import { districts } from './district-names';
 import type { CoordinateSource, Coordinates } from './types';
 
 type Index = Record<string, Record<string, [number, number]>>;
+type AddressIndex = { streets: Index; boundaries: Record<string, number[][][]> };
 const { pinBounds } = manifest;
 const unaccented = (key: string) => key.replace(/á/g, 'a').replace(/[éèë]/g, 'e');
-let streets: Index | undefined;
+let cached: AddressIndex | undefined;
 let retryAfter = 0;
 
-function index(): Index {
-  if (streets) return streets;
-  if (Date.now() < retryAfter) return {};
+function index(): AddressIndex | undefined {
+  if (cached) return cached;
+  if (Date.now() < retryAfter) return;
   try {
-    const data = readAddressIndex() as Index;
+    const loaded = readAddressIndex() as AddressIndex;
+    const data = loaded.streets;
     const aliases = new Map<string, Index[string] | null>();
     for (const [key, houses] of Object.entries(data)) {
       const alias = unaccented(key).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
       if (!data[alias]) aliases.set(alias, aliases.has(alias) ? null : houses);
     }
     for (const [alias, houses] of aliases) if (houses) data[alias] = houses;
-    streets = data;
-    return streets;
+    cached = loaded;
+    return cached;
   } catch (error) {
     // Keep serving approximate pins during a transient read failure, without
     // repeating disk access for every home in the response.
     retryAfter = Date.now() + 60_000;
     console.error('Vienna entrance index unavailable. Retrying in one minute.', error);
-    return {};
   }
 }
 
@@ -43,17 +44,26 @@ const clean = (text: string) => text.normalize().replace(/[–—‑]|--/g, '-')
 const streetKey = (name: string) => name.toLowerCase().replace(/ß/g, 'ss')
   .replace(/str\.$/, 'strasse').replace(/([ -])g\.$/, '$1gasse').replace(/[\s.-]/g, '');
 
-const streetHouses = (code: string, key: string) => index()[code + key] ?? index()[code + unaccented(key)];
+const streetHouses = (code: string, key: string) => {
+  const streets = index()?.streets;
+  return streets?.[code + key] ?? streets?.[code + unaccented(key)];
+};
 const knownStreet = (key: string) => Object.keys(DISTRICT_CENTROIDS).some(code => streetHouses(code, key));
 
 const otherLocation = /(?:kontakt|büro|makler|besichtigung|treffpunkt|office|schule|kindergarten|supermarkt|apotheke|haltestelle|station)\b/i;
 const nearby = /(?:^|[^a-zäöüß])(?:nähe|nahe|unweit|gegenüber|nächst|neben|near)\b/i;
 
 // Portal district metadata is usable only if the number AND name agree.
-function districtLine(line: string, postcode: string, name: string) {
+function districtPostcode(line: string): string {
   const normalized = line.toLowerCase().replace(/&auml;/g, 'ä').replace(/&ouml;/g, 'ö').replace(/&uuml;/g, 'ü').replace(/&szlig;/g, 'ß');
   const match = normalized.match(/^(?:wien, ?)?(\d{1,2})\. bezirk, ?(.+)$/);
-  return !!match && Number(match[1]) === Number(postcode.slice(1, 3)) && match[2] === name.toLowerCase();
+  if (!match || match[2] !== districts[Number(match[1]) - 1]?.toLowerCase()) return '';
+  return String(1000 + Number(match[1]) * 10);
+}
+
+function addressPostcode(address: unknown): string {
+  if (typeof address !== 'string' || address.length > 250) return '';
+  return address.match(/\b\d{4}\b/)?.[0] ?? districtPostcode(clean(address));
 }
 
 function conflictingDistrict(text: string, postcode: string) {
@@ -125,7 +135,7 @@ function matchAddress(address: unknown, postcode: string, title: unknown, publis
     .replace(/\b\d{4}\b(?: Wien\b)?/gi, '').replace(/^[ ,]+|[ ,]+$/g, '');
   const heading = typeof title === 'string' && title.length <= 300 ? clean(title) : '';
   const headline = headlineAddress(heading, postcode);
-  const named = districtLine(line, postcode, name);
+  const named = districtPostcode(line) === postcode;
   const fromTitle = !line || named || line.toLowerCase() === name.toLowerCase();
   if (fromTitle) {
     if (headline) {
@@ -183,9 +193,28 @@ function matchAddress(address: unknown, postcode: string, title: unknown, publis
   return { coordinates: { lat, lon }, coordinate_source: 'street', street_label: label + ', ' + postcode + ' Wien' };
 }
 
+// Mirror publisher_in_district on import. Tolerate small offsets without
+// moving the pin or treating proximity as evidence of an entrance.
+function publisherInDistrict(zip: string, lat: number, lon: number): boolean {
+  let inside = false;
+  for (const ring of index()?.boundaries[zip] ?? []) {
+    for (let i = 1; i < ring.length; i++) {
+      const [x1, y1] = ring[i - 1];
+      const [x2, y2] = ring[i];
+      // Eastward ray crossings, plus distance to the closest point on this edge in local metres.
+      if ((y1 > lat) !== (y2 > lat) && lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1)) inside = !inside;
+      const dx = (x2 - x1) * 74300, dy = (y2 - y1) * 111200;
+      const px = (lon - x1) * 74300, py = (lat - y1) * 111200;
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(px - t * dx, py - t * dy) <= pinBounds.districtBufferM) return true;
+    }
+  }
+  return inside;
+}
+
 export function listingLocation(ad: Ad): Location {
   const zip = ad.bezirk == null || ad.bezirk === ''
-    ? (typeof ad.address === 'string' && ad.address.length <= 250 && ad.address.match(/\b\d{4}\b/)?.[0]) || ''
+    ? addressPostcode(ad.address)
     : typeof ad.bezirk === 'string' || typeof ad.bezirk === 'number' ? String(ad.bezirk) : '';
   const district = getDistrictCentroid(zip);
   if (!district) return { coordinates: null, coordinate_source: 'none' };
@@ -194,7 +223,8 @@ export function listingLocation(ad: Ad): Location {
   if ((source === 'publisher' || source === 'landmark') && ad.coordinates && typeof ad.coordinates === 'object') {
     const { lat, lon } = ad.coordinates as Partial<Coordinates>;
     if (typeof lat === 'number' && typeof lon === 'number' &&
-        lat >= pinBounds.south && lat <= pinBounds.north && lon >= pinBounds.west && lon <= pinBounds.east) {
+        lat >= pinBounds.south && lat <= pinBounds.north && lon >= pinBounds.west && lon <= pinBounds.east &&
+        (source !== 'publisher' || publisherInDistrict(zip, lat, lon))) {
       pin = { lat, lon };
     }
   }

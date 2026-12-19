@@ -87,8 +87,8 @@ def test_street_match_preserves_a_valid_publisher_pin_until_an_entrance_matches(
         assert geocode_listing(fallback)['coordinate_source'] == 'street'
 
 
-@pytest.mark.parametrize('lat, lon', [(48.1, 16.3), (48.34, 16.4), (48.2, 16.14), (48.21, 16.61)])
-def test_approximate_publisher_pin_at_register_edge_takes_priority_over_station(lat, lon):
+@pytest.mark.parametrize('lat, lon', [(48.193, 16.355), (48.2, 16.36)])
+def test_publisher_pin_in_or_near_the_district_takes_priority_over_station(lat, lon):
     coordinates = {'lat': lat, 'lon': lon}
     row = geocode_listing(dict(title='Wohnung nahe Kettenbrückengasse U-Bahn', bezirk='1050',
                                coordinate_source='publisher', coordinates=coordinates))
@@ -130,7 +130,13 @@ def test_nearby_station_requires_a_matching_district_and_stays_approximate():
         assert geocode_listing(dict(title=title, bezirk='1040'))['coordinates'] == result['coordinates']
         assert geocode_listing(dict(title=title, bezirk='1220'))['coordinate_source'] == 'none'
         assert geocode_listing(dict(title=title, bezirk='1050', coordinate_source='publisher',
-                                    coordinates={'lat': 48.2, 'lon': 16.34}))['coordinate_source'] == 'publisher'
+                                    coordinates={'lat': 48.2, 'lon': 16.34})) == result
+        ad = dict(title='Wohnung nahe Hütteldorfer Straße U-Bahn', address='Wien, 14. Bezirk, Penzing',
+                  coordinate_source='publisher', coordinates={'lat': 48.208355, 'lon': 16.372503})
+        inferred = geocode_listing(ad.copy())
+        assert inferred['coordinate_source'] == 'landmark'
+        assert inferred['coordinates'] == geocode_listing(dict(ad, bezirk='1140'))['coordinates']
+        assert 'bezirk' not in inferred
         fetch.assert_not_called()
 
 
@@ -145,7 +151,7 @@ def test_rejected_publisher_pin_is_reported_without_disclosing_coordinates(caplo
 def test_publisher_pin_can_veto_but_never_supply_an_entrance():
     ad = dict(address='Wien, 17. Bezirk, Hernals', bezirk='1170', coordinate_source='publisher')
     for title, coords in [
-        ('Altbau || Sandleitengasse 68', {'lat': 48.21, 'lon': 16.371}),
+        ('Altbau || Sandleitengasse 68', {'lat': 48.216, 'lon': 16.3249}),
         ('Sandleitengasse', {'lat': 48.223746, 'lon': 16.306636}),
     ]:
         result = geocode_listing(dict(ad, title=title, coordinates=coords))

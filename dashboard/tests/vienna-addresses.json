@@ -1,4 +1,10 @@
 [
+  { "address": "Wien, 14. Bezirk, Penzing", "coordinate_source": "publisher", "coordinates": { "lat": 48.208355, "lon": 16.372503 } },
+  { "address": "14. Bezirk, Penzing", "title": "Linzer Straße 42", "label": "Linzer Straße 42, 1140 Wien", "point": [48.19343, 16.311162] },
+  { "bezirk": "1140", "address": "Wien, 14. Bezirk, Penzing", "title": "3-Zimmer-Dachgeschoss-Maisonette | 33m² Dachterrasse | Klimaanlage", "coordinate_source": "publisher", "coordinates": { "lat": 48.208355, "lon": 16.372503 } },
+  { "address": "Linzer Straße, 1140 Wien", "coordinate_source": "publisher", "coordinates": { "lat": 48.208355, "lon": 16.372503 }, "street": "Linzer Straße, 1140 Wien", "point": [48.1956, 16.2803] },
+  { "bezirk": "1140", "address": "Linzer Straße 42", "coordinate_source": "publisher", "coordinates": { "lat": 48.208355, "lon": 16.372503 }, "label": "Linzer Straße 42, 1140 Wien", "point": [48.19343, 16.311162] },
+  { "bezirk": "1220", "address": "1220 Wien", "coordinate_source": "publisher", "coordinates": { "lat": 48.21, "lon": 16.42 } },
   { "bezirk": "1130", "address": "Hietzinger Hauptstraße 150, 1130 Wien, 13. Bezirk, Hietzing", "label": "Hietzinger Hauptstraße 150, 1130 Wien", "point": [48.18787, 16.269877] },
   { "bezirk": "1130", "address": "1130 Wien, 13. Bezirk, Hietzing", "title": "Gartenwohnung im grünen Ober St. Veit" },
   { "bezirk": "1130", "address": "Hietzinger Hauptstraße 150, 1130 Wien, 14. Bezirk, Penzing" },

@@ -255,7 +255,7 @@ def test_main_cross_source_migration_replaces_fresh_listing_and_preserves_state(
         price_total=1200.0,
         area_m2=70.0,
         rooms=3.0,
-        coordinates=Coordinates(48.2, 16.3),
+        coordinates=Coordinates(48.17, 16.38),
         coordinate_source="publisher",
         source_enum=Source.GENOSSENSCHAFT,
         is_genossenschaft=True,
@@ -276,7 +276,7 @@ def test_main_cross_source_migration_replaces_fresh_listing_and_preserves_state(
     assert replaced["title"] == "Fresh title"
     assert replaced["area_m2"] == 70.0
     assert replaced["special_features"] == ["fresh feature"]
-    assert replaced["coordinates"] == {"lat": 48.2, "lon": 16.3}
+    assert replaced["coordinates"] == {"lat": 48.17, "lon": 16.38}
     assert replaced["telegram_delivery"] == existing_xsrc["telegram_delivery"]
     assert replaced["sent_to_telegram"] is True
     assert replaced["sent_to_telegram_at"] == 1234.5
@@ -318,7 +318,7 @@ def test_insert_listing_cross_source_migration_replaces_without_mutating_input()
         "price_total": 1200.0,
         "buyable": False,
         "special_features": ["fresh feature"],
-        "coordinates": {"lat": 48.2, "lon": 16.3},
+        "coordinates": {"lat": 48.17, "lon": 16.38},
         "coordinate_source": "publisher",
         "builder_url": "https://example.test/fresh-builder",
         "image_url": "https://example.test/fresh-image.jpg",
@@ -339,7 +339,7 @@ def test_insert_listing_cross_source_migration_replaces_without_mutating_input()
     assert replaced["area_m2"] == 70.0
     assert replaced["price_total"] == 1200.0
     assert replaced["special_features"] == ["fresh feature"]
-    assert replaced["coordinates"] == {"lat": 48.2, "lon": 16.3}
+    assert replaced["coordinates"] == {"lat": 48.17, "lon": 16.38}
     assert replaced["builder_url"] == "https://example.test/fresh-builder"
     assert replaced["image_url"] == "https://example.test/fresh-image.jpg"
     assert replaced["image_probe_v"] == 2
