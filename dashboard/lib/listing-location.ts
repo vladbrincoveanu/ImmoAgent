@@ -2,7 +2,7 @@
 // marked "exact" cannot bypass verification and old listings need no migration.
 import manifest from '../data/vienna-index.json';
 import { readAddressIndex } from './vienna-index';
-import { getDistrictCentroid } from './district-centroids';
+import { DISTRICT_CENTROIDS, getDistrictCentroid } from './district-centroids';
 import type { CoordinateSource, Coordinates } from './types';
 
 type Index = Record<string, Record<string, [number, number]>>;
@@ -14,7 +14,14 @@ function index(): Index {
   if (streets) return streets;
   if (Date.now() < retryAfter) return {};
   try {
-    streets = readAddressIndex() as Index;
+    const data = readAddressIndex() as Index;
+    const aliases = new Map<string, Index[string] | null>();
+    for (const [key, houses] of Object.entries(data)) {
+      const alias = key.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
+      if (!data[alias]) aliases.set(alias, aliases.has(alias) ? null : houses);
+    }
+    for (const [alias, houses] of aliases) if (houses) data[alias] = houses;
+    streets = data;
     return streets;
   } catch (error) {
     // Keep serving approximate pins during a transient read failure, without
@@ -27,46 +34,85 @@ function index(): Index {
 
 export const locationCredit = 'Datenquelle: Stadt Wien – data.wien.gv.at · CC BY 4.0 · adapted entrance points and street medians';
 
-type Location = { coordinates: Coordinates | null; coordinate_source: CoordinateSource; entrance_label?: string };
+type Location = { coordinates: Coordinates | null; coordinate_source: CoordinateSource; entrance_label?: string; street_label?: string };
 type Ad = Record<string, unknown>;
 
-const normalise = (value: string) => value.toLowerCase().replace(/ß/g, 'ss').replace(/[–—]/g, '-');
-const streetKey = (name: string) => name.replace(/str\.$/, 'strasse').replace(/[\s.-]/g, '');
+const clean = (text: string) => text.normalize().replace(/[–—‑]|--/g, '-').replace(/\s+/g, ' ').trim();
+const streetKey = (name: string) => name.toLowerCase().replace(/ß/g, 'ss')
+  .replace(/str\.$/, 'strasse').replace(/([ -])g\.$/, '$1gasse').replace(/[\s.-]/g, '');
 
-function headlineNumber(title: unknown, postcode: string, street: string, number: string) {
-  if (typeof title !== 'string') return number;
-  const text = normalise(title.slice(0, 300));
-  const leading = text.match(/^[\s"„“]*(?:(?:neubau|wohnoase) )?([a-zäöü. -]+?) (\d+[a-z]?(?:-\d+[a-z]?)?)(?=$|["“”|]| \|| - [^0-9]|, \d{4} wien)/);
-  if (!leading) return number;
-  if (Array.from(text.matchAll(/\b(\d{4})\s+wien\b/g)).some(m => m[1] !== postcode)) return '';
-  const candidate = streetKey(leading[1]);
-  if (candidate === street) return !number || leading[2] === number ? leading[2] : '';
-  return /(?:gasse|strasse|weg|platz|allee|ring|zeile)$/.test(candidate) ? '' : number;
+const knownStreet = (key: string) => Object.keys(DISTRICT_CENTROIDS).some(code => index()[code + key]);
+
+function headlineAddress(title: unknown, postcode: string) {
+  // A project headline can complete a known street. Without a street in the
+  // address field, require the headline itself to include the postcode too.
+  if (typeof title !== 'string' || title.length > 300) return null;
+  const text = clean(title);
+  const match = text.match(/^["„“]*(?:\d{4} Wien,? )?(?:(?:Neubau|Wohnoase) )?([a-zäöüß. -]+?) (\d{1,3}[a-z]?(?:-\d{1,3}[a-z]?)?)(?=$|["“”|]| [|#]| - [^0-9]|, \d{4} Wien\b)/i);
+  if (!match) return null;
+  const codes = Array.from(text.matchAll(/\b(\d{4}) Wien\b/gi));
+  const remaining = text.slice(match[0].length);
+  const numbered = Array.from(remaining.matchAll(/(?<!\w)(?=([a-zäöüß. -]+) \d)/gi));
+  if (codes.some(m => m[1] !== postcode) || numbered.some(m => knownStreet(streetKey(m[1]))) ||
+      /(?:gasse|stra(?:ße|sse)|str\.|weg|platz|allee|ring|zeile) \d/i.test(remaining)) {
+    return { street: '', number: '', hasPostcode: false };
+  }
+  return { street: match[1], number: match[2].toLowerCase(), hasPostcode: codes.length > 0 };
 }
 
-// Mirrors Project/Application/helpers/vienna_addresses.py. Match one postal
-// address only. Retain the house-number range but ignore private unit suffixes.
+// Strip only known unit and floor suffixes, never an arbitrary second address.
+const unitSuffix = /(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?\d+[a-z]?| ?\/ ?(?:\d+[a-z]?(?:[.-]\d+[a-z]?)?|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$/i;
+
+// Mirrors Project/Application/helpers/vienna_addresses.py.
 function matchAddress(address: unknown, postcode: string, title: unknown): Location | null {
-  if (typeof address !== 'string' || !address || address.length > 250) return null;
-  const text = normalise(address);
+  if (address != null && (typeof address !== 'string' || address.length > 250)) return null;
+  const text = clean(address ?? '');
   if (text.match(/\b\d{4}\b/g)?.some(code => code !== postcode)) return null;
-  const line = text.replace(/\b\d{4}\b(?:\s+wien\b)?/g, '').replace(/^[\s,]+|[\s,]+$/g, '');
-  const match = line.match(/^([^,;/]+?)\s+(\d+[a-z]?(?:\s*-\s*\d+[a-z]?)?)(?:\/[\da-z/-]+)?$/);
-  const street = streetKey(match?.[1] ?? line);
-  if (!street) return null;
-  const houses = index()[postcode + street];
+  let line = text.replace(/\b\d{4}\b(?: Wien\b)?/gi, '').replace(/^[ ,]+|[ ,]+$/g, '');
+  const headline = headlineAddress(title, postcode);
+  if (!line) {
+    if (!headline?.hasPostcode) return null;
+    line = headline.street;
+  }
+  while (unitSuffix.test(line)) line = line.replace(unitSuffix, '');
+  const match = line.match(/^([^,;/]+?) (\d+(?: ?[a-z])?(?: ?- ?\d+(?: ?[a-z])?)?)$/i);
+  const street = match?.[1] ?? line;
+  const streets = index();
+  const houses = streets[postcode + streetKey(street)];
   if (!houses) return null;
-  const number = headlineNumber(title, postcode, street, match?.[2].replace(/\s/g, '') ?? '');
-  const entrance = number ? houses[number] : undefined;
-  const [lat, lon] = entrance ?? houses[''];
-  if (!entrance) return { coordinates: { lat, lon }, coordinate_source: 'street' };
-  const displayStreet = address.replace(/\b\d{4}\b(?:\s+wien\b)?/gi, '').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+\d.*$/, '');
-  return { coordinates: { lat, lon }, coordinate_source: 'exact',
-    entrance_label: displayStreet + ' ' + number.toUpperCase() + ', ' + postcode + ' Wien' };
+  let number = match?.[2].toLowerCase().replace(/ /g, '') ?? '';
+  if (headline) {
+    const candidate = streetKey(headline.street);
+    if (streets[postcode + candidate] === houses) {
+      number = !number || number === headline.number ? headline.number : '';
+    } else if (!candidate || knownStreet(candidate) || /(?:gasse|strasse|weg|platz|allee|ring|zeile)$/.test(candidate)) {
+      number = '';
+    }
+  }
+  const entrance = number && houses[number];
+  if (entrance) return {
+    coordinate_source: 'exact', coordinates: { lat: entrance[0], lon: entrance[1] },
+    entrance_label: street + ' ' + number.toUpperCase() + ', ' + postcode + ' Wien',
+  };
+
+  // Two distinct entrances can narrow a long street, never verify one door.
+  let [lat, lon] = houses[''];
+  let label = street;
+  if (number.includes('-')) {
+    const [first, last] = number.split('-').map(n => houses[n]);
+    if (first && last) {
+      label += ' ' + number.toUpperCase();
+      lat = (first[0] + last[0]) / 2;
+      lon = (first[1] + last[1]) / 2;
+    }
+  }
+  return { coordinates: { lat, lon }, coordinate_source: 'street', street_label: label + ', ' + postcode + ' Wien' };
 }
 
 export function listingLocation(ad: Ad): Location {
-  const zip = typeof ad.bezirk === 'string' ? ad.bezirk : '';
+  const zip = ad.bezirk == null || ad.bezirk === ''
+    ? (typeof ad.address === 'string' && ad.address.length <= 250 && ad.address.match(/\b\d{4}\b/)?.[0]) || ''
+    : typeof ad.bezirk === 'string' || typeof ad.bezirk === 'number' ? String(ad.bezirk) : '';
   const district = getDistrictCentroid(zip);
   if (!district) return { coordinates: null, coordinate_source: 'none' };
   const match = matchAddress(ad.address, zip, ad.title);
@@ -79,7 +125,7 @@ export function listingLocation(ad: Ad): Location {
     const { lat, lon } = ad.coordinates as Partial<Coordinates>;
     if (typeof lat === 'number' && typeof lon === 'number' &&
         lat >= pinBounds.south && lat <= pinBounds.north && lon >= pinBounds.west && lon <= pinBounds.east) {
-      return { coordinates: { lat, lon }, coordinate_source: source };
+      return { coordinates: { lat, lon }, coordinate_source: source, street_label: match?.street_label };
     }
   }
   return match ?? { coordinates: district, coordinate_source: 'district' };

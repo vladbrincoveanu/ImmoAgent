@@ -28,9 +28,8 @@ export function AddressBlock({
     : null;
 
   if (variant === 'card') {
-    if (!isExact) return null;
     return (
-      <div className="text-[10px] text-emerald-700 font-medium mt-1 flex items-center gap-1" data-testid="address-card">
+      <div className={`text-sm font-medium mb-2 flex items-center gap-1 ${isExact ? 'text-emerald-700' : 'text-neutral-600'}`} data-testid="address-card">
         <svg className="w-3 h-3 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         <span className="truncate">{displayAddress}</span>
       </div>
@@ -53,7 +52,7 @@ export function AddressBlock({
             </span>
             {isExact && coordinates && (
               <span className="text-gray-500 ml-2 font-mono">
-                {coordinates.lat.toFixed(4)}, {coordinates.lon.toFixed(4)}
+                {coordinates.lat.toFixed(6)}, {coordinates.lon.toFixed(6)}
               </span>
             )}
           </p>

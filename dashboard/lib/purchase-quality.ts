@@ -1,8 +1,10 @@
 import type { Document, ObjectId } from 'mongodb';
 import { coerceDateExpr } from './mongo-date';
-import { purchasePricePerSqmConditions } from './purchase-listing-query';
+import { purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
-import { EXCLUDE_RESERVED_TRANSFERS } from './coop-query';
+import { PHOTO_QUERY } from './listing-photo';
+import { validateDistrict } from './validators';
+import { coopBaseQuery, EXCLUDE_RESERVED_TRANSFERS } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
 // Only a fresh scrape qualifies. Older documents remain available for history.
@@ -97,6 +99,21 @@ export function purchaseSearchStages(params: URLSearchParams, filter: Document =
     stages.push({ $set: { _unpriced: { $ifNull: ['$price_on_request', false] } } });
   }
   return stages;
+}
+
+// Full-page links and the map use the same eligibility rules. Builder rent
+// is monthly, so only purchases pass through the sale price per m² checks.
+export function mapSearchStages(params: URLSearchParams): Document[] {
+  const coop = params.get('genossenschaft') === 'true';
+  const filter: Document = { $and: [
+    { title: { $nin: [null, ''] } },
+    ...(coop ? [coopBaseQuery(), { price_total: { $gt: 0 } }] : [PHOTO_QUERY, ...purchasePreferences(params)]),
+  ] };
+  const district = validateDistrict(params.get('district'));
+  if (district) filter.bezirk = district;
+  const maxPrice = Number(params.get('max_price'));
+  if (Number.isFinite(maxPrice) && maxPrice > 0) filter.price_total = { $lte: maxPrice };
+  return coop ? [{ $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter)];
 }
 
 function groupedPurchases(match: Document, { historical, excludeId, search }: {

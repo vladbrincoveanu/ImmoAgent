@@ -1,6 +1,6 @@
 import { selectedSources } from './utils';
 import { energyGradeParam } from './energy-grade';
-import { percent } from './financing';
+import { financingQuery, percent, type Financing } from './financing';
 import { DEFAULT_PROFILE, isValidProfile } from './profile';
 
 export type SortOption = 'score_desc' | 'price_asc' | 'price_desc' | 'date_desc' | 'area_desc';
@@ -40,7 +40,7 @@ export type FilterState = {
   genossenschaft: boolean;
 };
 
-export function filtersFromParams(searchParams: URLSearchParams, pathname?: string): FilterState {
+export function filtersFromParams(searchParams: Pick<URLSearchParams, 'get'>, pathname?: string): FilterState {
   const rawProfile = searchParams.get('profile');
   // Only the map can switch to co-ops. Its list link can carry the map flag.
   const genossenschaft = pathname !== '/dashboard' && searchParams.get('genossenschaft') === 'true';
@@ -72,6 +72,16 @@ export function filtersFromParams(searchParams: URLSearchParams, pathname?: stri
     includeUnknownWalk: searchParams.get('include_unknown_walk') === 'true',
     genossenschaft,
   };
+}
+
+// Preserve search eligibility on the full page without forwarding private
+// destinations, buyer profiles or arbitrary URL parameters to a new tab.
+export function listingSearch(params: Pick<URLSearchParams, 'get'>, plan?: Financing) {
+  const filters = filtersFromParams(params);
+  const search = paramsFromFilters({ ...filters, profile: DEFAULT_PROFILE, destName: '', maxEquity: '',
+    minScore: filters.profile === DEFAULT_PROFILE ? filters.minScore : '0', ltv: '', fees: '', rate: '' });
+  for (const [key, value] of new URLSearchParams(financingQuery(plan))) search.set(key, value);
+  return search;
 }
 
 export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' | 'commissionFree' | 'minEnergyClass'

@@ -1,17 +1,17 @@
-import { districtPriceStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
-import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
+import { districtPriceStages, mapSearchStages, walkMinutes } from '@/lib/purchase-quality';
+import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { MapListing } from '@/lib/types';
-import { Document, WithId } from 'mongodb';
-import { validateDistrict, validateSort, validateMinScore, validateLimit } from '@/lib/validators';
+import { Document, ObjectId, WithId } from 'mongodb';
+import { validateDistrict, validateSort, validateMinScore, validateLimit, validateObjectId } from '@/lib/validators';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { listingWithTransit } from '@/lib/transit';
-import { coopBaseQuery } from '@/lib/coop-query';
-import { purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
+import { purchaseFacts } from '@/lib/purchase-listing-query';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
+  const focus = validateObjectId(searchParams.get('focus'));
   const limit = validateLimit(searchParams.get('limit'), 200);
   const minScore = validateMinScore(searchParams.get('min_score'));
   const district = validateDistrict(searchParams.get('district'));
@@ -49,49 +49,12 @@ export async function GET(request: NextRequest) {
     if (district === null && searchParams.get('district') !== null) {
       console.warn('[/api/listings/map] Invalid district rejected:', searchParams.get('district'));
     }
-    // Co-op rentals store the MONTHLY RENT in price_total, so the purchase €/m²
-     // band below (1000–20000) rejects every one of them (€700 / 60 m² ≈ €12).
-    // They therefore get their own gates — the shared /coop definition, which
-    // already carries the Wien + livable-area guards — and the purchase map
-    // excludes them explicitly rather than relying on that band to do it.
-    const filter: Record<string, unknown> = genossenschaft
-      ? {
-          $and: [
-            coopBaseQuery(),
-            { listing_status: { $ne: 'taken' } },
-            { price_total: { $gt: 0 } },
-            { title: { $nin: [null, ''] } },
-          ],
-        }
-      : {
-          $and: [
-            PHOTO_QUERY,
-            { url_is_valid: { $ne: false } },
-            { listing_status: { $ne: "taken" } },
-            { is_genossenschaft: { $ne: true } },
-            ...purchasePreferences(searchParams),
-            { title: { $nin: [null, ""] } },
-          ],
-        };
-
-    // min_score is applied AFTER mapping (below), on the profile-resolved
-    // score the client actually displays — the raw `score` field can differ
-    // from scores.<profile> and filtering on it lets mismatches leak through.
-
-    if (district) {
-      filter.bezirk = district;
-    }
-
-    // Apply the budget before limiting results so lower-ranked affordable homes survive.
-    const maxPrice = Number(searchParams.get('max_price'));
-    if (Number.isFinite(maxPrice) && maxPrice > 0) {
-      filter.price_total = { $lte: maxPrice };
-    }
-
     const listings = await db.collection('listings').aggregate<WithId<Document>>([
-      ...sourceStages(searchParams),
-      ...(genossenschaft ? [{ $match: filter }] : purchaseSearchStages(searchParams, filter)),
-      { $sort: sortBy }, { $limit: limit },
+      ...mapSearchStages(searchParams),
+      // A link from a later results page should still open its pin. Keep
+      // eligibility, filters and deduplication ahead of the priority sort.
+      ...(focus ? [{ $set: { _focused: { $eq: ['$_id', new ObjectId(focus)] } } }] : []),
+      { $sort: focus ? { _focused: -1, ...sortBy } : sortBy }, { $limit: limit },
     ]).toArray();
 
     // Compute district avg price for zone-vs-avg calculation (single aggregation)

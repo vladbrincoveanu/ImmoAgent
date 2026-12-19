@@ -134,6 +134,18 @@ test.describe('/coop co-op listings page', () => {
   });
 });
 
+test('a co-op offer opens its own monthly rent pin on the map', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/coop?bezirk=1220');
+  await page.getByRole('link', { name: 'Show on map' }).click();
+  await expect(page.getByTestId('genossenschaft-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('selected-card')).toContainText('Erzherzog-Karl-Straße 140, 1220 Wien');
+  const pin = page.locator('.entrance-marker:has(.is-selected)');
+  await expect(pin).toContainText('€945/mo');
+  await pin.click({ trial: true });
+});
+
 test('the district map and rent ordering keep the current search and its repeated filters', async ({ page }) => {
   await page.goto('/coop?feature=Terrasse&feature=Balkon');
   const offers = page.getByTestId('coop-item');
@@ -145,7 +157,7 @@ test('the district map and rent ordering keep the current search and its repeate
   await expect(offers.first().getByTestId('coop-rent')).toContainText('€550');
 
   const map = page.getByRole('complementary', { name: 'District map' });
-  await offers.first().getByRole('link').focus();
+  await offers.first().getByRole('link', { name: /View offer/ }).focus();
   await expect(map.locator('p')).toHaveText('Hietzing · 1 match');
   const donaustadt = map.getByRole('button', { name: /Donaustadt/ });
   await donaustadt.press('Enter');

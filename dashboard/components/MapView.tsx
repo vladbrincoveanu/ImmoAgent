@@ -35,8 +35,8 @@ function createPriceIcon(price: number | null, selected: boolean, isCoop: boolea
   return L.divIcon({
     html: `<div class="map-pin${selected ? ' is-selected' : ''}">${label}</div>`,
     iconSize: [width, 26],
-    iconAnchor: [width / 2, 13],
-    className: 'price-marker',
+    iconAnchor: [width / 2, source === 'exact' ? 36 : 13],
+    className: source === 'exact' ? 'price-marker entrance-marker' : 'price-marker',
   });
 }
 
@@ -60,6 +60,7 @@ export interface SchoolFeature {
 }
 
 interface MapViewProps {
+  viewKey: string;
   listings: MapListing[];
   selectedListingId: string | null;
   layers: LayerState;
@@ -107,14 +108,14 @@ function BoundsTracker({ onBoundsChange }: { onBoundsChange?: (bounds: ViewportB
   return null;
 }
 
-function SelectionAnimator({
-  selectedListingId,
-  listings,
-}: {
-  selectedListingId: string | null;
-  listings: MapListing[];
-}) {
+function SelectionAnimator({ selectedListingId, listings, viewKey }:
+  Pick<MapViewProps, 'selectedListingId' | 'listings' | 'viewKey'>) {
   const map = useMap();
+  const lastView = useRef<string | null>(null);
+  const target = listings.find(l => l._id === selectedListingId);
+  const lat = target?.coordinates?.lat;
+  const lon = target?.coordinates?.lon;
+  const source = target?.coordinate_source;
 
   // Test hook: expose the live Leaflet map on its container element so E2E
   // tests can read map.getCenter(). Harmless in production.
@@ -123,21 +124,35 @@ function SelectionAnimator({
   }, [map]);
 
   useEffect(() => {
-    if (!selectedListingId) return;
-    const target = listings.find((l) => l._id === selectedListingId);
-    if (!target || !target.coordinates) return;
-    const size = map.getSize();
-    if (size.x === 0 || size.y === 0) return;
-    const zoom = target.coordinate_source === 'exact' ? 16 : target.coordinate_source === 'district' ? 12 : 14;
+    // An outer district search can leave every home off screen. Fit once
+    // per search so live updates and deselection never undo a visitor's pan.
+    if (lastView.current === viewKey) return;
+    lastView.current = viewKey;
+    if (target?.coordinates) return;
+    const points = listings.flatMap(l => l.coordinates ? [L.latLng(l.coordinates.lat, l.coordinates.lon)] : []);
+    if (points.length && !points.some(p => map.getBounds().contains(p))) {
+      map.fitBounds(L.latLngBounds(points), { padding: [48, 48], maxZoom: 13, animate: false });
+    }
+  }, [map, listings, target, viewKey]);
+
+  useEffect(() => {
+    if (lat == null || lon == null) return;
+    const zoom = source === 'exact' ? 18 : source === 'district' ? 12 : 14;
+    // A card can cover the centre in landscape. Shift the camera, keeping
+    // the marker anchored to the same point on the ground.
+    const container = map.getContainer();
+    const rect = container.getBoundingClientRect();
+    const card = container.closest('.map-desktop')?.querySelector('.map-selection')?.getBoundingClientRect();
+    let center = L.latLng(lat, lon);
+    if (card && card.right + 64 > rect.left + rect.width / 2 && card.top < rect.top + rect.height / 2 + 16) {
+      center = map.unproject(map.project(center, zoom).subtract([(card.right - rect.left) / 2, 0]), zoom);
+    }
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      map.setView([target.coordinates.lat, target.coordinates.lon], zoom, { animate: false });
+      map.setView(center, zoom, { animate: false });
       return;
     }
-    map.flyTo([target.coordinates.lat, target.coordinates.lon], zoom, {
-      duration: 1.2,
-      easeLinearity: 0.25,
-    });
-  }, [map, selectedListingId, listings]);
+    map.flyTo(center, zoom, { duration: 1.2, easeLinearity: 0.25 });
+  }, [map, selectedListingId, lat, lon, source]);
 
   return null;
 }
@@ -197,9 +212,10 @@ function MarkerLayer({
       const { lat, lon } = listing.coordinates!;
       const source = listing.coordinate_source;
       const icon = createPriceIcon(listing.price_total, selected, listing.is_genossenschaft === true, source, group.length);
+      const address = listing.entrance_label ?? listing.street_label;
       const title = group.length > 1
         ? `${locationLabel[source]} · ${group.length} listings · Click to cycle`
-        : listing.title ?? locationLabel[source];
+        : address ? [address, listing.title].filter(Boolean).join(' · ') : listing.title ?? locationLabel[source];
       let marker = markerInstances.current.get(key);
       if (!marker) {
         marker = L.marker([lat, lon], { icon, title });
@@ -356,6 +372,7 @@ function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
 }
 
 export const MapView = memo(function MapView({
+  viewKey,
   listings,
   selectedListingId,
   layers,
@@ -381,6 +398,8 @@ export const MapView = memo(function MapView({
         ref={mapRef}
       >
         <TileLayer
+          maxNativeZoom={19}
+          maxZoom={20}
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">Datenquelle: Stadt Wien – data.wien.gv.at</a> · <a href="/legal">Privacy, terms &amp; legal notice</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
@@ -388,20 +407,18 @@ export const MapView = memo(function MapView({
         {layers.heatmap && <DistrictHeatmapLayer visible={layers.heatmap} />}
 
         <BoundsTracker onBoundsChange={onBoundsChange} />
-        <SelectionAnimator selectedListingId={selectedListingId} listings={listings} />
+        <SelectionAnimator viewKey={viewKey} selectedListingId={selectedListingId} listings={listings} />
         <MapClickHandler onMapClick={onMapClick} />
         {layers.stations && <StationsLayer stations={stationData ?? []} />}
         {layers.schools && <SchoolsLayer schools={schoolData ?? []} />}
-        {layers.listings && (
-          <MarkerLayer
-            listings={listings}
-            selectedListingId={selectedListingId}
-            onPinClick={onPinClick}
-            onHover={onHover}
-            onHoverEnd={onHoverEnd}
-            showPins={true}
-          />
-        )}
+        <MarkerLayer
+          listings={listings}
+          selectedListingId={selectedListingId}
+          onPinClick={onPinClick}
+          onHover={onHover}
+          onHoverEnd={onHoverEnd}
+          showPins={layers.listings}
+        />
       </MapContainer>
 
       {layers.heatmap && (

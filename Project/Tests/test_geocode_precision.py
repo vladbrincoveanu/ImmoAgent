@@ -1,5 +1,7 @@
+import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -189,3 +191,16 @@ def test_willhaben_structured_address_without_html_postcode(monkeypatch):
     listing = scraper.scrape_single_listing(url)
     assert listing is not None
     assert (listing.bezirk, listing.address) == ('1220', 'Lobaugasse 25')
+
+
+# Both import and dashboard reads must resolve the same public entrance.
+_cases = Path(__file__).resolve().parents[2] / 'dashboard/tests/vienna-addresses.json'
+
+
+@pytest.mark.parametrize('ad', json.loads(_cases.read_text(encoding='utf-8')))
+def test_vienna_locations_match_dashboard(ad):
+    result = geocode_listing(dict(ad))
+    assert result['coordinate_source'] == ('exact' if 'label' in ad else 'street' if 'street' in ad else 'none')
+    if 'point' in ad:
+        lat, lon = ad['point']
+        assert result['coordinates'] == pytest.approx({'lat': lat, 'lon': lon}, abs=1e-8)

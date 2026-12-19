@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { MongoClient } from 'mongodb';
 import { expect, test } from '@playwright/test';
 
 const home = {
@@ -99,3 +101,87 @@ for (const view of ['list', 'map']) {
     await expect(cards).toHaveCount(2);
   });
 }
+
+test('a later result opens at the same registered entrance on the map, keeping search filters', async ({ page, request, baseURL }) => {
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+  test.skip(!baseURL || new URL(baseURL).hostname !== 'localhost' ||
+    !/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri), 'local database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  const base = { run, bezirk: '1210', price_total: 360000, area_m2: 80, rooms: 3, image_url: '/vienna-small.webp',
+    processed_at: Math.floor(Date.now() / 1000), source_enum: 'willhaben' };
+  const title = 'Garden apartment ' + run;
+  const label = 'Johannes-de-la-Salle-Gasse 12, 1210 Wien';
+  try {
+    const { insertedIds } = await homes.insertMany([
+      { ...base, title, description: 'Baurecht', score: 15, url: 'https://fixture.invalid/' + run, coordinate_source: 'exact',
+        coordinates: { lat: 48.21, lon: 16.37 }, address: 'Johannes-de-la-Salle-Gasse 12, Top 11, Stiege 2, 1210 Wien' },
+      { ...base, title: run, score: 90, url: 'https://fixture.invalid/' + run + '/other', address: '1210 Wien' },
+    ]);
+    const id = String(insertedIds[0]);
+    const endpoint = '/api/listings/map?district=1210&include_leasehold=true&limit=1&focus=' + id;
+    const pin = (await (await request.get(endpoint)).json()).listings[0];
+    expect(pin).toMatchObject({ _id: id, entrance_label: label, coordinate_source: 'exact',
+      coordinates: { lat: 48.299814, lon: 16.389026 } });
+    expect((await (await request.get(endpoint + '&max_price=100000')).json()).listings).not.toContainEqual(
+      expect.objectContaining({ _id: id }));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/dashboard?district=1210&max_price=390000&include_leasehold=true');
+    const card = page.getByRole('button', { name: title });
+    await expect(card).toContainText(label);
+    await card.click();
+    await expect(page.getByTestId('directions-link')).toHaveAttribute('href', /query=48\.299814,16\.389026$/);
+    const full = await page.getByRole('link', { name: 'Full page' }).getAttribute('href');
+    await expect(page.getByRole('link', { name: 'Show on map' })).toHaveAttribute('href', /include_leasehold=true/);
+    await page.goto(full!);
+    await page.getByRole('link', { name: 'Show on map' }).click();
+    await expect(page).toHaveURL(/dashboard\/map\?.*district=1210.*max_price=390000.*focus=/);
+    const selected = page.getByTestId('selected-card');
+    await expect(selected).toContainText(label);
+    await expect(selected).not.toContainText('Top 11');
+    const marker = page.locator('.entrance-marker:has(.is-selected)');
+    await expect(marker).toBeInViewport();
+    await expect(page.locator('[aria-pressed=true].map-result')).toContainText(label);
+    const map = await page.locator('#map').evaluate(el => {
+      const leaflet = (el as HTMLElement & { __map: import('leaflet').Map }).__map;
+      return { zoom: leaflet.getZoom(), center: leaflet.getCenter() };
+    });
+    expect(map.zoom).toBe(18);
+    expect(map.center).toMatchObject({ lat: 48.299814, lng: 16.389026 });
+    await page.getByTestId('rail-sort').selectOption('price_asc');
+    await expect(page).toHaveURL(new RegExp('sort=price_asc.*focus=' + id));
+    await expect(selected).toContainText(label);
+    await page.getByTestId('layers-btn').click();
+    await page.getByTestId('layer-row-listings').click();
+    await expect(page.locator('.price-marker')).toHaveCount(0);
+    await page.getByTestId('layer-row-listings').click();
+    await expect(marker).toHaveCount(1);
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.reload();
+    await expect(page.locator('.map-deck [aria-pressed=true]')).toContainText(label);
+    await expect(marker).toBeInViewport();
+
+    await page.goto('/dashboard?district=1210&max_price=340000&include_leasehold=true');
+    await expect(card).toContainText('over budget');
+    await card.click();
+    await page.getByRole('link', { name: 'Show on map' }).click();
+    await expect(page.locator('.map-deck [aria-pressed=true]')).toContainText(label);
+    await page.goBack();
+    await expect(page).toHaveURL(/max_price=340000/);
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
+});
+
+test('a search entirely outside central Vienna brings the street pin into view', async ({ page }) => {
+  const outer = { ...street, bezirk: '1210', street_label: 'Brünner Straße, 1210 Wien',
+    coordinates: { lat: 48.2761, lon: 16.4086 } };
+  await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [outer] } }));
+  await page.goto('/dashboard/map?district=1210');
+  await expect(page.locator('.price-marker')).toBeInViewport();
+  await expect(page.getByTestId('slim-listing-card')).toContainText(outer.street_label);
+  await expect(page.locator('.entrance-marker')).toHaveCount(0);
+});
