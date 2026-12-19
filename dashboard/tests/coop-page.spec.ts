@@ -51,12 +51,15 @@ test.describe('/coop co-op listings page', () => {
     expect(firstHref).toBe('https://www.oevw.at/suche/6127-leopoldauer-strasse-157a-2-23');
     expect(firstHref).not.toContain('mygewo.at');
     expect(firstHref).not.toContain('willhaben');
+    await expect(first.getByRole('button', { name: 'Ask Muse' })).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
 
     // Keep the apartment visible even when we only have the aggregator's URL.
     const secondHref = await second.getByRole('link').first().getAttribute('href');
     expect(secondHref).toMatch(/^\/dashboard\/listings\/[a-f0-9]{24}$/);
     await page.goto(secondHref!);
     await expect(page.getByRole('main')).toContainText('Provider link unavailable');
+    await expect(page.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
     await expect(page.locator('a[href*="mygewo.at"]')).toHaveCount(0);
 
     expect(errors).toHaveLength(0);

@@ -77,6 +77,78 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   expect(errors).toEqual([]);
 });
 
+test('Ask Muse copies the edited task with the original ad and opens a clean Muse tab', async ({ page, context }) => {
+  await fixtures(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await context.route('https://muse.ai/**', route => route.fulfill({ contentType: 'text/html', body: 'Muse' }));
+  await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private&token=secret');
+  await page.getByRole('button', { name: home.title }).click();
+  const ask = page.getByRole('button', { name: 'Ask Muse' });
+  await ask.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
+  const note = dialog.getByLabel('Instructions for Muse');
+  await expect(note).toHaveValue(/owner or agent in German.*interested.*viewing times/);
+  await note.fill('   ');
+  const copy = dialog.getByRole('button', { name: 'Copy & open Muse' });
+  await expect(copy).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Reset' }).click();
+  await expect(note).toHaveValue(/owner or agent/);
+  await note.fill('Ask if I can visit on Friday.');
+  const popup = page.waitForEvent('popup');
+  await copy.click();
+  const muse = await popup;
+  await expect(muse).toHaveURL('https://muse.ai/');
+  await muse.close();
+  await page.bringToFront();
+  await expect(dialog.getByRole('status')).toContainText('Request copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'Ask if I can visit on Friday.\n\n1010 Wien · 3 rooms · 80 m² · €360,000\n' + home.url);
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Property details' })).toBeVisible();
+});
+
+test('sharing a provider homepage identifies the selected flat and handles cancellation', async ({ page }) => {
+  await fixtures(page);
+  const provider = 'https://fixture.invalid/';
+  const listing = 'https://immo-wien.xyz/dashboard/listings/' + home._id;
+  await page.route(path, route => route.fulfill({ json: {
+    ...home, is_genossenschaft: true, coop_kind: 'mygewo', builder_url: provider,
+    url: 'https://mygewo.at/offer/123', price_total: 465.18, own_funds: 13000,
+  } }));
+  const shares: ShareData[] = [];
+  await page.exposeFunction('captureShare', (data: ShareData) => shares.push(data));
+  await page.addInitScript(() => {
+    navigator.share = async data => {
+      const count = await (window as typeof window & { captureShare(data?: ShareData): Promise<number> }).captureShare(data);
+      if (count === 1) throw new DOMException('Cancelled', 'AbortError');
+    };
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/dashboard/map?genossenschaft=true');
+  const card = page.getByTestId('slim-listing-card').first();
+  await card.click();
+  await card.click();
+  const ask = page.getByRole('button', { name: 'Ask Muse' });
+  await expect(ask).toBeInViewport({ ratio: 1 });
+  await ask.click();
+  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
+  const share = dialog.getByRole('button', { name: 'Share…' });
+  await share.click();
+  await expect.poll(() => shares.length).toBe(1);
+  expect(shares[0].text).toContain('co-op provider');
+  expect(shares[0].text).toContain(`€465.18 / month\nListing ${listing}\nProvider ${provider}`);
+  expect(shares[0].text).not.toMatch(/mygewo|13,000/);
+  await expect(dialog.getByRole('status')).not.toContainText(/failed|copied/i);
+  await dialog.getByLabel('Instructions for Muse').fill('Ask about eligibility.');
+  await share.click();
+  await expect.poll(() => shares[1]).toEqual({
+    text: `Ask about eligibility.\n\n1010 Wien · 3 rooms · 80 m² · €465.18 / month\nListing ${listing}\nProvider ${provider}`,
+  });
+  await dialog.getByRole('button', { name: 'Close Muse request' }).click();
+  await expect(ask).toBeFocused();
+});
+
 test('a broken listing photo falls back to the same image in the summary and viewer', async ({ page }) => {
   await fixtures(page);
   await page.route(path, route => route.fulfill({ json: {
@@ -260,6 +332,7 @@ test('co-op transfers separate rent from capital and exclude purchase estimates'
   await expect(panel.getByText('€13,000', { exact: true })).toBeInViewport();
   await expect(panel.getByRole('button', { name: 'Enlarge photo' })).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
   await expect(panel.getByTestId('financing-estimate')).toHaveCount(0);
   await expect(panel.getByTestId('directions-link')).toHaveCount(0);
   expect(requests).toEqual([]);
@@ -278,6 +351,7 @@ test('removed properties and failed availability checks have distinct messages',
   await card.click();
   await panel.getByRole('button', { name: 'Check availability' }).click();
   await expect(panel.getByText('Original listing unavailable')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Check again' })).toHaveCount(0);
 });

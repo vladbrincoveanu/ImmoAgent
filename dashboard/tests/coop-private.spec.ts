@@ -93,6 +93,26 @@ test('/coop/private lists only private transfers', async ({ page }) => {
   expect(joined).not.toContain('kitchen-abloese');
 });
 
+test('Ask Muse keeps the transfer ad and instructions together if clipboard access is blocked', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.goto('/coop/private?q=transfer-');
+  const offers = page.getByTestId('private-item');
+  await offers.filter({ hasText: 'transfer-b' }).getByRole('button', { name: 'Ask Muse' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
+  await expect(dialog.getByLabel('Instructions for Muse')).toHaveValue(/outgoing tenant/);
+  await dialog.getByLabel('Instructions for Muse').fill('Ask what the monthly rent is.');
+  await dialog.getByRole('button', { name: 'Copy & open Muse' }).click();
+  await expect(dialog.getByLabel('Full request to copy')).toHaveValue(
+    'Ask what the monthly rent is.\n\n1100 Wien · 3 rooms · 68 m²\n' + FIXTURE_PREFIX + 'transfer-b');
+  await expect(dialog.getByRole('link', { name: 'Muse', exact: true })).toHaveAttribute('href', 'https://muse.ai/');
+  expect(page.context().pages()).toHaveLength(1);
+  await page.keyboard.press('Escape');
+  await offers.filter({ hasText: 'transfer-a' }).getByRole('button', { name: 'Ask Muse' }).click();
+  await expect(dialog.getByLabel('Instructions for Muse')).toHaveValue(/outgoing tenant/);
+  await expect(dialog).toContainText('€890 / month');
+  await expect(dialog.getByRole('link').first()).toHaveAttribute('href', FIXTURE_PREFIX + 'transfer-a');
+});
+
 test('newest transfer sorts first — the only part of an FCFS feed that matters',
   async ({ page }) => {
     await page.goto('/coop/private');

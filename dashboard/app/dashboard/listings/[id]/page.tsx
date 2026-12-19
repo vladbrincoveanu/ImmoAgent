@@ -1,5 +1,6 @@
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit } from '@/components/AccountStatus'
+import { AskMuse } from '@/components/AskMuse'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
 import { NearbyMap } from '@/components/NearbyMap'
@@ -173,6 +174,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <Link href={'/dashboard' + financingQuery(estimate, profile.key)} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
+          {offer && <AskMuse source={offer} kind={transfer ? 'transfer' : builder ? 'coop' : 'sale'}
+            coopPath={builder ? '/dashboard/listings/' + listing._id : undefined}
+            district={listing.bezirk} rooms={listing.rooms} area={area} price={listing.price_is_estimated ? null : price} />}
           <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing />
         </div>
         <ListingMedia key={String(listing._id)} photos={photos} entrance={exact} title={title} />

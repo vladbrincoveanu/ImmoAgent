@@ -36,7 +36,7 @@
   font-weight: 500;
 }
 .toolbar > * { min-height: 44px; }
-.toolbar button { margin-right: auto; }
+.toolbar button:first-child { margin-right: auto; }
 .dialog .toolbar button:focus-visible { outline-offset: 3px; border-radius: 4px; }
 .toolbar .fullPage { color: var(--p-muted); }
 .toolbar .primary, .message button {
@@ -256,9 +256,15 @@
   .similar a { grid-template-columns: 82px 1fr; gap: 10px 12px; }
   .nav button { font-size: .875rem; }
 }
+@media (max-width: 450px) {
+  .toolbar button:first-child { justify-content: center; }
+  .toolbar button:first-child span { display: none; }
+}
 @media (max-width: 375px) {
   .dialog { --pad: 14px; }
   .toolbar { gap: 2px; }
+  .toolbar button[aria-haspopup] { padding-inline: 6px; }
+  .toolbar button[aria-haspopup] svg { display: none; }
   .photo { height: min(28dvh, 52vw); }
   .toolbar .primary { padding: 0 8px; }
   .specs { font-size: .875rem; column-gap: 12px; }
