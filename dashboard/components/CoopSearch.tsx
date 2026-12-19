@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CoopSort } from '@/lib/coop-sort';
 import { DistrictSelect } from './DistrictSelect';
+import { enabled } from '@/lib/shortlist/config';
 
 export function CoopSearch({ transfers = false, q, bezirk, sort, maxLength, builders, children }: {
   transfers?: boolean;
@@ -17,7 +18,9 @@ export function CoopSearch({ transfers = false, q, bezirk, sort, maxLength, buil
       <header className="coop-heading">
         <div>
           <h1>{transfers ? <>Private <span>co-op transfers</span></> : 'Co-op flats in Vienna'}</h1>
-          <p>{transfers ? 'Vienna rentals from tenants on Willhaben.' : 'MyGEWO rentals with no purchase option.'}</p>
+          <p>{transfers ? 'Vienna rentals from tenants on Willhaben.' : 'MyGEWO rentals with no purchase option.'}
+            {enabled() && <> <a className="coop-pro" href={'/shortlist'+(bezirk ? '?district='+encodeURIComponent(bezirk) : '')}>Check my budget →</a></>}
+          </p>
         </div>
         <a className="coop-pro" href={'/alerts?feed=' + (transfers ? 'private' : 'builder') +
           (bezirk ? '&district=' + encodeURIComponent(bezirk) : '')}>

@@ -4,6 +4,7 @@ import { getDb } from '@/lib/mongodb';
 import { error, hash, privateHeaders } from '@/lib/mcp/access';
 import { accountOrigin, accountRequest, cookieOptions, signIn } from '@/lib/user';
 import { loginAvailable } from '@/lib/operator';
+import { enabled, isId, previewPath } from '@/lib/shortlist/config';
 
 const flowCookie = process.env.VERCEL_ENV === 'production' ? '__Host-immo_google' : 'immo_google';
 const minutes = 10;
@@ -17,8 +18,8 @@ function client(req: NextRequest) {
   });
 }
 
-function back(req: NextRequest, failure = '') {
-  const url = new URL('/account', accountOrigin(req));
+function back(req: NextRequest, failure = '', ref?: string) {
+  const url = new URL(enabled() && isId(ref) ? previewPath(ref) : '/account', accountOrigin(req));
   if (failure) url.searchParams.set('error', failure);
   const res = NextResponse.redirect(url, { status: 303, headers });
   res.cookies.set(flowCookie, '', cookieOptions(req, 0));
@@ -30,7 +31,8 @@ export async function POST(req: NextRequest) {
   if (!loginAvailable(req.headers.get('host')) || !getDb()) return back(req, 'unavailable');
   const oauth = client(req);
   const { codeVerifier, codeChallenge } = await oauth.generateCodeVerifierAsync();
-  const flow = Date.now() + '.' + codeVerifier;
+  const ref = req.nextUrl.searchParams.get('shortlist');
+  const flow = Date.now() + '.' + codeVerifier + (enabled() && isId(ref) ? '.' + ref : '');
   const url = new URL(oauth.generateAuthUrl({
     scope: ['openid', 'email', 'profile'], prompt: 'select_account',
     state: hash('state/' + flow), code_challenge_method: CodeChallengeMethod.S256, code_challenge: codeChallenge,
@@ -48,7 +50,7 @@ export async function GET(req: NextRequest) {
   const flow = req.cookies.get(flowCookie)?.value;
   const code = query.get('code');
   if (!flow || query.get('state') !== hash('state/' + flow)) return back(req, 'signin');
-  const [issued, codeVerifier] = flow.split('.');
+  const [issued, codeVerifier, ref] = flow.split('.');
   const age = Date.now() - Number(issued);
   if (!codeVerifier || !Number.isFinite(age) || age < 0 || age > minutes * 60000) return back(req, 'signin');
   if (query.get('error') === 'access_denied') return back(req, 'cancelled');
@@ -62,7 +64,7 @@ export async function GET(req: NextRequest) {
     if (!claims?.sub || !claims.email || claims.email_verified !== true ||
         claims.nonce !== hash('nonce/' + flow) || claims.exp * 1000 <= Date.now()) return back(req, 'signin');
 
-    const res = back(req);
+    const res = back(req, '', ref);
     await signIn(db, req, res, { sub: claims.sub, email: claims.email,
       name: claims.name?.trim().slice(0, 80) || claims.email.split('@')[0] });
     return res;

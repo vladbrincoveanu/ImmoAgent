@@ -30,21 +30,23 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-async function start() {
-  const res = await POST(new NextRequest(endpoint, { method: 'POST', headers }));
+async function start(query = '', base = origin) {
+  const redirect = base + '/api/auth/google';
+  const host = new URL(base).host;
+  const res = await POST(new NextRequest(redirect + query, { method: 'POST', headers: { host, origin:base } }));
   const google = new URL(res.headers.get('location')!);
   expect(google.origin).toBe('https://accounts.google.com');
-  expect(google.searchParams.get('redirect_uri')).toBe(endpoint);
+  expect(google.searchParams.get('redirect_uri')).toBe(redirect);
   expect(google.searchParams.get('scope')).toBe('openid email profile');
   expect(google.searchParams.get('code_challenge_method')).toBe('S256');
   expect(google.href).not.toContain('test-secret');
   if (!(res instanceof NextResponse)) throw new Error('Expected an OAuth redirect');
   const cookie = res.cookies.get('immo_google')!;
-  expect(cookie).toMatchObject({ httpOnly: true, secure: true, maxAge: 600, sameSite: 'lax' });
-  const url = new URL(endpoint);
+  expect(cookie).toMatchObject({ httpOnly: true, secure: base.startsWith('https:'), maxAge: 600, sameSite: 'lax' });
+  const url = new URL(redirect);
   url.searchParams.set('state', google.searchParams.get('state')!);
   url.searchParams.set('code', 'one-use-code');
-  const callback = () => GET(new NextRequest(url, { headers: { host: headers.host, cookie: 'immo_google=' + cookie.value } }));
+  const callback = () => GET(new NextRequest(url, { headers: { host, cookie: 'immo_google=' + cookie.value } }));
   return { callback, url, google };
 }
 
@@ -58,6 +60,33 @@ function exchange(google: URL, overrides: Record<string, unknown> = {}) {
     tokens: { id_token: overrides.badSignature ? id_token + 'xx' : id_token },
   })) as never);
 }
+
+test.each(['a'.repeat(43), 'https://example.org/bad', '../account'])('only a valid preview can survive sign-in (%s)', async ref => {
+  process.env.SHORTLISTS = 'test';
+  const {callback,google} = await start('?shortlist='+encodeURIComponent(ref));
+  expect(google.href).not.toContain(ref);
+  exchange(google);
+  expect((await callback()).headers.get('location')).toBe(origin+(ref.length === 43 ? '/shortlist?preview='+ref : '/account'));
+});
+
+test('localhost sign-in keeps the preview out of Google and returns to it after verification', async () => {
+  delete process.env.VERCEL;
+  delete process.env.VERCEL_ENV;
+  process.env.SHORTLISTS = 'test';
+  process.env.SHORTLIST_LOCAL = 'google';
+  const local = 'http://localhost:3110';
+  const ref = 'P'.repeat(43);
+  const {callback,google} = await start('?shortlist='+ref,local);
+  expect(google.href).not.toContain(ref);
+  const tokenRequest = exchange(google);
+  const response = await callback();
+  const options = tokenRequest.mock.calls[0][0] as {codeVerifier:string};
+  expect(createHash('sha256').update(options.codeVerifier).digest('base64url')).toBe(google.searchParams.get('code_challenge'));
+  expect(response.headers.get('location')).toBe(local+'/shortlist?preview='+ref);
+  expect(response.cookies.get('immo_session')).toMatchObject({httpOnly:true,sameSite:'lax',secure:false});
+  expect(response.cookies.get('immo_google')?.maxAge).toBe(0);
+  expect(response.cookies.has('immo_shortlist_device')).toBe(false);
+});
 
 test('verified Google subject creates a revocable session and the database receives only a digest', async () => {
   const { callback, google } = await start();

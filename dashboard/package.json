@@ -6,6 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "shortlist:local": "next build && node scripts/shortlist-dev.mjs",
+    "shortlist:google": "next build && node scripts/shortlist-dev.mjs --google",
+    "shortlist:smoke": "node scripts/shortlist-smoke.mjs --sandbox",
     "lint": "next lint",
     "test": "jest"
   },

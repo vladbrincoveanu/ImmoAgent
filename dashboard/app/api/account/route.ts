@@ -4,6 +4,8 @@ import { error, hash, privateHeaders, profileSeat, sameOrigin, seats } from '@/l
 import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
 import { importSearches, savedSearches } from '@/lib/saved-searches';
+import { enabled as shortlists } from '@/lib/shortlist/config';
+import { orders, previews, quotes, saved } from '@/lib/shortlist/orders';
 import {
   accountOrigin, accountRequest, accounts, accountTransaction, cookieOptions, currentAccount,
   guestCookie, guestId, profileMarker, sessionCookie, sessionFilter,
@@ -43,13 +45,23 @@ export async function POST(req: NextRequest) {
     const users = accounts(db);
     if (action === 'export') {
       return NextResponse.json({ name, email, created_at, last_sign_in, history_since, recent: recent ?? [],
-        searches: await savedSearches(db, _id) },
+        searches: await savedSearches(db, _id),
+        ...(shortlists() && {
+          shortlistSearches: await saved(db).find({owner:_id},{projection:{query:1,_id:0}}).toArray(),
+          shortlists: await orders(db).find({owner:_id},{projection:{
+            _id:0,query:1,checked:1,status:1,cents:1,outcome:1,
+          }}).toArray(),
+        }) },
       { headers: { ...privateHeaders, 'Content-Disposition': 'attachment; filename="immo-wien.json"' } });
     }
     if (action === 'signout' || action === 'delete') {
       if (action === 'delete') {
         if (data.get('confirm') !== 'DELETE') return redirect('?error=confirm');
         const deleted = await accountTransaction(db, async options => {
+          // A still-open Stripe tab must retain an order to fulfil. A concurrent
+          // reservation writes this same profile, so the transaction will retry.
+          if (shortlists() && await orders(db).findOne({owner:_id,status:'pending'},
+            {...options,projection:{_id:1}})) return 'pending';
           const result = await users.deleteOne(owner, options);
           if (!result.deletedCount) return false;
           // A complimentary key and its alert destinations belong to this
@@ -59,8 +71,16 @@ export async function POST(req: NextRequest) {
             await db.collection('alert_subscriptions').deleteMany({ pro_reservation: grant.reservation }, options);
           }
           await db.collection('saved_searches').deleteMany({ user_id: _id }, options);
+          if (shortlists()) {
+            await orders(db).deleteMany({owner:_id},options);
+            await quotes(db).deleteMany({owner:_id},options);
+            await saved(db).deleteMany({owner:_id},options);
+            await previews(db).updateMany({'grant.owner':_id},{$unset:{grant:''}},options);
+          }
           return true;
         });
+        if (deleted === 'pending') return NextResponse.redirect(accountOrigin(req) + '/shortlist?mine=1&problem=deletion',
+          { status: 303, headers: privateHeaders });
         if (!deleted) return redirect('?error=session');
       } else {
         await users.updateOne(owner, { $pull: { sessions: { digest: hash(token) } } });
