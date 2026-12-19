@@ -14,7 +14,7 @@ import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { ListingBase } from '@/lib/types';
 import { financing, financingParams } from '@/lib/financing';
-import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
+import { paramsFromFilters, setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
@@ -167,6 +167,18 @@ function DashboardContent() {
   }), [listings, scenario.ltv, scenario.fees, scenario.rate]);
 
   const { matches: filteredListings, closest } = purchaseMatches(enrichedListings, filters, walk);
+  // Open a suggestion with the search that found it. Keep the original
+  // dashboard filters untouched so Back returns to the buyer's search.
+  const suggestion = closest.find(row => row.listing._id === selectedId)?.listing;
+  let linkSearch;
+  if (suggestion) {
+    linkSearch = paramsFromFilters(filters);
+    if ('alternative' in suggestion && suggestion.alternative) linkSearch = alternativeSearch(linkSearch) ?? linkSearch;
+    if (walk && !walk.matches(suggestion)) linkSearch.delete('max_commute');
+    if (!ltv && (suggestion.estimated_down_pct ?? 0) > 30) linkSearch.set('unfinanceable', 'true');
+    const cash = ltv ? suggestion.financing?.cash_needed_eur : suggestion.estimated_equity_eur;
+    if (maxEquity && cash != null && cash > Number(maxEquity)) linkSearch.delete('max_equity');
+  }
   const empty = !filteredListings.length;
   const cards = empty ? closest : filteredListings.map(listing => ({ listing, reason: undefined }));
   const noInventory = !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
@@ -278,6 +290,7 @@ function DashboardContent() {
       {selectedId && (
         <ListingDetail
           id={selectedId}
+          search={linkSearch}
           onClose={() => setSelectedId(null)}
         />
       )}

@@ -21,20 +21,21 @@ import styles from './ListingDetail.module.css';
 
 interface ListingDetailProps {
   id: string;
+  search?: URLSearchParams;
   onClose: () => void;
 }
 
-export function ListingDetail({ id, onClose }: ListingDetailProps) {
-  const params = useSearchParams();
+export function ListingDetail({ id, onClose, search }: ListingDetailProps) {
+  const current = useSearchParams();
+  const params = search ?? current;
   const profile = params.get('profile');
   const query = isValidProfile(profile) && profile !== DEFAULT_PROFILE ? '?profile=' + profile : '';
-  return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} />;
+  return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} params={params} />;
 }
 
-function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: string }) {
+function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { query: string; params: URLSearchParams }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fromMap = usePathname() === '/dashboard/map';
-  const params = useSearchParams();
   const [listing, setListing] = useState<Property>();
   const [failure, setFailure] = useState<'missing' | 'error'>();
   const [attempt, setAttempt] = useState(0);

@@ -162,6 +162,14 @@ test('a later result opens at the same registered entrance on the map, keeping s
     await page.reload();
     await expect(page.locator('.map-deck [aria-pressed=true]')).toContainText(label);
     await expect(marker).toBeInViewport();
+
+    await page.goto('/dashboard?district=1210&max_price=340000&include_leasehold=true');
+    await expect(card).toContainText('over budget');
+    await card.click();
+    await page.getByRole('link', { name: 'Show on map' }).click();
+    await expect(page.locator('.map-deck [aria-pressed=true]')).toContainText(label);
+    await page.goBack();
+    await expect(page).toHaveURL(/max_price=340000/);
   } finally {
     await homes.deleteMany({ run });
     await db.close();
