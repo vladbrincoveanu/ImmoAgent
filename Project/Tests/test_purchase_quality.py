@@ -402,21 +402,21 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
             unused.assert_not_called()
 
 
-def scan(monkeypatch, fake, *flags, available=True):
+def scan(monkeypatch, fake, *flags, available=True, sources='willhaben,immo_kurier'):
     """Run main() offline: Willhaben returns nothing, Kurier three ads. The save step inserts the first,
     updates the second and skips the third, which is withdrawn with no verified return."""
     ads = [Listing(f'https://www.dibeo.at/expose/{n}', Source.IMMO_KURIER, price_total=230000, area_m2=59)
            for n in (1, 2, 3)]
     stored = {ads[1].url: {'_id': 2, 'url': ads[1].url}, ads[2].url: {'_id': 3, 'listing_status': 'taken'}}
     fake.collection.find_one.side_effect = lambda query, *_: stored.get(query.get('url'))
-    monkeypatch.setattr(sys, 'argv', ['run.py', '--sources', 'willhaben,immo_kurier', *flags])
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--sources', sources, *flags])
     monkeypatch.delenv('TELEGRAM_DEV_BOT_TOKEN', raising=False)
     with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
          patch.object(main, 'MongoDBHandler', return_value=fake), \
          patch('Integration.mongodb_handler.MongoDBHandler', return_value=fake), \
          patch.object(main, 'geocode_listing'), \
          patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben', available)), \
-         patch.object(main, 'scrape_immo_kurier', return_value=(ads, 'immo_kurier')):
+         patch.object(main, 'scrape_immo_kurier', return_value=(ads, 'immo_kurier', True)):
         main.main()
 
 
@@ -454,6 +454,27 @@ def test_scan_without_the_coverage_check_records_each_scraper_s_own_health(monke
     fake.has_purchase_observation.assert_not_called()
     assert record['ok'] and record['publishers'] == {'willhaben': {'returned': 0, 'saved': 0, 'healthy': False},
                                                      'immo_kurier': {'returned': 3, 'saved': 2, 'healthy': True}}
+
+
+def test_save_that_fails_after_a_write_still_records_that_write(monkeypatch):
+    fake = MagicMock()
+    fake.collection.replace_one.side_effect = OSError('connection lost')
+    with pytest.raises(RuntimeError, match='^Could not save listings to MongoDB$'):
+        scan(monkeypatch, fake, '--quick-scan')
+    (record,), _ = fake.record_scan_run.call_args
+    assert (record['ok'], record['error']) == (False, 'Could not save listings to MongoDB')
+    assert (record['new'], record['updated']) == (1, 0)
+    assert record['publishers']['immo_kurier'] == {'returned': 3, 'saved': 1, 'healthy': True}
+
+
+def test_scraper_that_reports_no_availability_is_recorded_as_unknown(monkeypatch):
+    fake = MagicMock()
+    with patch.object(main, 'scrape_all_genossenschaft', side_effect=RuntimeError('site down')), \
+         patch.object(main, 'revalidate_scraped_source'):
+        scan(monkeypatch, fake, sources='immo_kurier,genossenschaft')
+    (record,), _ = fake.record_scan_run.call_args
+    assert record['publishers'] == {'immo_kurier': {'returned': 3, 'saved': 2, 'healthy': True},
+                                    'genossenschaft': {'returned': 0, 'saved': 0, 'healthy': None}}
 
 
 def test_failed_record_write_does_not_fail_the_scan(monkeypatch, caplog):

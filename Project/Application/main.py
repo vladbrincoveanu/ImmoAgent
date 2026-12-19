@@ -524,6 +524,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
     load_address_index()  # Direct callers must also fail before the first write.
     mongodb_handler = None
+    saved_count = 0
+    updated_count = 0
+    written = Counter()  # per publisher, for the scan record
     try:
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
@@ -535,9 +538,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
 
         collection = mongodb_handler.collection
-        saved_count = 0
-        updated_count = 0
-        written = Counter()  # per publisher, for the scan record
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -693,7 +693,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
-        scan_run.update(new=saved_count, updated=updated_count, saved=written)
         return saved_count
 
     except Exception as exc:
@@ -702,6 +701,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             raise RuntimeError("Could not save listings to MongoDB") from None
         return 0
     finally:
+        # Writes made before a failure still count in the scan record.
+        scan_run.update(new=saved_count, updated=updated_count, saved=written)
         if mongodb_handler is not None:
             mongodb_handler.close()
 
@@ -791,8 +792,8 @@ def recorded(scan):
                         'updated': scan_run.get('updated', 0),
                         'publishers': {source: {'returned': result['count'],
                                                 'saved': scan_run.get('saved', {}).get(source, 0),
-                                                # Without a coverage check, the scraper's own verdict.
-                                                'healthy': result.get('healthy', bool(result['source_available']))}
+                                                # Without a coverage check, the scraper's own verdict, if it gave one.
+                                                'healthy': result.get('healthy', result['reported_available'])}
                                        for source, result in scan_run['results'].items()},
                     })
                 except Exception as exc:
@@ -918,6 +919,7 @@ def main(args=None):
                     'listings': listings,
                     'count': len(listings),
                     'source_available': source_available,
+                    'reported_available': bool(result[2]) if len(result) > 2 else None,
                 }
                 all_listings.extend(listings)
                 if source_available:
@@ -941,6 +943,7 @@ def main(args=None):
                     'listings': [],
                     'count': 0,
                     'source_available': False,
+                    'reported_available': False,
                     'error': str(e),
                 }
     
