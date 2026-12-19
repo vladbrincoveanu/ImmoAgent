@@ -4,6 +4,7 @@ import { adminMarker } from '@/lib/user';
 import { adminAllowed, customerSeats, error, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
 import { feedback } from '@/lib/mcp/feedback';
 import { limited } from '@/lib/mcp/demand';
+import { offerReport } from '@/lib/mcp/offer-reach';
 import { capacity, monthlyEuro } from '@/lib/site';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   }
   const leads = db.collection('upgrade_requests');
   const query = { reason: 'mcp_beta' };
-  const [customers, funnel, bySource, recent, messages] = await Promise.all([
+  const [customers, funnel, bySource, recent, messages, offer] = await Promise.all([
     seats(db).find(customerSeats, { projection: { _id: 0, state: 1, source: 1, paid_until: 1, calls: 1, last_used: 1 } }).toArray(),
     db.collection<{ _id: string; views?: number; checkouts?: number }>('mcp_funnel').find().toArray(),
     leads.aggregate<{ _id: string; requests: number }>([
@@ -34,11 +35,12 @@ export async function GET(req: NextRequest) {
       .sort({ created_at: -1 }).limit(100).toArray(),
     feedback(db).find({}, { projection: { _id: 0, created_at: 1, category: 1, message: 1, email: 1 } })
       .sort({ created_at: -1 }).limit(100).toArray(),
+    offerReport(db),
   ]);
   const active = customers.filter(s => s.state === 'active' && s.paid_until && s.paid_until > new Date());
   const sources = [...new Set([...funnel.map(f => f._id), ...bySource.map(r => r._id), ...customers.map(c => c.source)])];
   return Response.json({
-    capacity, monthlyEuro, paid: active.length, used: active.filter(s => s.calls).length,
+    capacity, monthlyEuro, offer, paid: active.length, used: active.filter(s => s.calls).length,
     requests: bySource.reduce((sum, r) => sum + r.requests, 0),
     views: funnel.reduce((sum, f) => sum + (f.views ?? 0), 0),
     sources: sources.map(source => {

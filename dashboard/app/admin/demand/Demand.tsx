@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { offerReport } from '@/lib/mcp/offer-reach';
 
 type Report = {
   views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
+  offer: Awaited<ReturnType<typeof offerReport>>;
   sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
   feedback: { created_at: string; category: string; message: string; email?: string }[];
   recent: {
@@ -11,6 +13,34 @@ type Report = {
     mail?: { receipt?: { status: string }; owner?: { status: string } };
   }[];
 };
+
+const labels = { all: 'All offers', subscribe: 'Subscribe to Pro', explore: 'Explore Pro', waitlist: 'Join waitlist' };
+
+function OfferReach({ report }: { report: Report }) {
+  const [period, setPeriod] = useState(7);
+  const { rows } = report.offer.find(item => item.period === period)!;
+  return <section aria-label="Offer performance">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 mb-4">
+      <h2 className="!my-0">€{report.monthlyEuro} monthly offer</h2>
+      <select aria-label="Offer period" value={period} onChange={e => setPeriod(Number(e.target.value))}
+        className="rounded-lg border border-[var(--rule)] bg-[var(--p-card)] px-3 py-2 text-base">
+        {report.offer.map(({ period }) => <option key={period} value={period}>{period === 1 ? 'Today' : `Last ${period} days`}</option>)}
+      </select>
+    </div>
+    <div className="report-table mb-4"><table aria-label="Offer visitors and clicks" className="!min-w-0 text-sm sm:text-base tabular-nums">
+      <thead><tr><th>Offer button</th><th>Saw price</th><th>Clicked</th><th>Click rate</th></tr></thead>
+      <tbody>{rows.map(({ action, viewers, clickers }) => <tr key={action} className={action === 'all' ? 'font-semibold' : ''}>
+        <th scope="row" className="font-medium">{labels[action]}</th><td>{viewers}</td><td>{clickers}</td>
+        <td>{viewers ? (100 * clickers / viewers).toFixed(1) + '%' : '—'}</td>
+      </tr>)}</tbody>
+    </table></div>
+    <p className="text-base">Each row counts a visitor once per day in Vienna. “All offers” also removes repeats across buttons. These are estimates. Someone who returns tomorrow can count again.</p>
+    <details className="text-base">
+      <summary className="cursor-pointer underline underline-offset-4">How we count views and clicks</summary>
+      <p className="mt-3">At least half the price must be on screen for one continuous second in a visible tab. An earlier button click counts as a view too. The click rate is the share of viewers who pressed the button, even if they left before checkout. Subscribe includes “Abo starten”. We exclude signed-in admins and filter common bots.</p>
+    </details>
+  </section>;
+}
 
 async function loadReport(headers: HeadersInit, signal?: AbortSignal): Promise<Report> {
   const res = await fetch('/api/admin/demand', { cache: 'no-store', headers, signal });
@@ -45,6 +75,8 @@ export function Demand({ marker }: { marker: string | null }) {
     <button className="beta-button">View demand</button><p role="status">{message}</p>
   </form>;
   return <>
+    <OfferReach report={report} />
+    <h2>All-time campaign totals</h2>
     <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>
     <p>Signups per 100 views count unique waitlist emails against all offer views, including repeat visits. Checkout starts include abandoned sessions. Paid spots count current subscribers only.</p>
     <div className="report-table"><table>
