@@ -7,7 +7,7 @@ type Run = {
   publishers: Record<string, { returned: number; saved: number | null; healthy: boolean | null }>;
 };
 type Stats = {
-  days: { date: string; publishers: Record<string, number>; new: number; removed: number }[];
+  days: { date: string; publishers: Record<string, { new: number; removed: number }>; new: number; removed: number }[];
   runs: Run[];
   backlog: { publisher: string; active: number; checked: number; never: number; oldest: string | null }[];
 };
@@ -38,15 +38,15 @@ export function ScanStats({ marker }: { marker: string }) {
   return <section>
     <h2>Scan statistics</h2>
     {!stats ? <p role="status">{failed ? 'Scan statistics unavailable. Check your sign-in and reload.' : 'Loading scan statistics…'}</p> : <>
-      <p>Days are in UTC. Publisher columns count new listings.</p>
+      <p>Days are in UTC. Publisher columns show new / removed listings.</p>
       <div className="report-table"><table className="tabular-nums break-normal">
         <caption>New and removed listings, last 14 days</caption>
         <thead><tr>
-          <th scope="col">Day</th>{listed.map(name => <th scope="col" key={name}>{name}</th>)}
-          <th scope="col">Total new</th><th scope="col">Removed</th>
+          <th scope="col">Day</th>{listed.map(name => <th scope="col" key={name}>{name} new / removed</th>)}
+          <th scope="col">Total new</th><th scope="col">Total removed</th>
         </tr></thead>
         <tbody>{stats.days.map(day => <tr key={day.date}>
-          <th scope="row">{day.date}</th>{listed.map(name => <td key={name}>{day.publishers[name] ?? 0}</td>)}
+          <th scope="row">{day.date}</th>{listed.map(name => <td key={name}>{day.publishers[name]?.new ?? 0} / {day.publishers[name]?.removed ?? 0}</td>)}
           <td>{day.new}</td><td>{day.removed}</td>
         </tr>)}</tbody>
       </table></div>

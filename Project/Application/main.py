@@ -1,4 +1,5 @@
 import argparse
+from collections import Counter
 from functools import partial, wraps
 import math
 import os
@@ -536,6 +537,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         collection = mongodb_handler.collection
         saved_count = 0
         updated_count = 0
+        written = Counter()  # per publisher, for the scan record
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -548,6 +550,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             # so an omitted list remains distinct from an explicitly empty one.
             listing_dict['special_features'] = listing_dict.get('special_features') or []
             normalize_source(listing_dict)
+            publisher = listing_dict['source_enum']
             if not listing_dict.get('is_genossenschaft'):
                 # Invalid supplied times have already been staged for a retry.
                 supplied = listing_dict.get('processed_at')
@@ -575,6 +578,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             listing_dict = refreshed_listing(existing_xsrc, listing_dict)
                             if collection.replace_one(observation_filter(existing_xsrc), listing_dict).matched_count:
                                 updated_count += 1
+                                written[publisher] += 1
                                 logging.info("Migrated cross-source co-op to bautraeger_direct: %s", xfp)
                             else:
                                 logging.info("Skipped co-op migration after a concurrent update")
@@ -614,6 +618,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     logging.info("Skipped listing replacement after a concurrent update")
                     continue
                 updated_count += 1
+                written[publisher] += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
             else:
                 existing_by_fingerprint = collection.find_one(
@@ -671,6 +676,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                                        {"$set": update_payload})
                         if result.matched_count:
                             updated_count += 1
+                            written[publisher] += 1
                         else:
                             logging.info("Skipped repost after a concurrent update")
                     continue
@@ -683,10 +689,11 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     continue
                 listing_dict['_id'] = result.inserted_id
                 saved_count += 1
+                written[publisher] += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
-        scan_run.update(new=saved_count, updated=updated_count)
+        scan_run.update(new=saved_count, updated=updated_count, saved=written)
         return saved_count
 
     except Exception as exc:
@@ -712,7 +719,7 @@ def check_purchase_coverage(mongo, results, started, deferred_urls=()):
         healthy = result['source_available'] and mongo.has_purchase_observation(
             started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
-        result.update(saved=len(urls), healthy=bool(healthy))
+        result['healthy'] = bool(healthy)
         if healthy:
             mongo.clear_purchase_failures(source)
             continue
@@ -782,8 +789,10 @@ def recorded(scan):
                         'error': scan_run.get('error'),
                         'new': scan_run.get('new', 0),
                         'updated': scan_run.get('updated', 0),
-                        'publishers': {source: {'returned': result['count'], 'saved': result.get('saved'),
-                                                'healthy': result.get('healthy')}
+                        'publishers': {source: {'returned': result['count'],
+                                                'saved': scan_run.get('saved', {}).get(source, 0),
+                                                # Without a coverage check, the scraper's own verdict.
+                                                'healthy': result.get('healthy', bool(result['source_available']))}
                                        for source, result in scan_run['results'].items()},
                     })
                 except Exception as exc:

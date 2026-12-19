@@ -38,6 +38,8 @@ test('only an admin sees new listings, scan runs and the re-check backlog', asyn
       listing(publisher, { first_scraped_at: now / 1000, availability_checked_at: new Date(now - 3 * DAY) }),
       listing(publisher, { first_scraped_at: (now - 20 * DAY) / 1000, listing_status: 'taken', taken_at: new Date(now) }),
       listing(idle, { first_scraped_at: now / 1000 }),
+      listing(idle, { first_scraped_at: (now - 20 * DAY) / 1000, listing_status: 'taken', taken_at: new Date(now) }),
+      listing(idle, { first_scraped_at: (now - 20 * DAY) / 1000, listing_status: 'taken', taken_at: new Date(now) }),
     ]);
     await db.collection('scan_runs').insertMany([
       { started_at: new Date(now - 125000), finished_at: new Date(now), kind: 'full', ok: true, error: null, new: 7, updated: 3,
@@ -47,6 +49,12 @@ test('only an admin sees new listings, scan runs and the re-check backlog', asyn
         publishers: { [publisher]: { returned: 0, saved: null, healthy: null } } },
     ]);
 
+    // Same access checks as /api/admin/demand: a bearer header decides alone, otherwise the session does.
+    const bearer = (password: string) => page.request.get(api, { headers: { Authorization: 'Bearer ' + password } });
+    expect((await page.request.get(api)).status()).toBe(401);
+    expect((await bearer('invalid')).status()).toBe(401);
+    if (process.env.ADMIN_PASSWORD) expect((await bearer(process.env.ADMIN_PASSWORD)).status()).toBe(200);
+
     await signIn(guest);
     expect((await page.request.get(api)).status()).toBe(401);
     await page.goto('/admin');
@@ -54,6 +62,7 @@ test('only an admin sees new listings, scan runs and the re-check backlog', asyn
     await expect(page.getByRole('heading', { name: 'Scan statistics' })).toHaveCount(0);
 
     await signIn(admin);
+    expect((await bearer('invalid')).status()).toBe(401);
     expect((await page.request.get(api, { headers: { 'X-Immo-Profile': 'stale' } })).status()).toBe(403);
     expect((await page.request.get(api, { headers: { origin: 'https://other.invalid' } })).status()).toBe(403);
     await page.goto('/admin');
@@ -64,10 +73,10 @@ test('only an admin sees new listings, scan runs and the re-check backlog', asyn
     const today = days.locator('tbody tr').first().locator('th,td');
     await expect(today.first()).toHaveText(new Date(now).toISOString().slice(0, 10));
     const columns = await days.getByRole('columnheader').allTextContents();
-    await expect(today.nth(columns.indexOf(publisher))).toHaveText('2');
-    await expect(today.nth(columns.indexOf(idle))).toHaveText('1');
+    await expect(today.nth(columns.indexOf(publisher + ' new / removed'))).toHaveText('2 / 1');
+    await expect(today.nth(columns.indexOf(idle + ' new / removed'))).toHaveText('1 / 2');
     expect(Number(await today.nth(columns.indexOf('Total new')).textContent())).toBeGreaterThanOrEqual(3);
-    expect(Number(await today.nth(columns.indexOf('Removed')).textContent())).toBeGreaterThanOrEqual(1);
+    expect(Number(await today.nth(columns.indexOf('Total removed')).textContent())).toBeGreaterThanOrEqual(3);
 
     const runs = page.getByRole('table', { name: 'Last 20 scan runs' });
     const full = runs.getByRole('row').filter({ hasText: '2 min 5 s' });
