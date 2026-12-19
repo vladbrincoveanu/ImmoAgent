@@ -15,7 +15,8 @@ import { currentListing } from '@/lib/purchase-quality'
 import { privateTransferRent } from '@/lib/coop-query'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
-import { indexableListing } from '@/lib/indexable-listings'
+import { indexableListing, indexableRentals } from '@/lib/indexable-listings'
+import { directory, districtPages, euros, quantity, rentalPath } from '@/lib/coop-directory'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { getDb } from '@/lib/mongodb'
@@ -36,9 +37,21 @@ export async function generateMetadata({ params }: Props) {
   const { id } = await params
   const listing = await getListing(id)
   const db = getDb()
-  if (!listing || !db || !await db.collection('listings').findOne(
+  const hidden = { robots: { index: false }, alternates: null }
+  if (!listing || !db) return hidden
+  if (listing.is_genossenschaft || listing.coop_kind === 'private_transfer') {
+    const homes = await indexableRentals(db, listing.bezirk)
+    const home = homes.find(row => row.id === String(listing._id))
+    if (!home) return hidden
+    const place = home.street ? ' · ' + home.street : ' · ' + quantity(home.area) + ' m²'
+    const title = `${quantity(home.rooms)}-Zimmer-Genossenschaftswohnung in ${home.postcode} Wien${place}`
+    const funds = home.funds === null ? 'Finanzierungsbeitrag auf Anfrage' : euros(home.funds) + ' Finanzierungsbeitrag'
+    return pageInfo(rentalPath(home), title,
+      `${home.provider} · ${quantity(home.area)} m² · ${euros(home.rent)} Miete pro Monat · ${funds}. Details, Lage und Link zum Inserat.`)
+  }
+  if (!await db.collection('listings').findOne(
     { _id: listing._id, ...indexableListing }, { projection: { _id: 1 } }
-  )) return { robots: { index: false }, alternates: null }
+  )) return hidden
   return pageInfo('/dashboard/listings/' + listing._id, String(listing.title).slice(0, 100),
     `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ${brand}.`)
 }
@@ -90,6 +103,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ? financing(listing.price_total, ltv, fees, rate) : undefined
   const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
   const district = districts[(Number(listing.bezirk) - 1010) / 10]
+  const districtPage = districtPages.find(d => d.postcode === listing.bezirk)
   const city = listing.bezirk ? listing.bezirk + ' Wien' : ''
   const address = pin.entrance_label ?? (typeof listing.address === 'string' ? listing.address : '')
   const street = address.replace(/,?\s*\b1\d{3}\s+Wien$/i, '').trim()
@@ -263,6 +277,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           )}
         </div>
       </div>
+      {coop && <a className={styles.related} lang="de-AT" href={districtPage?.path ?? directory}>
+        Genossenschaftswohnungen in {districtPage ? districtPage.postcode + ' Wien' : 'Wien'} vergleichen ↗
+      </a>}
     </main>
   )
 }

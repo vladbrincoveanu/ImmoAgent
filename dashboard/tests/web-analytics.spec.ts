@@ -30,9 +30,11 @@ test('public page views keep only the campaign source and group listing IDs', as
   const views = await page.evaluate(() => {
     const filter = window.vaq?.find(([name]) => name === 'beforeSend')?.[1] as BeforeSend;
     return [location.href, '/dashboard?max_equity=50000&dest_lat=48.2', '/dashboard/listings/0123456789abcdef01234567',
-      '/account', '/mcp/account', '/admin/demand', '/unknown'].map(path =>
+      '/de/genossenschaftswohnungen/1220-wien?rent=900', '/de/genossenschaftswohnungen/ohne-eigenmittel',
+      '/de/genossenschaftswohnungen/private', '/account', '/mcp/account', '/admin/demand', '/unknown'].map(path =>
       filter({ type: 'pageview', url: new URL(path, location.origin).href })?.url ?? null);
   });
   expect(views).toEqual([site + '/de?utm_source=wien', site + '/dashboard',
-    site + '/dashboard/listings/[id]', null, null, null, null]);
+    site + '/dashboard/listings/[id]', site + '/de/genossenschaftswohnungen/1220-wien',
+    site + '/de/genossenschaftswohnungen/ohne-eigenmittel', null, null, null, null, null]);
 });

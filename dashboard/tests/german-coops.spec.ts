@@ -1,0 +1,115 @@
+import { expect, test } from '@playwright/test';
+import { MongoClient, ObjectId, type Document } from 'mongodb';
+import { site } from '../lib/site';
+
+const directory = '/de/genossenschaftswohnungen';
+const district = directory + '/1220-wien';
+const zero = directory + '/ohne-eigenmittel';
+const local = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+
+test('German rental pages share the same eligibility, deduplication and rent rules as the sitemap', async ({ request, page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(local), 'local database only');
+  const client = await MongoClient.connect(local);
+  const listings = client.db('immo').collection('listings');
+  const run = new ObjectId().toString();
+  const number = Date.now() + '00';
+  const unit = (overrides: Document = {}) => ({
+    _id: new ObjectId(), run, url: 'https://example.org/' + new ObjectId(), title: 'Wohnung ' + run,
+    bezirk: '1220', rooms: 2, area_m2: 60, image_url: '/vienna-small.webp', processed_at: Date.now() / 1000,
+    is_genossenschaft: true, buyable: false, price_total: 798.56, own_funds: 2300, ...overrides,
+  });
+  const transfer = { coop_kind: 'private_transfer', coop_source: 'willhaben', price_total: 55000, monthly_rent_eur: 820.25 };
+  const rows = [
+    unit({ address: 'Beispielweg 5, 1220 Wien', own_funds: 0, processed_at: null,
+      availability_result: 'reachable', availability_checked_at: new Date(),
+      builder_url: 'https://www.gesiba.at/wohnungen/detail?objektnummer=' + number }),
+    unit({ ...transfer, url: 'https://www.willhaben.at/iad/erste-' + number + '/', own_funds: null }),
+    unit({ price_total: 945, rooms: 3 }),
+    unit({ builder_url: 'https://gesiba.at/wohnungen/2-zimmer-' + number }),
+    unit({ ...transfer, url: 'https://www.willhaben.at/iad/zweite-' + number }),
+    unit({ ...transfer, monthly_rent_eur: null }), unit({ ...transfer, transfer_status: 'reserved' }),
+    unit({ listing_status: 'taken' }), unit({ buyable: true }), unit({ image_url: null }),
+    unit({ processed_at: Date.now() - 9 * 86400000 }), unit({ url_is_valid: false }),
+    unit({ area_m2: 12 }), unit({ url: 'javascript:alert(1)' }), unit({ bezirk: '1240' }),
+    unit({ price_total: 0 }), unit({ coop_source: 'willhaben' }),
+  ];
+  const path = (i: number) => '/dashboard/listings/' + rows[i]._id;
+  try {
+    await listings.insertMany(rows);
+    const xml = await (await request.get('/sitemap.xml')).text();
+    for (const slug of [directory, district, zero, path(0), path(1), path(2)]) {
+      expect(xml).toContain('<loc>' + site + slug + '</loc>');
+    }
+    for (const row of rows.slice(3)) expect(xml).not.toContain(String(row._id));
+    const html = await (await request.get(district)).text();
+    expect(html).toContain('href="' + path(0) + '"');
+    expect(html).not.toContain(path(3));
+    expect(html).not.toContain('Wohnung ' + run);
+    for (const id of [0, 1]) {
+      await page.goto(path(id));
+      await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + path(id));
+      await expect(page.locator('meta[name=robots][content*=noindex]')).toHaveCount(0);
+      await expect(page.locator('meta[name=description]')).toHaveAttribute('content', id ? /820,25.*Miete/ : /798,56.*Miete/);
+      await expect(page.locator('main a[href="' + district + '"]')).toBeVisible();
+    }
+    for (const id of [3, 5, 8, 10]) {
+      await page.goto(path(id));
+      await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
+      await expect(page.locator('link[rel=canonical]')).toHaveCount(0);
+    }
+    await page.goto(zero);
+    const exact = page.locator('main ul').first();
+    await expect(exact.locator('a[href="' + path(0) + '"]')).toBeVisible();
+    await expect(exact.locator('a[href="' + path(1) + '"]')).toHaveCount(0);
+    await expect(exact.locator('a[href="' + path(2) + '"]')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /Alternativen/ })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(district + '?utm_source=Gruppe&budget=secret');
+    await expect(page.locator('main')).toHaveAttribute('lang', 'de-AT');
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + district);
+    await expect(page.locator('meta[name=robots][content*=noindex]')).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('1220 Wien · Donaustadt');
+    await expect(page.getByRole('link', { name: /Pro ansehen/ })).toHaveAttribute('href', '/de?utm_source=gruppe#access');
+    const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
+    expect(schema.breadcrumb.itemListElement.at(-1).item).toBe(site + district);
+    expect(schema.mainEntity.numberOfItems).toBe(await page.locator('main ul li').count());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByLabel('Eigenmittel bis').fill('0');
+    await expect(page.locator('main a[href="' + path(0) + '"]')).toBeVisible();
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toHaveCount(0);
+    await expect(page.locator('main a[href="' + path(2) + '"]')).toHaveCount(0);
+    await page.getByLabel('Miete bis').fill('700');
+    await expect(page.locator('main a[href="' + path(0) + '"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Zurücksetzen' }).click();
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toBeVisible();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', { value: async ({ url }: ShareData) => { document.title = url!; } });
+    });
+    await page.getByRole('button', { name: 'Seite teilen' }).click();
+    await expect(page).toHaveTitle(site + district);
+    await listings.updateOne({ _id: rows[0]._id }, { $set: { listing_status: 'taken' } });
+    await page.goto(zero);
+    await expect(page.locator('main')).toContainText('Derzeit nennt kein Inserat ausdrücklich 0 €');
+    expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(0));
+    await listings.updateMany({ run }, { $set: { listing_status: 'taken' } });
+    await page.goto(district);
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
+    expect(await (await request.get('/sitemap.xml')).text()).not.toContain(district);
+  } finally {
+    await listings.deleteMany({ run });
+    await client.close();
+  }
+});
+
+test('browse German pages from the homepage without turning arbitrary searches into landing pages', async ({ page, request }) => {
+  await page.goto('/de');
+  await page.getByRole('link', { name: 'Genossenschaftswohnungen nach Bezirk' }).click();
+  await expect(page).toHaveURL(new RegExp(directory + '$'));
+  await expect(page.locator('main h1')).toHaveCount(1);
+  await page.locator('main a[href="' + zero + '"]').click();
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + zero);
+  for (const slug of ['1240-wien', '1220-wien/billig']) {
+    const invalid = await request.get(directory + '/' + slug, { headers: { 'User-Agent': 'Googlebot' } });
+    expect(invalid.status()).toBe(404);
+  }
+});

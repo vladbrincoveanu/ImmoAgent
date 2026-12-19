@@ -5,6 +5,7 @@ import { BetaOffer } from '@/components/BetaOffer';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
 import { campaignLink } from '@/lib/campaign';
+import { directory, withoutFunds } from '@/lib/coop-directory';
 import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { COLLECTIONS } from '@/lib/listing-queries';
@@ -130,6 +131,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
           <div className="wrap">
             <CostComparison flats={flats} german={de} />
             <div className="compare-links">
+              <a href={directory} hrefLang="de-AT">{de ? 'Genossenschaftswohnungen nach Bezirk' : 'Co-ops by district (DE)'} <span aria-hidden="true">↗</span></a>
+              {de && <a href={withoutFunds}>Wohnungen ohne Eigenmittel <span aria-hidden="true">↗</span></a>}
               <a href="/coop">{de ? 'Angebote vom Bauträger' : 'Browse co-ops free'} <span aria-hidden="true">↗</span></a>
               <a href="/coop/private">{de ? 'Private Weitergaben' : 'Private transfers'} <span aria-hidden="true">↗</span></a>
             </div>

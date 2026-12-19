@@ -2,6 +2,7 @@ import { listingLocation } from '@/lib/listing-location';
 import { surroundings } from '@/lib/nearby-places';
 import { validateDistrict } from '@/lib/validators';
 import { pageInfo } from '@/lib/site';
+import { directory, withoutFunds } from '@/lib/coop-directory';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { FEATURE_OPTIONS, RENT_BUCKETS } from '@/lib/coop-rent';
@@ -349,6 +350,10 @@ export default async function CoopPage({
         </CoopFilters>
       </CoopSearch>
       <CoopResults rows={filtered} districtCounts={counts} dbUp={dbUp} sort={sort} district={bezirk} />
+      <nav lang="de-AT" aria-label="Wohnungssuche auf Deutsch" className="flex flex-wrap gap-x-6 mt-8 underline underline-offset-4">
+        <a href={directory}>Genossenschaftswohnungen nach Bezirk</a>
+        <a href={withoutFunds}>Wohnungen ohne Eigenmittel</a>
+      </nav>
     </main>
   );
 }

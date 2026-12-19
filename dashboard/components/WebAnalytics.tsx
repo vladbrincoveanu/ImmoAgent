@@ -3,9 +3,10 @@
 import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next';
 import { useEffect, useState } from 'react';
 import { campaignLink } from '@/lib/campaign';
+import { districtPages } from '@/lib/coop-directory';
 import { publicPaths, site } from '@/lib/site';
 
-const pages = new Set([...publicPaths, '/dashboard/taken', '/dashboard/districts-3d', '/legal']);
+const pages = new Set([...publicPaths, ...districtPages.map(d => d.path), '/dashboard/taken', '/dashboard/districts-3d', '/legal']);
 
 function publicPage(event: BeforeSendEvent) {
   const { pathname, searchParams } = new URL(event.url);

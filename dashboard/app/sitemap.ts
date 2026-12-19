@@ -2,7 +2,8 @@ import { purchaseStages } from '@/lib/purchase-quality';
 import type { MetadataRoute } from 'next';
 import { publicPaths, site } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
-import { indexableListing } from '@/lib/indexable-listings';
+import { indexableListing, indexableRentals } from '@/lib/indexable-listings';
+import { populatedDistricts, rentalPath } from '@/lib/coop-directory';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,14 +11,26 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages = publicPaths.map(path => ({ url: site + path }));
   const db = getDb();
   if (!db) return pages;
-  try {
-    const listings = await db.collection('listings').aggregate([
+  const [listings, rentals] = await Promise.all([
+    db.collection('listings').aggregate([
       ...purchaseStages(indexableListing),
-      { $sort: { _id: -1 } }, { $limit: 45000 }, { $project: { _id: 1 } },
-    ], { timeoutMS: 3000 }).toArray();
-    return pages.concat(listings.filter(row => /^[a-f0-9]{24}$/.test(String(row._id)))
-      .map(row => ({ url: site + '/dashboard/listings/' + row._id })));
-  } catch {
-    return pages;
-  }
+      // Sorting full property documents exceeded the production memory limit
+      // and silently removed every listing from the sitemap.
+      { $project: { _id: 1 } }, { $sort: { _id: -1 } }, { $limit: 45000 },
+    ], { timeoutMS: 10000 }).toArray().catch(error => {
+      console.error('[sitemap] Purchase listings unavailable', error.codeName ?? error.name);
+      return [];
+    }),
+    indexableRentals(db).catch(error => {
+      console.error('[sitemap] Co-op rentals unavailable', error.codeName ?? error.name);
+      return [];
+    }),
+  ]);
+  return [
+    ...pages,
+    ...populatedDistricts(rentals).map(d => ({ url: site + d.path })),
+    ...rentals.map(home => ({ url: site + rentalPath(home) })),
+    ...listings.filter(row => /^[a-f0-9]{24}$/.test(String(row._id)))
+      .map(row => ({ url: site + '/dashboard/listings/' + row._id })),
+  ].slice(0, 50000);
 }
