@@ -41,7 +41,7 @@ export async function GET(
     // Flatten for response
     const result: Record<string, unknown> = { _id: listing._id.toString() };
     for (const [key, value] of Object.entries(listing)) {
-      if (key === '_id') continue;
+      if (key === '_id' || key === 'entrance_label' || key === 'street_label') continue;
       if (value instanceof ObjectId) {
         result[key] = value.toString();
       } else {

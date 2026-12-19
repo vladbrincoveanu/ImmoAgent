@@ -4,14 +4,15 @@ import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
 import { TransitCredit } from '@/components/TransitDistances'
 import { ShareSearch } from '@/components/ShareSearch'
 import { ListingMedia } from './ListingMedia'
+import { listingSearch } from '@/lib/filters'
 import { detailPhotos } from '@/lib/listing-photo'
 import { districts } from '@/lib/district-names'
-import { addressSource, entranceMapUrl, locationLabel } from '@/lib/location-label'
+import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
-import { currentListing } from '@/lib/purchase-quality'
+import { currentListing, mapSearchStages } from '@/lib/purchase-quality'
 import { privateTransferRent } from '@/lib/coop-query'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
@@ -96,16 +97,15 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const pin = listingWithArea(listing)
   const facts = purchaseFacts(listing)
   const query = await searchParams
-  const { ltv, fees, rate } = financingParams({
-    get: key => typeof query[key] === 'string' ? query[key] : null,
-  })
+  const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
+  const { ltv, fees, rate } = financingParams(search)
   const estimate = ltv != null && !coop && listing.price_total > 0
     ? financing(listing.price_total, ltv, fees, rate) : undefined
   const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
   const district = districts[(Number(listing.bezirk) - 1010) / 10]
   const districtPage = districtPages.find(d => d.postcode === listing.bezirk)
   const city = listing.bezirk ? listing.bezirk + ' Wien' : ''
-  const address = pin.entrance_label ?? (typeof listing.address === 'string' ? listing.address : '')
+  const address = pin.entrance_label ?? pin.street_label ?? (typeof listing.address === 'string' ? listing.address : '')
   const street = address.replace(/,?\s*\b1\d{3}\s+Wien$/i, '').trim()
   const builder = coop && !transfer
   const headline = typeof listing.title === 'string' ? listing.title.trim() : ''
@@ -127,6 +127,17 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const available = typeof listing.available_from === 'string' && listing.available_from.trim()
   const seen = firstSeen(listing.first_seen_at ?? listing.first_scraped_at)
   const photos = detailPhotos(listing)
+  const mapSearch = listingSearch(search, estimate)
+  if (builder) mapSearch.set('genossenschaft', 'true')
+  else mapSearch.delete('genossenschaft')
+  if (listing.price_on_request) mapSearch.set('include_price_on_request', 'true')
+  // Keep possible reposts in the search until the map has chosen the newest.
+  const candidates = builder ? { _id: listing._id } : {
+    $or: [{ bezirk: listing.bezirk, area_m2: listing.area_m2 }, { url: listing.url }],
+  }
+  const canMap = pin.coordinates && !transfer && await getDb()?.collection('listings').aggregate([
+    { $match: candidates }, ...mapSearchStages(mapSearch), { $match: { _id: listing._id } }, { $project: { _id: 1 } },
+  ]).next()
   const area = listing.area_m2
   const priced = Number.isFinite(price) && price > 0
   const perMetre = priced && area > 0 ? money(price / area) : null
@@ -232,11 +243,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           {offer && <a className={styles.offer} href={offer} target="_blank" rel="noopener noreferrer">
             Original listing <Icon path="M5 19 19 5M6 5h13v13" />
           </a>}
-          {exact && <a className={styles.map} data-testid="directions-link"
-            href={entranceMapUrl(exact)}
-            target="_blank" rel="noopener noreferrer" aria-label="View entrance on Google Maps">
+          {canMap && <Link className={styles.map} href={listingMapUrl(String(listing._id), mapSearch)} aria-label="Show on map">
             <Icon path="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15" /> Map
-          </a>}
+          </Link>}
         </div>
       </section>
 
@@ -262,10 +271,13 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         <div className={styles.nearby}>
           <Neighbourhood transit={pin.transit} places={pin.places} profile={typeof query.profile === 'string' ? query.profile : null}
             detailPage />
+          {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
+            data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"
+            aria-label="View entrance on Google Maps">Google Maps</a>}
           {(pin.transit || pin.places || exact || pin.coordinate_source === 'street') && (
             <details className={styles.credit}>
               <summary>Map data and sources</summary>
-              {exact && <p>Entrance coordinates · {exact.lat.toFixed(4)}, {exact.lon.toFixed(4)}</p>}
+              {exact && <p>Entrance coordinates · {exact.lat.toFixed(6)}, {exact.lon.toFixed(6)}</p>}
               {(exact || pin.coordinate_source === 'street') && (
                 <a href={addressSource.href}>
                   {addressSource.label}

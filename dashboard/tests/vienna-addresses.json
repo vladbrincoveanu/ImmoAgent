@@ -1,0 +1,23 @@
+[
+  { "bezirk": "1210", "address": "Johannes-de-la-Salle-Gasse 12, Top 11, Stiege 2, 1210 Wien", "label": "Johannes-de-la-Salle-Gasse 12, 1210 Wien", "point": [48.299814, 16.389026] },
+  { "bezirk": "1210", "address": "Brünner Straße 91 / 16, 1210 Wien", "label": "Brünner Straße 91, 1210 Wien", "point": [48.272562, 16.406217] },
+  { "bezirk": "1220", "address": "Tokiostraße 5 A Apartment 1, 1220 Wien", "label": "Tokiostraße 5A, 1220 Wien", "point": [48.248599, 16.429567] },
+  { "bezirk": "1110", "address": "Rinnboeckstrasse 20/47, 1110 Wien", "label": "Rinnboeckstrasse 20, 1110 Wien", "point": [48.182877, 16.407569] },
+  { "bezirk": "1110", "address": "Mautner-Markhof-G. 9/2, 1110 Wien", "label": "Mautner-Markhof-G. 9, 1110 Wien", "point": [48.178658, 16.421032] },
+  { "bezirk": "1220", "address": "1220 Wien, Maria-Tusch-Straße 7 / Haus 2", "label": "Maria-Tusch-Straße 7, 1220 Wien", "point": [48.224867, 16.498444] },
+  { "bezirk": "1220", "address": "Dückegasse 11 - DG - Wohnheim, 1220 Wien", "label": "Dückegasse 11, 1220 Wien", "point": [48.249623, 16.428144] },
+  { "bezirk": "1210", "address": "1210 Wien", "title": "1210 Wien, Werndlgasse 3B # Immobilien EIGENTUM", "label": "Werndlgasse 3B, 1210 Wien", "point": [48.262991, 16.401951] },
+  { "bezirk": "1220", "address": null, "title": "Lange Allee 6A – Eigentum in 1220 Wien", "label": "Lange Allee 6A, 1220 Wien", "point": [48.227042, 16.442549] },
+  { "bezirk": "1110", "address": "Simmeringer Hauptstraße 153--155, 1110 Wien", "street": "Simmeringer Hauptstraße 153-155, 1110 Wien", "point": [48.170097, 16.4209235] },
+  { "bezirk": "1220", "address": "Lange Allee Top 6A", "street": "Lange Allee, 1220 Wien" },
+  { "bezirk": "1220", "address": "Lange Allee 6A", "title": "1220 Wien, Lange Allee 7 # Eigentum", "street": "Lange Allee, 1220 Wien" },
+  { "bezirk": "1220", "address": "Lange Allee 6A / Hausfeldstraße 116" },
+  { "bezirk": "1220", "address": "Lange Allee 6A/Hausfeldstraße" },
+  { "bezirk": "1220", "address": "1220 Wien", "title": "Nähe Lange Allee 6A, 1220 Wien" },
+  { "bezirk": "1220", "address": "", "title": "Lange Allee 6A | Hausfeldstraße 116, 1220 Wien" },
+  { "bezirk": "1020", "address": "1020 Wien", "title": "Taborstraße 20 | Am Tabor 10, 1020 Wien" },
+  { "bezirk": "1010", "address": "1010 Wien", "title": "Am Hof 1 | Am Tabor 10, 1010 Wien" },
+  { "bezirk": "1220", "address": "", "title": "1210 Wien, Lange Allee 6A # Wohnung" },
+  { "bezirk": "1220", "address": "Kontakt: Lange Allee 6A", "title": "Lange Allee 6A, 1220 Wien" },
+  { "bezirk": "1220", "address": "Lange Allee 6A, Top 4, 1210 Wien" }
+]

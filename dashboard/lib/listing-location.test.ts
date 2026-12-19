@@ -1,4 +1,5 @@
 import { expect, jest, test } from '@jest/globals';
+import examples from '../tests/vienna-addresses.json';
 import fs from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
@@ -59,7 +60,9 @@ test('street medians never inherit a house number from a legacy exact pin', () =
 test('a valid publisher pin beats a street midpoint, but only a verified entrance is exact', () => {
   const ad = { ...legacy, address: 'Lange Allee', coordinate_source: 'publisher',
     coordinates: { lat: 48.2271, lon: 16.4424 } };
-  expect(listingLocation(ad)).toEqual({ coordinate_source: 'publisher', coordinates: ad.coordinates });
+  expect(listingLocation({ ...ad, address: 'Lange Allee 6A', title: 'Lange Allee 7, 1220 Wien' })).toEqual({
+    coordinate_source: 'publisher', coordinates: ad.coordinates, street_label: 'Lange Allee, 1220 Wien',
+  });
   expect(listingLocation({ ...ad, address: 'Lange Allee 6A' })).toMatchObject({
     coordinate_source: 'exact', coordinates: { lat: 48.227042, lon: 16.442549 },
   });
@@ -91,4 +94,21 @@ test('headlines can complete a matching street but cannot override conflicting e
     expect(listingLocation({ ...ad, title }).coordinate_source).toBe('street');
   }
   expect(listingLocation({ ...ad, address: 'Lange Allee 6A', title: 'Lobaugasse 25 - Neubau' }).coordinate_source).toBe('street');
+});
+
+test.each(examples)('Vienna location %# in $bezirk', ad => {
+  const match = listingLocation(ad);
+  expect(match.coordinate_source).toBe(ad.label ? 'exact' : ad.street ? 'street' : 'district');
+  expect(match.entrance_label).toBe(ad.label);
+  expect(match.street_label).toBe(ad.street);
+  if (ad.point) {
+    expect(match.coordinates?.lat).toBeCloseTo(ad.point[0], 7);
+    expect(match.coordinates?.lon).toBeCloseTo(ad.point[1], 7);
+  }
+});
+
+test('a missing district can use the postcode from the advertised address', () => {
+  const ad = { address: 'Hausfeldstraße 116, 1220 Wien' };
+  expect(listingLocation(ad)).toEqual(listingLocation({ ...ad, bezirk: '1220' }));
+  expect(listingLocation({ ...ad, bezirk: '9999' }).coordinate_source).toBe('none');
 });

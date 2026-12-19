@@ -1,3 +1,4 @@
+import { listingMapUrl } from '@/lib/location-label';
 import { listingLocation } from '@/lib/listing-location';
 import { surroundings } from '@/lib/nearby-places';
 import { validateDistrict } from '@/lib/validators';
@@ -133,8 +134,11 @@ async function getCoopListings(
       const photo = detailPhotos(d)[0];
       return {
         url: String(d.url ?? ''),
+        mapHref: location.coordinates && monthlyRent(d.price_total) && d.title
+          ? listingMapUrl(String(d._id), new URLSearchParams({ genossenschaft: 'true', district: d.bezirk })) : undefined,
+        coordinateSource: location.coordinate_source,
         title: (d.title as string) ?? null,
-        address: (d.address as string) ?? null,
+        address: location.entrance_label ?? location.street_label ?? (d.address as string) ?? null,
         bezirk: (d.bezirk as string) ?? null,
         rooms: typeof d.rooms === 'number' ? d.rooms : null,
         area_m2: typeof d.area_m2 === 'number' ? d.area_m2 : null,

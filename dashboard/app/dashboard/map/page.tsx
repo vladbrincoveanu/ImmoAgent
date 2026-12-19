@@ -21,6 +21,7 @@ import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
+import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
 import { useFilters, useHomeRequirements } from '@/lib/useFilters';
 import './map.css';
@@ -40,6 +41,7 @@ function MapLoadingState() {
 
 function MapPage() {
   const searchParams = useSearchParams();
+  const focus = validateObjectId(searchParams.get('focus'))?.toLowerCase() ?? null;
   const filters = useFilters();
   const requirements = useHomeRequirements(filters);
   const {
@@ -49,11 +51,12 @@ function MapPage() {
     update,
   } = filters;
 
-  const [rows, setListings] = useState<MapListing[]>([]);
+  const [{ rows, query }, setResults] = useState<{ rows: MapListing[]; query: string }>({ rows: [], query: '' });
   const { listings, onPhotoError } = useListingPhotos(rows);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
+  const [selectedListingId, setSelectedListingId] = useState(focus);
+  useEffect(() => { setSelectedListingId(focus); }, [focus]);
   const [bounds, setBounds] = useState<ViewportBounds | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -109,6 +112,7 @@ function MapPage() {
       setLoading(true);
       try {
         const params = new URLSearchParams();
+        if (focus) params.set('focus', focus);
         if (minScore !== '0') params.set('min_score', minScore);
         if (district) params.set('district', district);
         params.set('sort', sortBy);
@@ -124,10 +128,10 @@ function MapPage() {
         const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal });
         if (!res.ok) throw new Error('Map unavailable');
         const data = await res.json();
-        if (!controller.signal.aborted) setListings(data.listings ?? []);
+        if (!controller.signal.aborted) setResults({ rows: data.listings ?? [], query: params.toString() });
       } catch {
         if (controller.signal.aborted) return;
-        setListings([]);
+        setResults({ rows: [], query: '' });
         setFailed(true);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -137,7 +141,7 @@ function MapPage() {
     // Requery when a listing arrives so the server applies the current search and sort order.
     fetchListings();
     return () => controller.abort();
-  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, rate, showUnfinanceable,
+  }, [focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, rate, showUnfinanceable,
       belowAvgPct, genossenschaft, newListings, retry]);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
@@ -301,6 +305,9 @@ function MapPage() {
         }
       />
 
+      {focus && selectedListingId === focus && !loading && !failed && !selectedListing?.coordinates && (
+        <p role="status" className="py-2 text-center text-sm">This listing is unavailable on the map with these filters.</p>
+      )}
       {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} verifiedOnly={verifiedOnly} />}
 
       <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
@@ -329,6 +336,7 @@ function MapPage() {
             </div>
           ) : (
             <MapViewDynamic
+              viewKey={[query, verifiedOnly, destLat, destLon, maxCommute, includeUnknownWalk].join(':')}
               listings={filteredListings}
               selectedListingId={selectedListingId}
               layers={layers}

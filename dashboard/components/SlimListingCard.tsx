@@ -23,6 +23,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
   }, [selected]);
 
   const { price_total, area_m2, rooms, bezirk, score, is_genossenschaft } = listing;
+  const address = listing.entrance_label ?? listing.street_label;
   const facts = [
     area_m2 != null && `${area_m2.toLocaleString('en-GB', { maximumFractionDigits: 1 })} m²`,
     rooms != null && `${rooms} ${rooms === 1 ? 'room' : 'rooms'}`,
@@ -48,13 +49,14 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
           {score != null && <span data-testid="score">Score {score.toFixed(1)}</span>}
         </span>
         <span data-testid="title" className="map-title">{listing.title}</span>
+        {address && <span className="map-address">{address}</span>}
         <span data-testid="sub" className="map-specs">{facts.join(' · ')}</span>
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
         </span>}
         <TransitDistances transit={listing.transit} variant="compact" />
         <span className="map-line map-location">
-          <span>{bezirk && `${bezirk} · `}{locationLabel[listing.coordinate_source]}
+          <span>{!address && bezirk && `${bezirk} · `}{locationLabel[listing.coordinate_source]}
             {!is_genossenschaft && SOURCE_LABELS[listing.source_enum] && ` · ${SOURCE_LABELS[listing.source_enum]}`}
           </span>
           {selected && <span className="map-mobile-action">View details →</span>}

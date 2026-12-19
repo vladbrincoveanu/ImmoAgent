@@ -59,11 +59,11 @@ function Photo({ photos, title }: { photos: string[]; title: string }) {
 
 type FactsProps = { listing: Property; rental: boolean };
 
-export function ListingSummary({ listing, rental, plan }: FactsProps & { plan?: Financing }) {
+export function ListingSummary({ listing, rental, plan, mapHref }: FactsProps & { plan?: Financing; mapHref?: string }) {
   const { price_total: price, rooms, area_m2: area, score, bezirk, image_url, minio_image_path } = listing;
   const title = listing.title || listing.entrance_label || listing.address || 'Apartment in Vienna';
   const district = bezirk ? districts[(Number(bezirk) - 1010) / 10] : null;
-  const place = listing.entrance_label || [bezirk, district].filter(Boolean).join(' ');
+  const place = listing.entrance_label || listing.street_label || [bezirk, district].filter(Boolean).join(' ');
   const priced = price != null && price > 0;
   return (
     <div className={styles.summary}>
@@ -86,6 +86,7 @@ export function ListingSummary({ listing, rental, plan }: FactsProps & { plan?: 
           <Icon path="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
           {place && place + ' · '}{locationLabel[listing.coordinate_source] ?? locationLabel.none}
         </p>
+        {mapHref && <a className="inline-flex items-center min-h-10 text-sm font-medium underline underline-offset-4" href={mapHref}>Show on map</a>}
         {plan && <dl className={styles.estimate}>
           <div><dt>Est. loan payment</dt><dd>{eur(plan.monthly_payment_eur)} <span>/ mo</span></dd></div>
           <div><dt>Cash needed</dt><dd>{eur(plan.cash_needed_eur)}</dd></div>

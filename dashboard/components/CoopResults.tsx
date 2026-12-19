@@ -7,7 +7,8 @@ import { CoopDistricts } from './CoopDistricts';
 import { districtName } from './useDistrictPaths';
 import { TransitCredit, TransitDistances } from './TransitDistances';
 import { CoopNeighbourhood, PlaceCredit } from './Neighbourhood';
-import type { Coordinates, Places, Transit } from '@/lib/types';
+import { locationLabel } from '@/lib/location-label';
+import type { CoordinateSource, Coordinates, Places, Transit } from '@/lib/types';
 import type { CoopSort } from '@/lib/coop-sort';
 import { ListingPhoto, useListingPhotos } from './ListingPhoto';
 
@@ -15,6 +16,8 @@ export interface CoopRow {
   transit: Transit | null;
   places: Places | null;
   url: string;
+  mapHref?: string;
+  coordinateSource?: CoordinateSource;
   title: string | null;
   address: string | null;
   bezirk: string | null;
@@ -100,6 +103,12 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
           </span>
         </div>
       </a>
+      {row.mapHref && row.coordinateSource && (
+        <p className="flex items-center gap-2 text-sm text-neutral-600">
+          <a className="inline-flex items-center min-h-10 underline underline-offset-4 font-medium" href={row.mapHref}>Show on map</a>
+          · {locationLabel[row.coordinateSource]}
+        </p>
+      )}
       <CoopNeighbourhood places={row.places} transit={row.transit} />
     </li>
   );

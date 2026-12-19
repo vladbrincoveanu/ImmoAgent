@@ -79,9 +79,9 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           </div>
         )}
 
-        {listing.coordinate_source === 'exact' && (
+        {(listing.coordinate_source === 'exact' || listing.street_label) && (
           <AddressBlock
-            address={listing.entrance_label ?? listing.address}
+            address={listing.entrance_label ?? listing.street_label ?? listing.address}
             bezirk={listing.bezirk}
             coordinateSource={listing.coordinate_source}
             coordinates={listing.coordinates}

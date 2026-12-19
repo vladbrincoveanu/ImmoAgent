@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { financing, financingParams, financingQuery } from '@/lib/financing';
+import { financing, financingParams } from '@/lib/financing';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { filtersFromParams, listingSearch, paramsFromFilters } from '@/lib/filters';
+import { listingMapUrl } from '@/lib/location-label';
 import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property } from '@/lib/types';
 import { ListingVisit } from './AccountStatus';
@@ -75,7 +77,10 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
   const source = sourceLink(listing?.url);
   const provider = rental && listing?.coop_kind !== 'private_transfer' ? sourceLink(listing?.builder_url) : null;
   const original = source || provider;
-  const address = listing?.entrance_label ?? listing?.address;
+  const address = listing?.entrance_label ?? listing?.street_label ?? listing?.address;
+  const fullSearch = listingSearch(params, plan);
+  const mapHref = !fromMap && listing?.coordinates && available !== false
+    ? listingMapUrl(id, paramsFromFilters(filtersFromParams(params, '/dashboard'))) : undefined;
   const point = validateCoordinates(params.get('dest_lat'), params.get('dest_lon'));
   const destination = point && { ...point, name: params.get('dest_name') ?? '' };
 
@@ -98,7 +103,7 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
           </button>
           {listing && available !== false && <>
             <a className={styles.fullPage} aria-label="Full page" title="Open full page" target="_blank"
-              rel="noopener noreferrer" href={'/dashboard/listings/' + id + financingQuery(plan)}>
+              rel="noopener noreferrer" href={'/dashboard/listings/' + id + (fullSearch.size ? '?' + fullSearch : '')}>
               <Icon path="M4 5h16v14H4zM4 9h16M8 9v10" />
               <span>Full page</span>
             </a>
@@ -110,7 +115,7 @@ function PropertyDialog({ id, onClose, query }: ListingDetailProps & { query: st
         {listing && <ListingVisit id={id} />}
 
         {listing ? (
-          <Sections summary={<ListingSummary listing={listing} rental={rental} plan={plan} />}
+          <Sections summary={<ListingSummary mapHref={mapHref} listing={listing} rental={rental} plan={plan} />}
             sections={{
               Details: <>
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}

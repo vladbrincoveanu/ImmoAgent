@@ -10,6 +10,10 @@ The manifest includes the extent of the city access points with roughly 4 km of 
 
 A matched entrance locates the advertised property access point. It gives no guarantee of a particular unit, GPS accuracy or walking route. Unmatched listings use a clearly labelled approximate location or no pin.
 
+The importer and dashboard check the same examples in `tests/vienna-addresses.json`. They accept unambiguous German spellings such as `oe` for `ö` and remove staircase and unit details from pin labels. A leading project address in the title can complete a matching street. If the address field is empty or contains only the postcode, the title must also include the same Vienna postcode. A range like `153–155` needs a single registered access point for that range to qualify as an entrance. When both endpoints are registered separately, their midpoint is a street estimate.
+
+**Show on map** carries the listing ID to the map. The map applies the search filters and groups reposts before prioritizing that ID within its 200 results. The dot below a price marks the registered entrance. Approximate pins show their precision on the marker and card, and only verified entrances offer directions.
+
 ## Migrating location filters
 
 Willhaben and co-op map pins previously labelled `exact` now use `coordinate_source: "publisher"` unless the address matches a registered entrance. For an entrance-only filter keep using `exact`. For a map that also shows the advertiser’s approximate pin, include `publisher`. The detail API leaves its radius unset. MCP identifies these listings with `precision: "publisher"` and withholds their coordinates.

@@ -16,6 +16,7 @@ interface SelectedCardProps {
 
 export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: SelectedCardProps) {
   const { price_total, area_m2, score, is_genossenschaft } = listing;
+  const address = listing.entrance_label ?? listing.street_label;
   return (
     <div data-testid="selected-card" className="map-selection">
       <button data-testid="selected-close" className="map-close" type="button" onClick={onClose} aria-label="Close">
@@ -33,6 +34,7 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
           <span className="map-location">{locationLabel[listing.coordinate_source]}</span>
         </div>
         <div data-testid="title" className="map-title">{listing.title}</div>
+        {address && <div className="map-address">{address}</div>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
         </span>}

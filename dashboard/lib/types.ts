@@ -56,6 +56,7 @@ export interface ListingBase extends PurchaseFacts {
   estimated_equity_eur?: number;
   bank_score_confidence?: BankScoreConfidence;
   entrance_label?: string;
+  street_label?: string;
   coordinate_source?: CoordinateSource;
   price_vs_avg_pct?: number | null;
   ubahn_walk_minutes?: number | null;
@@ -80,6 +81,7 @@ export interface MapListing extends PurchaseFacts {
   image_url: string | null;
   coordinates: Coordinates | null;
   entrance_label?: string;
+  street_label?: string;
   coordinate_source: CoordinateSource;
   landmark_hint: string | null;
   price_is_estimated?: boolean;
@@ -162,6 +164,7 @@ export interface ListingDetail extends PurchaseFacts {
   local_image_path: string | null;
   coordinates: Coordinates | null;
   entrance_label?: string;
+  street_label?: string;
   coordinate_source: CoordinateSource;
   landmark_hint: string | null;
   potential_growth_rating: number | null;
