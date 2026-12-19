@@ -857,8 +857,24 @@ class WillhabenScraper(PurchaseScraper):
         return self._purchase_price(soup)[0]
 
     def extract_area(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract living area"""
+        """Prefer the unit's living or usable area over the first visible m² value."""
         try:
+            attrs = self.extract_attributes_dict(soup)
+            visible = {}
+            for row in soup.select('[data-testid="attribute-item"]'):
+                match = re.fullmatch(r'(Wohnfläche|Nutzfläche)\s*:?\s*(\d+(?:[.,]\d+)?)\s*m²',
+                                     row.get_text(' ', strip=True))
+                if match:
+                    visible[match[1]] = match[2]
+            for name, label in (('ESTATE_SIZE/LIVING_AREA', 'Wohnfläche'), ('ESTATE_SIZE/USEABLE_AREA', 'Nutzfläche')):
+                for value in ((attrs.get(name) or [''])[0], visible.get(label)):
+                    raw = str(value).strip().replace(',', '.')
+                    if re.fullmatch(r'\d+(?:\.\d+)?', raw) and float(raw) > 10:
+                        return float(raw)
+            # The plot can also be the ad's generic ESTATE_SIZE and first visible area.
+            if attrs.get('PLOT/AREA'):
+                return None
+
             # Try multiple selectors that actually work on Willhaben
             area_selectors = [
                 '[data-testid*="attribute"]',

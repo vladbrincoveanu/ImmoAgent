@@ -75,6 +75,22 @@ def test_advertised_purchase_price_is_read(fields):
     assert object.__new__(WillhabenScraper).extract_price(page) == 360000
 
 
+def test_purchase_rate_uses_the_unit_area_even_when_the_plot_is_listed_first():
+    # Willhaben 996891508 lists the 899 m² plot before the 714.71 m² usable space.
+    fields = {'PRICE': '890000', 'PLOT/AREA': '899', 'ESTATE_SIZE/USEABLE_AREA': '714,71',
+              'ESTATE_SIZE/LIVING_AREA': '0'}
+    plot = '<div data-testid="attribute-value">899 m²</div>'
+    scraper = object.__new__(WillhabenScraper)
+    page = ad_page(fields, '€ 890.000', plot)
+    assert round(scraper.extract_price(page) / scraper.extract_area(page), 2) == 1245.26
+
+    fields['ESTATE_SIZE/LIVING_AREA'] = '242'
+    assert scraper.extract_area(ad_page(fields, '€ 890.000', plot)) == 242
+    living = '<li data-testid="attribute-item"><span>Wohnfläche</span><span>82,53 m²</span></li>'
+    assert scraper.extract_area(ad_page({'PLOT/AREA': '899'}, '', plot + living)) == 82.53
+    assert scraper.extract_area(ad_page({'PLOT/AREA': '899'}, '', plot)) is None
+
+
 def search_page(page, urls):
     ads = [{'id': url.rstrip('/').split('-')[-1], 'adTypeId': 1, 'attributes': {'attribute': [
         {'name': 'SEO_URL', 'values': [url.split('/iad/')[-1]]},
