@@ -1,30 +1,59 @@
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 PR_REPAIR_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "pr-repair-agent.yml"
 
 
-def test_purchase_discovery_full_scan_only_runs_selected_publishers():
-    workflow = (REPOSITORY_ROOT / ".github/workflows/purchase-quick.yml").read_text()
-    command = workflow.rsplit("        run: ", 1)[1].split("\n", 1)[1]
+def test_findmyhome_runner_check_only_retries_selected_connection_timeouts(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(REPOSITORY_ROOT / "Project"))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
-    def run(full, sources):
+    def check(sources, error=None):
+        output.write_text("")
+        monkeypatch.setenv("SOURCES", sources)
+        with patch("socket.create_connection", side_effect=error) as connect:
+            runpy.run_path(str(REPOSITORY_ROOT / ".github/scripts/check-findmyhome.py"), run_name="__main__")
+        return connect, output.read_text()
+
+    connect, signal = check("willhaben, findmyhome", TimeoutError())
+    connect.assert_called_once_with(("www.findmyhome.at", 443), timeout=4)
+    assert signal == "retry=true\n"
+    assert check("", TimeoutError())[1] == "retry=true\n"  # All default scans include FindMyHome.
+    connect, signal = check("willhaben,tips", TimeoutError())
+    assert not connect.called and not signal
+    connect, signal = check("findmyhome")
+    assert not signal
+    connect.return_value.__exit__.assert_called_once()
+    assert not check("findmyhome", ConnectionRefusedError())[1]
+
+
+def test_purchase_workflow_preserves_scan_commands():
+    workflow = (REPOSITORY_ROOT / ".github/workflows/purchase-scan.yml").read_text()
+    command = workflow.rsplit("        run: |\n", 1)[1].split("\n\n", 1)[0]
+
+    def run(mode, sources=""):
         # Capture the actual argument vector without fetching ads or opening MongoDB.
         return subprocess.run(
             ["bash", "-ec", """python() { printf '%s\\n' "$@"; }\n""" + command],
-            env={"FULL_SCAN": full, "SOURCES": sources}, capture_output=True, text=True,
+            env={"MODE": mode, "SOURCES": sources}, capture_output=True, text=True,
         )
 
     base = ["Project/run.py", "--purchase-refresh"]
     sources = "findmyhome,willhaben"
-    assert run("true", sources).stdout.splitlines() == base + ["--sources", sources]
-    assert run("true", "").returncode != 0
-    assert run("false", sources).stdout.splitlines() == base + ["--quick-scan", "--sources", sources]
+    assert run("selected", sources).stdout.splitlines() == base + ["--sources", sources]
+    assert run("selected", "").returncode != 0
+    assert run("quick", sources).stdout.splitlines() == base + ["--quick-scan", "--sources", sources]
     hourly = "willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler"
-    assert run("", "").stdout.splitlines() == base + ["--quick-scan", "--sources", hourly]
+    assert run("quick").stdout.splitlines() == base + ["--quick-scan", "--sources", hourly]
+    assert run("recovery").stdout.splitlines() == base
+    assert run("scheduled").stdout.splitlines() == ["Project/run.py", "--require-fresh-purchases", "--skip-images"]
+    assert run("unexpected").returncode != 0
 
 
 def test_pr_repair_uses_managed_python_before_installing_immoagent_dependencies():
