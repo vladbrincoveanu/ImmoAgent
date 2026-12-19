@@ -254,6 +254,7 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False
             price_history.append({'price_total': old_price, 'recorded_at': recorded_at})
             update['price_history'] = price_history
         update.update(price_total=new_price, price_on_request=on_request)
+        # Scrapers compute these from the new asking price before the save.
         for field in ('price_per_m2', 'estimated_equity_eur', 'estimated_down_pct', 'estimated_down_pct_kimv'):
             update[field] = None if on_request else incoming.get(field)
 

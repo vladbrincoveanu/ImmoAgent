@@ -199,7 +199,11 @@ def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
     assert update['relist_events'][0]['republished_at'] == recorded_at
 
 
-def test_relisted_home_can_withdraw_and_then_publish_its_asking_price():
+@pytest.mark.parametrize('box', ['data-testid="contact-box-price-box"', 'class="price-box"'])
+def test_relisted_home_can_withdraw_and_then_publish_its_asking_price(box):
+    from types import SimpleNamespace
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
     home = dict(price_total=360000, price_per_m2=4500, area_m2=80, listing_status='taken',
                 estimated_down_pct=32, estimated_equity_eur=115200)
     change = handle_fingerprint_match(home, dict(price_total=None, price_on_request=True), reactivate=True)
@@ -209,8 +213,17 @@ def test_relisted_home_can_withdraw_and_then_publish_its_asking_price():
     assert home['relist_events'][-1]['price_at_relist'] is None
     assert home['price_history'][0]['price_total'] == 360000
 
-    home.update(handle_fingerprint_match(home, dict(price_total=344000, price_per_m2=4300)))
+    url = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wohnung-123/'
+    body = ('<meta charset="utf-8"><h1>Wohnung in Wien</h1><p>80 m²</p>'
+            f'<div {box}><span>Kaufpreis</span><span>€ 344.000</span></div>')
+    scraper = WillhabenScraper(config={'criteria': {}}, mongo=MagicMock())
+    scraper._fetch_with_retry = lambda _: SimpleNamespace(status_code=200, url=url, content=body.encode())
+    ad = scraper.scrape_single_listing(url)
+    home.update(handle_fingerprint_match(home, vars(ad)))
     assert home['price_total'] == 344000 and home['price_per_m2'] == 4300 and not home['price_on_request']
+    assert home['estimated_equity_eur'] == ad.estimated_equity_eur > 0
+    assert home['estimated_down_pct'] == ad.estimated_down_pct > 0
+    assert home['estimated_down_pct_kimv'] == ad.estimated_down_pct_kimv > 0
     assert len(home['price_history']) == 1
 
 

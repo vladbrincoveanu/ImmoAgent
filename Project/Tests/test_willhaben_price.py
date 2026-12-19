@@ -61,6 +61,12 @@ def test_price_on_request_unit_does_not_take_the_project_price_range():
     assert object.__new__(WillhabenScraper).extract_price(page) is None
 
 
+def test_legacy_price_boxes_cannot_supply_an_ambiguous_asking_price():
+    page = BeautifulSoup('<div class="price-box">Kaufpreis € 391.828</div>'
+                         '<div class="price-box">Kaufpreis € 4.873.000</div>', 'html.parser')
+    assert object.__new__(WillhabenScraper).extract_price(page) is None
+
+
 @pytest.mark.parametrize('fields', [{'PRICE': '360000'}, {'PRICE': '0', 'PRICE_FOR_DISPLAY': '€ 360.000'}, {'PRICE': '0'}])
 def test_advertised_purchase_price_is_read(fields):
     page = ad_page(fields, '€ 360.000' if 'PRICE_FOR_DISPLAY' not in fields else '')

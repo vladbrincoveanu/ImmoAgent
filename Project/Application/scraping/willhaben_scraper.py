@@ -832,11 +832,13 @@ class WillhabenScraper(PurchaseScraper):
         attrs = self.extract_attributes_dict(soup)
         enquiry = str((attrs.get('ESTATE_PRICE/ONENQUIRY') or [''])[0]).strip().lower()
         fields = [str((attrs.get(key) or [''])[0]) for key in ('PRICE', 'PRICE_FOR_DISPLAY')]
-        box = soup.select_one('[data-testid="contact-box-price-box"]')
-        if box is None:
-            box = soup.find(class_='price-box', string=re.compile('Kaufpreis', re.I))
-        if box:
-            fields.append(re.sub(r'\bKaufpreis\b\s*:?', '', box.get_text(' ', strip=True), flags=re.I))
+        primary = soup.select('[data-testid="contact-box-price-box"]', limit=2)
+        boxes = primary or soup.select('.price-box', limit=2)
+        if len(boxes) == 1:
+            # Legacy boxes can split the Kaufpreis label and amount across spans.
+            value, labelled = re.subn(r'\bKaufpreis\b\s*:?', '', boxes[0].get_text(' ', strip=True), flags=re.I)
+            if primary or labelled:
+                fields.append(value)
         if enquiry in ('1', 'true', 'preis auf anfrage') or any('auf anfrage' in field.lower() for field in fields):
             return None, True
         for field in fields:
