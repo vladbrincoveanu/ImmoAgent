@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { invalidatePurchasePages } from '@/lib/first-purchase-page';
-import { currentListing, sourceAvailable } from '@/lib/purchase-quality';
+import { currentListing, ordinarySale, sourceAvailable } from '@/lib/purchase-quality';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
 async function checkUrl(url: string): Promise<boolean | null> {
@@ -22,12 +22,17 @@ export async function POST(
     if (!db) {
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
     }
-    const listing = await db.collection('listings').findOne({
-      _id: new ObjectId(id), ...currentListing(),
-    });
+    const _id = new ObjectId(id);
+    const listing = await db.collection('listings').findOne({ _id, ...currentListing() });
 
     if (!listing) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      // The scraper may have withdrawn this purchase since the card was opened.
+      // An unknown ID or a rental must not evict the public purchase feed.
+      const withdrawn = await db.collection('listings').findOne({
+        _id, ...ordinarySale, $or: [{ listing_status: 'taken' }, { url_is_valid: false }],
+      }, { projection: { _id: 1 } });
+      const headers = withdrawn ? invalidatePurchasePages() : undefined;
+      return NextResponse.json({ error: 'Not found' }, { status: 404, headers });
     }
 
     if (listing.coop_kind === 'private_transfer') return NextResponse.json({ url_is_valid: null });
@@ -41,10 +46,10 @@ export async function POST(
         { $set: { url_is_valid: false, listing_status: 'taken', taken_at: new Date(), offline_reason: 'removed' } }
       );
       if (!result.modifiedCount) return NextResponse.json({ url_is_valid: null });
-      if (!listing.is_genossenschaft) invalidatePurchasePages();
     }
 
-    return NextResponse.json({ url_is_valid: isValid });
+    const headers = isValid === false && !listing.is_genossenschaft ? invalidatePurchasePages() : undefined;
+    return NextResponse.json({ url_is_valid: isValid }, { headers });
   } catch (err) {
     console.error('[/api/listings/[id]/check]', err);
     return NextResponse.json({ error: 'Check failed' }, { status: 500 });

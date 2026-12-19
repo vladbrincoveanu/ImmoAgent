@@ -9,7 +9,7 @@ test('empty purchase inventory explains the state and links to co-op inventory',
     });
   });
 
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
 
   await expect(page.getByTestId('dashboard-empty')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'No active purchase listings' })).toBeVisible();
@@ -26,7 +26,7 @@ test('listing API failure shows retry state instead of empty inventory state', a
     });
   });
 
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
 
   await expect(page.getByTestId('dashboard-error')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry loading listings' })).toBeVisible();
@@ -39,7 +39,7 @@ test('a permission error is shown immediately without retrying', async ({ page }
     attempts++;
     return route.fulfill({ status: 403, json: { error: 'Forbidden' } });
   });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await expect(page.getByTestId('dashboard-error')).toBeVisible();
   expect(attempts).toBe(1);
 });

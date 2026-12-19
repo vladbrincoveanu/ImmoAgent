@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('missing and failed photos leave no card or gap in purchase counts and averages', async ({ page }) => {
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await expect(page.locator('.listing-card')).toHaveCount(1);
   await expect(page.locator('.listing-card')).toContainText('Flat 3');
   await expect(page.getByRole('status')).toContainText('1 listing');
@@ -75,7 +75,7 @@ test('load more keeps the first page and resets when the query changes', async (
     return route.fulfill({ json: { listings: next ? [listings[3], extra] : [listings[3]],
       nextOffset: next ? null : 1, inventoryTotal: 2 } });
   });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await expect(page.getByRole('status')).toContainText('1 of 2 ads loaded');
   await page.getByRole('button', { name: 'Load more listings' }).click();
   await expect(page.locator('.listing-card')).toHaveCount(2);

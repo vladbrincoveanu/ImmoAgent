@@ -120,7 +120,7 @@ test('listing history is opt-in, exportable and erased on withdrawal or deletion
     for (const endpoint of ['top', 'map']) {
       await page.route('**/api/listings/' + endpoint + '**', route =>
         route.fulfill({ json: { listings: [card], total: 1, nextOffset: null } }));
-      await page.goto(endpoint === 'map' ? '/dashboard/map' : '/dashboard');
+      await page.goto(endpoint === 'map' ? '/dashboard/map' : '/dashboard?sort=score_desc');
       const recorded = page.waitForResponse(response => response.url().endsWith('/api/account/history'));
       if (endpoint === 'map') {
         await page.getByTestId('slim-listing-card').click();

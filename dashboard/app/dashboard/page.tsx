@@ -1,310 +1,36 @@
-'use client';
+import { Suspense } from 'react';
+import type { DashboardSnapshot } from '@/lib/dashboard-snapshot';
+import { getDb } from '@/lib/mongodb';
+import { topListings } from '@/lib/top-listings';
+import { DashboardContent } from './DashboardContent';
 
-import { usePhotographedListings } from '@/components/ListingPhoto';
+// Keep the public first page at the edge. The shared query tag also evicts
+// this route when Refresh or a confirmed withdrawal invalidates the feed.
+export const revalidate = 60;
 
-import React, { useState, useCallback, useEffect, useMemo, useRef, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { PlaceCredit } from '@/components/Neighbourhood';
-import { TransitCredit } from '@/components/TransitDistances';
-import { ListingCard } from '@/components/ListingCard';
-import { ActiveProfile } from '@/components/ProfileSelector';
-import { FilterBar } from '@/components/FilterBar';
-import { FilterDrawer } from '@/components/FilterDrawer';
-import { ListingDetail } from '@/components/ListingDetail';
-import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
-import { SaveSearchButton } from '@/components/SaveSearchButton';
-import { ListingBase } from '@/lib/types';
-import { financing, financingParams } from '@/lib/financing';
-import { paramsFromFilters, setFinancingParams, setHomeRequirements } from '@/lib/filters';
-import { WalkLimitNotice } from '@/components/CommuteFilter';
-import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
-import { walkLimit } from '@/lib/walk-limit';
-import { useFilters, useHomeRequirements } from '@/lib/useFilters';
-import { DEFAULT_PROFILE } from '@/lib/profile';
-
-async function loadPurchasePage(url: string, signal: AbortSignal) {
-  // A dropped connection can leave an HTTP 200 response with incomplete JSON.
-  // Retry that read once, keeping the same filters and pagination offset.
-  for (let attempt = 0; ; attempt++) {
-    let retryable = true;
-    try {
-      const response = await fetch(url, { signal, cache: 'no-store' });
-      if (!response.ok) {
-        retryable = [408, 500, 502, 503, 504].includes(response.status);
-        throw new Error(`Listings request failed: ${response.status}`);
-      }
-      const data = await response.json();
-      if (data?.error || !Array.isArray(data?.listings)) throw new Error('Invalid listings response');
-      return data;
-    } catch (error) {
-      if (signal.aborted || attempt > 0 || !retryable) throw error;
-      await new Promise(resolve => setTimeout(resolve, 400));
-      signal.throwIfAborted();
-    }
+async function dashboardSnapshot(): Promise<DashboardSnapshot | null> {
+  try {
+    const db = getDb();
+    if (!db) return null;
+    const snapshot = await topListings(db, new URLSearchParams('unfinanceable=false&sort=score_desc'));
+    // Empty feeds need the browser's wider search. Serialize Mongo dates
+    // the same way as /api/listings/top, including on the first cache miss.
+    return snapshot.page.listings.length ? JSON.parse(JSON.stringify(snapshot)) : null;
+  } catch (error) {
+    console.error('[/dashboard] Could not preload listings', error);
+    return null;
   }
 }
 
-function DashboardContent() {
-  const searchParams = useSearchParams();
-  const filters = useFilters();
-  const requirements = useHomeRequirements(filters);
-  const { minEnergyClass, commissionFree, sources } = requirements;
-  const {
-    minScore, district, sortBy, maxPrice, showUnfinanceable,
-    ltv, fees, rate, maxEquity, profile, belowAvgPct,
-    destName, destLat, destLon, maxCommute, includeUnknownWalk, update,
-  } = filters;
-
-  const [rows, setListings] = useState<ListingBase[]>([]);
-  const [alternatives, setAlternatives] = useState<ListingBase[] | null>(null);
-  const candidates = useMemo(() => {
-    if (!alternatives?.length) return rows;
-    const seen = new Set(rows.map(row => row._id));
-    const extra = alternatives.filter(row => !seen.has(row._id)).map(row => ({ ...row, alternative: true }));
-    return [...rows, ...extra];
-  }, [rows, alternatives]);
-  const { listings, onPhotoError } = usePhotographedListings(candidates);
-  const [inventoryTotal, setInventoryTotal] = useState(0);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [statsOpen, setStatsOpen] = useState(false);
-  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-
-  const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
-    [maxCommute, destLat, destLon, includeUnknownWalk]);
-  const clientFilter = !!walk || showUnfinanceable;
-  const pendingRequest = useRef<AbortController | null>(null);
-  const fetchListings = useCallback(async (offset = 0, refresh = false) => {
-    // Pagination and suggestions belong to the same search. Cancel both only
-    // when the user refreshes, changes the search or leaves the page.
-    if (!offset) pendingRequest.current?.abort();
-    const controller = (offset && pendingRequest.current) || new AbortController();
-    pendingRequest.current = controller;
-    setLoading(!offset);
-    setLoadingMore(!!offset);
-    setMoreError(false);
-    setFetchError(false);
-    try {
-      const params = new URLSearchParams();
-      if (minScore !== '0') params.set('min_score', minScore);
-      if (district) params.set('district', district);
-      if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
-      if (maxPrice) params.set('max_price', maxPrice);
-      setHomeRequirements(params, requirements);
-      setFinancingParams(params, { maxEquity, ltv, fees });
-      if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
-      // Keep the full set of candidates for filters applied only in the browser.
-      if (clientFilter) params.set('limit', '100');
-      // Fill the shorter default page with homes the dashboard can display.
-      if (!params.size && sortBy === 'score_desc') params.set('unfinanceable', 'false');
-      params.set('sort', sortBy);
-      if (offset) params.set('offset', String(offset));
-      if (refresh) params.set('refresh', '1');
-
-      const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal);
-      if (controller.signal.aborted) return;
-      setNextOffset(data.nextOffset ?? null);
-      setInventoryTotal(data.inventoryTotal ?? 0);
-      setListings(previous => {
-        const incoming: ListingBase[] = data.listings;
-        if (!offset) return incoming;
-        const seen = new Set(previous.map(row => row._id));
-        return [...previous, ...incoming.filter(row => !seen.has(row._id))];
-      });
-      if (!offset) {
-        const wider = !data.listings.length && alternativeSearch(params);
-        setAlternatives(wider && !params.has('unfinanceable') ? [] : null);
-        if (wider) {
-          // The original page owns the count, pagination and error state.
-          void loadPurchasePage(`/api/listings/top?${wider}`, controller.signal).then(extra => {
-            if (!controller.signal.aborted && extra.listings.length) setAlternatives(extra.listings);
-          }).catch(() => { /* Keep the original search and its recovery controls. */ });
-        }
-      }
-    } catch {
-      if (controller.signal.aborted) return;
-      if (offset) {
-        setMoreError(true);
-        return;
-      }
-      setListings([]);
-      setFetchError(true);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    }
-  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, clientFilter]);
-
-  useEffect(() => {
-    // Load immediately on entry. Group rapid changes (especially price digits)
-    // into one request without delaying the input or the shareable URL.
-    setLoading(true);
-    const timer = pendingRequest.current ? setTimeout(() => fetchListings(), 300) : undefined;
-    if (timer === undefined) void fetchListings();
-    return () => {
-      clearTimeout(timer);
-      pendingRequest.current?.abort();
-    };
-  }, [fetchListings]);
-
-  useEffect(() => {
-    if (!fetchError || loading) return;
-    const reload = () => { void fetchListings(); };
-    window.addEventListener('online', reload);
-    return () => window.removeEventListener('online', reload);
-  }, [fetchError, loading, fetchListings]);
-
-  const scenario = financingParams(searchParams);
-  const enrichedListings = useMemo(() => listings.map(l => {
-    if (!l.price_total) return l;
-    const percent = scenario.ltv ?? 100 - (l.estimated_down_pct ?? 20);
-    return { ...l, customLtv: scenario.ltv != null, financing: financing(l.price_total, percent, scenario.fees, scenario.rate) };
-  }), [listings, scenario.ltv, scenario.fees, scenario.rate]);
-
-  const { matches: filteredListings, closest } = purchaseMatches(enrichedListings, filters, walk);
-  // Open a suggestion with the search that found it. Keep the original
-  // dashboard filters untouched so Back returns to the buyer's search.
-  const suggestion = closest.find(row => row.listing._id === selectedId)?.listing;
-  let linkSearch;
-  if (suggestion) {
-    linkSearch = paramsFromFilters(filters);
-    if ('alternative' in suggestion && suggestion.alternative) linkSearch = alternativeSearch(linkSearch) ?? linkSearch;
-    if (walk && !walk.matches(suggestion)) linkSearch.delete('max_commute');
-    if (!ltv && (suggestion.estimated_down_pct ?? 0) > 30) linkSearch.set('unfinanceable', 'true');
-    const cash = ltv ? suggestion.financing?.cash_needed_eur : suggestion.estimated_equity_eur;
-    if (maxEquity && cash != null && cash > Number(maxEquity)) linkSearch.delete('max_equity');
-  }
-  const empty = !filteredListings.length;
-  const cards = empty ? closest : filteredListings.map(listing => ({ listing, reason: undefined }));
-  const noInventory = !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
-  const loadMore = nextOffset !== null && (
-    <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
-      {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
-      <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
-        disabled={loadingMore} onClick={() => fetchListings(nextOffset)}>
-        {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset} of ${inventoryTotal}`}
-      </button>
-    </div>
-  );
-
+export default async function DashboardPage() {
+  const snapshot = await dashboardSnapshot();
   return (
-    <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-[var(--p-bg)] pt-8 pb-24">
-      <div className="wrap">
-        <header className="search-heading">
-          <div className="search-title">
-            <h1>Vienna apartments</h1>
-            {!loading && !fetchError && <span role="status">
-              {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
-              {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
-              {nextOffset !== null && <span className="sr-only"> · {nextOffset} of {inventoryTotal} ads loaded</span>}
-            </span>}
-          </div>
-          <div className="search-actions">
-            <SaveSearchButton />
-            <button type="button" aria-label="Market overview" aria-expanded={statsOpen}
-              title="Market overview" onClick={() => setStatsOpen(value => !value)}>
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 20v-6m5 6V7m6 13V4m5 16v-9" /></svg>
-            </button>
-            <button type="button" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => fetchListings(0, true)}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6" />
-              </svg>
-            </button>
-          </div>
-        </header>
-        <FilterBar open={() => setFilterDrawerOpen(true)} />
-        <ActiveProfile className="-mt-2 mb-5" />
-        {sources && <button type="button" onClick={() => update({ sources: '' })}
-          className="mb-3 text-sm underline underline-offset-4">
-          Show all websites
-        </button>}
-        {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} />}
-
-        {statsOpen && <SmartInsightsPanel listings={filteredListings} />}
-
-        {loading ? (
-          <p className="text-gray-500">Loading...</p>
-        ) : fetchError ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-6" data-testid="dashboard-error">
-            <h2 className="text-base font-semibold text-red-900">Unable to load purchase listings</h2>
-            <p className="mt-1 text-sm text-red-800">The listing service is temporarily unavailable. Try again in a moment.</p>
-            <button
-              type="button"
-              onClick={() => fetchListings()}
-              className="mt-4 rounded-md bg-red-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800"
-            >
-              Retry loading listings
-            </button>
-          </div>
-        ) : noInventory ? (
-          <div className="search-empty" data-testid="dashboard-empty">
-            <h2>No active purchase listings</h2>
-            <p>No properties with photos are available right now.</p>
-            <a href="/coop">Browse co-op flats</a>
-          </div>
-        ) : (
-          <>
-            {empty && (
-              <div className="search-empty" data-testid="dashboard-empty">
-                <h2>{nextOffset !== null ? 'No exact matches so far' : 'No exact matches'}</h2>
-                {nextOffset !== null ? loadMore : minEnergyClass || commissionFree ? <>
-                  <p>{minEnergyClass
-                    ? 'Homes without a confirmed HWB class are excluded.'
-                    : 'Only ads that explicitly waive buyer commission qualify.'}</p>
-                  <button type="button"
-                    onClick={() => update(minEnergyClass ? { minEnergyClass: '' } : { commissionFree: false })}>
-                    {minEnergyClass ? 'Show any energy class' : 'Remove commission filter'}
-                  </button>
-                </> : (
-                  <button type="button" onClick={() => setFilterDrawerOpen(true)}>Adjust filters</button>
-                )}
-              </div>
-            )}
-            {closest.length > 0 && <h2 className="closest-title">Closest matches</h2>}
-            {cards.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {cards.map(({ listing, reason }) => (
-                  <ListingCard key={listing._id} listing={listing} reason={reason} profile={profile}
-                    onPhotoError={onPhotoError} onClick={setSelectedId}
-                    destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined}
-                    destName={destName || undefined} />
-                ))}
-              </div>
-            )}
-            {!empty && loadMore}
-            {cards.some(({ listing }) => listing.transit) && (
-              <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>
-            )}
-          </>
-        )}
-      </div>
-
-      {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
-
-      {selectedId && (
-        <ListingDetail
-          id={selectedId}
-          search={linkSearch}
-          onClose={() => setSelectedId(null)}
-        />
-      )}
-
-    </main>
-  );
-}
-
-export default function DashboardPage() {
-  return (
-    <Suspense fallback={<div className="p-6 text-gray-500">Loading...</div>}>
-      <DashboardContent />
+    <Suspense fallback={
+      <main className="purchase-page wrap pt-8" aria-busy="true">
+        <header className="search-heading"><div className="search-title"><h1>Vienna apartments</h1></div></header>
+      </main>
+    }>
+      <DashboardContent snapshot={snapshot} />
     </Suspense>
   );
 }

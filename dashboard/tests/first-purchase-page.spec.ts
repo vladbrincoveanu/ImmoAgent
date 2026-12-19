@@ -39,10 +39,21 @@ test('the first 40 purchases are shared until Refresh, while filtered searches s
     expect(first.listings[0]._id).toBe(String(insertedIds[0]));
 
     await homes.updateOne({ _id: insertedIds[0] }, { $set: { title: run + ' updated' } });
+    // A new visitor gets the shared results with the page, even if the
+    // listings API is unreachable from their browser.
+    const requests: string[] = [];
+    await page.route('**/api/listings/top**', route => {
+      requests.push(route.request().url());
+      return route.abort();
+    });
+    // Device time can be behind the server that generated the snapshot.
+    await page.clock.setFixedTime(new Date(Date.now() - 2 * 60_000));
     await page.goto('/dashboard');
     const cards = page.locator('.listing-card');
     await expect(cards).toHaveCount(40);
     await expect(cards.first()).toContainText(run + ' flat 0');
+    expect(requests).toEqual([]);
+    await page.unroute('**/api/listings/top**');
     const district = await top('district=1010&unfinanceable=false');
     expect(district.listings[0].title).toBe(run + ' updated');
 
@@ -51,17 +62,42 @@ test('the first 40 purchases are shared until Refresh, while filtered searches s
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(cards.first()).toContainText(run + ' updated');
     await expect(cards).toHaveCount(40);
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const returnToListings = async () => {
+      await nav.getByRole('link', { name: 'Co-op', exact: true }).click();
+      await expect(page).toHaveURL(/\/coop$/);
+      await nav.getByRole('link', { name: 'Listings', exact: true }).click();
+    };
+    await returnToListings();
+    await expect(cards.first()).toContainText(run + ' updated');
     expect((await top(defaults)).listings[0].title).toBe(run + ' updated');
+    await page.reload();
+    await expect(cards.first()).toContainText(run + ' updated');
 
     // The local listing URL returns 404. A confirmed withdrawal evicts both page sizes.
     const small = await top(defaults + '&limit=20');
     expect(small).toMatchObject({ total: 20, nextOffset: 20 });
-    const check = await request.post('/api/listings/' + insertedIds[0] + '/check');
-    expect(await check.json()).toEqual({ url_is_valid: false });
+    await cards.first().click();
+    const check = page.waitForResponse(response => response.url().endsWith('/' + insertedIds[0] + '/check'));
+    await page.getByRole('button', { name: 'Check availability' }).click();
+    expect(await (await check).json()).toEqual({ url_is_valid: false });
+    await expect(page.getByText('Original listing unavailable')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await returnToListings();
+    await expect(cards.first()).toContainText(run + ' flat 1');
+    await page.reload();
+    await expect(cards.first()).toContainText(run + ' flat 1');
     for (const suffix of ['', '&limit=20']) {
       const fresh = await top(defaults + suffix);
       expect(fresh.listings[0]._id).toBe(String(insertedIds[1]));
     }
+
+    // A long-idle or prefetched route must go back to the API after five minutes.
+    await page.clock.setFixedTime(new Date(Date.now() + 6 * 60_000));
+    const live = page.waitForRequest(request => request.url().includes('/api/listings/top?'));
+    await page.reload();
+    await live;
+    await expect(cards.first()).toContainText(run + ' flat 1');
   } finally {
     await homes.deleteMany({ run });
     await client.close();

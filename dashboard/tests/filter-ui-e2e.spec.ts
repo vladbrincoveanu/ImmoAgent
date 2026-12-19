@@ -86,7 +86,7 @@ test.describe('Filter system — live UI verification', () => {
   });
 
   test('selecting district 02 narrows the visible listings to Leopoldstadt only', async ({ page }) => {
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await page.goto('/dashboard?sort=score_desc', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible({ timeout: 15000 });
 
     // Wait for first render: 4 mock listings
@@ -109,7 +109,7 @@ test.describe('Filter system — live UI verification', () => {
   });
 
   test('selecting profile=owner_occupier re-ranks by owner_occupier score, not default', async ({ page }) => {
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await page.goto('/dashboard?sort=score_desc', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
 
@@ -180,7 +180,7 @@ test('purchase search recovers a cut-off response for price, rooms, area and yea
     return route.fulfill({ json: { listings: MOCK_BY_DISTRICT['1020'].filter(l => l.rooms >= 3) } });
   });
 
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await expect(page.getByTestId('dashboard-empty')).toBeVisible();
   await page.getByLabel('Max price (€)').pressSequentially('500000', { delay: 50 });
   await page.getByRole('button', { name: 'Open filters' }).click();

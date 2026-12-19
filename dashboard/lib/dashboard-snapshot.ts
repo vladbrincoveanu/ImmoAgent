@@ -1,0 +1,34 @@
+import type { ListingBase } from './types';
+
+export type PurchasePage = { listings: ListingBase[]; total: number; inventoryTotal: number; nextOffset: number | null };
+export type DashboardSnapshot = { page: PurchasePage; loadedAt: number };
+export const MAX_PURCHASE_AGE_MS = 5 * 60_000;
+
+// Server invalidation cannot evict prefetched pages from other tabs.
+// Share only the invalidation time, with an in-memory fallback for blocked storage.
+export const INVALIDATION_HEADER = 'X-Purchase-Invalidated-At';
+const key = 'dashboard-invalidated-at';
+let invalidatedAt = 0;
+
+function latestInvalidation() {
+  try { return Math.max(invalidatedAt, Number(localStorage.getItem(key)) || 0); }
+  catch { return invalidatedAt; }
+}
+
+export async function observePurchaseInvalidation(response: Response) {
+  // Compare server timestamps even when the device clock is off.
+  const cutoff = Number(response.headers.get(INVALIDATION_HEADER));
+  if (!cutoff) return;
+  invalidatedAt = Math.max(invalidatedAt, cutoff);
+  // Serialize only writes. A delayed Refresh must not undo a newer withdrawal.
+  const save = () => localStorage.setItem(key, String(latestInvalidation()));
+  try {
+    if (navigator.locks) await navigator.locks.request(key, save);
+    else save();
+  } catch { /* This tab still has the timestamp. */ }
+}
+
+export function initialPurchasePage(snapshot: DashboardSnapshot | null) {
+  if (!snapshot || Date.now() - snapshot.loadedAt > MAX_PURCHASE_AGE_MS) return null;
+  return snapshot.loadedAt > latestInvalidation() ? snapshot.page : null;
+}
