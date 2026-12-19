@@ -1,4 +1,4 @@
-import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
+import { districtPriceStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { loadListingById } from '@/lib/listing-queries';
 import { firstPurchasePage, invalidatePurchasePages, isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
@@ -9,9 +9,7 @@ import { validateDistrict, validateSort, validateMinScore, validateLimit, valida
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { listingWithArea } from '@/lib/nearby-places';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchaseFacts, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const config = require('../../../../config.json');
+import { purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
 
 type ListingDocument = Document;
 
@@ -38,7 +36,7 @@ export async function GET(request: NextRequest) {
       profile === DEFAULT_PROFILE
         ? { score: -1, processed_at: -1 }
         : { [`scores.${profile}`]: -1, processed_at: -1 },
-    price_asc: { price_total: 1 },
+    price_asc: { _unpriced: 1, price_total: 1 },
     price_desc: { price_total: -1 },
     date_desc: { processed_at: -1 },
     area_desc: { area_m2: -1 },
@@ -90,7 +88,7 @@ export async function GET(request: NextRequest) {
     // $facet so district averages can still include sales without photos.
     const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
     const websites = sourceStages(searchParams);
-    const inventory = genossenschaft ? [buyerFilter] : purchaseStages({ $and: purchasePricePerSqmConditions() });
+    const inventory = genossenschaft ? [buyerFilter] : purchaseSearchStages(searchParams);
     const selection = genossenschaft ? [] : [buyerFilter];
     const signal = AbortSignal.timeout(10_000);
     const [page] = await db.collection('listings').aggregate<{
@@ -131,16 +129,8 @@ export async function GET(request: NextRequest) {
       : page?.zones ?? [];
     const zoneAvgMap = new Map(zones.map(z => [z._id, z.avg_price]));
 
-    const PRICE_PER_SQM = (config?.PRICE_PER_SQM as number | undefined) ?? 7000;
-
     const result = listings.map((l: WithId<ListingDocument>) => {
-      const hasPrice = typeof l.price_total === 'number' && l.price_total > 0;
-      const price_is_estimated = !hasPrice && typeof l.area_m2 === 'number' && l.area_m2 > 0;
-      const price_total = hasPrice
-        ? l.price_total
-        : price_is_estimated
-          ? Math.round(l.area_m2 * PRICE_PER_SQM)
-          : null;
+      const price_total = l.price_total ?? null;
 
       const scores = (l as { scores?: Record<string, number | null> }).scores;
       const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
@@ -166,7 +156,7 @@ export async function GET(request: NextRequest) {
         first_scraped_at: l.first_scraped_at,
         image_url: listingPhoto(l),
         url_is_valid: l.url_is_valid !== false,
-        price_is_estimated,
+        price_is_estimated: false,
         estimated_down_pct: l.estimated_down_pct ?? undefined,
         estimated_down_pct_kimv: l.estimated_down_pct_kimv ?? undefined,
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,

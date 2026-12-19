@@ -104,5 +104,7 @@ class Listing:
     purchase_description: Optional[str] = None
     availability_status: Optional[str] = None
     agency_name: Optional[str] = None
+    # The ad explicitly says 'Preis auf Anfrage'.
+    price_on_request: bool = False
     # Validated against the detail response during this scrape. Never restore from storage.
     validated_url: Optional[str] = field(default=None, init=False, repr=False, compare=False)

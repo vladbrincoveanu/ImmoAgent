@@ -67,6 +67,8 @@ def vienna_filter_reason(
     if score_threshold is _MISSING:
         score_threshold = score
         score = data.get("score")
+    if data.get("price_on_request"):
+        return "price on request"
     url = data.get("url")
     if not isinstance(url, str) or not url.strip():
         return "missing or invalid URL"

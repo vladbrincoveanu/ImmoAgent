@@ -22,6 +22,7 @@ export type FilterState = {
   commissionFree: boolean;
   includeIndefinitelyRented: boolean;
   includeLeasehold: boolean;
+  includePriceOnRequest: boolean;
   minEnergyClass: string;
   sources: string;
   showUnfinanceable: boolean;
@@ -54,6 +55,7 @@ export function filtersFromParams(searchParams: URLSearchParams, pathname?: stri
     commissionFree: !genossenschaft && searchParams.get('commission_free') === 'true',
     includeIndefinitelyRented: !genossenschaft && searchParams.get('include_indefinitely_rented') === 'true',
     includeLeasehold: !genossenschaft && searchParams.get('include_leasehold') === 'true',
+    includePriceOnRequest: !genossenschaft && searchParams.get('include_price_on_request') === 'true',
     sources: genossenschaft ? '' : selectedSources(searchParams.get('sources')).join(','),
     minEnergyClass: genossenschaft ? '' : energyGradeParam(searchParams.get('min_energy_class')) ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
@@ -73,7 +75,7 @@ export function filtersFromParams(searchParams: URLSearchParams, pathname?: stri
 }
 
 export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' | 'commissionFree' | 'minEnergyClass'
-  | 'includeIndefinitelyRented' | 'includeLeasehold' | 'sources'>;
+  | 'includeIndefinitelyRented' | 'includeLeasehold' | 'includePriceOnRequest' | 'sources'>;
 
 export function setHomeRequirements(params: URLSearchParams, filters: Requirements & { genossenschaft?: boolean }) {
   if (filters.minRooms) params.set('min_rooms', filters.minRooms);
@@ -84,6 +86,7 @@ export function setHomeRequirements(params: URLSearchParams, filters: Requiremen
   if (filters.commissionFree) params.set('commission_free', 'true');
   if (filters.includeIndefinitelyRented) params.set('include_indefinitely_rented', 'true');
   if (filters.includeLeasehold) params.set('include_leasehold', 'true');
+  if (filters.includePriceOnRequest) params.set('include_price_on_request', 'true');
   if (filters.minEnergyClass) params.set('min_energy_class', filters.minEnergyClass);
 }
 

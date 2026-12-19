@@ -80,6 +80,28 @@ export function walkMinutes(row: Document): number | null {
 // matching price as well as title, district, area, rooms, floor and address.
 // With incomplete evidence fall back to URL identity. Never delete source rows.
 export function purchaseStages(match: Document, historical = false, excludeId?: ObjectId): Document[] {
+  return groupedPurchases(match, { historical, excludeId });
+}
+
+const onRequest = { price_total: null, price_on_request: true };
+
+// Only list and map searches can opt in. A missing price cannot satisfy a budget or a discount.
+export function purchaseSearchStages(params: URLSearchParams, filter: Document = {}): Document[] {
+  const priced = purchasePricePerSqmConditions();
+  const include = params.get('include_price_on_request') === 'true'
+    && !Number(params.get('max_price')) && !params.get('max_equity') && !Number(params.get('below_avg_pct'));
+  const price = include ? [{ $or: [{ $and: priced }, onRequest] }] : priced;
+  const stages = groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true });
+  // Missing numeric prices sort first in Mongo. Keep them last and treat legacy and new priced ads alike.
+  if (include && params.get('sort') === 'price_asc') {
+    stages.push({ $set: { _unpriced: { $ifNull: ['$price_on_request', false] } } });
+  }
+  return stages;
+}
+
+function groupedPurchases(match: Document, { historical, excludeId, search }: {
+  historical?: boolean; excludeId?: ObjectId; search?: boolean;
+}): Document[] {
   const text = (field: string) => ({ $toLower: { $trim: { input: { $convert: {
     input: '$' + field, to: 'string', onNull: '', onError: '',
   } } } } });
@@ -90,9 +112,12 @@ export function purchaseStages(match: Document, historical = false, excludeId?: 
   const enough = { $and: [{ $ne: [title, ''] }, '$bezirk', '$rooms', '$area_m2'] };
   return [
     { $match: historical ? { $and: [ordinarySale, match] } : {
-      ...currentPurchase(), price_total: { $gt: 0 }, area_m2: { $gt: 0 },
+      ...currentPurchase(), area_m2: { $gt: 0 },
+      ...(!search && { price_total: { $gt: 0 } }),
       ...(match.bezirk && { bezirk: match.bezirk }),
     } },
+    // Keep an explicit enquiry until grouping so an older ask cannot reappear under a budget.
+    ...(search ? [{ $match: { $or: [{ price_total: { $gt: 0 } }, onRequest] } }] : []),
     { $set: { _observed: coerceDateExpr({ $ifNull: ['$processed_at', null] }) } },
     { $group: {
       _id: { $cond: [enough, {
@@ -112,7 +137,7 @@ export function purchaseStages(match: Document, historical = false, excludeId?: 
 
 export function districtPriceStages(districts: string[]): Document[] {
   return [
-    ...purchaseStages({ bezirk: { $in: districts }, $and: purchasePricePerSqmConditions() }),
+    ...groupedPurchases({ bezirk: { $in: districts }, $and: purchasePricePerSqmConditions() }, { search: true }),
     { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
   ];
 }

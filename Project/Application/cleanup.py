@@ -94,7 +94,7 @@ def clean_stale_or_broken_listings(mongo_handler: MongoDBHandler, max_age_days: 
     cursor = mongo_handler.collection.find({
         **query, "coop_kind": {"$ne": "private_transfer"}, "listing_status": {"$ne": "taken"},
         "url_is_valid": {"$ne": False},
-    }, {key: 1 for key in ('url', 'processed_at', 'source_enum', 'price_total', 'area_m2', 'coop_source',
+    }, {key: 1 for key in ('url', 'processed_at', 'source_enum', 'price_total', 'price_on_request', 'area_m2', 'coop_source',
                             'buyable', 'is_genossenschaft', 'builder_url')})
     for doc in list(cursor.limit(batch_limit) if batch_limit else cursor):
         stats['checked'] += 1

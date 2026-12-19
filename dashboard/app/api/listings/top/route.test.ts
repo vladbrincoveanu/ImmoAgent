@@ -167,7 +167,8 @@ describe('GET /api/listings/top', () => {
     expect(response.status).toBe(200);
     const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $match?: Record<string, unknown> }>;
     expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
-    expect(pipeline[1].$match?.price_total).toEqual({ $gt: 0 });
+    expect(pipeline[1].$match?.area_m2).toEqual({ $gt: 0 });
+    expect(pipeline[2].$match?.$or).toContainEqual({ price_total: null, price_on_request: true });
     const { $facet } = pipeline.at(-1) as unknown as { $facet: Record<string, { $match?: Record<string, unknown> }[]> };
     expect($facet.rows[0].$match?.$and).toContainEqual({ price_total: { $lte: 500000 } });
     expect($facet.rows[0].$match).not.toHaveProperty('bezirk');

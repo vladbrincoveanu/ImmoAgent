@@ -25,10 +25,10 @@ function formatPrice(price: number): string {
   return String(price);
 }
 
-function createPriceIcon(price: number, selected: boolean, isCoop: boolean, source: MapListing['coordinate_source'], count: number): L.DivIcon {
+function createPriceIcon(price: number | null, selected: boolean, isCoop: boolean, source: MapListing['coordinate_source'], count: number): L.DivIcon {
   // A co-op pin's price is a MONTHLY RENT, not a purchase price — "/mo" keeps
   // €700 from reading as a €700 apartment next to a €450k one.
-  const amount = isCoop ? `€${price.toLocaleString('en-GB')}/mo` : `€${formatPrice(price)}`;
+  const amount = price == null ? 'Price on request' : isCoop ? `€${price.toLocaleString('en-GB')}/mo` : `€${formatPrice(price)}`;
   const value = count > 1 ? `${count} listings` : amount;
   const label = source === 'exact' ? value : `${value} · ${source === 'district' ? 'District' : source === 'street' ? 'Street' : 'Area'}`;
   const width = Math.max(50, label.length * 7 + 16);
@@ -196,7 +196,7 @@ function MarkerLayer({
       const listing = group[selected ? current : 0];
       const { lat, lon } = listing.coordinates!;
       const source = listing.coordinate_source;
-      const icon = createPriceIcon(listing.price_total ?? 0, selected, listing.is_genossenschaft === true, source, group.length);
+      const icon = createPriceIcon(listing.price_total, selected, listing.is_genossenschaft === true, source, group.length);
       const title = group.length > 1
         ? `${locationLabel[source]} · ${group.length} listings · Click to cycle`
         : listing.title ?? locationLabel[source];
