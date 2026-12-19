@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
     initial: account ? Array.from(account.name)[0]?.toUpperCase() : null,
     history: Boolean(account?.history_since),
     profilePro: Boolean(db && await profileMembership(db, account)),
+    admin: account?.admin === true,
   }, { headers: privateHeaders });
 }
 
