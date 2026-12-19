@@ -7,6 +7,7 @@ import { loginAvailable } from '@/lib/operator';
 import { currentListing } from '@/lib/purchase-quality';
 import { savedSearches } from '@/lib/saved-searches';
 import { currentAccount, guestId, profileMarker } from '@/lib/user';
+import { enabled as shortlists, localTest } from '@/lib/shortlist/config';
 import styles from './account.module.css';
 
 export const metadata = { title: 'Account', robots: { index: false, follow: false } };
@@ -61,7 +62,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const issue = (await searchParams).error;
   const problem = typeof issue === 'string' && Object.hasOwn(problems, issue) ? problems[issue] : null;
   const account = data?.account;
-  const enabled = data && loginAvailable((await headers()).get('host'));
+  const host = (await headers()).get('host');
+  const enabled = data && loginAvailable(host);
 
   function Action({ name, children }: { name: string; children: ReactNode }) {
     return <form action="/api/account" method="post" className={styles.action}>
@@ -100,6 +102,16 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </> : <p className={styles.lead}>Google sign-in is currently unavailable.{data && ' You can still browse and save searches in this browser.'}</p>}
           <a className={styles.browse} href="/dashboard">Browse listings <span aria-hidden="true">→</span></a>
         </>}
+        {shortlists() && <section>
+          <h2>Co-op shortlists</h2>
+          <div className={styles.links}>
+            <a href="/shortlist">Check my budget</a>
+            {account && <a href="/shortlist?mine=1">My shortlists</a>}
+          </div>
+          {!account && localTest(host) && <form method="post" action="/api/shortlist">
+            <button className={styles.solid} name="action" value="local">Continue with test profile</button>
+          </form>}
+        </section>}
         {account?.admin === true && <section>
           <h2>Admin</h2>
           <div className={styles.links}>

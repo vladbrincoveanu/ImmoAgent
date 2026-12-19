@@ -6,6 +6,7 @@ import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { cookies } from 'next/headers';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
+import { enabled } from '@/lib/shortlist/config';
 import { pageInfo, proName, site } from '@/lib/site';
 import './mcp.css';
 
@@ -30,6 +31,10 @@ export default async function MCPPage() {
           <p>Track asking prices, price cuts and time online by district and agency each month.{!profilePro && ' Open Market with your MCP key or management key.'}</p>
           <h2>Search with your AI assistant</h2>
           <p>Compare contributions across flats, open the listings and check price drops on homes for sale. Alerts work without AI.</p>
+          {enabled() && <>
+            <h2><a className="beta-link" href="/shortlist">Try a free shortlist preview →</a></h2>
+            <p>Open the first three matches for free. All additional homes cost €4.99 together in test mode and are included with active Pro.</p>
+          </>}
         </div>
       </div>
       <div className="pro-plan">
