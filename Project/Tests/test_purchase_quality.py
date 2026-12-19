@@ -818,9 +818,118 @@ def test_willhaben_full_run_bounds_depth_and_preserves_a_one_page_scan():
         mongo = MagicMock()
         main.scrape_willhaben({'rotate_pages': True}, 24, mongo=mongo)
         assert factory.call_args.kwargs['mongo'] is mongo
-        assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 8
+        assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 2
+        for config, pages in [({}, 8), ({'rotate_pages': True, 'willhaben': {'max_pages': 5}}, 5)]:
+            main.scrape_willhaben(config, 24)  # Manual depth is unchanged.
+            assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == pages
         main.scrape_willhaben({'quick_scan': True}, 1)
         assert scraper.scrape_search_agent_page.call_args.kwargs['max_pages'] == 1
+
+
+WILLHABEN_FLAT = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wohnung-%s'
+
+
+def willhaben_page(links, status=200):
+    return MagicMock(status_code=status, text='', content=''.join(f'<a href="{link}"></a>' for link in links).encode())
+
+
+def willhaben_pass(config, pages, mongo, respond):
+    """Run the real pass on canned pages. Return its result, the search session and the details it fetched."""
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    session, fetched = MagicMock(), []
+    session.get.side_effect = respond
+
+    def detail(self, url):
+        fetched.append(url)
+        ad = Listing(url, Source.WILLHABEN, title='Flat', price_total=300000, area_m2=60, processed_at=time.time())
+        ad.validated_url = url
+        return ad
+
+    with patch('Application.scraping.willhaben_scraper.paced_session', return_value=session) as paced, \
+         patch.object(WillhabenScraper, 'scrape_single_listing', detail), \
+         patch('Application.scraping.purchase_scan.smart_sleep'), patch.object(main, 'smart_sleep'):
+        result = main.scrape_willhaben(config, pages, mongo=mongo)
+    return result, session, fetched, paced.call_args.kwargs['full_scan']
+
+
+def test_scheduled_willhaben_reads_its_two_newest_pages_without_the_cursor_and_still_rechecks_held_ads():
+    from urllib.parse import parse_qs, urlparse
+    from unittest.mock import call
+    from Application.scraping.purchase_quality import PORTALS
+
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.side_effect = lambda urls: {url for url in urls if 'willhaben' not in url}
+    mongo.claim_partial_purchases.return_value = []
+    mongo.stale_purchase_urls.return_value = [WILLHABEN_FLAT % 'held']
+    mongo.purchase_page.return_value = 3
+    result, session, fetched, full_scan = willhaben_pass(
+        {'rotate_pages': True, 'criteria': {}}, 24, mongo,
+        lambda url, **_: willhaben_page([WILLHABEN_FLAT % parse_qs(urlparse(url).query)['page'][0]]))
+
+    assert [ad.url for ad in result[0]] == fetched == [WILLHABEN_FLAT % name for name in ('1', '2', 'held')]
+    assert result[1:] == ('willhaben', True, False) and full_scan
+    assert [parse_qs(urlparse(c.args[0]).query) for c in session.get.call_args_list] == [
+        {'page': [page], 'rows': ['90'], 'sort': ['1']} for page in '12']
+    mongo.purchase_page.assert_not_called()
+
+    tips = []
+    for body in [f'<a href="/immobilien/wohnung-HB7PY{n}"></a>' for n in range(3)] + ['']:
+        page = requests.Response()
+        page.status_code, page.url, page._content = 200, PORTALS['tips'][0], body.encode()
+        tips.append(page)
+    with patch('requests.Session.get', side_effect=tips), patch('Application.scraping.portal_scraper.smart_sleep'):
+        main.scrape_portal('tips', mongo, {'rotate_pages': True}, 24)
+    mongo.purchase_page.assert_called_once_with('tips')
+    assert mongo.set_purchase_page.call_args_list == [call('tips', 4), call('tips', 3)]
+
+
+def test_willhaben_pass_ends_at_the_first_429_and_never_waits_out_a_cooldown():
+    flats = [WILLHABEN_FLAT % n for n in range(3)]
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    config = {'rotate_pages': True, 'criteria': {}}
+    session = MagicMock()
+    session.get.side_effect = [willhaben_page(flats), MagicMock(status_code=429, text='')]
+    with patch('Application.scraping.willhaben_scraper.paced_session', return_value=session), \
+         patch('Application.scraping.purchase_scan.smart_sleep'):
+        assert main.scrape_willhaben(config, 24, mongo=mongo) == ([], 'willhaben', False, True)
+    assert [c.args[0] for c in session.get.call_args_list][1:] == flats[:1]  # No second detail or page.
+
+    mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 1_800_000}
+    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+         patch('requests.adapters.HTTPAdapter.send') as send:
+        assert main.scrape_willhaben(config, 24, mongo=mongo) == ([], 'willhaben', False, True)
+    wait.assert_not_called()
+    send.assert_not_called()
+    mongo.claim_partial_purchases.assert_not_called()
+    mongo.stale_purchase_urls.assert_not_called()
+
+
+def test_hourly_willhaben_visit_spends_one_search_and_25_requests_on_ads_it_has_never_seen(caplog):
+    project = 'https://www.willhaben.at/iad/immobilien/d/neubauprojekt/wien/block-%d'
+    flats = [WILLHABEN_FLAT % n for n in range(40)]
+    units = [WILLHABEN_FLAT % 'unit-new', WILLHABEN_FLAT % 'unit-held']
+    held = {*flats[:5], units[1]}
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    mongo.listing_exists.side_effect = held.__contains__
+    config = {'rotate_pages': True, 'quick_scan': True, 'criteria': {}, 'willhaben': {'max_pages': 1}}
+
+    def respond(url, **_):
+        return willhaben_page(units if '/neubauprojekt/' in url else [project % 1, *flats, project % 2])
+
+    with caplog.at_level('INFO'):
+        result, session, fetched, full_scan = willhaben_pass(config, 1, mongo, respond)
+    requested = [c.args[0] for c in session.get.call_args_list]
+    assert 'rows=90' in requested[0] and 'sort=1' in requested[0] and requested[1:] == [project % 1]
+    assert fetched == [units[0], *flats[5:28]] and len(requested) - 1 + len(fetched) == 25
+    assert result[1:] == ('willhaben', True, False) and not full_scan  # No ten-second spacing.
+    assert [r.getMessage() for r in caplog.records if 'left for a later visit' in r.getMessage()] == [
+        'Willhaben hourly visit: 13 listings left for a later visit (limit 25 requests)']
+    mongo.claim_partial_purchases.assert_not_called()
+
+    mongo.listing_exists.side_effect = None  # Everything is held: a healthy visit with nothing to fetch.
+    assert willhaben_pass(config, 1, mongo, respond)[::2] == (([], 'willhaben', True, False), [])
 
 
 @pytest.mark.integration

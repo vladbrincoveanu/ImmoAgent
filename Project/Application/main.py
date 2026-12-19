@@ -421,7 +421,9 @@ def scrape_willhaben(config: Dict, max_pages: int, *, mongo=None) -> Tuple[List[
     scraper.quick_scan = config.get('quick_scan', False)
     settings = config.get('willhaben', {})
     url = settings.get('search_url', 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien')
-    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', min(max_pages, 8)))
+    # Scheduled passes read the two newest pages. Two pages never touch the page cursor.
+    pages = 2 if scraper.rotate_pages is True else min(max_pages, 8)
+    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', pages))
     return _finish_search(scraper, 'willhaben', listings)
 
 
