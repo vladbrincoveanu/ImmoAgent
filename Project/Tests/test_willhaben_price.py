@@ -114,7 +114,7 @@ def test_project_price_repair_only_corrects_verified_units_and_preserves_real_hi
     with MongoClient(uri) as client:
         mongo = object.__new__(MongoDBHandler)
         rows = mongo.collection = client.immo_ci['repair_' + uuid4().hex]
-        original = dict(url=URL, parent_project_id=1927267038, source_enum='willhaben',
+        original = dict(url=URL, parent_project_id=1927267038, source_enum='willhaben', bezirk='1030', bezirk_score=0,
                         price_total=391828, price_per_m2=1600, price_at_scrape=391828, area_m2=244.79,
                         estimated_equity_eur=81500, processed_at=1700000000, sent_to_telegram=True,
                         price_history=[{'price_total': 391828}, {'price_total': 4100000}])
@@ -164,6 +164,8 @@ def test_project_price_repair_only_corrects_verified_units_and_preserves_real_hi
                 assert fixed['price_per_m2'] is fixed['price_at_scrape'] is fixed['estimated_equity_eur'] is None
                 assert fixed['processed_at'] == 1700000000 and fixed['sent_to_telegram'] is True
                 assert fixed['score'] == fixed['scores']['default']
+                assert fixed['scores_version'] == 2 and fixed['bezirk_score'] > 0
+                assert fixed['scores']['bank_loan_ready'] == 10.1  # 9.1 for district 3 plus 1 for floor area
             assert rows.find_one({'url': URL})['price_history'] == [{'price_total': 4100000}]
             assert rows.find_one({'url': priced['url']}) == priced
         finally:

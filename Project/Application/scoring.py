@@ -21,6 +21,8 @@ NORMALIZATION_RANGES = {
     'floor_level': {'min_val': 0, 'max_val': 5, 'direction': 'higher_is_better'}, # 0 for Ground, 5 for 5th+
     'potential_growth_rating': {'min_val': 1, 'max_val': 5, 'direction': 'higher_is_better'}, # 1 (Low) to 5 (High)
     'renovation_needed_rating': {'min_val': 1, 'max_val': 5, 'direction': 'lower_is_better'}, # 1 (None) to 5 (Major)
+    'renovation_project': {'min_val': 1, 'max_val': 5, 'direction': 'higher_is_better'},
+    'ground_floor_or_lift': {'min_val': 0, 'max_val': 1, 'direction': 'higher_is_better'},
     'street_view': {'min_val': 0, 'max_val': 1, 'direction': 'higher_is_better'}, # 0 = quiet/inner court, 1 = main street
     'orientation': {'min_val': 0, 'max_val': 100, 'direction': 'higher_is_better'}, # N=0, E/W=50, S=100
     'lift_present': {'min_val': 0, 'max_val': 1, 'direction': 'higher_is_better'},
@@ -177,8 +179,14 @@ def score_apartment(apartment_data, weights=None):
     total_score = 0.0
 
     for criterion, weight in weights.items():
-        if criterion in apartment_data and apartment_data[criterion] is not None:
-            actual_value = apartment_data[criterion]
+        # The same property fact can mean opposite things to different buyers.
+        if criterion == 'renovation_project':
+            actual_value = apartment_data.get('renovation_needed_rating')
+        elif criterion == 'ground_floor_or_lift':
+            actual_value = apartment_data.get('floor_level') == 0 or apartment_data.get('lift_present') is True
+        else:
+            actual_value = apartment_data.get(criterion)
+        if actual_value is not None:
             normalized_score = normalize_value(criterion, actual_value)
             weighted_score = normalized_score * weight
             

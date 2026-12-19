@@ -1,5 +1,4 @@
 """Unit tests for profile_scoring.score_all_profiles()."""
-import pytest
 from Application.profile_scoring import score_all_profiles
 from Application.buyer_profiles import BUYER_PROFILES
 
@@ -53,3 +52,28 @@ def test_empty_listing_returns_zero_scores():
     assert len(scores) == 10
     for s in scores.values():
         assert s == 0.0
+
+
+def test_renovation_need_helps_only_the_renovator():
+    project = score_all_profiles({**SAMPLE_LISTING, 'renovation_needed_rating': 5})
+    finished = score_all_profiles({**SAMPLE_LISTING, 'renovation_needed_rating': 1})
+    assert project['diy_renovator'] > finished['diy_renovator']
+    assert project['owner_occupier'] < finished['owner_occupier']
+    assert score_all_profiles({'renovation_needed_rating': None})['diy_renovator'] == 0
+
+
+def test_retiree_rewards_ground_floor_or_lift_instead_of_height():
+    def retiree(floor, lift):
+        return score_all_profiles({'floor_level': floor, 'lift_present': lift})['retiree']
+
+    assert retiree(0, False) == retiree(5, True) > retiree(5, False)
+    assert retiree(None, None) == 0
+
+
+def test_vienna_postcodes_count_the_same_as_district_numbers():
+    from Application.feasibility import derive_profile_fields
+
+    def bank(district):
+        return score_all_profiles(derive_profile_fields({'bezirk': district}))['bank_loan_ready']
+    assert bank('1010') == bank('1') > bank('1120') == bank('12') > bank('1230')
+    assert bank('1101') == bank(None) == 0

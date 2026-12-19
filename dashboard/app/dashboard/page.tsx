@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { PlaceCredit } from '@/components/Neighbourhood';
 import { TransitCredit } from '@/components/TransitDistances';
 import { ListingCard } from '@/components/ListingCard';
+import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { ListingDetail } from '@/components/ListingDetail';
@@ -220,6 +221,7 @@ function DashboardContent() {
           </div>
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
+        <ActiveProfile className="-mt-2 mb-5" />
         {sources && <button type="button" onClick={() => update({ sources: '' })}
           className="mb-3 text-sm underline underline-offset-4">
           Show all websites

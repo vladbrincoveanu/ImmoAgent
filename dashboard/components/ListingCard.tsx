@@ -1,5 +1,6 @@
 'use client';
 
+import { DEFAULT_PROFILE } from '@/lib/profile';
 import { AreaSummary } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
@@ -50,7 +51,9 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
       <div className="p-5">
         <div className="flex items-center justify-between gap-2 text-sm text-neutral-600">
           <span>{SOURCE_LABELS[listing.source_enum] ?? listing.source_enum}</span>
-          {listing.score != null && <span className="font-medium text-neutral-900">Score {listing.score}</span>}
+          {listing.score != null
+            ? <span className="font-medium text-neutral-900">Score {listing.score}</span>
+            : profile && profile !== DEFAULT_PROFILE && <span>No profile score</span>}
         </div>
         <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
           {listing.title || 'Untitled'}

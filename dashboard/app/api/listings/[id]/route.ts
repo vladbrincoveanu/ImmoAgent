@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { privateTransferRent } from '@/lib/coop-query';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { validateObjectId } from '@/lib/validators';
-import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingWithArea } from '@/lib/nearby-places';
 
 export async function GET(
@@ -33,10 +33,7 @@ export async function GET(
 
     // Per-profile score override (?profile=...)
     const { searchParams } = new URL(req.url);
-    const profileParam = searchParams.get('profile');
-    const profile = isValidProfile(profileParam) ? (profileParam as string) : DEFAULT_PROFILE;
-    const scores = (listing as { scores?: Record<string, number | null> }).scores;
-    const profileScore = (scores?.[profile] ?? listing.score ?? null) as number | null;
+    const profile = buyerProfile(searchParams.get('profile')).key;
 
     // Flatten for response
     const result: Record<string, unknown> = { _id: listing._id.toString() };
@@ -52,7 +49,8 @@ export async function GET(
     result['image_url'] = listingPhoto(listing);
     if (listing.coop_kind === 'private_transfer') result['price_total'] = privateTransferRent(listing);
     result['ubahn_walk_minutes'] = walkMinutes(listing);
-    result['score'] = profileScore;
+    result['scores'] = currentScores(listing);
+    result['score'] = profileScore(listing, profile);
     result['profile'] = profile;
     const pin = listingWithArea(listing);
     // Keep the legacy source estimates for API clients. Never reuse a stale

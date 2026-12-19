@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import unittest
 from unittest.mock import patch, MagicMock
 import Application.main  # noqa: F401 - ensures Application.main is importable as an attribute for @patch
+from Application.profile_scoring import score_all_profiles
 from Domain.listing import Listing
 from Domain.sources import Source
 
@@ -23,13 +24,14 @@ class TestSaveListingsDedup(unittest.TestCase):
              "title": "Test flat", "bezirk": "1100", "address": "Musterstraße 1, 1100 Wien",
              "area_m2": 70.0, "rooms": 3, "unit_number": "5",
              "energy_class": "A", "hwb_class_verified": True, "is_provisionsfrei": True, "maklerprovision_pct": 0,
+             "condition": "New", "heating": "Gas", "scores": {"eco_conscious": 99},
              "price_total": 200000, "price_history": [], "relist_events": [],
              "times_relisted": 0, "coordinates": {"lat": 48.2, "lon": 16.3}},
         ]
 
         listing = Listing(url="https://www.willhaben.at/new-url", source=Source.WILLHABEN,
                            title="Test flat", bezirk="1100", address="Musterstraße 1, 1100 Wien",
-                           description="3 % Provision", maklerprovision_pct=3, hwb_value=61,
+                           condition="Needs work", heating_type="District", description="3 % Provision", maklerprovision_pct=3, hwb_value=61,
                            area_m2=70.0, rooms=3, price_total=210000, unit_number="5", processed_at=1767225600)
         listing.validated_url = listing.url
 
@@ -52,6 +54,12 @@ class TestSaveListingsDedup(unittest.TestCase):
         self.assertEqual(set_payload['maklerprovision_pct'], 3)
         self.assertFalse(set_payload['is_provisionsfrei'])
         self.assertEqual(set_payload['hwb_value'], 61)
+        self.assertEqual(set_payload['condition'], 'Needs work')
+        self.assertEqual(set_payload['heating_type'], 'District')
+        self.assertIsNone(set_payload['heating'])
+        self.assertEqual(set_payload['scores_version'], 2)
+        expected = score_all_profiles(vars(listing))
+        self.assertEqual(set_payload['scores']['eco_conscious'], expected['eco_conscious'])
         self.assertIsNone(set_payload['energy_class'])
         self.assertFalse(set_payload['hwb_class_verified'])
 

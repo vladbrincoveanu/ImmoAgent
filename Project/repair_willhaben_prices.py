@@ -7,7 +7,8 @@ import re
 from bs4 import BeautifulSoup
 
 from Application.helpers.listing_validator import validated_detail_url
-from Application.profile_scoring import score_all_profiles
+from Application.feasibility import derive_profile_fields
+from Application.profile_scoring import profile_score_fields
 from Application.scraping.energy_certificate import PURCHASE_DETAIL
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Integration.mongodb_handler import MongoDBHandler
@@ -86,8 +87,10 @@ def correction(scraper, row, url):
         return None
     fields.update(price_on_request=True, price_total=None, price_per_m2=None, estimated_equity_eur=None,
                   estimated_down_pct=None, estimated_down_pct_kimv=None)
-    scores = score_all_profiles({**row, **fields})
-    fields.update(score=scores['default'], scores=scores)
+    # Older snapshots can contain a zero district score for a Vienna postcode.
+    corrected = derive_profile_fields({**row, **fields, 'bezirk_score': None})
+    fields.update(profile_score_fields(corrected), bezirk_score=corrected['bezirk_score'])
+    fields['score'] = fields['scores']['default']
     return fields
 
 

@@ -1,3 +1,5 @@
+import { DEFAULT_PROFILE, isValidProfile } from './profile';
+
 // Buyer scenarios use the asking price as the collateral value. Fees are
 // an editable, all-in allowance paid in cash, never part of the loan.
 export const defaultFees = 11;
@@ -39,12 +41,13 @@ export function financing(price: number, ltv: number, fees = defaultFees, rate =
 
 export type Financing = ReturnType<typeof financing>;
 
-// Only the assumptions needed to reproduce this estimate belong in a listing link.
-export function financingQuery(plan?: Financing) {
-  if (!plan) return '';
-  return '?' + new URLSearchParams({
+// Internal listing links carry only the score and financing choices, never commute details.
+export function financingQuery(plan?: Financing, profile?: string | null) {
+  const params = new URLSearchParams(plan ? {
     ltv: String(plan.ltv_pct), fees_pct: String(plan.fees_pct), rate: String(plan.annual_rate_pct),
-  });
+  } : {});
+  if (isValidProfile(profile) && profile !== DEFAULT_PROFILE) params.set('profile', profile);
+  return params.size ? '?' + params : '';
 }
 
 // The sum of the separately rounded down payment and fees is monotone.

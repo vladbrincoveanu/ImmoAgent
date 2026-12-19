@@ -11,6 +11,7 @@ interface ListingRailProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   sortMode: SortOption;
+  rental?: boolean;
   onSortChange: (s: SortOption) => void;
   noCoordCount?: number;
 }
@@ -23,7 +24,7 @@ const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
   { value: 'area_desc', label: 'Area · largest first' },
 ];
 
-export function ListingRail({ listings, onPhotoError, selectedId, onSelect, sortMode, onSortChange, noCoordCount = 0 }: ListingRailProps) {
+export function ListingRail({ listings, onPhotoError, selectedId, onSelect, sortMode, rental, onSortChange, noCoordCount = 0 }: ListingRailProps) {
   return (
     <aside
       data-testid="listing-rail"
@@ -43,11 +44,11 @@ export function ListingRail({ listings, onPhotoError, selectedId, onSelect, sort
         <select
           aria-label="Sort listings"
           data-testid="rail-sort"
-          value={sortMode}
+          value={rental && sortMode === 'score_desc' ? 'date_desc' : sortMode}
           onChange={(e) => onSortChange(e.target.value as SortOption)}
           className="text-sm text-neutral-700 bg-transparent border-0 cursor-pointer"
         >
-          {SORT_OPTIONS.map((o) => (
+          {SORT_OPTIONS.filter(o => !rental || o.value !== 'score_desc').map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>

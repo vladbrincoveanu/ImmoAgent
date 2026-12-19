@@ -13,10 +13,10 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
   { value: 'area_desc', label: 'Largest first' },
 ];
 
-export function SortField({ value, change }: { value: SortOption; change: (sort: SortOption) => void }) {
+export function SortField({ value, change, rental }: { value: SortOption; rental?: boolean; change: (sort: SortOption) => void }) {
   return <label>Sort by
-    <select value={value} onChange={event => change(event.target.value as SortOption)}>
-      {SORT_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+    <select value={rental && value === 'score_desc' ? 'date_desc' : value} onChange={event => change(event.target.value as SortOption)}>
+      {SORT_OPTIONS.filter(opt => !rental || opt.value !== 'score_desc').map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
     </select>
   </label>;
 }

@@ -27,7 +27,7 @@ async function fixtures(page: Page) {
   ] } }));
   await page.route(new RegExp('/api/listings/' + home._id + '(?:\\?.*)?$'), r => {
     const family = new URL(r.request().url()).searchParams.get('profile') === 'growing_family';
-    return r.fulfill({ json: { ...home, score: family ? 74.7 : 69 } });
+    return r.fulfill({ json: { ...home, profile: family ? 'growing_family' : 'default', score: family ? 74.7 : 69 } });
   });
 }
 
@@ -43,7 +43,7 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', home.url);
   await expect(panel.getByRole('link', { name: 'Full page' })).toHaveAttribute('href',
-    '/dashboard/listings/' + home._id + '?ltv=90&fees_pct=11&rate=3.8');
+    '/dashboard/listings/' + home._id + '?ltv=90&fees_pct=11&rate=3.8&profile=growing_family');
   await expect(panel).toContainText('74.7');
   await expect(panel.getByTestId('directions-link')).toHaveAttribute('href', /maps\/search\//);
   await expect(panel).toContainText('Ground floor');
@@ -51,8 +51,8 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await expect(panel).toContainText('Balcony or terraceYes');
   await expect(panel).toContainText('Schule< 250 m');
   await expect(panel).toContainText('Est. €179.85');
-  await panel.getByText('Scoring factors').click();
-  await expect(panel).toContainText('83.5');
+  await expect(panel).toContainText('Growing Family score 74.7');
+  await expect(panel.getByText('Scoring factors')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Enlarge photo' }).click();
   await expect(page.getByRole('dialog', { name: 'Property photo' })).toBeVisible();
   const closePhoto = page.getByRole('button', { name: 'Close photo' });
@@ -85,6 +85,8 @@ test('a broken listing photo falls back to the same image in the summary and vie
   await page.route('**/missing-panel-photo.jpg', route => route.fulfill({ status: 404 }));
   await page.goto('/dashboard');
   await page.getByRole('button', { name: home.title }).click();
+  await page.getByText('Scoring factors').click();
+  await expect(page.getByRole('dialog')).toContainText('83.5');
   const expand = page.getByRole('button', { name: 'Enlarge photo' });
   await expect(expand.locator('img')).toHaveAttribute('src', home.image_url);
   await expand.click();

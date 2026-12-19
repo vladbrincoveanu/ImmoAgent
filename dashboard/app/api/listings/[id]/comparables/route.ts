@@ -1,3 +1,5 @@
+import { DEFAULT_PROFILE, profileScore } from '@/lib/profile';
+import { profileScoreExpression } from '@/lib/purchase-listing-query';
 import { listingWithTransit } from '@/lib/transit';
 import { currentListing, purchaseStages } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
@@ -21,8 +23,9 @@ export async function GET(
   const listing = await db.collection('listings').findOne({ _id: oid, ...currentListing() });
   if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const { price_total, area_m2, bezirk, rooms, score } = listing as {
-    price_total?: number; area_m2?: number; bezirk?: string; rooms?: number; score?: number;
+  const score = profileScore(listing);
+  const { price_total, area_m2, bezirk, rooms } = listing as {
+    price_total?: number; area_m2?: number; bezirk?: string; rooms?: number;
   };
 
   if (!area_m2 || !price_total || !bezirk) {
@@ -43,7 +46,7 @@ export async function GET(
     { $project: {
       _id: 1, title: 1, url: 1, price_total: 1, area_m2: 1, rooms: 1,
       address: 1, coordinates: 1, coordinate_source: 1,
-      bezirk: 1, score: 1, image_url: 1, minio_image_path: 1, source_enum: 1,
+      bezirk: 1, score: profileScoreExpression(DEFAULT_PROFILE), image_url: 1, minio_image_path: 1, source_enum: 1,
     } },
   ]).limit(40).toArray();
 

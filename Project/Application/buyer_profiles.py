@@ -130,7 +130,7 @@ BUYER_PROFILES = {
         'weights': {
             'price_per_m2': 0.30,
             'potential_growth_rating': 0.25,
-            'renovation_needed_rating': 0.20,
+            'renovation_project': 0.20,
             'area_m2': 0.10,
             'ubahn_walk_minutes': 0.10,
             'year_built': 0.05,
@@ -144,9 +144,9 @@ BUYER_PROFILES = {
     
     'retiree': {
         'name': 'Retiree / Downsizer ☕',
-        'description': 'Looking for comfort, accessibility, and peaceful living',
+        'description': 'Favors a lift or ground floor, low renovation needs and outdoor space',
         'weights': {
-            'floor_level': 0.25,
+            'ground_floor_or_lift': 0.25,
             'renovation_needed_rating': 0.20,
             'balcony_terrace': 0.15,
             'ubahn_walk_minutes': 0.15,
@@ -162,7 +162,7 @@ BUYER_PROFILES = {
     
     'budget_buyer': {
         'name': 'First-Time Buyer on Strict Budget 💸',
-        'description': 'Primary goal is to enter the property market at lowest cost',
+        'description': 'Prioritizes a low price per square metre and short U-Bahn walks',
         'weights': {
             'price_per_m2': 0.50,
             'ubahn_walk_minutes': 0.20,

@@ -71,17 +71,19 @@ export function MapFilterPopover({ open, onClose, initial, onApply }: MapFilterP
         onChange={(e) => setDistrict(e.target.value)}
         className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
       />
-      <label htmlFor="map-min-score" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Min score</label>
-      <input
-        id="map-min-score"
-        data-testid="filter-min-score"
-        type="number"
-        min={0}
-        max={100}
-        value={minScore}
-        onChange={(e) => setMinScore(Number(e.target.value))}
-        className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
-      />
+      {!initial.genossenschaft && <>
+        <label htmlFor="map-min-score" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Min score</label>
+        <input
+          id="map-min-score"
+          data-testid="filter-min-score"
+          type="number"
+          min={0}
+          max={100}
+          value={minScore}
+          onChange={(e) => setMinScore(Number(e.target.value))}
+          className="w-full text-sm border border-neutral-300 rounded-lg px-2.5 py-1.5"
+        />
+      </>}
       <label htmlFor="map-max-price" className="block text-sm font-medium text-neutral-700 mt-3.5 mb-1.5">Max price (€)</label>
       <input
         id="map-max-price"

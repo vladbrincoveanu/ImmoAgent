@@ -1,3 +1,4 @@
+import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit } from '@/components/AccountStatus'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
@@ -144,7 +145,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const features = Array.isArray(listing.special_features)
     ? listing.special_features.filter((s: unknown) => typeof s === 'string').join(' · ') : null
   const floor = listing.floor
-  const score = !coop && typeof listing.score === 'number' ? listing.score + '/100' : null
+  const profile = buyerProfile(coop ? null : query.profile)
+  const score = profileScore(listing, profile.key)
+  const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
     ['Listing title', !generated && !useHeadline && headline],
     ['First seen', available && seen],
@@ -162,7 +165,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
     ['Heating demand (HWB)', listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
   ].filter(([, value]) => typeof value === 'number' || (typeof value === 'string' && value.trim()))
-  const breakdown = listing.score_breakdown
+  const breakdown = profile.key === DEFAULT_PROFILE && listing.score_breakdown
   const scores = breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
     ? Object.entries(breakdown).flatMap(([name, data]) => {
         if (!data || typeof data !== 'object' || !('normalized_score' in data) ||
@@ -175,7 +178,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
       <ListingVisit id={String(listing._id)} />
       <section className={styles.top} aria-label="Listing overview">
         <div className={styles.tools}>
-          <Link href={'/dashboard' + financingQuery(estimate)} aria-label="Back to Dashboard">
+          <Link href={'/dashboard' + financingQuery(estimate, profile.key)} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
           <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing />
@@ -223,7 +226,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                 <dt>Price per m²</dt><dd>{perMetre}</dd>
               </div>}
             </dl>
-            {(provider || score || available || seen) && <dl className={styles.facts}>
+            {(provider || score != null || available || seen) && <dl className={styles.facts}>
               {provider && <div>
                 <dt>Provider</dt>
                 <dd>{providerLink
@@ -231,7 +234,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                     {provider} <Icon path="M5 19 19 5M6 5h13v13" />
                   </a> : provider}</dd>
               </div>}
-              {score && <div><dt>Score</dt><dd>{score}</dd></div>}
+              {score != null && <div><dt>{scoreLabel}</dt><dd>{score}/100</dd></div>}
               {(available || seen) && <div>
                 <dt>{available ? 'Available from' : 'First seen'}</dt>
                 <dd>{available || seen}</dd>
@@ -269,7 +272,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           </details>}
         </div>
         <div className={styles.nearby}>
-          <Neighbourhood transit={pin.transit} places={pin.places} profile={typeof query.profile === 'string' ? query.profile : null}
+          <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key}
             detailPage />
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
             data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"

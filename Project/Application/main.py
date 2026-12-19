@@ -32,6 +32,7 @@ from Application.helpers.listing_validator import compute_content_fingerprint, c
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
 from Application.feasibility import derive_profile_fields
+from Application.profile_scoring import profile_score_fields
 from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
 from Application.telegram_delivery import (
@@ -514,20 +515,6 @@ def normalize_listing_schema(listing: Listing) -> Listing:
 
     return listing
 
-def _persist_profile_scores(mongodb_handler, listing_dict: dict) -> None:
-    """Compute and persist per-profile scores for a listing.
-
-    Best-effort: a single failing profile must not block the scrape.
-    """
-    try:
-        from Application.profile_scoring import score_all_profiles
-        all_scores = score_all_profiles(listing_dict)
-        if all_scores and listing_dict.get('_id') is not None:
-            mongodb_handler.update_profile_scores(listing_dict['_id'], all_scores)
-    except Exception as e:
-        logging.warning(f"_persist_profile_scores failed for {listing_dict.get('url', '<no-url>')}: {e}")
-
-
 def can_reactivate(existing: Dict, listing: Listing) -> bool:
     return verified_return(existing, url=listing.url, validated_url=listing.validated_url,
                            processed_at=listing.processed_at)
@@ -624,6 +611,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         else:
                             logging.info("Skipping cross-source co-op duplicate: %s", xfp)
                         continue
+            else:
+                # Persist the scores with their observation. A separate write by ID can
+                # race a refresh and leave an older price's scores on the new ad.
+                listing_dict.update(profile_score_fields(listing_dict))
 
             fingerprint = compute_content_fingerprint_v2(listing_dict)
             listing_dict['content_fingerprint'] = fingerprint
@@ -650,7 +641,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                     continue
                 updated_count += 1
                 logging.debug(f"🔄 Updated existing listing: {listing.title}")
-                _persist_profile_scores(mongodb_handler, listing_dict)
             else:
                 existing_by_fingerprint = collection.find_one(
                     {"content_fingerprint": fingerprint, "source_enum": source_enum}
@@ -687,6 +677,12 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             }
                         update_payload.update(purchase_tenure_fields(existing_by_fingerprint, vars(listing)))
                         for field in ('processed_at', 'title', 'description', *disclosures,
+                                      'scores', 'scores_version', 'scores_updated_at', 'score', 'price_per_m2', 'year_built',
+                                      'floor_level', 'lift_present', 'condition', 'building_condition',
+                                      'heating', 'heating_type', 'energy_carrier',
+                                      'renovation_needed_rating', 'potential_growth_rating', 'balcony_terrace',
+                                      'street_view', 'orientation', 'school_walk_minutes', 'bezirk_score',
+                                      'facade_renovated', 'roof_renovated', 'parifizierung_complete',
                                       'ubahn_walk_minutes', 'ubahn_walk_source',
                                       'address', 'bezirk', 'coordinates', 'coordinate_source',
                                       'coordinate_precision_m', 'coordinate_precision_basis', 'landmark_hint'):
@@ -711,7 +707,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 listing_dict['_id'] = result.inserted_id
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
-                _persist_profile_scores(mongodb_handler, listing_dict)
 
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
         return saved_count

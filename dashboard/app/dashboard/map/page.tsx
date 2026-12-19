@@ -14,7 +14,7 @@ import { ListingDetail } from '@/components/ListingDetail';
 import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
-import { ProfileSelector } from '@/components/ProfileSelector';
+import { ActiveProfile, ProfileSelector } from '@/components/ProfileSelector';
 import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
@@ -113,10 +113,10 @@ function MapPage() {
       try {
         const params = new URLSearchParams();
         if (focus) params.set('focus', focus);
-        if (minScore !== '0') params.set('min_score', minScore);
+        if (!genossenschaft && minScore !== '0') params.set('min_score', minScore);
         if (district) params.set('district', district);
         params.set('sort', sortBy);
-        if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
+        if (!genossenschaft && profile !== DEFAULT_PROFILE) params.set('profile', profile);
         if (maxPrice) params.set('max_price', maxPrice);
         setHomeRequirements(params, { ...requirements, genossenschaft });
         setFinancingParams(params, { maxEquity, ltv, fees });
@@ -218,13 +218,13 @@ function MapPage() {
   // Active filter count for top-bar badge
   const activeFilterCount = useMemo(() => {
     let n = 0;
-    if (minScore && minScore !== '0') n += 1;
+    if (!genossenschaft && minScore && minScore !== '0') n += 1;
     if (district) n += 1;
     n += [maxPrice, ...Object.values(requirements)].filter(Boolean).length;
     if (destName) n += 1;
     if (showUnfinanceable) n += 1;
     if (belowAvgPct) n += 1;
-    if (profile !== DEFAULT_PROFILE) n += 1;
+    if (!genossenschaft && profile !== DEFAULT_PROFILE) n += 1;
     if (genossenschaft) n += 1;
     else n += [ltv, maxEquity].filter(Boolean).length;
     return n;
@@ -276,7 +276,7 @@ function MapPage() {
           setFiltersOpen(false);
           update({ genossenschaft: !genossenschaft });
         }}
-        profileSlot={
+        profileSlot={!genossenschaft &&
           <ProfileSelector
             value={profile}
             onChange={(v) => {
@@ -305,6 +305,7 @@ function MapPage() {
         }
       />
 
+      <ActiveProfile className="px-[var(--gut)] py-2 border-b border-[var(--rule)]" />
       {focus && selectedListingId === focus && !loading && !failed && !selectedListing?.coordinates && (
         <p role="status" className="py-2 text-center text-sm">This listing is unavailable on the map with these filters.</p>
       )}
@@ -317,6 +318,7 @@ function MapPage() {
             onPhotoError={onPhotoError}
             selectedId={selectedListingId}
             onSelect={setSelectedListingId}
+            rental={genossenschaft}
             sortMode={sortBy}
             onSortChange={(sortBy) => update({ sortBy })}
             noCoordCount={noCoordCount}

@@ -55,6 +55,8 @@ jobs:
             tests/test_recover_actions_listings.py \
             tests/test_pr_repair_deepinfra.py \
             tests/test_pr_agent_review_gate.py \
+            tests/test_profile_scoring.py \
+            tests/test_profile_sync.py \
             tests/test_token_benchmark.py \
             tests/test_apollo_partners.py \
             tests/test_workflow_dependencies.py \
