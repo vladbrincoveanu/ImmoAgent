@@ -104,6 +104,10 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
   await expect(summary).toContainText('€950');
   await page.getByLabel('Management key').fill(key);
   await page.getByRole('button', { name: 'Open my alerts' }).click();
+  await page.getByText('Private transfers', { exact: true }).click();
+  await expect(page.getByTestId('alert-form')).not.toContainText('Balcony');
+  await page.getByText('Developer offers', { exact: true }).click();
+  await expect(page.getByTestId('alert-form')).toContainText('Offers must state each amount you limit');
   await expect(page.getByTestId('alert-min-rooms')).toHaveValue('3');
   await expect(page.getByTestId('alert-max-area')).toHaveValue('70');
   await expect(page.getByTestId('alert-max-price')).toHaveValue('950');

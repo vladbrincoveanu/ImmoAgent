@@ -26,7 +26,7 @@ from Application.scraping.purchase_quality import (
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
-from Application.coop_units import has_street
+from Application.coop_units import gesiba_url, has_street
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import normalize_profile_inputs, profile_score_fields
 from Domain.constants import RENTAL_KEYWORDS, PRICE_ON_REQUEST_KEYWORDS
@@ -591,6 +591,15 @@ class MongoDBHandler:
                 if xfp:
                     listing_data['content_fingerprint_xsrc'] = xfp
                     existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
+                    if not existing and xfp.startswith("gesiba:"):
+                        # The first refresh of a legacy unit must also recognize
+                        # its old, address-based fingerprint under either URL.
+                        link = gesiba_url(xfp.removeprefix("gesiba:"))
+                        legacy = self.collection.find({
+                            "is_genossenschaft": True, "coop_kind": {"$ne": "private_transfer"},
+                            "$or": [{"builder_url": link}, {"url": link}],
+                        })
+                        existing = max(legacy, key=lambda row: has_street(row.get("address")), default=None)
                     if existing and existing.get('url') != listing_data.get('url'):
                         if xfp.startswith("gesiba:"):
                             # The poll already chose the best current URL. Refresh

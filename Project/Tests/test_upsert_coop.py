@@ -55,12 +55,16 @@ class TestUpsertCoopListing(unittest.TestCase):
                          coordinates={"lat": 48.16, "lon": 16.37})
         alias = _doc(url=existing["url"], builder_url=existing["builder_url"], address="1100 Wien",
                      price_total=945, processed_at=1700000100)
-        h.collection.find_one.side_effect = [refreshed, None]
+        # Neither the alias nor the new provider key exists on a pre-upgrade inventory.
+        refreshed["content_fingerprint_xsrc"] = "old-address-based-fingerprint"
+        h.collection.find_one.side_effect = [None, None, None]
+        h.collection.find.return_value = [refreshed]
         self.assertEqual(h.upsert_coop_listing(alias), "updated")
         current = h.collection.replace_one.call_args.args[1]
         for field in ("_id", "address", "coordinates", "coordinate_source", "sent_to_telegram"):
             self.assertEqual(current[field], refreshed[field])
         self.assertEqual(current["url"], alias["url"])
+        self.assertEqual(current["content_fingerprint_xsrc"], "gesiba:010001418110016")
         self.assertEqual(current["price_total"], 945)
         self.assertEqual(current["listing_status"], "active")
 

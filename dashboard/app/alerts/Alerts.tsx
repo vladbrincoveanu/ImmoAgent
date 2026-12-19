@@ -88,7 +88,7 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
   const [loadingMore, setLoadingMore] = useState(false);
   const latestLoad = useRef(0);
   const [keyword, setKeyword] = useState('');
-  const [selection, setSelection] = useState<Selection>({});
+  const [search, setSearch] = useState<{ transfers: boolean; selection: Selection }>();
   // The default source is already scoped to builder-direct MyGEWO rentals. The
   // checkbox opts into the separate private-tenant handover rubric.
   const [privateOnly, setPrivateOnly] = useState(false);
@@ -138,7 +138,7 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
     const { transfers, selection, district, fields } = readSearch();
     setPrivateOnly(transfers);
     setDistrict(district);
-    setSelection(selection);
+    setSearch({ transfers, selection });
     setMinArea(fields.min_area);
     setMaxArea(fields.max_area);
     setMinRooms(fields.min_rooms);
@@ -148,6 +148,9 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
     void load();
   }, [load]);
 
+  // Keep the budget with its inputs. Restore the other criteria only on their original feed.
+  const selection: Selection = search?.transfers === privateOnly
+    ? search.selection : { strict_budget: search?.selection.strict_budget };
   const filters: AlertFilters = {
     ...selection,
     min_area: num(minArea), max_area: num(maxArea),
@@ -181,7 +184,7 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
       if (res.ok) {
         setStatus(json.message ?? 'Alert created.');
         setKeyword('');
-        setSelection({});
+        setSearch(undefined);
         setMinArea('');
         setMaxArea('');
         setMinRooms('');
@@ -280,10 +283,7 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
             {['Developer offers', 'Private transfers'].map((label, index) => (
               <label key={label} className="cursor-pointer">
                 <input type="radio" name="feed" className="peer sr-only" checked={privateOnly === Boolean(index)}
-                  data-testid={index ? 'alert-private-only' : 'alert-builder'} onChange={() => {
-                    setPrivateOnly(Boolean(index));
-                    setSelection({});
-                  }} />
+                  data-testid={index ? 'alert-private-only' : 'alert-builder'} onChange={() => setPrivateOnly(Boolean(index))} />
                 <span className="flex items-center justify-center min-h-11 rounded-lg font-medium peer-checked:bg-[var(--p-card)] peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-red-600">
                   {label}
                 </span>
@@ -293,8 +293,8 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
         </fieldset>
         {labels.length > 0 && <div className="flex items-start gap-3 justify-between">
           <p className="break-words min-w-0"><strong>Search filters</strong><br />{labels.join(' · ')}</p>
-          <button type="button" className="underline shrink-0" onClick={() => setSelection({
-            strict_budget: selection.strict_budget, rounded_rooms: selection.rounded_rooms,
+          <button type="button" className="underline shrink-0" onClick={() => setSearch({
+            transfers: privateOnly, selection: { strict_budget: selection.strict_budget, rounded_rooms: selection.rounded_rooms },
           })}>Remove filters</button>
         </div>}
         <label className="block">District

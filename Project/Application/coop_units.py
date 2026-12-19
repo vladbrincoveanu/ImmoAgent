@@ -1,10 +1,15 @@
 """Provider identity for developer offers. Mirrors dashboard/lib/coop-units.ts."""
 import re
 
-_GESIBA = re.compile(
-    r"^https?://(?:www\.)?gesiba\.at/[^?#]*(?:"
-    r"\?(?:[^#]*&)?objektnummer=([0-9]{15})(?:[&#]|$)"
-    r"|-([0-9]{15})/?(?:[?#]|$))", re.IGNORECASE)
+
+def gesiba_url(number):
+    return re.compile(
+        r"^https?://(?:www\.)?gesiba\.at/[^?#]*(?:"
+        rf"\?(?:[^#]*&)?objektnummer=({number})(?:[&#]|$)"
+        rf"|-({number})/?(?:[?#]|$))", re.IGNORECASE)
+
+
+_GESIBA = gesiba_url(r"[0-9]{15}")
 
 
 def provider_key(builder_url, url):
