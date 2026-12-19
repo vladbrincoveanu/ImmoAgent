@@ -4,7 +4,6 @@ import identity from './brand.json';
 export const brand = identity.name;
 export const proName = `${brand} Pro`;
 export const site = identity.site;
-export const contact = 'contact@vladbrincoveanu.xyz';
 export const capacity = 50;
 export const monthlyEuro = 19;
 

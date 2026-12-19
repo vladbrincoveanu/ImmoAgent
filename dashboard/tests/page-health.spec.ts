@@ -18,7 +18,11 @@ for (const route of ROUTES) {
     page.on('requestfailed', (req) => {
       // An aborted SSE stream on teardown is expected, not a page defect.
       if (req.url().includes('/api/listings/stream')) return;
-      failedRequests.push(`${req.url()} — ${req.failure()?.errorText ?? 'unknown'}`);
+      // Chromium can cancel a speculative Next.js route prefetch after the server answers.
+      const error = req.failure()?.errorText;
+      if (error === 'net::ERR_ABORTED' && req.headers()['next-router-prefetch'] === '1' &&
+          req.headers().rsc === '1' && req.existingResponse()?.status() === 200) return;
+      failedRequests.push(`${req.url()} — ${error ?? 'unknown'}`);
     });
 
     const response = await page.goto(route, { waitUntil: 'domcontentloaded' });

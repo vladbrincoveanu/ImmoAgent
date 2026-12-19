@@ -6,7 +6,9 @@
 .page h3 { font-size: 22px; margin-top: 32px; }
 .page p, .page address { margin-top: 14px; color: light-dark(#40403e, var(--p-muted)); }
 .page address { font-style: normal; white-space: pre-line; }
-.page a { text-decoration: underline; text-underline-offset: 4px; }
+.page a, .page button { text-decoration: underline; text-underline-offset: 4px; }
+.page button { min-height: 44px; text-align: left; }
+.page button:hover { color: light-dark(#b92218, var(--p-action)); }
 .page nav { display: flex; gap: 0 24px; flex-wrap: wrap; margin-block: 20px; }
 .page nav a, .lang { display: inline-flex; align-items: center; min-height: 44px; }
 .lang { font-size: 15px; margin-bottom: 12px; }

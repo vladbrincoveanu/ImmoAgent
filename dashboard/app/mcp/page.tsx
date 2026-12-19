@@ -6,7 +6,7 @@ import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { cookies } from 'next/headers';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
-import { contact, pageInfo, proName, site } from '@/lib/site';
+import { pageInfo, proName, site } from '@/lib/site';
 import './mcp.css';
 
 export const dynamic = 'force-dynamic';
@@ -74,7 +74,7 @@ export default async function MCPPage() {
           <summary>What stays free?</summary>
           <p><a className="beta-link" href="/dashboard">Browse listings</a>, use the map, compare apartments and save searches without a subscription.</p>
         </details>
-        <p className="mt-6">Questions? <a className="beta-link" href={'mailto:' + contact}>{contact}</a></p>
+        <p className="mt-6">Questions? <a className="beta-link" href="/legal#contact">Contact us</a></p>
       </div>
       <Suspense fallback={<div className="market-sample">Comparing districts…</div>}><MarketExample /></Suspense>
     </section>

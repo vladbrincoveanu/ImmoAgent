@@ -12,7 +12,7 @@ import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
 import { purchaseStages } from '@/lib/purchase-quality';
-import { brand, contact, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
+import { brand, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
 import './mcp/mcp.css';
 import './home.css';
 
@@ -168,7 +168,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
       <footer className="home-footer" lang={lang}>
         <div className="wrap">
           <a href={mcpLink}>{de ? 'Pro und Preise' : 'Pro & pricing'}</a>
-          <a href={`mailto:${contact}?subject=${brand}`}>{contact}</a>
+          <a href={de ? '/legal?lang=de#contact' : '/legal#contact'}>{de ? 'Kontakt' : 'Contact'}</a>
           <LegalLinks de={de} />
           <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">{de ? 'Foto von Hervé Papaux auf Unsplash' : 'Photo by Hervé Papaux on Unsplash'}</a>
         </div>

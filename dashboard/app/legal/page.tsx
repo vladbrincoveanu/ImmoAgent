@@ -1,16 +1,31 @@
-import { brand, contact, monthlyEuro } from '@/lib/site';
+import { brand, monthlyEuro } from '@/lib/site';
+import contact from '@/lib/contact.json';
 import { operator } from '@/lib/operator';
+import { Disclosure } from './Disclosure';
 import styles from './legal.module.css';
 
-export const metadata = { title: 'Privacy, terms & legal notice' };
+export const metadata = {
+  title: 'Privacy, terms & legal notice',
+  robots: { index: false, follow: true, nosnippet: true },
+};
 
-function Contact() {
-  return <a href={'mailto:' + contact}>{contact}</a>;
+async function showEmail() {
+  'use server';
+  return <a href={'mailto:' + contact.email}>{contact.email}</a>;
+}
+
+async function showOperator() {
+  'use server';
+  const business = operator();
+  if (!business) return null;
+  return <address>
+    <strong>{business.name}</strong><br />{business.address}
+    {business.details && <><br />{business.details}</>}
+  </address>;
 }
 
 export default async function Legal({ searchParams }: { searchParams: Promise<{ lang?: string }> }) {
   const de = (await searchParams).lang === 'de';
-  const business = operator();
   return <main className={'wrap ' + styles.page} id="top" tabIndex={-1} lang={de ? 'de-AT' : 'en'}>
     <a className={styles.lang} href={de ? '/legal' : '/legal?lang=de'} hrefLang={de ? 'en' : 'de-AT'}>{de ? 'English' : 'Deutsch'}</a>
     <h1>{de ? 'Rechtliches' : 'Privacy & terms'}<span>.</span></h1>
@@ -22,7 +37,8 @@ export default async function Legal({ searchParams }: { searchParams: Promise<{ 
     <section id="privacy">
       <h2>{de ? 'Datenschutz & Cookies' : 'Privacy & cookies'}</h2>
       <p>{de ? 'Verantwortlich ist der im ' : 'The operator in the '}<a href="#imprint">{de ? 'Impressum' : 'legal notice'}</a>
-        {de ? ' genannte Anbieter. Fragen und Anträge bitte an ' : ' is the data controller. Send questions or requests to '}<Contact />.</p>
+        {de ? ' genannte Anbieter. ' : ' is the data controller. '}
+        <a href="#contact">{de ? 'Kontakt für Datenschutzanfragen' : 'Contact us about your privacy rights'}</a>.</p>
       {de ? <GermanPrivacy /> : <Privacy />}
       <h3>{de ? 'Deine Rechte' : 'Your choices and rights'}</h3>
       <p>{de ? <>Unter <a href="/account">Konto</a> kannst du deinen Namen ändern, deine Daten herunterladen, den Verlauf deaktivieren oder dein Suchprofil löschen. Für Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit oder Widerspruch gegen eine Verarbeitung auf Grundlage berechtigter Interessen schreib uns. Du kannst dich bei der <a href="https://dsb.gv.at/">österreichischen Datenschutzbehörde</a> beschweren.</>
@@ -42,14 +58,13 @@ export default async function Legal({ searchParams }: { searchParams: Promise<{ 
         <p>Protect your keys, use only contact details you control and respect access limits. These terms preserve statutory consumer rights and any liability that cannot be excluded by law.</p>
       </>}
     </section>
-    <section id="imprint">
+    <section id="imprint" data-nosnippet="">
       <h2>{de ? 'Impressum' : 'Legal notice'}</h2>
-      <address>
-        <strong>{business?.name ?? brand}</strong>
-        {business && <><br />{business.address}</>}
-        {business?.details && <><br />{business.details}</>}
-        <br /><Contact />
-      </address>
+      <p id="contact"><strong>{brand}</strong></p>
+      <Disclosure action={showEmail} de={de}
+        label={de ? 'E-Mail-Adresse anzeigen' : 'Show email address'} />
+      {operator() && <Disclosure action={showOperator} de={de}
+        label={de ? 'Name und Anschrift anzeigen' : 'Show operator name and address'} />}
       <p>{de ? 'Zweck der Website ist die Suche und der Vergleich von Immobilien in Wien.' : 'This website provides search and comparison tools for Vienna real estate.'}</p>
     </section>
   </main>;
