@@ -904,14 +904,14 @@ class MongoDBHandler:
         self.source_meta_collection.update_one(
             {'_id': 'purchase-pages:' + source}, {'$set': {'next_page': next_page}}, upsert=True)
 
-    def purchase_failures(self, source: str) -> int:
-        state = self.source_meta_collection.find_one({'_id': 'purchase-failures:' + source}) or {}
-        return state.get('failures', 0)
+    def add_purchase_failure(self, source: str) -> int:
+        return self.source_meta_collection.find_one_and_update(
+            {'_id': 'purchase-failures:' + source}, {'$inc': {'failures': 1}},
+            upsert=True, return_document=pymongo.ReturnDocument.AFTER)['failures']
 
-    def set_purchase_failures(self, source: str, failures: int) -> None:
-        # shortcut: read-then-write can undercount by one when two runs overlap, use $inc if that matters
+    def clear_purchase_failures(self, source: str) -> None:
         self.source_meta_collection.update_one(
-            {'_id': 'purchase-failures:' + source}, {'$set': {'failures': failures}}, upsert=True)
+            {'_id': 'purchase-failures:' + source}, {'$set': {'failures': 0}}, upsert=True)
 
     def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
         """Revisit older ads before the seven-day cutoff. Attempts never renew a price."""

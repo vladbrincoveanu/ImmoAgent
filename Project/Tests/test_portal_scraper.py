@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 from bs4 import BeautifulSoup
+from pymongo import ReturnDocument
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -247,8 +248,15 @@ def _coverage_mongo():
     mongo = object.__new__(MongoDBHandler)
     state = {}
     meta = mongo.source_meta_collection = MagicMock()
-    meta.find_one.side_effect = lambda key: state.get(key['_id'])
-    meta.update_one.side_effect = lambda key, update, upsert: state.update({key['_id']: update['$set']})
+
+    def add(key, update, upsert, return_document):
+        assert upsert and return_document is ReturnDocument.AFTER
+        state[key['_id']] = state.get(key['_id'], 0) + update['$inc']['failures']
+        return {'failures': state[key['_id']]}
+
+    meta.find_one_and_update.side_effect = add
+    meta.update_one.side_effect = lambda key, update, upsert: state.update(
+        {key['_id']: update['$set']['failures']})
     mongo.has_purchase_observation = MagicMock(return_value=True)
     return mongo
 
@@ -266,7 +274,7 @@ def test_publisher_fails_the_run_only_on_its_third_consecutive_failure(caplog):
     with pytest.raises(RuntimeError, match='Incomplete purchase coverage: derstandard$'):
         main.check_purchase_coverage(mongo, results, 100000)
     main.check_purchase_coverage(mongo, {'derstandard': healthy}, 100000)
-    assert mongo.purchase_failures('derstandard') == 0
+    # Two more failures pass only if the success above reset the count.
     for _ in range(2):
         main.check_purchase_coverage(mongo, results, 100000)
     # A search that answers but saves nothing counts as a failure too.

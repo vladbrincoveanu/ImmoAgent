@@ -278,6 +278,8 @@ class WillhabenScraper(PurchaseScraper):
 
     def _fetch_with_retry(self, url: str, max_retries: int = 3, base_delay: float = 2.0) -> Optional[requests.Response]:
         """Retry transient errors only. A block stops this pass immediately."""
+        if getattr(self, 'quick_scan', False) is True:
+            max_retries = 1  # Retries would break the hourly visit's request cap and 10-minute limit.
         for attempt in range(max_retries):
             try:
                 response = self.session.get(url, headers=self.headers, timeout=30)

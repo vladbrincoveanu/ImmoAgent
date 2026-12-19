@@ -383,7 +383,7 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
     monkeypatch.setattr(sys, 'argv', ['run.py', '--purchase-refresh', '--skip-images', '--sources', 'willhaben,immo_kurier,derstandard'])
     fake = MagicMock()
     fake.has_purchase_observation.return_value = False
-    fake.purchase_failures.return_value = 0
+    fake.add_purchase_failure.return_value = 1
     with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
          patch.object(main, 'MongoDBHandler', return_value=fake), \
          patch.object(main.TelegramBot, 'test_connection') as probe, \
@@ -714,6 +714,19 @@ def test_only_full_willhaben_scans_wait_between_requests_before_joining_the_queu
         now.return_value = 120
         adapter.send(None)
     assert events == expected
+
+
+@pytest.mark.parametrize("quick_scan, attempts", [(True, 1), (False, 3)])
+def test_willhaben_quick_scan_fetches_each_page_once(quick_scan, attempts):
+    from Application.scraping import willhaben_scraper
+
+    scraper = willhaben_scraper.WillhabenScraper(config={'criteria': {}}, mongo=MagicMock())
+    scraper.quick_scan = quick_scan
+    scraper.session = MagicMock()
+    scraper.session.get.side_effect = requests.Timeout()
+    with patch.object(willhaben_scraper, 'smart_sleep'):
+        assert scraper._fetch_with_retry('https://www.willhaben.at/iad/x') is None
+    assert scraper.session.get.call_count == attempts
 
 
 def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
@@ -1089,11 +1102,11 @@ def test_source_outage_or_failed_save_cannot_be_masked_by_other_sources():
     mongo.has_purchase_observation.assert_any_call(started, [ad.url], source='immo_kurier')
     results['willhaben']['source_available'] = True
     mongo.has_purchase_observation.side_effect = [False, True]
-    mongo.purchase_failures.return_value = 2
+    mongo.add_purchase_failure.return_value = 3
     with pytest.raises(RuntimeError, match='immo_kurier'):
         main.check_purchase_coverage(mongo, results, started)
     mongo.has_purchase_observation.assert_called_with(started - 86400, None, source='willhaben')
-    mongo.set_purchase_failures.assert_any_call('immo_kurier', 3)
+    mongo.add_purchase_failure.assert_called_once_with('immo_kurier')
 
 
 def test_derstandard_cleanup_requires_visible_removal_evidence_and_checks_snapshot():

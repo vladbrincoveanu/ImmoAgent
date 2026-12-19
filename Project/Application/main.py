@@ -740,17 +740,14 @@ def check_purchase_coverage(mongo, results, started):
             started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
         if healthy:
-            mongo.set_purchase_failures(source, 0)
+            mongo.clear_purchase_failures(source)
             continue
         failed.append(source)
         if source == 'willhaben':
             if not mongo.has_purchase_observation(started - 86400, None, source=source):
                 fatal.append(source)
-        else:
-            failures = mongo.purchase_failures(source) + 1
-            mongo.set_purchase_failures(source, failures)
-            if failures >= 3:
-                fatal.append(source)
+        elif mongo.add_purchase_failure(source) >= 3:
+            fatal.append(source)
     if failed:
         problem = "Incomplete purchase coverage: " + ", ".join(sorted(failed))
         logging.warning(problem)
