@@ -1,3 +1,4 @@
+import { buyerProfile, DEFAULT_PROFILE } from '@/lib/profile';
 import { useRef, useState } from 'react';
 import { districts } from '@/lib/district-names';
 import { eur, type Financing } from '@/lib/financing';
@@ -61,6 +62,7 @@ type FactsProps = { listing: Property; rental: boolean };
 
 export function ListingSummary({ listing, rental, plan, mapHref }: FactsProps & { plan?: Financing; mapHref?: string }) {
   const { price_total: price, rooms, area_m2: area, score, bezirk, image_url, minio_image_path } = listing;
+  const profile = buyerProfile(listing.profile);
   const title = listing.title || listing.entrance_label || listing.address || 'Apartment in Vienna';
   const district = bezirk ? districts[(Number(bezirk) - 1010) / 10] : null;
   const place = listing.entrance_label || listing.street_label || [bezirk, district].filter(Boolean).join(' ');
@@ -79,7 +81,7 @@ export function ListingSummary({ listing, rental, plan, mapHref }: FactsProps & 
         <ul className={styles.specs} aria-label="Key facts">
           {area != null && area > 0 && <li><Icon path="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5M8 16l8-8M8 12v4h4m0-8h4v4" />{area} m²</li>}
           {rooms != null && rooms > 0 && <li><Icon path="M3 21h18M6 21V3h12v18m-4-9h1" />{rooms} {rooms === 1 ? 'room' : 'rooms'}</li>}
-          {score != null && <li><Icon path="M3 19V5m0 14h18M8 15v-4m5 4V6m5 9V9" />Score {score}</li>}
+          {score != null && <li><Icon path="M3 19V5m0 14h18M8 15v-4m5 4V6m5 9V9" />{profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'} {score}</li>}
         </ul>
         <h2>{title}</h2>
         <p className={styles.place}>
@@ -203,7 +205,7 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
           ['Energy performance (fGEE)', listing.fgee_value],
         ]} />
       </>}
-      <ScoringFactors scores={listing.score_breakdown} />
+      {buyerProfile(listing.profile).key === DEFAULT_PROFILE && <ScoringFactors scores={listing.score_breakdown} />}
     </>
   );
 }

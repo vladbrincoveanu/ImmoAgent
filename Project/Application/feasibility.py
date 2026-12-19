@@ -42,6 +42,9 @@ def derive_profile_fields(listing: dict) -> dict:
         if bezirk is not None:
             try:
                 district_num = int(str(bezirk).strip().split()[0])
+                # Listings use Vienna postcodes, while CLI input can use district numbers.
+                if 1010 <= district_num <= 1230 and district_num % 10 == 0:
+                    district_num = (district_num - 1000) // 10
                 if 1 <= district_num <= 23:
                     listing['bezirk_score'] = max(0.0, 1.0 - abs(district_num - 1) / 22.0)
                 else:

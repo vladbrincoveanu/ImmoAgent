@@ -155,6 +155,7 @@ export interface ListingDetail extends PurchaseFacts {
   price_per_m2: number | null;
   monatsrate: number | null;
   own_funds: number | null;
+  profile?: string;
   score: number | null;
   image_url: string | null;
   minio_image_path?: string | null;

@@ -6,12 +6,21 @@ Scores one listing against all buyer profiles and returns a dict
 mapping profile key -> normalized score (0-100).
 """
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from Application.buyer_profiles import BUYER_PROFILES
 from Application.scoring import score_apartment_simple
 
 logger = logging.getLogger(__name__)
+
+# Version 2 revises renovation, accessibility and postcode criteria.
+SCORES_VERSION = 2
+
+
+def profile_score_fields(listing: dict[str, Any]) -> dict[str, Any]:
+    return dict(scores=score_all_profiles(listing), scores_version=SCORES_VERSION,
+                scores_updated_at=datetime.now(timezone.utc))
 
 
 def score_all_profiles(listing_dict: dict[str, Any]) -> dict[str, float]:

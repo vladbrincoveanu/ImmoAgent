@@ -5,11 +5,11 @@ import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { Db, Document, WithId } from 'mongodb';
-import { validateDistrict, validateSort, validateMinScore, validateLimit, validateStatus } from '@/lib/validators';
-import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { validateDistrict, validateLimit, validateStatus } from '@/lib/validators';
+import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingWithArea } from '@/lib/nearby-places';
 import { coopBaseQuery } from '@/lib/coop-query';
-import { purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
+import { listingOrder, purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
 
 type ListingDocument = Document;
 
@@ -21,29 +21,9 @@ export async function GET(request: NextRequest) {
   const limit = validateLimit(searchParams.get('limit'), firstPage ? 40 : 100);
   const offsetParam = Number(searchParams.get('offset'));
   const offset = Number.isSafeInteger(offsetParam) && offsetParam > 0 ? offsetParam : 0;
-  const minScore = validateMinScore(searchParams.get('min_score'));
   const district = validateDistrict(searchParams.get('district'));
-  const sort = validateSort(searchParams.get('sort'));
-
-  const profileParam = searchParams.get('profile');
-  const profile = isValidProfile(profileParam) ? (profileParam as string) : DEFAULT_PROFILE;
-  if (profileParam && !isValidProfile(profileParam)) {
-    console.warn('[/api/listings/top] Invalid profile rejected:', profileParam);
-  }
-
-  const sortOptions: Record<string, Record<string, 1 | -1>> = {
-    score_desc:
-      profile === DEFAULT_PROFILE
-        ? { score: -1, processed_at: -1 }
-        : { [`scores.${profile}`]: -1, processed_at: -1 },
-    price_asc: { _unpriced: 1, price_total: 1 },
-    price_desc: { price_total: -1 },
-    date_desc: { processed_at: -1 },
-    area_desc: { area_m2: -1 },
-  };
-  const sortBy = genossenschaft && (sortOptions[sort] ?? sortOptions.score_desc) === sortOptions.score_desc
-    ? sortOptions.date_desc
-    : (sortOptions[sort] ?? sortOptions.score_desc);
+  const profile = buyerProfile(searchParams.get('profile')).key;
+  const sortBy = listingOrder(searchParams);
 
   async function loadPage(db: Db) {
     if (district === null && searchParams.get('district') !== null) {
@@ -60,10 +40,6 @@ export async function GET(request: NextRequest) {
     if (financeableOnly) {
       andConditions.push({ $nor: [{ estimated_down_pct: { $gt: 30 }, bank_score_confidence: { $ne: 'low' } }] });
     }
-
-    // min_score is applied AFTER mapping (below), on the profile-resolved
-    // score the client actually displays — the raw `score` field can differ
-    // from scores.<profile> and filtering on it lets mismatches leak through.
 
     const status = validateStatus(searchParams.get('status'));
     if (status !== 'all') {
@@ -115,7 +91,7 @@ export async function GET(request: NextRequest) {
     ], { signal }).toArray();
     const listings = page?.rows ?? [];
     // The count precedes the final lookup. Subtract only IDs that disappeared
-    // from this page, before applying the score and district-average filters.
+    // from this page, before applying the district-average filter.
     const counted = page?.count[0]?.n ?? 0;
     const expectedRows = Math.max(0, Math.min(limit, counted - offset));
     const missingRows = expectedRows - listings.length;
@@ -132,7 +108,6 @@ export async function GET(request: NextRequest) {
     const result = listings.map((l: WithId<ListingDocument>) => {
       const price_total = l.price_total ?? null;
 
-      const scores = (l as { scores?: Record<string, number | null> }).scores;
       const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
       const zoneAvg = bezirkStr ? zoneAvgMap.get(bezirkStr) : undefined;
       const isCoop = l.is_genossenschaft === true;
@@ -150,8 +125,8 @@ export async function GET(request: NextRequest) {
         area_m2: l.area_m2,
         rooms: l.rooms,
         year_built: l.year_built ?? null,
-        score: (scores?.[profile] ?? l.score ?? null) as number | null,
-        scores: scores ?? null,
+        score: profileScore(l, profile),
+        scores: currentScores(l),
         profile,
         processed_at: l.processed_at,
         first_scraped_at: l.first_scraped_at,
@@ -171,13 +146,9 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    let finalResult = belowAvgPct > 0
+    const finalResult = belowAvgPct > 0
       ? result.filter((l) => l.price_vs_avg_pct != null && l.price_vs_avg_pct <= -belowAvgPct)
       : result;
-    if (minScore > 0) {
-      finalResult = finalResult.filter((l) => l.score == null || l.score >= minScore);
-    }
-
     return { listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
   }
 

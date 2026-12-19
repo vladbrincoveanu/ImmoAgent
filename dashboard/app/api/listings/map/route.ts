@@ -4,42 +4,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { MapListing } from '@/lib/types';
 import { Document, ObjectId, WithId } from 'mongodb';
-import { validateDistrict, validateSort, validateMinScore, validateLimit, validateObjectId } from '@/lib/validators';
-import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { validateDistrict, validateLimit, validateObjectId } from '@/lib/validators';
+import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingWithTransit } from '@/lib/transit';
-import { purchaseFacts } from '@/lib/purchase-listing-query';
+import { listingOrder, purchaseFacts } from '@/lib/purchase-listing-query';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const focus = validateObjectId(searchParams.get('focus'));
   const limit = validateLimit(searchParams.get('limit'), 200);
-  const minScore = validateMinScore(searchParams.get('min_score'));
   const district = validateDistrict(searchParams.get('district'));
-  const sort = validateSort(searchParams.get('sort'));
-  const genossenschaft = searchParams.get('genossenschaft') === 'true';
-
-  const profileParam = searchParams.get('profile');
-  const profile = isValidProfile(profileParam) ? (profileParam as string) : DEFAULT_PROFILE;
-  if (profileParam && !isValidProfile(profileParam)) {
-    console.warn('[/api/listings/map] Invalid profile rejected:', profileParam);
-  }
-
-  const sortOptions: Record<string, Record<string, 1 | -1>> = {
-    score_desc:
-      profile === DEFAULT_PROFILE
-        ? { score: -1, processed_at: -1 }
-        : { [`scores.${profile}`]: -1, processed_at: -1 },
-    price_asc: { _unpriced: 1, price_total: 1 },
-    price_desc: { price_total: -1 },
-    date_desc: { processed_at: -1 },
-    area_desc: { area_m2: -1 },
-  };
-  // Co-op rentals carry no score, so score_desc — which the map page always
-  // sends as its default — would order them arbitrarily. Newest-first instead;
-  // any other explicitly chosen sort (price, area, date) still applies.
-  const sortBy = genossenschaft && (sortOptions[sort] ?? sortOptions.score_desc) === sortOptions.score_desc
-    ? sortOptions.date_desc
-    : (sortOptions[sort] ?? sortOptions.score_desc);
+  const profile = buyerProfile(searchParams.get('profile')).key;
+  const sortBy = { ...listingOrder(searchParams), _id: 1 };
 
   try {
     const db = getDb();
@@ -70,7 +46,6 @@ export async function GET(request: NextRequest) {
     const result: MapListing[] = listings.map((l: WithId<Document>) => {
       const price_total = l.price_total ?? null;
 
-      const scores = (l as { scores?: Record<string, number | null> }).scores;
       const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
       const zoneAvg = bezirkStr ? zoneAvgMap[bezirkStr] : undefined;
       // A co-op's price_total is a monthly rent; comparing it to the district's
@@ -89,8 +64,8 @@ export async function GET(request: NextRequest) {
         ...purchaseFacts(l),
         area_m2: l.area_m2,
         rooms: l.rooms,
-        score: (scores?.[profile] ?? l.score ?? null) as number | null,
-        scores: scores ?? null,
+        score: profileScore(l, profile),
+        scores: currentScores(l),
         profile,
         image_url: listingPhoto(l),
         ...listingWithTransit(l),
@@ -106,11 +81,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const finalResult = minScore > 0
-      ? result.filter((l) => l.score == null || l.score >= minScore)
-      : result;
-
-    return NextResponse.json({ listings: finalResult, total: finalResult.length });
+    return NextResponse.json({ listings: result, total: result.length });
   } catch (err) {
     console.error('[/api/listings/map]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });

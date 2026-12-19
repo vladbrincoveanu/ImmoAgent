@@ -1,9 +1,10 @@
 import type { Document, ObjectId } from 'mongodb';
 import { coerceDateExpr } from './mongo-date';
-import { purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
+import { buyerProfile } from './profile';
+import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
-import { validateDistrict } from './validators';
+import { validateDistrict, validateSort } from './validators';
 import { coopBaseQuery, EXCLUDE_RESERVED_TRANSFERS } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
@@ -94,6 +95,9 @@ export function purchaseSearchStages(params: URLSearchParams, filter: Document =
     && !Number(params.get('max_price')) && !params.get('max_equity') && !Number(params.get('below_avg_pct'));
   const price = include ? [{ $or: [{ $and: priced }, onRequest] }] : priced;
   const stages = groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true });
+  if (validateSort(params.get('sort')) === 'score_desc') {
+    stages.push({ $set: { score: profileScoreExpression(buyerProfile(params.get('profile')).key) } });
+  }
   // Missing numeric prices sort first in Mongo. Keep them last and treat legacy and new priced ads alike.
   if (include && params.get('sort') === 'price_asc') {
     stages.push({ $set: { _unpriced: { $ifNull: ['$price_on_request', false] } } });

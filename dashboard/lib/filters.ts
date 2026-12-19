@@ -74,13 +74,14 @@ export function filtersFromParams(searchParams: Pick<URLSearchParams, 'get'>, pa
   };
 }
 
-// Preserve search eligibility on the full page without forwarding private
-// destinations, buyer profiles or arbitrary URL parameters to a new tab.
+// Internal listing and map links need the same score and eligibility rules.
+// Keep private destinations, cash limits and arbitrary parameters out of the new tab.
 export function listingSearch(params: Pick<URLSearchParams, 'get'>, plan?: Financing) {
   const filters = filtersFromParams(params);
   const search = paramsFromFilters({ ...filters, profile: DEFAULT_PROFILE, destName: '', maxEquity: '',
-    minScore: filters.profile === DEFAULT_PROFILE ? filters.minScore : '0', ltv: '', fees: '', rate: '' });
-  for (const [key, value] of new URLSearchParams(financingQuery(plan))) search.set(key, value);
+    minScore: filters.genossenschaft ? '0' : filters.minScore, ltv: '', fees: '', rate: '' });
+  const scenario = financingQuery(plan, filters.genossenschaft ? null : filters.profile);
+  for (const [key, value] of new URLSearchParams(scenario)) search.set(key, value);
   return search;
 }
 

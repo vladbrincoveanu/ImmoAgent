@@ -47,10 +47,10 @@ export function FilterDrawer({ onClose }: { onClose: () => void }) {
             <div className="purchase-filters">
               <BasicFields value={draft} change={change} />
               <HomeRequirements value={draft} change={change} />
-              <label>Min score
+              {!draft.genossenschaft && <label>Min score
                 <input type="number" min="0" max="100" step="any" value={draft.minScore}
                   onChange={e => change({ minScore: e.target.value })} />
-              </label>
+              </label>}
             </div>
           </fieldset>
           {!draft.genossenschaft && <fieldset>
@@ -83,11 +83,11 @@ export function FilterDrawer({ onClose }: { onClose: () => void }) {
                 onDestChange={(destName, destLat, destLon) => change({ destName, destLat, destLon,
                   ...(!destName && { maxCommute: '', includeUnknownWalk: false }) })}
                 onMaxChange={maxCommute => change({ maxCommute })} />
+              {!draft.genossenschaft && <div className="col-span-full">
+                <ProfileSelector value={draft.profile} sortBy={draft.sortBy} onChange={profile => change({ profile })} />
+              </div>}
               <div className="col-span-full">
-                <ProfileSelector value={draft.profile} onChange={profile => change({ profile })} />
-              </div>
-              <div className="col-span-full">
-                <SortField value={draft.sortBy} change={sortBy => change({ sortBy })} />
+                <SortField rental={draft.genossenschaft} value={draft.sortBy} change={sortBy => change({ sortBy })} />
               </div>
             </div>
           </fieldset>

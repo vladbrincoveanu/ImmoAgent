@@ -1,18 +1,16 @@
 import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { validateDistrict, validateMinScore } from '@/lib/validators';
-import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
+import { validateDistrict } from '@/lib/validators';
+import { buyerProfile } from '@/lib/profile';
+import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const minScore = validateMinScore(searchParams.get('min_score'));
   const district = validateDistrict(searchParams.get('district'));
-  const profileParam = searchParams.get('profile');
-  const profile = isValidProfile(profileParam) ? (profileParam as string) : DEFAULT_PROFILE;
+  const profile = buyerProfile(searchParams.get('profile')).key;
   const maxPrice = Number(searchParams.get('max_price') ?? 0) || null;
   const showUnfinanceable = searchParams.get('unfinanceable') === 'true';
 
@@ -29,9 +27,6 @@ export async function GET(request: NextRequest) {
       ...purchasePreferences(searchParams),
     ],
   };
-  if (minScore > 0) {
-    match.$or = [{ [`scores.${profile}`]: { $gte: minScore } }, { [`scores.${profile}`]: { $exists: false } }];
-  }
   if (district) match.bezirk = district;
   if (maxPrice) (match as { price_total: unknown }).price_total = { $gt: 0, $lte: maxPrice };
 
@@ -49,18 +44,12 @@ export async function GET(request: NextRequest) {
     }>([
       ...inventory,
       {
-        $addFields: {
-          effective_score: { $ifNull: [`$scores.${profile}`, '$score'] },
-          price_per_m2: { $divide: ['$price_total', '$area_m2'] },
-        },
-      },
-      {
         $group: {
           _id: null,
           count: { $sum: 1 },
           avg_price: { $avg: '$price_total' },
           avg_price_per_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } },
-          avg_score: { $avg: { $ifNull: [`$scores.${profile}`, '$score'] } },
+          avg_score: { $avg: profileScoreExpression(profile) },
           unfinanceable_count: {
             $sum: {
               $cond: [
@@ -124,7 +113,7 @@ export async function GET(request: NextRequest) {
       unfinanceable_count: agg?.unfinanceable_count ?? 0,
       avg_price: agg?.avg_price ? Math.round(agg.avg_price) : null,
       avg_price_per_m2: agg?.avg_price_per_m2 ? Math.round(agg.avg_price_per_m2) : null,
-      avg_score: agg?.avg_score ? Math.round(agg.avg_score * 10) / 10 : null,
+      avg_score: agg?.avg_score != null ? Math.round(agg.avg_score * 10) / 10 : null,
       district_count: agg?.district_count ?? 0,
       below_avg_count: belowAvgCount,
       good_transit_count: reportedWalkCount ? goodTransitCount : null,

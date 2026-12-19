@@ -28,7 +28,7 @@ interface ListingDetailProps {
 export function ListingDetail({ id, onClose, search }: ListingDetailProps) {
   const current = useSearchParams();
   const params = search ?? current;
-  const profile = params.get('profile');
+  const profile = usePathname() === '/dashboard/map' && params.get('genossenschaft') === 'true' ? null : params.get('profile');
   const query = isValidProfile(profile) && profile !== DEFAULT_PROFILE ? '?profile=' + profile : '';
   return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} params={params} />;
 }

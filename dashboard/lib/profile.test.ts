@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { PROFILES, PROFILE_KEYS, DEFAULT_PROFILE, isValidProfile } from './profile';
+import { PROFILES, PROFILE_KEYS, DEFAULT_PROFILE, isValidProfile, profileScore } from './profile';
 
 describe('PROFILES', () => {
   it('exposes a unique, non-empty key for every profile', () => {
@@ -41,4 +41,14 @@ describe('isValidProfile', () => {
     expect(isValidProfile('constructor')).toBe(false);
     expect(isValidProfile('toString')).toBe(false);
   });
+});
+
+it('keeps zero, legacy and unavailable scores distinct', () => {
+  const ad = { score: 80, scores: { default: 0, owner_occupier: 72 } };
+  expect(profileScore(ad)).toBe(0);
+  expect(profileScore(ad, 'owner_occupier')).toBe(72);
+  expect(profileScore(ad, 'growing_family')).toBeNull();
+  expect(profileScore({ score: 80 })).toBe(80);
+  expect(profileScore({ ...ad, is_genossenschaft: true })).toBeNull();
+  expect(profileScore({ ...ad, coop_kind: 'private_transfer' })).toBeNull();
 });
