@@ -1,18 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 
-export interface SSENewListing {
-  _id: string;
-  title: string;
-  url?: string;
-  source_enum?: string;
-  bezirk?: string;
-  price_total?: number | null;
-  area_m2?: number | null;
-  rooms?: number | null;
-  score?: number | null;
-  image_url?: string | null;
-}
-
 /** Give up after this many failed connects. A permanently broken stream must
  * not reconnect for the whole time the tab is open. */
 const MAX_ATTEMPTS = 5;
@@ -20,7 +7,9 @@ const BASE_DELAY_MS = 5000;
 const MAX_DELAY_MS = 60000;
 
 export function useListingsSSE() {
-  const [newListings, setNewListings] = useState<SSENewListing[]>([]);
+  // The map re-runs its filtered search. It only needs to know that there
+  // have been inserts since that search started.
+  const updatesPending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
 
@@ -37,6 +26,8 @@ export function useListingsSSE() {
       eventSourceRef.current = eventSource;
 
       eventSource.onopen = () => {
+        // A listing may have arrived while the stream was reconnecting.
+        if (attempts > 0) updatesPending.current = true;
         attempts = 0;
       };
 
@@ -59,11 +50,7 @@ export function useListingsSSE() {
 
           if (parsed.type === 'new_listing' && parsed.data) {
             setError(null);
-            setNewListings((prev) => {
-              const exists = prev.some((l) => l._id === parsed.data._id);
-              if (exists) return prev;
-              return [parsed.data, ...prev];
-            });
+            updatesPending.current = true;
           }
         } catch {
           // Ignore parse errors
@@ -100,5 +87,5 @@ export function useListingsSSE() {
     };
   }, []);
 
-  return { newListings, error };
+  return { updatesPending, error };
 }

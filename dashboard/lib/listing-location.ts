@@ -61,7 +61,7 @@ function headlineAddress(title: unknown, postcode: string) {
 }
 
 // Strip only known unit and floor suffixes, never an arbitrary second address.
-const unitSuffix = /(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?\d+[a-z]?| ?\/ ?(?:\d+[a-z]?(?:[.-]\d+[a-z]?)?|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$/i;
+const unitSuffix = /(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?\d+[a-z]?| ?\/ ?(?:\d+[a-z]?(?:[.-]\d+[a-z]?)?|K\d{1,3}|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$/i;
 
 // Mirrors Project/Application/helpers/vienna_addresses.py.
 function matchAddress(address: unknown, postcode: string, title: unknown): Location | null {

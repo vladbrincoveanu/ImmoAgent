@@ -26,10 +26,61 @@ test('map distinguishes approximate pins and can show verified entrances alone',
   await expect(page.locator('.price-marker[aria-label="Approximate pin · Outer district flat"]')).toHaveCount(1);
   await expect(markers.filter({ hasText: 'Street' })).toHaveCount(1);
   await expect(page.getByTestId('slim-listing-card').filter({ hasText: 'Street only' })).toHaveCount(1);
+  await page.locator('.entrance-marker').click();
+  const selected = page.getByTestId('selected-card');
+  await expect(selected).toContainText(home.title);
   await page.getByTestId('layers-btn').click();
-  await page.getByLabel('Verified entrances only').check();
+  const onlyVerified = page.getByLabel('Verified entrances only');
+  await onlyVerified.check();
   await expect(markers).toHaveCount(1);
   await expect(page.getByTestId('slim-listing-card')).toContainText('Verified entrance');
+  await expect(selected).toContainText(home.title);
+  await onlyVerified.uncheck();
+  await expect(markers).toHaveCount(3);
+  await expect(selected).toContainText(home.title);
+});
+
+test('live updates keep a clicked home selected through a failed refresh and retry', async ({ page }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const requests: (string | null)[] = [];
+  let release!: () => void;
+  const refreshing = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/listings/map**', async route => {
+    const focus = new URL(route.request().url()).searchParams.get('focus');
+    requests.push(focus);
+    if (requests.length === 1) return route.fulfill({ json: { listings: [home] } });
+    if (requests.length === 2) {
+      await refreshing;
+      return route.fulfill({ status: 503 });
+    }
+    // The clicked home would now fall outside the map's result limit.
+    await route.fulfill({ json: { listings: focus === home._id ? [home, street] : [street] } });
+  });
+  const stream = page.waitForEvent('requestfinished', req => req.url().endsWith('/api/listings/stream'));
+  await page.route('**/api/listings/stream', route => route.fulfill({
+    contentType: 'text/event-stream',
+    body: Array.from({ length: 8 }, (_, id) =>
+      'data: ' + JSON.stringify({ type: 'new_listing', data: { _id: String(id) } }) + '\n\n'
+    ).join('') + 'data: {"type":"unsupported"}\n\n',
+  }));
+  await page.goto('/dashboard/map');
+  await stream;
+  await page.locator('.entrance-marker').click();
+  const selected = page.getByTestId('selected-card');
+  await expect(selected).toContainText(home.title);
+  expect(requests).toEqual([null]);
+  await page.clock.fastForward(15_000);
+  await expect.poll(() => requests).toEqual([null, home._id]);
+  await expect(selected).toContainText(home.title);
+  const failed = page.waitForResponse(res => res.status() === 503 && res.url().includes('/api/listings/map'));
+  release();
+  await failed;
+  await page.clock.fastForward(15_000);
+  await expect(page.locator('.price-marker')).toHaveCount(2);
+  await expect(selected).toContainText(home.title);
+  await page.clock.fastForward(15_000);
+  expect(requests).toEqual([null, home._id, home._id]);
 });
 
 test('street-only ads cannot produce directions or a door-to-door commute', async ({ page }) => {

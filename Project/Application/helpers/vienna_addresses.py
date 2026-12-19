@@ -92,7 +92,7 @@ def _clean(text):
 # Strip only known unit and floor suffixes, never an arbitrary second address.
 _UNIT = re.compile(
     r'(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?[0-9]+[a-z]?'
-    r'| ?/ ?(?:[0-9]+[a-z]?(?:[.-][0-9]+[a-z]?)?|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$', re.I)
+    r'| ?/ ?(?:[0-9]+[a-z]?(?:[.-][0-9]+[a-z]?)?|K[0-9]{1,3}|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$', re.I)
 
 
 def match_address(address, bezirk, title=None):
