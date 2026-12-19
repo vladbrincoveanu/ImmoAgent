@@ -37,16 +37,6 @@ function listingFilter(): Record<string, unknown> {
   return filter;
 }
 
-jest.mock('@/lib/coop-query', () => ({
-  coopBaseQuery: () => ({
-    is_genossenschaft: true,
-    url_is_valid: { $ne: false },
-    listing_status: { $ne: 'taken' },
-    coop_source: { $ne: 'willhaben' },
-    buyable: false,
-    bezirk: { $regex: '^1\\d{3}$' },
-  }),
-}), { virtual: true });
 import { GET as getMap } from '../map/route';
 
 function conditionsFor(url: string, handler: (request: NextRequest) => Promise<Response>) {
@@ -210,8 +200,9 @@ describe('GET /api/listings/top', () => {
       'http://localhost/api/listings/top?genossenschaft=true&district=02&max_price=1200', getTop);
     const pipeline = mockAggregate.mock.calls[0][0] as unknown[];
     expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
+    expect(pipeline[1]).toEqual({ $match: coopBaseQuery() });
     expect(conditions).toEqual(expect.arrayContaining([
-      coopBaseQuery(), { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
+      { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
     ]));
   });
 
@@ -239,7 +230,7 @@ describe('GET /api/listings/top', () => {
     expect(facet).not.toHaveProperty('zones');
     expect(facet?.count).toEqual([{ $count: 'n' }]);
     expect(facet?.rows).not.toContainEqual({ $match: { $and: conditions } });
-    expect(conditions).toContainEqual(coopBaseQuery());
+    expect(pipeline[0]).toEqual({ $match: coopBaseQuery() });
     expect(conditions.some((condition) => '$expr' in condition)).toBe(false);
   });
 
@@ -251,9 +242,8 @@ describe('GET /api/listings/top', () => {
       'http://localhost/api/listings?genossenschaft=true', handler);
 
     expect(conditions).not.toContainEqual(PHOTO_QUERY);
-    expect(conditions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ is_genossenschaft: true }),
-    ]));
+    const pipeline = mockAggregate.mock.calls[0][0] as unknown[];
+    expect(pipeline[0]).toEqual({ $match: expect.objectContaining({ is_genossenschaft: true }) });
     expect(conditions.some((condition) => '$expr' in condition)).toBe(false);
   });
 
