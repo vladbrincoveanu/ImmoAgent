@@ -1,3 +1,4 @@
+import { priceCheck, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, mapSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
@@ -33,27 +34,16 @@ export async function GET(request: NextRequest) {
       { $sort: focus ? { _focused: -1, ...sortBy } : sortBy }, { $limit: limit },
     ]).toArray();
 
-    // Compute district avg price for zone-vs-avg calculation (single aggregation)
+    // The map and list share the same district evidence, independent of filters.
     const districts = Array.from(new Set(listings.map((l) => l.bezirk).filter((d): d is string => typeof d === 'string' && d.length > 0)));
-    const zoneAvgMap: Record<string, number> = {};
-    if (districts.length > 0) {
-      const zoneStats = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
-        districtPriceStages(districts)
-      ).toArray();
-      for (const z of zoneStats) zoneAvgMap[z._id] = z.avg_price;
-    }
+    const context = districts.length && searchParams.get('genossenschaft') !== 'true'
+      ? (await db.collection('listings').aggregate<PriceContext>(districtPriceStages(districts, true)).toArray())[0]
+      : undefined;
+    const check = priceCheck(context);
 
     const result: MapListing[] = listings.map((l: WithId<Document>) => {
       const price_total = l.price_total ?? null;
 
-      const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
-      const zoneAvg = bezirkStr ? zoneAvgMap[bezirkStr] : undefined;
-      // A co-op's price_total is a monthly rent; comparing it to the district's
-      // average PURCHASE price would render as "-99% vs Bezirk".
-      const isCoop = l.is_genossenschaft === true;
-      const priceVsAvgPct = !isCoop && price_total != null && zoneAvg && zoneAvg > 0
-        ? Math.round(((price_total - zoneAvg) / zoneAvg) * 100)
-        : null;
       return {
         _id: l._id.toString(),
         title: l.title,
@@ -75,9 +65,9 @@ export async function GET(request: NextRequest) {
         estimated_down_pct_kimv: l.estimated_down_pct_kimv ?? undefined,
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
-        price_vs_avg_pct: priceVsAvgPct,
+        ...check(l),
         ubahn_walk_minutes: walkMinutes(l),
-        is_genossenschaft: isCoop,
+        is_genossenschaft: l.is_genossenschaft === true,
       };
     });
 

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
 from Application.alert_dispatcher import url_hash                    # noqa: E402
+from Application.coop_units import provider_key                      # noqa: E402
 from Application.coop_alert_router import route                      # noqa: E402
 from Application.helpers.listing_validator import (                  # noqa: E402
     compute_xsrc_fingerprint, transfer_fingerprint)
@@ -36,7 +37,8 @@ def seed_dedup_key(doc: dict) -> str:
     or seeding suppresses nothing and the flood happens anyway — silently. The
     stored field is only written for is_genossenschaft units, so the computed
     fallback is load-bearing rather than decorative."""
-    stored = transfer_fingerprint(doc.get("coop_kind"), doc.get("url")) or doc.get("content_fingerprint_xsrc")
+    stored = (transfer_fingerprint(doc.get("coop_kind"), doc.get("url"))
+              or provider_key(doc.get("builder_url"), doc.get("url")) or doc.get("content_fingerprint_xsrc"))
     if stored:
         return stored
     # Named fields, not SimpleNamespace(**doc): Mongo omits absent fields

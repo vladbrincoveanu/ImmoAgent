@@ -29,6 +29,7 @@ export interface Transit {
 }
 
 interface PurchaseFacts {
+  price_warning?: 'project' | 'low';
   commission_free?: boolean | null;
   hwb_grade?: string | null;
 }

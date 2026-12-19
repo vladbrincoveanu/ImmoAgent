@@ -1,20 +1,66 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { monthlyEuro, proName } from '@/lib/site';
+import { proName } from '@/lib/site';
+import { describeFilters, editSearch, rememberSearch, sampleDetails, type AlertFilters } from '@/lib/coop-alert';
+import { districts } from '@/lib/district-names';
+import { BetaOffer } from './BetaOffer';
 import { useProfilePro } from './AccountStatus';
 import { useOfferTracking } from './useOfferTracking';
 
-export function AlertAccess({ onAccess }: { onAccess: () => void }) {
+export function AlertAccess({ onAccess, filters, transfers, offer }: {
+  onAccess: () => void;
+  filters: AlertFilters;
+  transfers: boolean;
+  offer: { checkout: boolean; remaining: number | null };
+}) {
   const { price, onClick } = useOfferTracking('explore');
-  return <main className="wrap beta manage" id="top" tabIndex={-1} data-testid="alerts-locked">
-    <p className="font-medium">{proName}</p>
-    <h1>Co-op alerts<span>.</span></h1>
-    <p>Get new developer rentals or private transfers by email or Telegram. Pro includes MCP search for <span ref={price}>€{monthlyEuro}</span>/month.</p>
-    <a className="beta-button" onClick={onClick} href="/mcp#access">Explore Pro</a>
-    <h2>Already a member?</h2>
-    <MemberSignIn onAccess={onAccess} label="Open my alerts" />
-    <a href="/mcp/account" className="beta-link">Claim your keys after checkout</a>
+  const { district, ...criteria } = filters;
+  const summary = describeFilters(criteria);
+  const location = district ? district + ' ' + districts[(Number(district) - 1010) / 10] : 'all Vienna';
+  const { rooms, area, rent, funds } = sampleDetails(filters);
+  return <main className="wrap beta alert-access" id="top" tabIndex={-1} data-testid="alerts-locked">
+    <header>
+      <h1>Co-op alerts</h1>
+      <a className="beta-link" href={editSearch(filters, transfers)}>Edit search</a>
+    </header>
+    <div className="alert-columns">
+      <section data-testid="alert-summary" aria-labelledby="alert-about">
+        <h2 id="alert-about">Alert me about</h2>
+        <p>{transfers ? 'Private transfers' : 'Developer offers'} in {location}</p>
+        {summary && <p className="alert-criteria">{summary}</p>}
+        <figure className="alert-example">
+          <figcaption>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2" /><path d="m3 6 9 7 9-7" />
+            </svg>
+            Sample email
+          </figcaption>
+          <div lang="de-AT">
+            <strong>Neue passende Wohnungsanzeige</strong>
+            <div>Beispielgasse 8, {district || '1020'} Wien</div>
+            <div>{[rooms != null && rooms + ' Zimmer', area != null && area + ' m²', rent != null && '€' + rent + ' Miete'].filter(Boolean).join(' · ')}</div>
+            {funds != null && <div>Finanzierungsbeitrag: {funds} €</div>}
+          </div>
+          <small>Real alerts link to the original {transfers ? 'Willhaben ad' : 'offer'}.</small>
+        </figure>
+      </section>
+      <section className="alert-plan" onSubmitCapture={rememberSearch}>
+        <h2>{proName}</h2>
+        <p>Get new matches by email or Telegram.</p>
+        <BetaOffer {...offer} compact />
+        <a className="beta-link" href="/mcp#access" onClick={event => { rememberSearch(); onClick(event); }}>
+          <span ref={price}>Explore Pro</span>
+        </a>
+      </section>
+    </div>
+    <section className="alert-member">
+      <div>
+        <h2>Already a member?</h2>
+        <a href="/mcp/account" className="beta-link" onClick={rememberSearch}>Claim your keys after checkout</a>
+      </div>
+      <MemberSignIn onAccess={onAccess} label="Open my alerts" />
+    </section>
   </main>;
 }
 

@@ -1,5 +1,5 @@
 import type { Collection, Document, Sort } from 'mongodb';
-import { privateTransferStages } from './coop-query';
+import { builderOfferStages, privateTransferStages } from './coop-query';
 
 export type CoopSort = 'newest' | 'rent' | 'capital' | 'size';
 
@@ -34,7 +34,7 @@ function firstPage(collection: Collection, stages: Document[], sort: CoopSort, t
 }
 
 export async function coopOffers(collection: Collection, query: Document, sort: CoopSort, transfers = false) {
-  const stages = [...(transfers ? privateTransferStages() : []), { $match: query }];
+  const stages = [...(transfers ? privateTransferStages() : builderOfferStages()), { $match: query }];
   // The map and total describe all matches, independent of the selected order.
   const [docs, districts] = await Promise.all([
     firstPage(collection, stages, sort, transfers),

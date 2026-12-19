@@ -1,11 +1,12 @@
 import { type Db, type Document, ObjectId } from 'mongodb';
+import { priceFacets } from './price-check';
 import { coerceDateExpr } from './mongo-date';
 import { buyerProfile } from './profile';
 import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
 import { validateDistrict, validateSort } from './validators';
-import { coopBaseQuery, EXCLUDE_INELIGIBLE_TRANSFERS, privateTransferKey, privateTransferStages } from './coop-query';
+import { builderOfferStages, EXCLUDE_INELIGIBLE_TRANSFERS, privateTransferKey, privateTransferStages } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
 // Only a fresh scrape qualifies. Older documents remain available for history.
@@ -154,13 +155,13 @@ export function mapSearchStages(params: URLSearchParams): Document[] {
   const coop = params.get('genossenschaft') === 'true';
   const filter: Document = { $and: [
     { title: { $nin: [null, ''] } },
-    ...(coop ? [coopBaseQuery(), { price_total: { $gt: 0 } }] : [PHOTO_QUERY, ...purchasePreferences(params)]),
+    ...(coop ? [{ price_total: { $gt: 0 } }] : [PHOTO_QUERY, ...purchasePreferences(params)]),
   ] };
   const district = validateDistrict(params.get('district'));
   if (district) filter.bezirk = district;
   const maxPrice = Number(params.get('max_price'));
   if (Number.isFinite(maxPrice) && maxPrice > 0) filter.price_total = { $lte: maxPrice };
-  return coop ? [{ $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter)];
+  return coop ? [...builderOfferStages(), { $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter)];
 }
 
 function groupedPurchases(match: Document, { historical, excludeId, search }: {
@@ -200,9 +201,9 @@ function groupedPurchases(match: Document, { historical, excludeId, search }: {
   ];
 }
 
-export function districtPriceStages(districts: string[]): Document[] {
+export function districtPriceStages(districts: string[], checkPrices = false): Document[] {
   return [
     ...groupedPurchases({ bezirk: { $in: districts }, $and: purchasePricePerSqmConditions() }, { search: true }),
-    { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
+    checkPrices ? { $facet: priceFacets } : { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
   ];
 }

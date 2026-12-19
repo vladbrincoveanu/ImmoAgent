@@ -27,6 +27,7 @@ from Application.scraping import genossenschaft_scraper as coop
 from Application.alert_dispatcher import dispatch, retry_pending
 from Application.alert_matcher import gate_result, keyword_hit, match, rubric_hit
 from Application.coop_alert_router import missing_channels, route
+from Application.coop_units import preferred_units
 from Application.scraping.willhaben_private_coop import (
     crawl_newest, missed_transfers, transfer_ad_id)
 from Application.scraping.willhaben_scraper import WillhabenScraper
@@ -198,13 +199,11 @@ def new_alert_candidates(handler, seen: List[Listing],
     if existing_by_url is None:
         return candidates
 
-    for listing in seen:
-        url = getattr(listing, "url", None) or ""
-        if (not is_mygewo_listing(listing) or url in candidate_urls
-                or url in existing_by_url):
-            continue
-        candidate_urls.add(url)
-        candidates.append(listing)
+    builders = (listing for listing in seen if is_mygewo_listing(listing))
+    for listing in preferred_units(builders, existing_by_url):
+        if listing.url not in candidate_urls:
+            candidate_urls.add(listing.url)
+            candidates.append(listing)
 
     return candidates
 
@@ -227,6 +226,7 @@ def new_source_candidates(handler, seen: List[Listing],
         url = getattr(listing, "url", None) or ""
         if (
             is_coop_listing(listing)
+            and not is_mygewo_listing(listing)
             and url
             and url not in candidate_urls
             and url not in existing_by_url
@@ -476,7 +476,7 @@ def run(no_send: bool = False) -> int:
     else:
         # Dry-run keeps its existing preview behavior without treating the
         # inventory as new or touching the delivery ledger.
-        source_channel_candidates = seen
+        source_channel_candidates = preferred_units(seen)
 
     # The offer-page fetch is the only per-unit request this poll makes. It runs
     # at most once per unit ever and is capped per run so a mass re-scrape — or a
@@ -493,7 +493,9 @@ def run(no_send: bool = False) -> int:
     # terminal. Downstream both are falsy — `builder_url || url` and CoopThumb's
     # `!src` placeholder already treat "" exactly like None.
     detail_fetches = 0
-    for listing in seen:
+    # Use the same representative as the alerts. In particular, never persist
+    # a second URL while the preferred URL is waiting for a validation retry.
+    for listing in preferred_units(seen):
         listing_url = getattr(listing, "url", None) or ""
         if listing_url in validation_failures:
             logger.warning(

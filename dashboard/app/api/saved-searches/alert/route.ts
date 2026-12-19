@@ -7,6 +7,7 @@ import { alertsRequirePro, paidAlerts } from '@/lib/mcp/alert-access';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { brand, site } from '@/lib/site';
 import { MAX_CONTRIBUTION_EUR, MAX_SAVED_ALERTS } from '@/lib/coop-limits';
+import { choices, groups, type AlertFilters } from '@/lib/coop-alert';
 import { isValidAlertEmail } from './email-validation';
 
 export const dynamic = 'force-dynamic';
@@ -32,13 +33,7 @@ interface SubscribeBody {
    * fires the alert. This is how a user lists synonyms for one thing, so
    * requiring all of them would let a single absent word disable the alert. */
   keywords?: string[];
-  /** Numeric gates. Every field optional; an unset gate always passes, and a
-   * listing value the source omitted never fails one. */
-  filters?: {
-    min_area?: number; max_area?: number;
-    min_rooms?: number; max_rooms?: number;
-    max_price?: number; max_contribution?: number; district?: string;
-  };
+  filters?: AlertFilters;
 }
 
 const KEYWORD_MAX_LEN = 80;
@@ -50,7 +45,7 @@ const FILTER_KEYS = [
 /** Ignore blank fields, but never silently widen a search on invalid input. */
 function cleanFilters(raw: Record<string, unknown> | undefined) {
   if (raw != null && (typeof raw !== 'object' || Array.isArray(raw))) return null;
-  const out: Record<string, number | string> = {};
+  const out: AlertFilters & { ranges?: Record<string, { min?: number; max?: number }[]> } = {};
   if (typeof raw?.district === 'string' && /^1(0[1-9]|1[0-9]|2[0-3])0$/.test(raw.district)) {
     out.district = raw.district;
   }
@@ -61,6 +56,29 @@ function cleanFilters(raw: Record<string, unknown> | undefined) {
     const v = Number(value);
     if (!Number.isFinite(v) || v < 0 || (key === 'max_contribution' && v > MAX_CONTRIBUTION_EUR)) return null;
     out[key] = v;
+  }
+  for (const key of ['q', 'bautraeger'] as const) {
+    const value = raw?.[key];
+    if (value == null) continue;
+    if (typeof value !== 'string' || value.length > 100 || !value.trim()) return null;
+    out[key] = value.trim();
+  }
+  if (raw?.rounded_rooms === true) out.rounded_rooms = true;
+  if (raw?.strict_budget === true && (out.max_price != null || out.max_contribution != null)) out.strict_budget = true;
+  // Compile ranges here from the same bucket definitions as /coop. Never
+  // accept field names or range operators supplied by a caller.
+  const fields = { rooms: 'rooms', area: 'area_m2', rent: 'price_total', capital: 'own_funds' };
+  for (const key of groups) {
+    const values = raw?.[key];
+    if (values == null) continue;
+    if (!Array.isArray(values) || !values.length || values.length > choices[key].length ||
+        values.some(value => !choices[key].some(item => item.value === value))) return null;
+    out[key] = [...new Set<string>(values)];
+    if (key !== 'feature') {
+      out.ranges ??= {};
+      out.ranges[fields[key]] = choices[key].filter(item => values.includes(item.value))
+        .map(({ min, max }) => ({ ...(min != null && { min }), ...(max != null && { max }) }));
+    }
   }
   return out;
 }

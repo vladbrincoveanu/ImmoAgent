@@ -191,6 +191,9 @@ html { scroll-padding-top: var(--nav); }
   .share-search { min-width: 52px; }
   .site-header .wrap { gap: 18px; }
 }
+@media (min-width: 721px) and (max-width: 790px) {
+  .site-header:has(.share-search) .wrap { width: calc(100% - 32px); }
+}
 @media (max-width: 720px) {
   :root { --nav: 64px; --gut: 20px; }
   .site-header .wrap { gap: 4px; }
@@ -374,6 +377,9 @@ body:has(.search-sheet[open]) { overflow: hidden; }
   font-size: 15px;
 }
 .account-link { white-space: nowrap; }
+@media (min-width: 1241px) and (max-width: 1399px) {
+  .site-header:has(.share-search) :is(nav, .wrap) { gap: 22px; }
+}
 @media (min-width: 721px) and (max-width: 1240px) {
   .site-header nav, .site-header .wrap { gap: clamp(10px, 1.65vw, 20px); }
   .site-header nav .account-link svg { display: block; }

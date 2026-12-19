@@ -1,10 +1,10 @@
 'use client';
 
 import React from 'react';
-import { MapListing } from '@/lib/types';
+import type { ListingBase, MapListing } from '@/lib/types';
 
 interface DealScoreBadgeProps {
-  listing: MapListing;
+  listing: ListingBase | MapListing;
 }
 
 const BANK_FACTOR_WEIGHT = 0.4;
@@ -12,7 +12,8 @@ const PRICE_VS_AVG_WEIGHT = 0.35;
 const TRANSIT_WEIGHT = 0.15;
 const CONFIDENCE_WEIGHT = 0.1;
 
-export function dealScore(listing: MapListing): number | null {
+export function dealScore(listing: ListingBase | MapListing): number | null {
+  if (listing.price_warning || listing.price_total === null || ('is_genossenschaft' in listing && listing.is_genossenschaft)) return null;
   if (listing.bank_score_confidence == null || listing.estimated_down_pct == null) return null;
   if (listing.bank_score_confidence === 'low' && listing.price_vs_avg_pct == null) return null;
 
