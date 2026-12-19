@@ -21,7 +21,6 @@ from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
     format_currency,
     load_config,
-    get_walking_times,
     smart_sleep,
 )
 from Application.scraping.portal_scraper import PortalScraper
@@ -31,8 +30,7 @@ from Application.scraping.purchase_quality import (
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
-from Application.feasibility import derive_profile_fields
-from Application.profile_scoring import profile_score_fields
+from Application.profile_scoring import normalize_profile_inputs
 from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
 from Application.telegram_delivery import (
@@ -504,15 +502,7 @@ def scrape_genossenschaft(config: Dict, max_pages: int) -> Tuple[List[Listing], 
 
 def normalize_listing_schema(listing: Listing) -> Listing:
     """Ensure the listing has all required fields and unified schema for MongoDB/Telegram/UI."""
-    # Calculate price per m² if both price and area are available
-    if listing.price_total and listing.area_m2 and not listing.price_per_m2:
-        listing.price_per_m2 = listing.price_total / listing.area_m2
-    
-    if not listing.is_genossenschaft and listing.ubahn_walk_source != 'listing':
-        listing.ubahn_walk_minutes = None
-    if listing.bezirk and not listing.school_walk_minutes:
-        _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
-
+    normalize_profile_inputs(vars(listing))
     return listing
 
 def can_reactivate(existing: Dict, listing: Listing) -> bool:
@@ -549,7 +539,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
         from Integration.mongodb_handler import (
-            MongoDBHandler, handle_fingerprint_match, history_fields, observation_filter, refreshed_listing, start_history,
+            MongoDBHandler, attach_purchase_scores, handle_fingerprint_match, history_fields,
+            normalize_source, observation_filter, refreshed_listing, start_history,
         )
         from types import SimpleNamespace
         mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
@@ -557,6 +548,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         collection = mongodb_handler.collection
         saved_count = 0
         updated_count = 0
+        scoring_failed = False
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -568,22 +560,13 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             # Store an array, but merge refreshes from the original observation
             # so an omitted list remains distinct from an explicitly empty one.
             listing_dict['special_features'] = listing_dict.get('special_features') or []
-            # `asdict` keeps Enum instances intact. MongoDB cannot encode the
-            # source Enum, and a missing source_enum makes downstream dedup and
-            # dashboard filters disagree about the document's source.
-            for field in ('source', 'source_enum'):
-                value = listing_dict.get(field)
-                if hasattr(value, 'value'):
-                    listing_dict[field] = value.value
-            if not listing_dict.get('source_enum'):
-                listing_dict['source_enum'] = listing_dict.get('source')
+            normalize_source(listing_dict)
             if not listing_dict.get('is_genossenschaft'):
                 # Invalid supplied times have already been staged for a retry.
                 supplied = listing_dict.get('processed_at')
                 listing_dict['processed_at'] = time.time() if supplied is None else timestamp_seconds(supplied)
             start_history(listing_dict)
             geocode_listing(listing_dict)
-            listing_dict = derive_profile_fields(listing_dict)
 
             # Co-op listings get their own validation gate + cross-source dedup
             # (mongodb_handler.insert_listing() isn't used by this save path, so
@@ -611,10 +594,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         else:
                             logging.info("Skipping cross-source co-op duplicate: %s", xfp)
                         continue
-            else:
-                # Persist the scores with their observation. A separate write by ID can
-                # race a refresh and leave an older price's scores on the new ad.
-                listing_dict.update(profile_score_fields(listing_dict))
+            elif not attach_purchase_scores(listing_dict, mongodb_handler):
+                scoring_failed = True
+                continue
 
             fingerprint = compute_content_fingerprint_v2(listing_dict)
             listing_dict['content_fingerprint'] = fingerprint
@@ -708,9 +690,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
-        logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
-        return saved_count
-        
     except Exception as exc:
         logging.error("Error saving to MongoDB (%s)", type(exc).__name__)
         if raise_on_error:
@@ -719,6 +698,12 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     finally:
         if mongodb_handler is not None:
             mongodb_handler.close()
+
+    logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
+    if scoring_failed and raise_on_error:
+        # Finish saving healthy ads, then stop the job before sending notifications.
+        raise RuntimeError("Incomplete buyer scores")
+    return saved_count
 
 
 def check_purchase_coverage(mongo, results, started):

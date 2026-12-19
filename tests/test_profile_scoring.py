@@ -1,5 +1,7 @@
 """Unit tests for profile_scoring.score_all_profiles()."""
-from Application.profile_scoring import score_all_profiles
+import pytest
+
+from Application.profile_scoring import profile_score_fields, score_all_profiles
 from Application.buyer_profiles import BUYER_PROFILES
 
 
@@ -77,3 +79,15 @@ def test_vienna_postcodes_count_the_same_as_district_numbers():
         return score_all_profiles(derive_profile_fields({'bezirk': district}))['bank_loan_ready']
     assert bank('1010') == bank('1') > bank('1120') == bank('12') > bank('1230')
     assert bank('1101') == bank(None) == 0
+
+
+@pytest.mark.parametrize('bad_score', [None, float('nan'), float('inf'), -1, 101, True])
+def test_incomplete_or_invalid_scores_cannot_be_stamped_current(monkeypatch, bad_score):
+    scores = score_all_profiles(SAMPLE_LISTING)
+    if bad_score is None:
+        del scores['retiree']
+    else:
+        scores['retiree'] = bad_score
+    monkeypatch.setattr('Application.profile_scoring.score_all_profiles', lambda _: scores)
+    with pytest.raises(ValueError, match='retiree'):
+        profile_score_fields(SAMPLE_LISTING)

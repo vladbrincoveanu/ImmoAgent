@@ -26,19 +26,22 @@ from Application.scraping.purchase_quality import (
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
+from Application.profile_scoring import normalize_profile_inputs, profile_score_fields
 from Domain.constants import RENTAL_KEYWORDS, PRICE_ON_REQUEST_KEYWORDS
 
 logger = logging.getLogger(__name__)
 
 # Per-profile precalculation support
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
+_PROFILE_OUTPUTS = {'scores', 'scores_version', 'scores_updated_at'}
+_PROFILE_INPUTS = {
+    'bezirk', 'maklerprovision_pct', 'price_total', 'price_on_request', 'ubahn_walk_source',
+} | {key for profile in BUYER_PROFILES.values() for key in profile['weights']}
 # Project and guard the same fields. A certificate or price can change without
 # advancing processed_at, and missing inputs can be filled during the backfill.
 _PROFILE_SNAPSHOT = {
-    'processed_at', 'scores', 'scores_version', 'scores_updated_at', 'is_genossenschaft', 'coop_kind',
-    'bezirk', 'maklerprovision_pct', 'price_total', 'price_on_request', 'ubahn_walk_source',
-    'hwb_class_verified', 'hwb_checked_at',
-} | {key for profile in BUYER_PROFILES.values() for key in profile['weights']}
+    'processed_at', 'is_genossenschaft', 'coop_kind', 'hwb_class_verified', 'hwb_checked_at',
+} | _PROFILE_INPUTS | _PROFILE_OUTPUTS
 LISTING_DELIVERY_CHANNELS = {"vienna", "coop", "private_coop"}
 NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
 
@@ -168,6 +171,33 @@ def _validate_insert(row: Dict) -> Tuple[bool, str]:
         if not isinstance(rent, (int, float)) or rent <= 0:
             return False, "invalid or missing rent"
     return is_valid_listing_data(row, require_purchase_fields=not row.get('is_genossenschaft'))
+
+
+def normalize_source(row: Dict) -> None:
+    """Listing objects can carry Enums, which BSON cannot encode."""
+    for field in ('source', 'source_enum'):
+        value = row.get(field)
+        if hasattr(value, 'value'):
+            row[field] = value.value
+    if not row.get('source_enum'):
+        row['source_enum'] = row.get('source')
+
+
+def is_purchase(row: Dict) -> bool:
+    return not row.get('is_genossenschaft') and row.get('coop_kind') != 'private_transfer'
+
+
+def attach_purchase_scores(row: Dict, mongo) -> bool:
+    """Publish the complete score set with its observation or queue the URL for retry."""
+    if not is_purchase(row):
+        return True
+    try:
+        row.update(profile_score_fields(row))
+        return True
+    except ValueError as exc:
+        logger.error("Deferring purchase for scoring retry (%s)", exc)
+        mongo.save_partial_purchase(row, 'incomplete buyer scores')
+        return False
 
 
 def start_history(row: Dict) -> None:
@@ -422,6 +452,13 @@ class MongoDBHandler:
         """Destructor to ensure connection is closed"""
         self.close()
 
+    def _prepare_insert(self, row: Dict) -> bool:
+        if not is_purchase(row):
+            return True
+        row['processed_at'] = observation_seconds(row.get('processed_at')) or time.time()
+        normalize_profile_inputs(row)
+        return attach_purchase_scores(row, self)
+
     def insert_listing(self, listing: Dict) -> bool:
         listing_data = dict(listing)
         listing_data.pop('validated_url', None)
@@ -436,8 +473,7 @@ class MongoDBHandler:
             self.increment_validation_failure(source)
             return False
 
-        if not listing_data.get('is_genossenschaft') and listing_data.get('processed_at') is not None:
-            listing_data['processed_at'] = timestamp_seconds(listing_data['processed_at'])
+        normalize_source(listing_data)
         geocode_listing(listing_data)
         fingerprint = compute_content_fingerprint(listing_data)
         listing_data['content_fingerprint'] = fingerprint
@@ -480,6 +516,8 @@ class MongoDBHandler:
             if existing_fingerprint:
                 logging.info(f"🚫 Skipping duplicate by content fingerprint: {listing_data.get('title')} (URL: {listing_data.get('url')})")
                 return True
+            if not self._prepare_insert(listing_data):
+                return False
             self.collection.insert_one(listing_data)
             return True
         except pymongo.errors.DuplicateKeyError:
@@ -601,6 +639,7 @@ class MongoDBHandler:
             logging.info(f"🚫 Skipping: validation failed — {reason}")
             return False
 
+        normalize_source(listing)
         geocode_listing(listing)
         fingerprint = compute_content_fingerprint(listing)
         listing['content_fingerprint'] = fingerprint
@@ -629,7 +668,11 @@ class MongoDBHandler:
                 listing['price_history'] = []
                 listing['listing_status'] = 'active'
                 try:
-                    self.collection.insert_one(listing)
+                    # Keep the original evidence for verified_return on a duplicate URL.
+                    new = dict(listing)
+                    if not self._prepare_insert(new):
+                        return False
+                    self.collection.insert_one(new)
                     return True
                 except pymongo.errors.DuplicateKeyError:
                     existing = self.collection.find_one({"url": listing.get('url')})
@@ -648,7 +691,16 @@ class MongoDBHandler:
             }
             if withdrawn:
                 update['url'] = listing['url']
-            return bool(self.collection.update_one(observation_filter(existing), {"$set": update}).matched_count)
+            match = observation_filter(existing)
+            if is_purchase(existing) and is_purchase(listing):
+                # History updates may be sparse. Score the resulting observation,
+                # guarding against a concurrent price or certificate repair.
+                current = normalize_profile_inputs({**existing, **listing, **update, 'price_per_m2': None})
+                if not attach_purchase_scores(current, self):
+                    return False
+                update.update({key: current[key] for key in _PROFILE_INPUTS | _PROFILE_OUTPUTS if key in current})
+                match.update({key: {'$eq': existing.get(key)} for key in _PROFILE_SNAPSHOT})
+            return bool(self.collection.update_one(match, {"$set": update}).matched_count)
         except Exception as e:
             logging.error(f"❌ upsert_listing_with_history error: {e}")
             return False
