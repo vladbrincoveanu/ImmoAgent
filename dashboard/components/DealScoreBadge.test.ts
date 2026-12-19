@@ -107,3 +107,12 @@ describe('dealScore defaults for missing optional signals', () => {
     expect(at('medium')).toBeGreaterThan(at('low'));
   });
 });
+
+it('withholds the deal score when the asking price needs verification', () => {
+  const home = listing({ bank_score_confidence: 'high', estimated_down_pct: 15, price_vs_avg_pct: -50 });
+  expect(dealScore(home)).toBeGreaterThan(70);
+  expect(dealScore({ ...home, price_warning: 'project' })).toBeNull();
+  expect(dealScore({ ...home, price_warning: 'low' })).toBeNull();
+  expect(dealScore({ ...home, price_total: null })).toBeNull();
+  expect(dealScore({ ...home, is_genossenschaft: true })).toBeNull();
+});

@@ -104,6 +104,7 @@ body:has(.coop) { background: var(--p-bg); }
 .coop-dimensions { display: grid; gap: 12px; }
 .coop-dimensions fieldset { min-width: 0; }
 #coop-options legend { margin-bottom: 6px; font-size: .9375rem; font-weight: 500; }
+#coop-options fieldset > input + .coop-choices { margin-top: 8px; }
 .coop-choices { flex-wrap: wrap; gap: 6px; }
 .coop-choices label { position: relative; font-size: .875rem; padding-inline: 10px; }
 .coop-choices label:has(:checked) { color: var(--p-bg); background: var(--p-ink); border-color: var(--p-ink); }

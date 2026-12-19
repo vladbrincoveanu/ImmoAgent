@@ -10,9 +10,9 @@ import { listingHistory, monthOffset, timestamp } from '@/lib/market-history';
 import { estimateRent } from '@/lib/rent-estimate';
 import { SOURCE_LABELS } from '@/lib/utils';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
-import { coopBaseQuery, privateTransferStages, privateTransferRent } from '@/lib/coop-query';
+import { builderOfferStages, privateTransferStages, privateTransferRent } from '@/lib/coop-query';
 import { providerLink } from '@/lib/listing-link';
-import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
+import { coopSearchFilters, district, filters, pagination, rentFilters } from './search-input';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
 import { listingWithTransit, metroDistance } from '@/lib/transit';
@@ -21,18 +21,8 @@ import { neighbourhoodFit, limits } from '@/lib/neighbourhood';
 import { DISTRICT_CENTROIDS } from '@/lib/district-centroids';
 import { deadline } from './access';
 
-export const district = z.enum(Object.keys(DISTRICT_CENTROIDS) as [string, ...string[]]);
-export const filters = {
-  districts: z.array(district).min(1).max(23).optional().describe('Vienna postcodes, e.g. 1020 and 1030'),
-  min_area_m2: z.number().positive().max(2000).optional(),
-  min_rooms: z.number().positive().max(30).optional(),
-  max_ubahn_walk_minutes: z.number().min(0).max(120).optional()
-    .describe('Require an explicit walking time in the ad. Ads without a reported walk are excluded.'),
-};
-const pagination = {
-  offset: z.number().int().min(0).default(0).describe('Zero-based offset. Continue with next_offset and the same filters and sort.'),
-  limit: z.number().int().min(1).max(25).default(10),
-};
+export { coopSearchFilters, district, filters, rentFilters } from './search-input';
+
 const percentage = z.number().min(0).max(100).multipleOf(0.01);
 export const saleFilters = z.strictObject({
   financing: z.strictObject({
@@ -56,15 +46,6 @@ export const searchFilters = saleFilters.safeExtend({
     .describe('Straight-line metres to a U-Bahn stop from an entrance, street or publisher pin. Excludes unknown distances.'),
   sort: z.enum(['precision', 'price_asc', 'price_desc', 'area_desc']).default('precision')
     .describe('Precision sorts by location confidence then price. Other orders apply across all location types.'),
-  ...pagination,
-});
-export const rentFilters = z.strictObject({
-  ...filters, max_monthly_rent_eur: z.number().positive().max(50_000).optional(),
-  source: z.enum(['builder', 'private_transfer']).default('builder'),
-});
-export const coopSearchFilters = rentFilters.extend({
-  max_contribution_eur: z.number().min(0).max(MAX_CONTRIBUTION_EUR).optional()
-    .describe('Require a disclosed upfront contribution at or below this amount.'),
   ...pagination,
 });
 export const comparable = z.strictObject({
@@ -139,7 +120,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
   const transfer = rent && f.source === 'private_transfer';
   const allowUnknownRent = transfer && max == null;
   const base = rent
-    ? (transfer ? {} : coopBaseQuery())
+    ? {}
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
   // Apply any requested commission waiver and energy grade in the Mongo match,
   // before inventory yields even the first candidate for counting or paging.
@@ -168,7 +149,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
   const rows = homes.aggregate<Unit>([
     // Exclude ads before grouping so an allowed copy of the same home can win.
     { $match: sourceFilter },
-    ...(transfer ? privateTransferStages() : []),
+    ...(rent ? (transfer ? privateTransferStages() : builderOfferStages()) : []),
     ...(rent ? [{ $match: match }] : purchaseStages(match)),
     { $project: { ...(location && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
       ...(location && photos && !rent && {

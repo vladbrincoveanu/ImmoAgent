@@ -27,6 +27,29 @@ def _doc(**kw):
 
 
 class TestUpsertCoopListing(unittest.TestCase):
+    def test_gesiba_object_upgrades_the_address_without_resetting_delivery(self):
+        h = _handler()
+        existing = _doc(url="https://mygewo.at/angebot/old", address="1100 Wien",
+                        builder_url="https://gesiba.at/wohnung?objektnummer=010001418110016",
+                        _id=42, sent_to_telegram=True)
+        better = _doc(url="https://mygewo.at/angebot/better",
+                      builder_url="https://www.gesiba.at/wohnung-010001418110016")
+        h.collection.find_one.side_effect = [existing, None]
+        self.assertEqual(h.upsert_coop_listing(better), "updated")
+        row = h.collection.replace_one.call_args.args[1]
+        self.assertEqual(row["_id"], 42)
+        self.assertTrue(row["sent_to_telegram"])
+        self.assertEqual(row["address"], better["address"])
+        self.assertEqual(row["content_fingerprint_xsrc"], "gesiba:010001418110016")
+
+        # A later feed can drop the street while still reporting a new rent.
+        h.collection.find_one.side_effect = None
+        h.collection.find_one.return_value = row
+        self.assertEqual(h.upsert_coop_listing(dict(better, address="1100 Wien", price_total=920)), "updated")
+        refreshed = h.collection.replace_one.call_args.args[1]
+        self.assertEqual(refreshed["address"], better["address"])
+        self.assertEqual(refreshed["price_total"], 920)
+
     def test_inserts_new_listing_without_price(self):
         h = _handler()
         h.collection.find_one.return_value = None       # no xsrc, no url, no fp match

@@ -12,6 +12,7 @@ import requests
 from typing import Dict, Any, Optional
 from urllib.parse import urlsplit
 from Application.buyer_profiles import GLOBAL_VALIDATION
+from Application.coop_units import provider_key
 from Application.scraping.purchase_quality import removed_redirect
 from Application.scraping.willhaben_private_coop import transfer_ad_id
 
@@ -137,6 +138,9 @@ def compute_xsrc_fingerprint(listing) -> "str | None":
     transfer = transfer_fingerprint(getattr(listing, 'coop_kind', None), getattr(listing, 'url', None))
     if transfer:
         return transfer
+    unit = provider_key(getattr(listing, "builder_url", None), getattr(listing, "url", None))
+    if unit:
+        return unit
     if not getattr(listing, "bautraeger", None) or not getattr(listing, "address", None):
         return None
     area = listing.area_m2
@@ -196,6 +200,10 @@ def compute_content_fingerprint(listing: Dict[str, Any]) -> str:
     transfer = transfer_fingerprint(listing.get('coop_kind'), listing.get('url'))
     if transfer:
         return transfer
+    if listing.get("is_genossenschaft"):
+        unit = provider_key(listing.get("builder_url"), listing.get("url"))
+        if unit:
+            return unit
     key_fields = (
         f"{listing.get('title', '')}"
         f"{listing.get('area_m2', '')}"

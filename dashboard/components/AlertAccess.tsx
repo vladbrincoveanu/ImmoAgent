@@ -1,20 +1,50 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { monthlyEuro, proName } from '@/lib/site';
+import { proName } from '@/lib/site';
+import { describeFilters, rememberSearch, type AlertFilters } from '@/lib/coop-alert';
+import { BetaOffer } from './BetaOffer';
 import { useProfilePro } from './AccountStatus';
 import { useOfferTracking } from './useOfferTracking';
 
-export function AlertAccess({ onAccess }: { onAccess: () => void }) {
+export function AlertAccess({ onAccess, filters, transfers, offer }: {
+  onAccess: () => void;
+  filters: AlertFilters;
+  transfers: boolean;
+  offer: { checkout: boolean; remaining: number | null };
+}) {
   const { price, onClick } = useOfferTracking('explore');
+  const summary = describeFilters(filters);
   return <main className="wrap beta manage" id="top" tabIndex={-1} data-testid="alerts-locked">
     <p className="font-medium">{proName}</p>
     <h1>Co-op alerts<span>.</span></h1>
-    <p>Get new developer rentals or private transfers by email or Telegram. Pro includes MCP search for <span ref={price}>€{monthlyEuro}</span>/month.</p>
-    <a className="beta-button" onClick={onClick} href="/mcp#access">Explore Pro</a>
+    <div data-testid="alert-summary" className="mb-7">
+      <strong>Alert me about</strong>
+      <div>{transfers ? 'Private transfers' : 'Developer offers'} · {summary || 'All Vienna'}</div>
+    </div>
+    <div className="grid gap-6 sm:grid-cols-2 items-start">
+      <div onSubmitCapture={rememberSearch}>
+        <p>Get new matches by email or Telegram. Choose where to send them after you subscribe.</p>
+        <BetaOffer {...offer} compact />
+        <a className="beta-link" href="/mcp#access" onClick={event => { rememberSearch(); onClick(event); }}>
+          <span ref={price}>Explore Pro</span>
+        </a>
+      </div>
+      <figure className="market-sample">
+        <figcaption>Sample email</figcaption>
+        <div lang="de-AT" className="mt-4 text-base">
+          <strong>Neue passende Wohnungsanzeige</strong>
+          <div className="mt-3">Beispielgasse 8, {filters.district || '1020'} Wien</div>
+          <div>3 Zimmer · 65 m² · €890 Miete</div>
+          <div>Finanzierungsbeitrag: 0 €</div>
+          <div className="mt-3 underline underline-offset-4">{transfers ? 'Willhaben-Inserat' : 'Zum Anbieter'}</div>
+        </div>
+        <small className="block mt-4">Illustrative example. Each alert links to the original offer.</small>
+      </figure>
+    </div>
     <h2>Already a member?</h2>
     <MemberSignIn onAccess={onAccess} label="Open my alerts" />
-    <a href="/mcp/account" className="beta-link">Claim your keys after checkout</a>
+    <a href="/mcp/account" className="beta-link" onClick={rememberSearch}>Claim your keys after checkout</a>
   </main>;
 }
 

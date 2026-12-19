@@ -295,3 +295,26 @@ def test_district_is_a_separate_constraint_and_upfront_limit_accepts_zero():
     assert gate_result(alert, listing) == (True, False)
     listing.bezirk = None
     assert gate_result(alert, listing) == (True, True)
+
+
+def test_builder_search_matches_displayed_rooms_provider_and_any_selected_range():
+    flat = _L(address="Praterstraße 1, 1020 Wien", bezirk="1020")
+    flat.coop_source = "bautraeger_direct"
+    flat.bautraeger = "GESIBA"
+    flat.rooms, flat.area_m2, flat.price_total, flat.own_funds = 2.5, 65, 950, 0
+    flat.special_features = ["Balkon"]
+    filters = {"q": "gesiba", "min_rooms": 3, "rounded_rooms": True,
+               "max_area": 70, "max_price": 950, "max_contribution": 0,
+               "feature": ["Garten", "Balkon"],
+               "ranges": {"price_total": [{"max": 500}, {"min": 750, "max": 999}]}}
+    alert = {"kind": "mygewo", "filters": filters}
+    assert alert_matches(alert, flat)
+    for field, outside in [("price_total", 957), ("price_total", 600), ("rooms", 2),
+                           ("own_funds", 1), ("bautraeger", "Another"),
+                           ("special_features", ["Terrasse"])]:
+        previous = getattr(flat, field)
+        setattr(flat, field, outside)
+        assert not alert_matches(alert, flat), field
+        setattr(flat, field, previous)
+    assert not alert_matches({"kind": "mygewo", "filters": {"min_rooms": 3}}, flat)
+    assert not alert_matches({"kind": "mygewo", "filters": {"bautraeger": "Other"}}, flat)

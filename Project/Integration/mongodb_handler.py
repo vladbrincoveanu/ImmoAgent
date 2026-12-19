@@ -26,6 +26,7 @@ from Application.scraping.purchase_quality import (
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
+from Application.coop_units import has_street
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import normalize_profile_inputs, profile_score_fields
 from Domain.constants import RENTAL_KEYWORDS, PRICE_ON_REQUEST_KEYWORDS
@@ -550,6 +551,13 @@ class MongoDBHandler:
         returned = (listing.get('coop_source') == 'bautraeger_direct' and existing.get('listing_status') == 'taken'
                     and checked is not None and withdrawn is not None and checked > withdrawn)
         replacement = refreshed_listing(existing, listing, reactivate=returned)
+        if ((listing.get('content_fingerprint_xsrc') or '').startswith('gesiba:')
+                and has_street(existing.get('address')) and not has_street(listing.get('address'))):
+            # A postcode-only refresh can still contain a newer rent. Keep the
+            # known street and its location together when replacing the row.
+            for field in ('address', 'coordinates', 'coordinate_source'):
+                if field in existing:
+                    replacement[field] = existing[field]
         replacement['_id'] = existing['_id']
         matched = self.collection.replace_one(observation_filter(existing), replacement).matched_count
         if not matched:
@@ -583,6 +591,13 @@ class MongoDBHandler:
                     listing_data['content_fingerprint_xsrc'] = xfp
                     existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
                     if existing and existing.get('url') != listing_data.get('url'):
+                        if (xfp.startswith("gesiba:") and has_street(listing_data.get("address"))
+                                and not has_street(existing.get("address"))):
+                            # Older inventories may already have both URLs. Update
+                            # the addressed row in place if its URL is taken.
+                            existing = self.collection.find_one({"url": listing_data.get("url")}) or existing
+                            listing_data['content_fingerprint'] = xfp
+                            return "updated" if self._replace_preserving_state(existing, listing_data) else "duplicate"
                         if (listing_data.get('coop_source') == 'bautraeger_direct'
                                 and existing.get('coop_source') == 'willhaben'):
                             # Migrate the Willhaben row to the Bauträger-direct
@@ -1857,7 +1872,7 @@ class MongoDBHandler:
                     {"coop_kind": {"$exists": True, "$nin": [None, ""]}},
                     {"url": {"$regex": r"mygewo\.at"}},
                 ]},
-                {"url": 1, "coop_kind": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
+                {"url": 1, "coop_kind": 1, "builder_url": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
                  "address": 1, "area_m2": 1, "rooms": 1},
             ))
         except Exception as e:

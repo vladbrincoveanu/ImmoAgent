@@ -1,3 +1,4 @@
+import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { loadListingById } from '@/lib/listing-queries';
 import { firstPurchasePage, isDefaultPurchasePage } from '@/lib/first-purchase-page';
@@ -6,7 +7,7 @@ import { Db, Document, WithId } from 'mongodb';
 import { validateDistrict, validateLimit, validateStatus } from '@/lib/validators';
 import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingWithArea } from '@/lib/nearby-places';
-import { coopBaseQuery } from '@/lib/coop-query';
+import { builderOfferStages } from '@/lib/coop-query';
 import { listingOrder, purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
 
 type ListingDocument = Document;
@@ -29,7 +30,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     const andConditions: Document[] = [
       { title: { $nin: [null, ''] } },
       ...(genossenschaft
-        ? [coopBaseQuery(), { price_total: { $gt: 0 } }]
+        ? [{ price_total: { $gt: 0 } }]
         : [...purchasePreferences(searchParams), PHOTO_QUERY]),
     ];
 
@@ -61,11 +62,11 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     // $facet so district averages can still include sales without photos.
     const buyerFilter = { $match: { $and: andConditions } };
     const websites = sourceStages(searchParams);
-    const inventory = genossenschaft ? [buyerFilter] : purchaseSearchStages(searchParams);
+    const inventory = genossenschaft ? [...builderOfferStages(), buyerFilter] : purchaseSearchStages(searchParams);
     const selection = genossenschaft ? [] : [buyerFilter];
     const signal = AbortSignal.timeout(10_000);
-    const [page] = await db.collection('listings').aggregate<{
-      rows: WithId<Document>[]; count: { n: number }[]; zones?: { _id: string; avg_price: number }[];
+    const [page] = await db.collection('listings').aggregate<PriceContext & {
+      rows: WithId<Document>[]; count: { n: number }[];
     }>([
       // Narrow both feeds before grouping or applying buyer preferences.
       ...(district ? [{ $match: { bezirk: district } }] : []),
@@ -80,10 +81,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
           ...loadListingById('_id'),
         ],
         count: [...selection, { $count: 'n' }],
-        ...(!genossenschaft && !websites.length && { zones: [
-          { $match: hasDistrict },
-          { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
-        ] }),
+        ...(!genossenschaft && !websites.length && priceFacets),
       } },
     ], { signal }).toArray();
     const listings = page?.rows ?? [];
@@ -96,21 +94,15 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
     const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
-    const zones = websites.length && districts.length
-      ? await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
-          districtPriceStages(districts), { signal }).toArray()
-      : page?.zones ?? [];
-    const zoneAvgMap = new Map(zones.map(z => [z._id, z.avg_price]));
+    const context = websites.length && districts.length
+      ? (await db.collection('listings').aggregate<PriceContext>(
+          districtPriceStages(districts, true), { signal }).toArray())[0]
+      : page;
+    const check = priceCheck(context);
 
     const result = listings.map((l: WithId<ListingDocument>) => {
       const price_total = l.price_total ?? null;
 
-      const bezirkStr = typeof l.bezirk === 'string' ? l.bezirk : null;
-      const zoneAvg = bezirkStr ? zoneAvgMap.get(bezirkStr) : undefined;
-      const isCoop = l.is_genossenschaft === true;
-      const priceVsAvgPct = !isCoop && price_total != null && zoneAvg && zoneAvg > 0
-        ? Math.round(((price_total - zoneAvg) / zoneAvg) * 100)
-        : null;
       return {
         _id: l._id.toString(),
         title: l.title,
@@ -135,11 +127,11 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
         ...listingWithArea(l),
-        price_vs_avg_pct: priceVsAvgPct,
+        ...check(l),
         ubahn_walk_minutes: walkMinutes(l),
         price_history: (l as { price_history?: import('@/lib/types').PreviousAsk[] }).price_history ?? null,
         address: (l as { address?: string | null }).address ?? null,
-        is_genossenschaft: isCoop,
+        is_genossenschaft: l.is_genossenschaft === true,
       };
     });
 

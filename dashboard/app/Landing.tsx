@@ -6,7 +6,7 @@ import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
-import { coopBaseQuery, coopInventoryStages } from '@/lib/coop-query';
+import { builderOfferStages, coopInventoryStages } from '@/lib/coop-query';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { COLLECTIONS } from '@/lib/listing-queries';
 import { membership } from '@/lib/mcp/alert-access';
@@ -46,11 +46,11 @@ async function inventoryPreview() {
       .next().then(row => row?.total ?? 0).catch(() => null),
     listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 2000 })
       .next().then(row => row?.total ?? 0).catch(() => null),
-    listings.find({ ...coopBaseQuery(), price_total: { $gt: 0 },
-      own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } }, {
-      sort: { processed_at: -1, _id: -1 }, limit: 24, timeoutMS: 2000,
-      projection: { bezirk: 1, price_total: 1, own_funds: 1, rooms: 1, area_m2: 1 },
-    }).toArray().catch(() => []),
+    listings.aggregate([...builderOfferStages(),
+      { $match: { price_total: { $gt: 0 }, own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } } },
+      { $sort: { processed_at: -1, _id: -1 } }, { $limit: 24 },
+      { $project: { bezirk: 1, price_total: 1, own_funds: 1, rooms: 1, area_m2: 1 } },
+    ], { timeoutMS: 2000 }).toArray().catch(() => []),
   ]);
   const flats = rows.filter(row => /^1(0[1-9]|1\d|2[0-3])0$/.test(row.bezirk)
     && /^[a-f0-9]{24}$/.test(String(row._id))

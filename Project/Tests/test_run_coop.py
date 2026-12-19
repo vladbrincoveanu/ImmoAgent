@@ -476,7 +476,11 @@ class TestRun(unittest.TestCase):
         listing = _l(
             url="https://mygewo.at/angebot/retry",
             coop_source="bautraeger_direct",
+            builder_url="https://gesiba.at/wohnung-010001418110016",
+            address="Beispielweg 5, 1100 Wien", image_url="",
         )
+        alias = _l(url="https://mygewo.at/angebot/alias", address="1100 Wien", image_url="",
+                   builder_url="https://gesiba.at/wohnung?objektnummer=010001418110016")
         handler = _mongo_mock(
             get_listing_ret=None,
             alerts=[],
@@ -491,7 +495,8 @@ class TestRun(unittest.TestCase):
         handler.ensure_delivery_index.return_value = True
         handler.stale_pending_deliveries.return_value = []
         MH.return_value = handler
-        poll.return_value = [listing]
+        # Storing the alias would make the next poll skip the failed alert.
+        poll.return_value = [alias, listing]
 
         with patch.dict(os.environ, {
             "WILLHABEN_PRIVATE_COOP": "0",
@@ -914,3 +919,29 @@ class TestDeliverUserAlerts(unittest.TestCase):
         # No new listings at all — the only delivery possible is the recovered one.
         self.assertEqual(run_coop.deliver_user_alerts(handler, []), 1)
         handler.mark_delivery_sent.assert_called_once_with("a", "h1")
+
+
+def test_gesiba_delivery_prefers_the_street_and_claims_both_urls_as_one_unit():
+    from Application.alert_dispatcher import _coop_delivery_fingerprint
+    from scripts.seed_coop_channel_ledger import seed_dedup_key
+
+    base = "https://www.gesiba.at/immobilien/wohnungen/"
+    flats = [
+        _l(url=f"https://mygewo.at/angebot/{i}", bautraeger="GESIBA",
+           builder_url=base + path, address=address)
+        for i, (path, address) in enumerate([
+            ("detail?objektnummer=010001418110016", "1100 Wien"),
+            ("wien/wohnung-010001418110016/", "Beispielweg 5, 1100 Wien"),
+            ("detail?objektnummer=010001418110017", "Beispielweg 5, 1100 Wien"),
+        ])
+    ]
+    first, better, other = flats
+    assert run_coop.new_alert_candidates(None, flats, [], {}) == [better, other]
+    assert run_coop.new_source_candidates(None, flats, [], {}) == [better, other]
+    assert run_coop.new_alert_candidates(None, flats, [], {first.url: {}}) == [other]
+    key = run_coop.channel_dedup_key(first)
+    assert key == run_coop.channel_dedup_key(better) != run_coop.channel_dedup_key(other)
+    assert key == seed_dedup_key(dict(vars(first), content_fingerprint_xsrc="old"))
+    assert key == _coop_delivery_fingerprint({"kind": "mygewo"}, better)
+    first.builder_url = "https://gesiba.at.example.org/x-010001418110016"
+    assert run_coop.channel_dedup_key(first) != key

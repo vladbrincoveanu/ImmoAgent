@@ -7,10 +7,11 @@ import { pageInfo } from '@/lib/site';
 import { directory, withoutFunds } from '@/lib/coop-directory';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
-import { FEATURE_OPTIONS, RENT_BUCKETS } from '@/lib/coop-rent';
+import { AREA_BUCKETS, CAPITAL_BUCKETS, FEATURE_OPTIONS, RENT_BUCKETS, ROOM_BUCKETS, numParam, type Bucket } from '@/lib/coop-rent';
 import { coopOffers, coopSort, type CoopSort } from '@/lib/coop-sort';
 import { coopBaseQuery, monthlyRent, upfrontContribution } from '@/lib/coop-query';
 import { detailPhotos } from '@/lib/listing-photo';
+import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
 import { CoopFilters } from '@/components/CoopFilters';
@@ -38,6 +39,8 @@ type Filters = {
   roomsMax: number | null;
   areaMin: number | null;
   areaMax: number | null;
+  rentMax: number | null;
+  capitalMax: number | null;
   rent: string[];
   capital: string[];
   feature: string[];
@@ -66,9 +69,8 @@ function rangeClause(min: number | null, max: number | null): Document | null {
  * would only ever search the first page of rows, so a match older than that
  * would silently not exist. */
 function buildQuery(f: Filters): Document {
-  // Every group is its own $and entry: a bare $or key would collide with
-  // BASE_QUERY's area-floor $or and with the other groups' $or clauses.
-  const and: Document[] = [BASE_QUERY];
+  // Each group can carry its own $or. The base query runs before deduplication.
+  const and: Document[] = [];
   if (f.bezirk) and.push({ bezirk: f.bezirk });
   if (f.bautraeger) and.push({ bautraeger: f.bautraeger });
   if (f.q) {
@@ -92,6 +94,9 @@ function buildQuery(f: Filters): Document {
   // nudging AREA_BUCKETS uses to keep its closed buckets disjoint.
   const areaM2 = rangeClause(f.areaMin, f.areaMax);
   if (areaM2) and.push({ area_m2: areaM2 });
+  // Budget limits require a disclosed amount. An explicit €0 upfront is valid.
+  if (f.rentMax != null) and.push({ price_total: { $gt: 0, $lte: f.rentMax } });
+  if (f.capitalMax != null) and.push({ own_funds: { $gte: 0, $lte: f.capitalMax } });
   for (const [field, buckets, selected] of [
     ['rooms', ROOM_BUCKETS, f.rooms],
     ['area_m2', AREA_BUCKETS, f.area],
@@ -107,7 +112,7 @@ function buildQuery(f: Filters): Document {
   // mygewo.at: checking a 2nd Freifläche WIDENS the result count, it doesn't
   // narrow it (their checkboxes are "any of", not "all of").
   if (f.feature.length) and.push({ special_features: { $in: f.feature } });
-  return { $and: and };
+  return and.length ? { $and: and } : {};
 }
 
 async function getCoopListings(
@@ -172,11 +177,6 @@ function ago(ts: number | null): string | null {
   return `${m} min ago`;
 }
 
-// Bucket definitions mirror mygewo.at/genossenschaftswohnungen/suche's own
-// filter panel (Zimmer / Fläche / Miete / Kapital / Freiflächen) so /coop reads
-// as the same filter vocabulary a mygewo user already knows.
-type Bucket = { value: string; label: string; min?: number; max?: number };
-
 /** Bucket → a Mongo range on `field`. Bounds are inclusive on both ends where
  * the mygewo labels overlap (€500–749 next to "bis €500"), matching the JS
  * predicates this replaced. */
@@ -191,32 +191,6 @@ function bucketClauses(field: string, buckets: Bucket[], selected: string[]): Do
   });
 }
 
-// Rooms are matched on the rounded value the UI shows, so 2.5 Zimmer lands in
-// the "3" bucket exactly as `Math.round` did client-side.
-const ROOM_BUCKETS: Bucket[] = [
-  { value: '1', label: '1', min: 0.5, max: 1.49 },
-  { value: '2', label: '2', min: 1.5, max: 2.49 },
-  { value: '3', label: '3', min: 2.5, max: 3.49 },
-  { value: '4', label: '4+', min: 3.5 },
-];
-
-// Bounds are contiguous (not >=51/>=75 as the mygewo labels might suggest) so a
-// float area like 50.4 m² — routine given real scraped values (e.g. 70.09) —
-// always falls in exactly one bucket instead of none.
-const AREA_BUCKETS: Bucket[] = [
-  { value: '0-50', label: 'up to 50 m²', max: 50 },
-  { value: '51-74', label: '51–74 m²', min: 50.01, max: 74 },
-  { value: '75-99', label: '75–99 m²', min: 74.01, max: 99 },
-  { value: '100-', label: '100 m²+', min: 99.01 },
-];
-
-const CAPITAL_BUCKETS: Bucket[] = [
-  { value: '0-5000', label: 'up to €5,000', max: 5000 },
-  { value: '5000-9999', label: '€5,000–9,999', min: 5000, max: 9999 },
-  { value: '10000-19999', label: '€10,000–19,999', min: 10000, max: 19999 },
-  { value: '20000-', label: '€20,000+', min: 20000 },
-];
-
 function toArray(v: string | string[] | undefined): string[] {
   if (!v) return [];
   return Array.isArray(v) ? v : [v];
@@ -225,15 +199,6 @@ function toArray(v: string | string[] | undefined): string[] {
 /** Long enough for any Bauträger or street name; a cap keeps a pathological URL
  * from becoming a huge regex. */
 const Q_MAX_LEN = 100;
-
-/** An empty or junk box means "no bound" — NOT 0. `Number('')` is 0, which would
- * silently clamp `area_m2 >= 0` onto the query and read as a real filter.
- * Negative bounds are meaningless here and rejected the same way. */
-function numParam(v: string | undefined): number | null {
-  if (typeof v !== 'string' || v.trim() === '') return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
 
 type Search = {
   sort?: string;
@@ -246,6 +211,8 @@ type Search = {
   rooms_max?: string;
   area_min?: string;
   area_max?: string;
+  rent_max?: string;
+  capital_max?: string;
   rent?: string | string[];
   capital?: string | string[];
   feature?: string | string[];
@@ -269,6 +236,8 @@ export default async function CoopPage({
   const roomsMax = numParam(sp.rooms_max);
   const areaMin = numParam(sp.area_min);
   const areaMax = numParam(sp.area_max);
+  const rentMax = numParam(sp.rent_max);
+  const capitalMax = numParam(sp.capital_max);
   const rent = toArray(sp.rent);
   const capital = toArray(sp.capital);
   const feature = toArray(sp.feature);
@@ -283,6 +252,8 @@ export default async function CoopPage({
     roomsMax,
     areaMin,
     areaMax,
+    rentMax,
+    capitalMax,
     rent,
     capital,
     feature,
@@ -300,7 +271,7 @@ export default async function CoopPage({
       name: 'area', value, label: AREA_BUCKETS.find(b => b.value === value)?.label ?? value,
     })),
   ];
-  const active = [roomsMin, roomsMax, areaMin, areaMax].filter(n => n != null).length
+  const active = [roomsMin, roomsMax, areaMin, areaMax, rentMax, capitalMax].filter(n => n != null).length
     + rent.length + capital.length + feature.length + saved.length;
 
   const chipGroup = (name: string, options: readonly Bucket[], selected: string[]) => (
@@ -314,6 +285,13 @@ export default async function CoopPage({
       ))}
     </div>
   );
+
+  const budget = (name: 'rent' | 'capital', value: number | null) => {
+    const label = name === 'rent' ? 'Max rent (€)' : 'Max upfront (€)';
+    return <input type="number" name={name + '_max'} min="0" step="0.01"
+      max={name === 'capital' ? MAX_CONTRIBUTION_EUR : undefined} defaultValue={value ?? ''}
+      placeholder={label} aria-label={label} data-testid={`filter-${name}-max`} />;
+  };
 
   const rangeInputs = (name: string, min: number | null, max: number | null, unit: string) => (
     <div className="coop-range">
@@ -329,7 +307,9 @@ export default async function CoopPage({
 
   return (
     <main id="top" tabIndex={-1} className="wrap coop" data-testid="coop-page">
-      <CoopSearch q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} builders={builders} sort={sort}>
+      <CoopSearch q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} builders={builders} sort={sort}
+        filters={{ bautraeger, rooms, area, rent, capital, feature, rooms_min: roomsMin, rooms_max: roomsMax,
+          area_min: areaMin, area_max: areaMax, rent_max: rentMax, capital_max: capitalMax }}>
         <CoopFilters active={active}>
           {saved.length > 0 && (
             <fieldset className="coop-saved">
@@ -348,8 +328,8 @@ export default async function CoopPage({
             <fieldset><legend>Rooms</legend>{rangeInputs('rooms', roomsMin, roomsMax, 'rooms')}</fieldset>
             <fieldset><legend>Size (m²)</legend>{rangeInputs('area', areaMin, areaMax, 'm²')}</fieldset>
           </div>
-          <fieldset><legend>Monthly rent</legend>{chipGroup('rent', RENT_BUCKETS, rent)}</fieldset>
-          <fieldset><legend>Upfront contribution</legend>{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
+          <fieldset><legend>Monthly rent</legend>{budget('rent', rentMax)}{chipGroup('rent', RENT_BUCKETS, rent)}</fieldset>
+          <fieldset><legend>Upfront contribution</legend>{budget('capital', capitalMax)}{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
           <fieldset><legend>Outdoor space</legend>{chipGroup('feature', FEATURE_OPTIONS, feature)}</fieldset>
         </CoopFilters>
       </CoopSearch>

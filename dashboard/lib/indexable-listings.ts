@@ -1,3 +1,4 @@
+import { gesibaUnit, hasStreet } from './coop-units';
 import type { Db } from 'mongodb';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coopInventoryStages, MIN_LIVABLE_AREA_M2, monthlyRent, privateTransferRent, upfrontContribution } from './coop-query';
@@ -24,12 +25,8 @@ function sourceKey(value: unknown) {
   if (typeof value !== 'string' || !URL.canParse(value)) return null;
   const url = new URL(value);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
-  // GESIBA advertises the same unit via both a numbered detail query and a
-  // descriptive URL. Never combine different units just because prices match.
-  if (/^(www\.)?gesiba\.at$/i.test(url.hostname)) {
-    const number = url.searchParams.get('objektnummer') ?? url.pathname.match(/-(\d{15})\/?$/)?.[1];
-    if (number && /^\d{15}$/.test(number)) return 'gesiba:' + number;
-  }
+  const number = gesibaUnit(url.href);
+  if (number) return 'gesiba:' + number;
   if (/^(www\.)?willhaben\.at$/i.test(url.hostname)) {
     const ad = url.pathname.match(/[-/](\d{6,})\/?$/)?.[1];
     if (ad) return 'willhaben:' + ad;
@@ -62,7 +59,7 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     availability_result: 1, availability_checked_at: 1,
   }).toArray();
   const units = new Map<string, Rental>();
-  const photographed = new Set<string>();
+  const quality = new Map<string, number>();
   for (const row of rows) {
     const transfer = row.coop_kind === 'private_transfer';
     const rent = transfer ? privateTransferRent(row) : monthlyRent(row.price_total);
@@ -75,10 +72,10 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     if (!recent(row.processed_at ?? row.first_scraped_at, now) && !recent(checked, now)) continue;
     const builder = !transfer ? sourceKey(row.builder_url) : null;
     const key = builder?.startsWith('gesiba:') ? builder : sourceKey(row.url) ?? builder;
-    // Keep the previously indexed URL for duplicates. Otherwise the oldest eligible copy wins.
-    if (!key || photographed.has(key)) continue;
-    if (listingPhoto(row)) photographed.add(key);
-    else if (units.has(key)) continue;
+    // Prefer a usable address for a provider unit, then a photo. Keep the oldest on ties.
+    const rank = (key?.startsWith('gesiba:') && hasStreet(clean(row.address)) ? 2 : 0) + Number(!!listingPhoto(row));
+    if (!key || (quality.get(key) ?? -1) >= rank) continue;
+    quality.set(key, rank);
     units.set(key, {
       id: String(row._id), postcode: row.bezirk, transfer,
       provider: transfer ? 'Private Weitergabe' : clean(row.bautraeger) || 'Bauträger',

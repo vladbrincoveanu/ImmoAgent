@@ -86,3 +86,17 @@
 .beta-guide details + details { border-top: 0; }
 .beta-guide summary { cursor: pointer; font-weight: 500; padding-block: 16px; }
 .beta-guide details p { padding-bottom: 16px; margin: 0; font-size: 16px; }
+
+.mcp-connect { scroll-margin-top: var(--nav); }
+.mcp-connect [role=group] { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.mcp-connect [aria-pressed] { border-radius: 8px; padding: 10px 12px; min-height: 44px; font-size: 16px; }
+.mcp-connect [aria-pressed=true] { background: var(--p-ink); color: var(--p-bg); }
+.mcp-connect [aria-pressed=false]:hover { text-decoration: underline; text-underline-offset: 4px; }
+.mcp-connect p { overflow-wrap: anywhere; }
+.mcp-connect pre { white-space: pre-wrap; border-radius: 10px; overflow: hidden; }
+.mcp-connect button.beta-link { min-height: 44px; font-size: 16px; }
+.mcp-connect table { width: 100%; text-align: right; font-size: 16px; font-variant-numeric: tabular-nums; }
+.mcp-connect caption { padding: 20px 0 8px; text-align: left; }
+.mcp-connect :is(th,td) { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.mcp-connect :is(th,td):first-child { text-align: left; }
+.mcp-connect th { font-weight: 500; color: var(--p-muted); }

@@ -1,4 +1,5 @@
 import { Document } from 'mongodb';
+import { distinctCoopUnits } from './coop-units';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coerceDateExpr } from './mongo-date';
 
@@ -126,9 +127,14 @@ export function privateTransferStages(keepAliases = false): Document[] {
   ];
 }
 
+export function builderOfferStages(): Document[] {
+  return [{ $match: coopBaseQuery() }, ...distinctCoopUnits()];
+}
+
 export function coopInventoryStages(mode: 'current' | 'directory' = 'current'): Document[] {
   return [
-    { $match: coopBaseQuery() },
+    // The directory resolves its own representative after freshness and photo checks.
+    ...(mode === 'directory' ? [{ $match: coopBaseQuery() }] : builderOfferStages()),
     { $unionWith: { coll: COLLECTIONS.LISTINGS, pipeline: privateTransferStages(mode === 'directory') } },
   ];
 }

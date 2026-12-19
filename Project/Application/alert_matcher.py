@@ -120,6 +120,25 @@ def gate_result(alert: Dict, listing) -> Tuple[bool, bool]:
         elif str(postcode) != district:
             return False, False
 
+    query = filters.get("q")
+    if query:
+        fields = ("title", "address", "description" if alert.get("kind") == "coop_private" else "bautraeger")
+        if not any(query.casefold() in (getattr(listing, field, None) or "").casefold() for field in fields):
+            return False, False
+    if filters.get("bautraeger") and filters["bautraeger"] != getattr(listing, "bautraeger", None):
+        return False, False
+    features = filters.get("feature")
+    if features and not set(features).intersection(getattr(listing, "special_features", None) or []):
+        return False, False
+    # The dashboard compiles each selection from the same bounds it queries.
+    # Multiple choices widen one group, while different groups intersect.
+    for attr, ranges in (filters.get("ranges") or {}).items():
+        value = getattr(listing, attr, None)
+        if value is None:
+            unverified = True
+        elif not any(r.get("min", value) <= value <= r.get("max", value) for r in ranges):
+            return False, False
+
     for key, attr in _MIN_GATES:
         limit = filters.get(key)
         if limit is None:
@@ -127,7 +146,7 @@ def gate_result(alert: Dict, listing) -> Tuple[bool, bool]:
         value = getattr(listing, attr, None)
         if value is None:
             unverified = True
-        elif value < limit:
+        elif value < limit - (0.5 if attr == "rooms" and filters.get("rounded_rooms") else 0):
             return False, False
 
     for key, attr in _MAX_GATES:
@@ -137,7 +156,7 @@ def gate_result(alert: Dict, listing) -> Tuple[bool, bool]:
         value = getattr(listing, attr, None)
         if value is None:
             unverified = True
-        elif value > limit:
+        elif value > limit + (0.49 if attr == "rooms" and filters.get("rounded_rooms") else 0):
             return False, False
 
     return True, unverified

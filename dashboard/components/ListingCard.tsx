@@ -133,7 +133,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> District
             </span>
           )}
-          {listing.price_vs_avg_pct != null && (
+          {!listing.price_warning && listing.price_vs_avg_pct != null && (
             <ZoneVsAvgBadge pct={listing.price_vs_avg_pct} />
           )}
           {listing.ubahn_walk_minutes != null && (
@@ -148,8 +148,8 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               <span className="w-1.5 h-1.5 rounded-full bg-[#1d4ed8]" /> {listing.ubahn_walk_minutes} min walk to U-Bahn
             </span>
           )}
-          <DealScoreBadge listing={listing as unknown as import('@/lib/types').MapListing} />
-          <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />
+          <DealScoreBadge listing={listing} />
+          {!listing.price_warning && <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />}
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />
           {destLat != null && destLon != null && destName && (
