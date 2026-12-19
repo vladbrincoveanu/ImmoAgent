@@ -66,6 +66,7 @@ test('the exact budget intersects buckets, includes zero upfront and excludes un
 test('the sample email fits the chosen ranges and exact limits', async ({ page }) => {
   await page.goto('/alerts?feed=builder&district=1020&rooms=1&area=0-50&rent=0-500&capital=5000-9999');
   const example = page.getByRole('figure').filter({ hasText: 'Sample email' });
+  await expect(page.getByTestId('alert-summary')).toContainText('1 room · up to 50 m²');
   await expect(example).toContainText('1 Zimmer · 50 m² · €500 Miete');
   await expect(example).toContainText('Finanzierungsbeitrag: 5000 €');
   await page.goto('/alerts?feed=builder&rent=1000-&rent=750-999&rent_max=800&capital_max=0');

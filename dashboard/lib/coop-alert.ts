@@ -96,7 +96,7 @@ export function readSearch() {
 function range(from: number | undefined, to: number | undefined, unit: string) {
   if (from == null && to == null) return '';
   const count = from == null ? 'Up to ' + to : to == null ? 'From ' + from : from + '–' + to;
-  return count + ' ' + unit;
+  return count + ' ' + (unit === 'rooms' && (to ?? from) === 1 ? 'room' : unit);
 }
 
 export function selectionLabels(f: Selection) {
@@ -107,7 +107,8 @@ export function selectionLabels(f: Selection) {
     const values = f[group];
     if (!values?.length) continue;
     const label = values.map(value => choices[group].find(item => item.value === value)?.label ?? value).join(' or ');
-    const suffix = group === 'rent' ? ' rent' : group === 'capital' ? ' upfront' : group === 'rooms' ? ' rooms' : '';
+    const suffix = group === 'rent' ? ' rent' : group === 'capital' ? ' upfront'
+      : group === 'rooms' ? (label === '1' ? ' room' : ' rooms') : '';
     labels.push(label + suffix);
   }
   return labels;
