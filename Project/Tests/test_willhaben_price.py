@@ -13,11 +13,12 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from Application.scraping.willhaben_scraper import WillhabenScraper  # noqa: E402
 
 
-def ad_page(price_fields, price_box, project_teaser=''):
+def ad_page(price_fields, price_box, project_teaser='', *, ad_id=1090643949, project=1927267038):
     """A willhaben detail page trimmed to the parts that carry prices."""
     attributes = [{'name': name, 'values': [value]} for name, value in price_fields.items()]
     data = {'props': {'pageProps': {'advertDetails': {
-        'id': 1090643949, 'parentAdId': 1927267038, 'attributes': {'attribute': attributes}}}}}
+        'id': ad_id, 'parentAdId': project, 'advertStatus': {'id': 'active'},
+        'attributes': {'attribute': attributes}}}}}
     return BeautifulSoup(
         '<h1>GOLDENER PHÖNIX | LUXUS PENTHOUSE</h1>'
         f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>'
@@ -74,8 +75,19 @@ def test_advertised_purchase_price_is_read(fields):
     assert object.__new__(WillhabenScraper).extract_price(page) == 360000
 
 
+def search_page(page, urls):
+    ads = [{'id': url.rstrip('/').split('-')[-1], 'adTypeId': 1, 'attributes': {'attribute': [
+        {'name': 'SEO_URL', 'values': [url.split('/iad/')[-1]]},
+        {'name': 'PRICE', 'values': ['396300' if page == 1 else 'Preis auf Anfrage']},
+    ]}} for url in urls]
+    result = {'pageRequested': page, 'rowsFound': 6, 'rowsRequested': 2,
+              'advertSummaryList': {'advertSummary': ads}}
+    data = {'props': {'pageProps': {'searchResult': result}}}
+    return f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>'
+
+
 @pytest.mark.integration
-def test_project_price_repair_only_corrects_verified_units_and_preserves_real_history():
+def test_project_price_repair_only_corrects_verified_units_and_preserves_real_history(capsys):
     from pymongo import MongoClient
     from Integration.mongodb_handler import MongoDBHandler
     from repair_willhaben_prices import repair
@@ -90,26 +102,53 @@ def test_project_price_repair_only_corrects_verified_units_and_preserves_real_hi
                         price_total=391828, price_per_m2=1600, price_at_scrape=391828, area_m2=244.79,
                         estimated_equity_eur=81500, processed_at=1700000000, sent_to_telegram=True,
                         price_history=[{'price_total': 391828}, {'price_total': 4100000}])
-        other = dict(original, url=URL.replace('1090643949', '9999'))
+        penthouse = dict(original, url=URL.replace('1090643949', '1729159597'), parent_project_id=1356802117,
+                         area_m2=279.78, price_total=396300, price_at_scrape=396300, price_history=[])
+        # Another home in this same project really does cost €396,300.
+        priced = dict(penthouse, url=URL.replace('1090643949', '1618762807'), area_m2=41.72)
+        # A regular refresh has already moved the guessed price into history.
+        original.update(price_on_request=True, price_total=None)
+        moved = penthouse['url'].replace('goldener-phoenix', 'neuer-titel')
+        del penthouse['parent_project_id']
+        changed = dict(priced, url=URL.replace('1090643949', '1229277273'), price_total=1360000,
+                       price_at_scrape=1540000, parent_project_id=823863308,
+                       price_history=[{'price_total': 1540000}, {'price_total': 1360000}])
+        pages = {1: search_page(1, [priced['url']]), 2: search_page(2, [URL, changed['url']]),
+                 3: search_page(3, [moved, priced['url']])}
+        details = {
+            URL: ad_page({'PRICE': 'Preis auf Anfrage'}, 'Preis auf Anfrage'),
+            moved: ad_page({**ON_REQUEST, 'PROJECT/UNIT_PRICE_FROM': '396300'}, 'Preis auf Anfrage',
+                           ad_id=1729159597, project=1356802117),
+            changed['url']: ad_page({**ON_REQUEST, 'PROJECT/UNIT_PRICE_FROM': '1540000'}, 'Preis auf Anfrage',
+                                    ad_id=1229277273, project=823863308),
+            priced['url']: ad_page({'PRICE': '396300'}, '€ 396.300', ad_id=1618762807, project=1356802117),
+        }
+
+        def fetch(url, **kwargs):
+            from urllib.parse import parse_qs, urlsplit
+            query = parse_qs(urlsplit(url).query)
+            body = pages[int(query['page'][0])] if query else str(details[url])
+            return SimpleNamespace(status_code=200, url=url, content=body.encode(), text=body,
+                                   raise_for_status=lambda: None)
+
         try:
-            rows.insert_many([original, other])
-            with patch('requests.Session.get') as fetch:
-                fetch.return_value.url = URL
-                fetch.return_value.status_code = 200
-                fetch.return_value.text = str(ad_page({'PRICE': '4100000'}, '€ 4.100.000'))
-                fetch.return_value.content = fetch.return_value.text.encode()
-                assert repair(mongo, apply=True) == 0
-                fetch.return_value.text = str(ad_page(ON_REQUEST, 'Preis auf Anfrage'))
-                fetch.return_value.content = fetch.return_value.text.encode()
-                assert repair(mongo) == 1
+            rows.insert_many([original, penthouse, priced, changed])
+            with patch('requests.Session.get', side_effect=fetch):
+                assert repair(mongo) == 3
                 assert rows.find_one({'url': URL}) == original
-                assert repair(mongo, apply=True) == 1
+                assert repair(mongo, apply=True) == 3
                 assert repair(mongo, apply=True) == 0
-            fixed = rows.find_one({'url': URL})
-            assert fixed['price_on_request'] and fixed['price_total'] is None
-            assert fixed['price_per_m2'] is fixed['price_at_scrape'] is fixed['estimated_equity_eur'] is None
-            assert fixed['price_history'] == [{'price_total': 4100000}]
-            assert fixed['processed_at'] == 1700000000 and fixed['sent_to_telegram'] is True
-            assert rows.find_one({'url': other['url']}) == other
+            assert '1360000' in capsys.readouterr().out
+            unverified = rows.find_one({'url': changed['url']})
+            assert unverified['price_total'] is None and unverified['price_on_request']
+            assert unverified['price_at_scrape'] == 1540000 and unverified['price_history'] == changed['price_history']
+            for row in (original, penthouse):
+                fixed = rows.find_one({'url': row['url']})
+                assert fixed['price_on_request'] and fixed['price_total'] is None
+                assert fixed['price_per_m2'] is fixed['price_at_scrape'] is fixed['estimated_equity_eur'] is None
+                assert fixed['processed_at'] == 1700000000 and fixed['sent_to_telegram'] is True
+                assert fixed['score'] == fixed['scores']['default']
+            assert rows.find_one({'url': URL})['price_history'] == [{'price_total': 4100000}]
+            assert rows.find_one({'url': priced['url']}) == priced
         finally:
             rows.drop()
