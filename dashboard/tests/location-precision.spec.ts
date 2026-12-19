@@ -247,3 +247,54 @@ test('a search entirely outside central Vienna brings the street pin into view',
   await expect(page.getByTestId('slim-listing-card')).toContainText(outer.street_label);
   await expect(page.locator('.entrance-marker')).toHaveCount(0);
 });
+
+test('list, details and map recheck a project address without upgrading neighbouring landmarks', async ({ page, request, baseURL }) => {
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+  test.skip(!baseURL || new URL(baseURL).hostname !== 'localhost' ||
+    !/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri), 'local database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  const base = { run, bezirk: '1170', address: 'Wien, 17. Bezirk, Hernals', source_enum: 'willhaben',
+    image_url: '/vienna-small.webp', processed_at: Math.floor(Date.now() / 1000), price_total: 360000,
+    area_m2: 75, rooms: 3, score: 90 };
+  const url = 'https://fixture.invalid/' + run;
+  const label = 'Sandleitengasse 68, 1170 Wien';
+  try {
+    const { insertedIds } = await homes.insertMany([
+      { ...base, url, title: 'Wohnung mit Balkon || Sandleitengasse 68',
+        coordinate_source: 'publisher', coordinates: { lat: 48.22572, lon: 16.307617 } },
+      { ...base, url: url + '/street', title: 'Altbau in der Mayssengasse' },
+      { ...base, url: url + '/area', title: 'Nähe Sandleitengasse 68' },
+    ]);
+    const ids = Object.values(insertedIds).map(String);
+    const expected = [
+      { _id: ids[0], coordinate_source: 'exact', entrance_label: label, coordinates: { lat: 48.223746, lon: 16.306636 } },
+      { _id: ids[1], coordinate_source: 'street', street_label: 'Mayssengasse, 1170 Wien' },
+      { _id: ids[2], coordinate_source: 'district', transit: null },
+    ];
+    for (const endpoint of ['top', 'map']) {
+      const result = await request.get('/api/listings/' + endpoint + '?district=1170');
+      expect((await result.json()).listings).toEqual(expect.arrayContaining(expected.map(row => expect.objectContaining(row))));
+    }
+    const detail = await request.get('/api/listings/' + ids[0]);
+    expect(await detail.json()).toMatchObject(expected[0]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/dashboard/listings/' + ids[0]);
+    const nearby = page.getByRole('region', { name: 'Location map' });
+    await expect(nearby.getByRole('link', { name: /Walking directions/ }))
+      .toHaveAttribute('href', /origin=48.223746%2C16.306636&/);
+    await page.goto('/dashboard/map?district=1170&focus=' + ids[0]);
+    await expect(page.getByTestId('selected-card')).toContainText(label);
+    await expect(page.locator('.entrance-marker[aria-label*="Sandleitengasse 68"]')).toBeInViewport();
+    await expect(page.locator('.price-marker[aria-label^="Street only · Mayssengasse"]')).toHaveCount(1);
+    await expect(page.locator('.price-marker[aria-label^="District only · Nähe Sandleitengasse"]')).toHaveCount(1);
+    await page.getByTestId('layers-btn').click();
+    await page.getByLabel('Verified entrances only').check();
+    await expect(page.locator('.price-marker[aria-label^="District only"], .price-marker[aria-label^="Street only"]')).toHaveCount(0);
+    await expect(page.getByTestId('selected-card')).toContainText(label);
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
+});

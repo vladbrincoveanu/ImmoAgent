@@ -8,6 +8,7 @@ import type { CoordinateSource, Coordinates } from './types';
 
 type Index = Record<string, Record<string, [number, number]>>;
 const { pinBounds } = manifest;
+const unaccented = (key: string) => key.replace(/á/g, 'a').replace(/[éèë]/g, 'e');
 let streets: Index | undefined;
 let retryAfter = 0;
 
@@ -18,7 +19,7 @@ function index(): Index {
     const data = readAddressIndex() as Index;
     const aliases = new Map<string, Index[string] | null>();
     for (const [key, houses] of Object.entries(data)) {
-      const alias = key.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
+      const alias = unaccented(key).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
       if (!data[alias]) aliases.set(alias, aliases.has(alias) ? null : houses);
     }
     for (const [alias, houses] of aliases) if (houses) data[alias] = houses;
@@ -42,59 +43,127 @@ const clean = (text: string) => text.normalize().replace(/[–—‑]|--/g, '-')
 const streetKey = (name: string) => name.toLowerCase().replace(/ß/g, 'ss')
   .replace(/str\.$/, 'strasse').replace(/([ -])g\.$/, '$1gasse').replace(/[\s.-]/g, '');
 
-const knownStreet = (key: string) => Object.keys(DISTRICT_CENTROIDS).some(code => index()[code + key]);
+const streetHouses = (code: string, key: string) => index()[code + key] ?? index()[code + unaccented(key)];
+const knownStreet = (key: string) => Object.keys(DISTRICT_CENTROIDS).some(code => streetHouses(code, key));
 
-function headlineAddress(title: unknown, postcode: string) {
-  // A project headline can complete a known street. Without a street in the
-  // address field, require the headline itself to include the postcode too.
-  if (typeof title !== 'string' || title.length > 300) return null;
-  const text = clean(title);
-  const match = text.match(/^["„“]*(?:\d{4} Wien,? )?(?:(?:Neubau|Wohnoase) )?([a-zäöüß. -]+?) (\d{1,3}[a-z]?(?:-\d{1,3}[a-z]?)?)(?=$|["“”|]| [|#]| - [^0-9]|, \d{4} Wien\b)/i);
+const otherLocation = /(?:kontakt|büro|makler|besichtigung|treffpunkt|office|schule|kindergarten|supermarkt|apotheke|haltestelle|station)\b/i;
+const nearby = /(?:^|[^a-zäöüß])(?:nähe|nahe|unweit|gegenüber|nächst|neben|near)\b/i;
+
+// Portal district metadata is usable only if the number AND name agree.
+function districtLine(line: string, postcode: string, name: string) {
+  const normalized = line.toLowerCase().replace(/&auml;/g, 'ä').replace(/&ouml;/g, 'ö').replace(/&uuml;/g, 'ü').replace(/&szlig;/g, 'ß');
+  const match = normalized.match(/^(?:wien, ?)?(\d{1,2})\. bezirk, ?(.+)$/);
+  return !!match && Number(match[1]) === Number(postcode.slice(1, 3)) && match[2] === name.toLowerCase();
+}
+
+function conflictingDistrict(text: string, postcode: string) {
+  return Array.from(text.matchAll(/\b(\d{4}) Wien\b/gi)).some(m => m[1] !== postcode)
+    || Array.from(text.matchAll(/\b(\d{1,2})\. Bezirk\b/gi)).some(m => Number(m[1]) !== Number(postcode.slice(1, 3)));
+}
+
+function numberedStreet(text: string) {
+  const names = Array.from(text.matchAll(/(?<!\w)(?=([a-zäöüßáéèë.]+(?:[ -][a-zäöüßáéèë.]+)*) \d)/gi));
+  return /(?:gasse|stra(?:ße|sse)|str\.|weg|platz|allee|ring|zeile) \d/i.test(text)
+    || names.some(m => knownStreet(streetKey(m[1])));
+}
+
+function streetNames(text: string) {
+  return text.split(/ ?\|+ ?| - |: /).map(segment => {
+    const name = segment.split(/ (?:in der|an der|am) /i).at(-1)!;
+    // The caller rejects conflicting postcodes before checking segments.
+    return name.replace(/^["„“”!]*\d{4} Wien,? |, ?\d{4} Wien["„“”!]*$/gi, '').replace(/^["„“”!]+|["„“”!]+$/g, '');
+  }).filter(name => name && knownStreet(streetKey(name)));
+}
+
+// A standalone project address may come first or follow a separator. A dash
+// before another number can start a range, except for a postcode or room count.
+function headlineAddress(text: string, postcode: string) {
+  const match = text.match(/(?:^| \|+ ?| - | in der | an der )["„“]*(?:\d{4} Wien,? )?(?:(?:Neubau|Wohnoase|Lebensraum) )?([a-zäöüßáéèë.]+(?:[ -][a-zäöüßáéèë.]+)*) (\d{1,3}[a-z]?(?:-\d{1,3}[a-z]?| ?- ?[a-z])?)(?=$|["“”|]| [|#]| ?: | ?- (?![a-z](?:[^a-zäöüßáéèë0-9]|$))(?:[^0-9]|\d+-Zi(?:mmer)?\b|\d{4} Wien\b)|, \d{4} Wien\b)/i);
   if (!match) return null;
-  const codes = Array.from(text.matchAll(/\b(\d{4}) Wien\b/gi));
-  const remaining = text.slice(match[0].length);
-  const numbered = Array.from(remaining.matchAll(/(?<!\w)(?=([a-zäöüß. -]+) \d)/gi));
-  if (codes.some(m => m[1] !== postcode) || numbered.some(m => knownStreet(streetKey(m[1]))) ||
-      /(?:gasse|stra(?:ße|sse)|str\.|weg|platz|allee|ring|zeile) \d/i.test(remaining)) {
+  const before = text.slice(0, match.index);
+  const after = text.slice(before.length + match[0].length);
+
+  // Check both sides for competing streets across all of Vienna.
+  const remaining = before + '|' + after.replace(/^ ?[-:] /, '');
+  const street = match[1].split(/ (?:in der|an der) /i).at(-1)!;
+  const houses = streetHouses(postcode, streetKey(street));
+  if (conflictingDistrict(text, postcode) || numberedStreet(remaining) ||
+      streetNames(remaining).some(name => !houses || streetHouses(postcode, streetKey(name)) !== houses) ||
+      /^ ?\|+ ?\d{1,3}[a-z]?(?:$| ?\|)/i.test(after)) {
     return { street: '', number: '', hasPostcode: false };
   }
-  return { street: match[1], number: match[2].toLowerCase(), hasPostcode: codes.length > 0 };
+  // An earlier sentence may advertise proximity to transit. It cannot
+  // qualify an address immediately introduced as a nearby place or office.
+  const context = before + ' ' + match[1];
+  if (otherLocation.test(context) || nearby.test(context.split(/[!|]/).at(-1)!)) return null;
+  return { street, number: match[2].toLowerCase().replace(/ /g, ''), hasPostcode: /\b\d{4} Wien\b/i.test(text) };
+}
+
+// An explicit street or square may refine a district pin, never a doorway.
+// Do not use station names, directions, or "near ..." as property addresses.
+function headlineStreet(text: string, postcode: string) {
+  if (conflictingDistrict(text, postcode) || otherLocation.test(text) || nearby.test(text)) return null;
+  const names = streetNames(text);
+  if (names.length !== 1 || numberedStreet(text)) return null;
+  return /(?:gasse|straße|strasse|platz|allee|zeile|weg|ring)$/i.test(names[0])
+    && streetHouses(postcode, streetKey(names[0])) ? names[0] : null;
 }
 
 // Strip only known unit and floor suffixes, never an arbitrary second address.
-const unitSuffix = /(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?\d+[a-z]?| ?\/ ?(?:\d+[a-z]?(?:[.-]\d+[a-z]?)?|K\d{1,3}|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$/i;
+const unitSuffix = /(?:(?: | ?[,/] ?)(?:Stg\.? ?\d+ ?\| ?|Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?\d+[a-z]?| ?\/ ?(?:\d+[a-z]?(?:[.-]\d+[a-z]?)?|K\d{1,3}|RDB|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$/i;
 
 // Mirrors Project/Application/helpers/vienna_addresses.py.
-function matchAddress(address: unknown, postcode: string, title: unknown): Location | null {
+function matchAddress(address: unknown, postcode: string, title: unknown, publisher?: Coordinates): Location | null {
   if (address != null && (typeof address !== 'string' || address.length > 250)) return null;
-  let text = clean(address ?? '');
+  const text = clean(address ?? '');
   if (text.match(/\b\d{4}\b/g)?.some(code => code !== postcode)) return null;
-  // Strip Willhaben’s district label only when the postcode, number and name agree.
   const districtNumber = Number(postcode.slice(1, 3));
-  const district = postcode + ' Wien, ' + districtNumber + '. Bezirk, ' + districts[districtNumber - 1];
-  if (text === district || text.endsWith(' ' + district)) text = text.slice(0, -district.length);
-  let line = text.replace(/\b\d{4}\b(?: Wien\b)?/gi, '').replace(/^[ ,]+|[ ,]+$/g, '');
-  const headline = headlineAddress(title, postcode);
-  if (!line) {
-    if (!headline?.hasPostcode) return null;
-    line = headline.street;
+  const name = districts[districtNumber - 1];
+  // Strip a locality appended to a street only when all supplied parts agree.
+  const suffix = new RegExp(' ' + postcode + ' Wien, ?(?:0?' + districtNumber + '\\. Bezirk, ?)?' + name + '$', 'i');
+  let line = text.replace(suffix, '')
+    .replace(/\b\d{4}\b(?: Wien\b)?/gi, '').replace(/^[ ,]+|[ ,]+$/g, '');
+  const heading = typeof title === 'string' && title.length <= 300 ? clean(title) : '';
+  const headline = headlineAddress(heading, postcode);
+  const named = districtLine(line, postcode, name);
+  const fromTitle = !line || named || line.toLowerCase() === name.toLowerCase();
+  if (fromTitle) {
+    if (headline) {
+      if (!headline.street || (!named && !headline.hasPostcode)) return null;
+      line = headline.street;
+    } else {
+      const street = !publisher && headlineStreet(heading, postcode);
+      if (!street) return null;
+      line = street;
+    }
   }
   while (unitSuffix.test(line)) line = line.replace(unitSuffix, '');
+  // Compact street abbreviations and letter ranges still have to match a
+  // single registered key. "2 A-C" must not resolve to the separate door 2.
+  line = line.replace(/^Landstr\. Hauptstr\. *(?=\d)/i, 'Landstraßer Hauptstraße ')
+    .replace(/ (\d+) ?([a-z]) ?- ?([a-z])$/i, ' $1$2-$1$3');
   const match = line.match(/^([^,;/]+?) (\d+(?: ?[a-z])?(?: ?- ?\d+(?: ?[a-z])?)?)$/i);
   const street = match?.[1] ?? line;
-  const streets = index();
-  const houses = streets[postcode + streetKey(street)];
+  const houses = streetHouses(postcode, streetKey(street));
   if (!houses) return null;
   let number = match?.[2].toLowerCase().replace(/ /g, '') ?? '';
   if (headline) {
     const candidate = streetKey(headline.street);
-    if (streets[postcode + candidate] === houses) {
+    if (streetHouses(postcode, candidate) === houses) {
       number = !number || number === headline.number ? headline.number : '';
     } else if (!candidate || knownStreet(candidate) || /(?:gasse|strasse|weg|platz|allee|ring|zeile)$/.test(candidate)) {
       number = '';
     }
   }
-  const entrance = number && houses[number];
+  let entrance = number && houses[number];
+  // Use local metres per degree to veto a conflicting headline number.
+  // Never snap a publisher pin to the nearest entrance.
+  if (!match && publisher && entrance &&
+      Math.hypot((entrance[0] - publisher.lat) * 111200, (entrance[1] - publisher.lon) * 74300) > 250) {
+    number = '';
+    entrance = '';
+  }
+  if (fromTitle && publisher && !entrance) return null;
   if (entrance) return {
     coordinate_source: 'exact', coordinates: { lat: entrance[0], lon: entrance[1] },
     entrance_label: street + ' ' + number.toUpperCase() + ', ' + postcode + ' Wien',
@@ -120,18 +189,19 @@ export function listingLocation(ad: Ad): Location {
     : typeof ad.bezirk === 'string' || typeof ad.bezirk === 'number' ? String(ad.bezirk) : '';
   const district = getDistrictCentroid(zip);
   if (!district) return { coordinates: null, coordinate_source: 'none' };
-  const match = matchAddress(ad.address, zip, ad.title);
   const source = ad.coordinate_source;
-  // Only an entrance can override a valid publisher pin. A known street
-  // still provides better evidence than a nearby station.
-  if (match && (match.coordinate_source === 'exact' || source !== 'publisher')) return match;
-
+  let pin: Coordinates | undefined;
   if ((source === 'publisher' || source === 'landmark') && ad.coordinates && typeof ad.coordinates === 'object') {
     const { lat, lon } = ad.coordinates as Partial<Coordinates>;
     if (typeof lat === 'number' && typeof lon === 'number' &&
         lat >= pinBounds.south && lat <= pinBounds.north && lon >= pinBounds.west && lon <= pinBounds.east) {
-      return { coordinates: { lat, lon }, coordinate_source: source, street_label: match?.street_label };
+      pin = { lat, lon };
     }
   }
-  return match ?? { coordinates: district, coordinate_source: 'district' };
+  const match = matchAddress(ad.address, zip, ad.title, source === 'publisher' ? pin : undefined);
+  if (match && (match.coordinate_source === 'exact' || source !== 'publisher' || !pin)) return match;
+  if (pin && (source === 'publisher' || source === 'landmark')) {
+    return { coordinates: pin, coordinate_source: source, street_label: match?.street_label };
+  }
+  return { coordinates: district, coordinate_source: 'district' };
 }

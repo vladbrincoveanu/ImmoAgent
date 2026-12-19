@@ -112,3 +112,18 @@ test('a missing district can use the postcode from the advertised address', () =
   expect(listingLocation(ad)).toEqual(listingLocation({ ...ad, bezirk: '1220' }));
   expect(listingLocation({ ...ad, bezirk: '9999' }).coordinate_source).toBe('none');
 });
+
+test('a publisher pin can contradict a title address but never supply a missing house number', () => {
+  const ad = { address: 'Wien, 17. Bezirk, Hernals', bezirk: '1170', coordinate_source: 'publisher',
+    coordinates: { lat: 48.21, lon: 16.371 } };
+  expect(listingLocation({ ...ad, title: 'Altbau || Sandleitengasse 68' })).toEqual({
+    coordinates: ad.coordinates, coordinate_source: 'publisher',
+  });
+  expect(listingLocation({ ...ad, address: 'Sandleitengasse', title: 'Altbau || Sandleitengasse 68' })).toEqual({
+    coordinates: ad.coordinates, coordinate_source: 'publisher', street_label: 'Sandleitengasse, 1170 Wien',
+  });
+  const coordinates = { lat: 48.223746, lon: 16.306636 };
+  expect(listingLocation({ ...ad, coordinates, title: 'Sandleitengasse' })).toEqual({
+    coordinates, coordinate_source: 'publisher',
+  });
+});

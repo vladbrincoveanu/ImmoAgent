@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import re
 import time
 import unicodedata
@@ -14,6 +15,7 @@ from typing import NamedTuple
 from .utils import ViennaDistrictHelper
 
 INDEX = Path(__file__).resolve().parents[3] / 'dashboard/data/vienna-addresses.json.gz'
+_UNACCENTED = str.maketrans('áéèë', 'aeee')
 
 
 class AddressIndex(NamedTuple):
@@ -30,10 +32,10 @@ def _read_address_index() -> AddressIndex:
     if not (48 <= bounds['south'] < bounds['north'] <= 48.5 and 16 <= bounds['west'] < bounds['east'] <= 17):
         raise ValueError("Invalid Vienna pin bounds")
     streets = json.loads(payload)
-    # Umlaut spellings are aliases only where they identify one street in this postcode.
+    # Plain spellings are aliases only where they identify one street in this postcode.
     aliases = {}
     for key, houses in streets.items():
-        alias = key.replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
+        alias = key.translate(_UNACCENTED).replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
         if alias not in streets:
             aliases[alias] = None if alias in aliases else houses
     streets.update({alias: houses for alias, houses in aliases.items() if houses})
@@ -60,30 +62,83 @@ def _street_key(street):
     return re.sub(r'[\s.\-]', '', name)
 
 
-def _known_street(key):
+def _houses(code, key):
     streets = load_address_index().streets
-    return any(f'{postcode}{key}' in streets for postcode in range(1010, 1240, 10))
+    return streets.get(code + key) or streets.get(code + key.translate(_UNACCENTED))
 
 
-def _headline(title, code):
-    # Only the very start of a project title can supply a house number. A
-    # stand-alone headline also needs a matching Vienna postcode in the title.
-    if not isinstance(title, str) or len(title) > 300:
-        return None
-    text = _clean(title)
-    match = re.match(
-        r'^["„“]*(?:[0-9]{4} Wien,? )?(?:(?:Neubau|Wohnoase) )?([a-zäöüß. -]+?) ([0-9]{1,3}[a-z]?(?:-[0-9]{1,3}[a-z]?)?)'
-        r'(?=$|["“”|]| [|#]| - [^0-9]|, [0-9]{4} Wien\b)', text, re.I)
+def _known_street(key):
+    return any(_houses(str(code), key) for code in range(1010, 1240, 10))
+
+
+_OTHER_LOCATION = re.compile(
+    r'(?:kontakt|büro|makler|besichtigung|treffpunkt|office|schule|kindergarten|supermarkt|apotheke|haltestelle|station)\b',
+    re.I)
+_NEARBY = re.compile(r'\b(?:nähe|nahe|unweit|gegenüber|nächst|neben|near)\b', re.I)
+
+
+def _district_line(line, code, name):
+    """Treat portal district metadata as such only if both number and name agree."""
+    normalized = (line.lower().replace('&auml;', 'ä').replace('&ouml;', 'ö')
+                  .replace('&uuml;', 'ü').replace('&szlig;', 'ß'))
+    match = re.fullmatch(r'(?:wien, ?)?([0-9]{1,2})\. bezirk, ?(.+)', normalized)
+    return bool(match and int(match[1]) == int(code[1:3]) and match[2] == name.lower())
+
+
+def _conflicting_district(text, code):
+    return (any(c != code for c in re.findall(r'\b([0-9]{4}) Wien\b', text, re.I))
+            or any(int(n) != int(code[1:3]) for n in re.findall(r'\b([0-9]{1,2})\. Bezirk\b', text, re.I)))
+
+
+def _numbered_street(text):
+    names = re.findall(r'(?<!\w)(?=([a-zäöüßáéèë.]+(?:[ -][a-zäöüßáéèë.]+)*) [0-9])', text, re.I)
+    return (re.search(r'(?:gasse|stra(?:ße|sse)|str\.|weg|platz|allee|ring|zeile) [0-9]', text, re.I)
+            or any(_known_street(_street_key(s)) for s in names))
+
+
+def _street_names(text):
+    for segment in re.split(r' ?\|+ ?| - |: ', text):
+        name = re.split(r' (?:in der|an der|am) ', segment, flags=re.I)[-1]
+        # The caller rejects conflicting postcodes before checking segments.
+        name = re.sub(r'^["„“”!]*[0-9]{4} Wien,? |, ?[0-9]{4} Wien["„“”!]*$', '', name, flags=re.I).strip('"„“”!')
+        if name and _known_street(_street_key(name)):
+            yield name
+
+
+def _headline(text, code):
+    # A standalone project address may come first or follow a separator.
+    match = re.search(
+        r'(?:^| \|+ ?| - | in der | an der )["„“]*(?:[0-9]{4} Wien,? )?(?:(?:Neubau|Wohnoase|Lebensraum) )?'
+        r'([a-zäöüßáéèë.]+(?:[ -][a-zäöüßáéèë.]+)*) ([0-9]{1,3}[a-z]?(?:-[0-9]{1,3}[a-z]?| ?- ?[a-z])?)'
+        r'(?=$|["“”|]| [|#]| ?: | ?- (?![a-z](?:[^a-zäöüßáéèë0-9]|$))(?:[^0-9]|[0-9]+-Zi(?:mmer)?\b|[0-9]{4} Wien\b)|, [0-9]{4} Wien\b)', text, re.I)
     if not match:
         return None
-    codes = re.findall(r'\b([0-9]{4}) Wien\b', text, re.I)
-    # A second street address or postcode makes the evidence ambiguous.
-    remaining = text[match.end():]
-    numbered = re.findall(r'(?<!\w)(?=([a-zäöüß. -]+) [0-9])', remaining, re.I)
-    if (any(c != code for c in codes) or any(_known_street(_street_key(s)) for s in numbered)
-            or re.search(r'(?:gasse|stra(?:ße|sse)|str\.|weg|platz|allee|ring|zeile) [0-9]', remaining, re.I)):
+    # Check both sides for competing streets across all of Vienna.
+    before, after = text[:match.start()], text[match.end():]
+    remaining = before + '|' + re.sub(r'^ ?[-:] ', '', after)
+    street = re.split(r' (?:in der|an der) ', match[1], flags=re.I)[-1]
+    houses = _houses(code, _street_key(street))
+    if (_conflicting_district(text, code) or _numbered_street(remaining)
+            or any(not houses or _houses(code, _street_key(name)) is not houses for name in _street_names(remaining))
+            or re.match(r' ?\|+ ?[0-9]{1,3}[a-z]?(?:$| ?\|)', after, re.I)):
         return '', '', False
-    return match[1], match[2].lower(), bool(codes)
+    context = before + ' ' + match[1]
+    if _OTHER_LOCATION.search(context) or _NEARBY.search(re.split(r'[!|]', context)[-1]):
+        return None
+    return street, match[2].lower().replace(' ', ''), bool(re.search(r'\b[0-9]{4} Wien\b', text, re.I))
+
+
+def _headline_street(text, code):
+    """An explicit street or square may refine a district pin, never a doorway."""
+    if _conflicting_district(text, code) or _OTHER_LOCATION.search(text) or _NEARBY.search(text):
+        return None
+    names = list(_street_names(text))
+    if len(names) != 1 or _numbered_street(text):
+        return None
+    if (re.search(r'(?:gasse|straße|strasse|platz|allee|zeile|weg|ring)$', names[0], re.I)
+            and _houses(code, _street_key(names[0]))):
+        return names[0]
+    return None
 
 
 def _clean(text):
@@ -93,11 +148,11 @@ def _clean(text):
 
 # Strip only known unit and floor suffixes, never an arbitrary second address.
 _UNIT = re.compile(
-    r'(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?[0-9]+[a-z]?'
-    r'| ?/ ?(?:[0-9]+[a-z]?(?:[.-][0-9]+[a-z]?)?|K[0-9]{1,3}|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$', re.I)
+    r'(?:(?: | ?[,/] ?)(?:Stg\.? ?[0-9]+ ?\| ?|Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?[0-9]+[a-z]?'
+    r'| ?/ ?(?:[0-9]+[a-z]?(?:[.-][0-9]+[a-z]?)?|K[0-9]{1,3}|RDB|EG|DG|OG)| - (?:EG|DG|OG)(?: - Wohnheim)?)$', re.I)
 
 
-def match_address(address, bezirk, title=None):
+def match_address(address, bezirk, title=None, *, publisher=None):
     """Match one street in the advertised postcode. Never infer a missing number."""
     if address is None:
         address = ''
@@ -108,35 +163,54 @@ def match_address(address, bezirk, title=None):
     code = str(bezirk or (codes[0] if codes else ''))
     if not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', code) or any(c != code for c in codes):
         return None
-    # Willhaben can append the full district label to a property address.
-    district = f'{code} Wien, {int(code[1:3])}. Bezirk, {ViennaDistrictHelper.get_district_name(code)}'
-    if text == district or text.endswith(' ' + district):
-        text = text[:-len(district)]
-    line = re.sub(rf'\b{code}\b(?: Wien\b)?', '', text, flags=re.I).strip(' ,')
-    headline = _headline(title, code)
-    if not line:
-        if not headline or not headline[2]:
-            return None
-        line = headline[0]
+    name = ViennaDistrictHelper.get_district_name(code)
+    # Strip a locality appended to a street only when all supplied parts agree.
+    suffix = rf' {code} Wien, ?(?:0?{int(code[1:3])}\. Bezirk, ?)?{re.escape(name)}$'
+    line = re.sub(suffix, '', text, flags=re.I)
+    line = re.sub(rf'\b{code}\b(?: Wien\b)?', '', line, flags=re.I).strip(' ,')
+    heading = _clean(title) if isinstance(title, str) and len(title) <= 300 else ''
+    headline = _headline(heading, code)
+    named = _district_line(line, code, name)
+    from_title = not line or named or line.lower() == name.lower()
+    if from_title:
+        if headline:
+            if not headline[0] or not (named or headline[2]):
+                return None
+            line = headline[0]
+        else:
+            line = None if publisher else _headline_street(heading, code)
+            if not line:
+                return None
     while unit := _UNIT.search(line):
         line = line[:unit.start()]
+    # Compact spellings still have to match one registered entrance. Never
+    # shorten a range such as 2 A-C to the separate door at number 2.
+    line = re.sub(r'^Landstr\. Hauptstr\. *(?=[0-9])', 'Landstraßer Hauptstraße ', line, flags=re.I)
+    line = re.sub(r' ([0-9]+) ?([a-z]) ?- ?([a-z])$', r' \1\2-\1\3', line, flags=re.I)
     match = re.fullmatch(r'([^,;/]+?) ([0-9]+(?: ?[a-z])?(?: ?- ?[0-9]+(?: ?[a-z])?)?)', line, re.I)
     key = _street_key(match[1] if match else line)
     if not key:
         return None
-    streets = load_address_index().streets
-    houses = streets.get(code + key)
+    houses = _houses(code, key)
     if not houses:
         return None
     number = match[2].lower().replace(' ', '') if match else ''
     if headline:
         candidate = _street_key(headline[0])
-        if streets.get(code + candidate) is houses:
+        if _houses(code, candidate) is houses:
             number = headline[1] if not number or number == headline[1] else ''
         elif not candidate or _known_street(candidate) or re.search(r'(?:gasse|strasse|weg|platz|allee|ring|zeile)$', candidate):
             number = ''
-    if number and number in houses:
-        return 'exact', houses[number]
+    entrance = houses.get(number) if number else None
+    # Use the local metres per degree to veto a conflicting publisher pin.
+    # Proximity alone never supplies a house number.
+    if not match and publisher and entrance and math.hypot(
+            (entrance[0] - publisher['lat']) * 111200, (entrance[1] - publisher['lon']) * 74300) > 250:
+        number, entrance = '', None
+    if from_title and publisher and not entrance:
+        return None
+    if entrance:
+        return 'exact', entrance
     # Two distinct entrances can narrow a long street, never verify one door.
     if '-' in number:
         first, last = number.split('-')
