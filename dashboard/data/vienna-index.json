@@ -4,7 +4,8 @@
     "south": 48.08,
     "north": 48.36,
     "west": 16.12,
-    "east": 16.62
+    "east": 16.62,
+    "districtBufferM": 500
   },
   "districtCentres": {
     "1010": {

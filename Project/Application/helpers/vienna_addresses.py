@@ -15,12 +15,14 @@ from typing import NamedTuple
 from .utils import ViennaDistrictHelper
 
 INDEX = Path(__file__).resolve().parents[3] / 'dashboard/data/vienna-addresses.json.gz'
+BOUNDARIES = INDEX.parents[1] / 'public/vienna-districts.geojson'
 _UNACCENTED = str.maketrans('áéèë', 'aeee')
 
 
 class AddressIndex(NamedTuple):
     streets: dict
     pin_bounds: dict
+    boundaries: dict
 
 
 def _read_address_index() -> AddressIndex:
@@ -31,6 +33,11 @@ def _read_address_index() -> AddressIndex:
     bounds = manifest['pinBounds']
     if not (48 <= bounds['south'] < bounds['north'] <= 48.5 and 16 <= bounds['west'] < bounds['east'] <= 17):
         raise ValueError("Invalid Vienna pin bounds")
+    geo = json.loads(BOUNDARIES.read_text(encoding='utf8'))
+    boundaries = {f['properties']['bezirk']: f['geometry']['coordinates'] for f in geo['features']
+                  if f['geometry']['type'] == 'Polygon' and f['geometry']['coordinates']}
+    if boundaries.keys() != manifest['districtCentres'].keys():
+        raise ValueError("Incomplete Vienna district boundaries")
     streets = json.loads(payload)
     # Plain spellings are aliases only where they identify one street in this postcode.
     aliases = {}
@@ -39,21 +46,40 @@ def _read_address_index() -> AddressIndex:
         if alias not in streets:
             aliases[alias] = None if alias in aliases else houses
     streets.update({alias: houses for alias, houses in aliases.items() if houses})
-    return AddressIndex(streets, bounds)
+    return AddressIndex(streets, bounds, boundaries)
 
 
 @lru_cache(maxsize=1)
 def load_address_index() -> AddressIndex:
-    """Retry both local files together and cache only a verified snapshot."""
+    """Retry the local files together and cache only a verified snapshot."""
     for attempt in range(1, 4):
         try:
             return _read_address_index()
         except (OSError, ValueError, EOFError, zlib.error, KeyError, TypeError) as exc:
             if attempt == 3:
                 raise RuntimeError(f"Vienna address index unavailable at {INDEX} after 3 attempts. "
-                                   "Restore both files or run uv run scripts/build_vienna_addresses.py") from exc
+                                   "Check the district boundaries and rebuild with uv run scripts/build_vienna_addresses.py") from exc
             logging.warning("Vienna address index read %d/3 failed (%s). Retrying in %ds.", attempt, exc, attempt)
             time.sleep(attempt)
+
+
+def publisher_in_district(coords, postcode):
+    """Allow small offsets from the advertised district, without moving the pin."""
+    index = load_address_index()
+    lat, lon = coords['lat'], coords['lon']
+    inside = False
+    for ring in index.boundaries.get(str(postcode), []):
+        for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+            # Count eastward crossings, including holes. Accept points within
+            # the buffer of the nearest point on any edge in local metres.
+            if (y1 > lat) != (y2 > lat) and lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+            dx, dy = (x2 - x1) * 74300, (y2 - y1) * 111200
+            px, py = (lon - x1) * 74300, (lat - y1) * 111200
+            t = max(0, min(1, (px * dx + py * dy) / (dx * dx + dy * dy or 1)))
+            if math.hypot(px - t * dx, py - t * dy) <= index.pin_bounds['districtBufferM']:
+                return True
+    return inside
 
 
 def _street_key(street):
@@ -77,12 +103,22 @@ _OTHER_LOCATION = re.compile(
 _NEARBY = re.compile(r'\b(?:nähe|nahe|unweit|gegenüber|nächst|neben|near)\b', re.I)
 
 
-def _district_line(line, code, name):
+def _district_postcode(line):
     """Treat portal district metadata as such only if both number and name agree."""
     normalized = (line.lower().replace('&auml;', 'ä').replace('&ouml;', 'ö')
                   .replace('&uuml;', 'ü').replace('&szlig;', 'ß'))
     match = re.fullmatch(r'(?:wien, ?)?([0-9]{1,2})\. bezirk, ?(.+)', normalized)
-    return bool(match and int(match[1]) == int(code[1:3]) and match[2] == name.lower())
+    if not match or not 1 <= int(match[1]) <= 23:
+        return ''
+    code = f'1{int(match[1]):02}0'
+    return code if match[2] == ViennaDistrictHelper.get_district_name(code).lower() else ''
+
+
+def address_postcode(address):
+    if not isinstance(address, str) or len(address) > 250:
+        return ''
+    postcode = re.search(r'\b[0-9]{4}\b', address)
+    return postcode[0] if postcode else _district_postcode(_clean(address))
 
 
 def _conflicting_district(text, code):
@@ -159,8 +195,8 @@ def match_address(address, bezirk, title=None, *, publisher=None):
     if not isinstance(address, str) or len(address) > 250:
         return None
     text = _clean(address)
+    code = str(bezirk or address_postcode(text))
     codes = re.findall(r'\b[0-9]{4}\b', text)
-    code = str(bezirk or (codes[0] if codes else ''))
     if not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', code) or any(c != code for c in codes):
         return None
     name = ViennaDistrictHelper.get_district_name(code)
@@ -170,7 +206,7 @@ def match_address(address, bezirk, title=None, *, publisher=None):
     line = re.sub(rf'\b{code}\b(?: Wien\b)?', '', line, flags=re.I).strip(' ,')
     heading = _clean(title) if isinstance(title, str) and len(title) <= 300 else ''
     headline = _headline(heading, code)
-    named = _district_line(line, code, name)
+    named = _district_postcode(line) == code
     from_title = not line or named or line.lower() == name.lower()
     if from_title:
         if headline:

@@ -16,7 +16,7 @@ const street = {
 test('map distinguishes approximate pins and can show verified entrances alone', async ({ page }) => {
   const edge = {
     ...home, _id: '000000000000000000000003', title: 'Outer district flat', bezirk: '1220',
-    address: '1220 Wien', coordinates: { lat: 48.21, lon: 16.61 }, coordinate_source: 'publisher',
+    address: '1220 Wien', coordinates: { lat: 48.225, lon: 16.55 }, coordinate_source: 'publisher',
   };
   await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, street, edge] } }));
   await page.goto('/dashboard/map');
@@ -246,6 +246,41 @@ test('a search entirely outside central Vienna brings the street pin into view',
   await expect(page.locator('.price-marker')).toBeInViewport();
   await expect(page.getByTestId('slim-listing-card')).toContainText(outer.street_label);
   await expect(page.locator('.entrance-marker')).toHaveCount(0);
+});
+
+test('a Penzing ad with a city-centre publisher pin cannot supply distances or directions', async ({ page, request, baseURL }) => {
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+  test.skip(!baseURL || new URL(baseURL).hostname !== 'localhost' ||
+    !/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(uri), 'local database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  try {
+    const { insertedId } = await homes.insertOne({
+      run, title: 'Dachterrasse in Penzing ' + run, bezirk: '1140', address: 'Wien, 14. Bezirk, Penzing',
+      source_enum: 'willhaben', url: 'https://fixture.invalid/' + run, image_url: '/vienna-small.webp',
+      price_total: 360000, area_m2: 75, rooms: 3, score: 90, processed_at: Math.floor(Date.now() / 1000),
+      coordinate_source: 'publisher', coordinates: { lat: 48.208355, lon: 16.372503 },
+    });
+    const expected = { _id: String(insertedId), coordinate_source: 'district', transit: null,
+      coordinates: { lat: 48.206, lon: 16.2598 } };
+    for (const endpoint of ['top', 'map']) {
+      const result = await request.get('/api/listings/' + endpoint + '?district=1140');
+      expect((await result.json()).listings).toContainEqual(expect.objectContaining(expected));
+    }
+    const detail = await request.get('/api/listings/' + insertedId);
+    expect(await detail.json()).toMatchObject({ ...expected, places: null, coordinate_precision_m: null });
+    await page.goto('/dashboard/listings/' + insertedId);
+    const nearby = page.getByRole('region', { name: 'Location map' });
+    await expect(nearby).toContainText('Area overview');
+    await expect(nearby.locator('a[href*="origin="]')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Show on map' }).click();
+    await expect(page.getByTestId('selected-card')).toContainText('District only');
+    await expect(page.getByTestId('selected-card')).toContainText('Location too imprecise');
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
 });
 
 test('list, details and map recheck a project address without upgrading neighbouring landmarks', async ({ page, request, baseURL }) => {

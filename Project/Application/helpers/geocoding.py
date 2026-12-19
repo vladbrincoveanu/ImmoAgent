@@ -11,7 +11,7 @@ from Domain.brand import AGENT
 from Domain.location import Coordinates, Amenity
 from .utils import get_project_root, DataLoader, smart_sleep
 from .landmark_extractor import extract_landmark_hint
-from .vienna_addresses import load_address_index, match_address
+from .vienna_addresses import address_postcode, load_address_index, match_address, publisher_in_district
 
 _nominatim_lock = threading.Semaphore(1)
 
@@ -536,16 +536,15 @@ def _stations_by_district():
     return DataLoader.load_ubahn_stations()
 
 
-def _station_landmark(listing: Dict):
+def _station_landmark(title, postcode):
     """Only an explicitly named U-Bahn stop in the advertised district qualifies."""
-    title = listing.get('title')
-    if not isinstance(title, str) or not listing.get('bezirk'):
+    if not isinstance(title, str) or not postcode:
         return None
     hint = extract_landmark_hint(title[:300])
     if not hint or not hint.endswith(' U-Bahn, Wien, Austria'):
         return None
     name = hint.removesuffix(' U-Bahn, Wien, Austria')
-    for stop in _stations_by_district().get(str(listing['bezirk']), []):
+    for stop in _stations_by_district().get(str(postcode), []):
         if stop.name.casefold() == name.casefold():
             return stop
     return None
@@ -567,8 +566,11 @@ def geocode_listing(listing: Dict) -> Dict:
     """
     source = listing.get('coordinate_source')
     coords = listing.get('coordinates')
+    postcode = listing.get('bezirk') or address_postcode(listing.get('address'))
     valid_pin = source in ('publisher', 'landmark') and _valid_vienna_pin(coords)
-    match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'),
+    if valid_pin and source == 'publisher' and postcode:
+        valid_pin = publisher_in_district(coords, postcode)
+    match = match_address(listing.get('address'), postcode, listing.get('title'),
                           publisher=coords if source == 'publisher' and valid_pin else None)
     # Mirror listingLocation on the dashboard. A street midpoint should only
     # replace a missing or unusable publisher pin, or a nearby landmark.
@@ -578,7 +580,7 @@ def geocode_listing(listing: Dict) -> Dict:
     elif not valid_pin:
         if source in ('publisher', 'landmark'):
             logging.warning("Invalid or out-of-area %s pin. Checking for a local station instead.", source)
-        station = _station_landmark(listing)
+        station = _station_landmark(listing.get('title'), postcode)
         if station:
             source = 'landmark'
             coords = {'lat': station.coordinates.lat, 'lon': station.coordinates.lon}

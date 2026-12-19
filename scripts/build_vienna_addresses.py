@@ -91,6 +91,8 @@ def build(load=fetch):
             "north": (math.ceil(max(latitudes) * 100) + 4) / 100,
             "west": (math.floor(min(longitudes) * 100) - 6) / 100,
             "east": (math.ceil(max(longitudes) * 100) + 6) / 100,
+            # Allow for deliberately offset publisher pins and simplified district borders.
+            "districtBufferM": 500,
         },
         "districtCentres": district_centres(index),
     }
