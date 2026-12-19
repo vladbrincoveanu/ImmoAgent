@@ -19,6 +19,7 @@ from Application.helpers.listing_validator import compute_content_fingerprint, c
 from Application.helpers.url_hash import url_hash
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
+from Application.scraping.purchase_identity import property_groups
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
     observation_seconds, timestamp_seconds, verified_return,
@@ -183,11 +184,12 @@ def history_fields(existing: Dict, incoming: Dict) -> Dict:
     first = existing.get('first_scraped_at')
     prior = existing.get('processed_at')
     opening = history[0].get('price_total') if history else None
+    initially_unpriced = (history[0] if history else existing).get('price_on_request') is True
     return {
         'first_scraped_at': first or prior or incoming.get('first_scraped_at') or time.time(),
         'first_seen_estimated': existing.get('first_seen_estimated', not first),
-        'price_at_scrape': existing.get('price_at_scrape') or opening or existing.get('price_total')
-                           or incoming.get('price_total'),
+        'price_at_scrape': existing.get('price_at_scrape') or (None if initially_unpriced else
+                           opening or existing.get('price_total') or incoming.get('price_total')),
     }
 
 
@@ -201,7 +203,7 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
     replacement.update(history_fields(existing, incoming))
     for field in ('listing_status', 'taken_at', 'offline_reason', 'availability_checked_at',
                   'availability_result', 'purchase_reserved', 'price_history', 'times_relisted', 'relist_events',
-                  'transfer_status', 'transfer_checked_at'):
+                  'transfer_status', 'transfer_checked_at', 'property_id', 'price_checked_at'):
         if field in existing:
             replacement[field] = existing[field]
     if not replacement.get('agency_name') and existing.get('agency_name'):
@@ -217,7 +219,8 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
 def observation_filter(row: Dict) -> Dict:
     """Reject writes racing a withdrawal, photo repair or newer observation."""
     return {key: row.get(key) for key in ('_id', 'processed_at', 'image_url', 'url_is_valid', 'listing_status', 'taken_at',
-                                          'transfer_checked_at', 'availability_checked_at', 'first_scraped_at')}
+                                          'transfer_checked_at', 'availability_checked_at', 'first_scraped_at',
+                                          'property_id', 'price_checked_at')}
 
 
 def availability_fields(state: str, checked_at: datetime) -> Dict:
@@ -257,9 +260,12 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False
     new_price = incoming.get('price_total')
     on_request = new_price is None and incoming.get('price_on_request') is True
     if (new_price is not None or on_request) and (new_price != old_price or on_request != bool(existing.get('price_on_request'))):
-        if old_price is not None:
+        if old_price is not None or existing.get('price_on_request') is True:
             price_history = list(existing.get('price_history') or [])
-            price_history.append({'price_total': old_price, 'recorded_at': recorded_at})
+            previous = {'price_total': old_price, 'recorded_at': recorded_at}
+            if old_price is None:
+                previous['price_on_request'] = True
+            price_history.append(previous)
             update['price_history'] = price_history
         update.update(price_total=new_price, price_on_request=on_request)
         # Scrapers compute these from the new asking price before the save.
@@ -659,6 +665,47 @@ class MongoDBHandler:
         query.update({key: row.get(key) for key in ('url', 'parent_project_id', 'price_total',
                                                   'price_at_scrape', 'price_history', 'price_on_request')})
         return bool(self.collection.update_one(query, {'$set': fields}).matched_count)
+
+    def sale_snapshots(self, source=None):
+        """Only active ads need price checks. Include withdrawn ads when linking history."""
+        query = {'is_genossenschaft': {'$ne': True}, 'coop_kind': {'$ne': 'private_transfer'},
+                 'coop_source': {'$ne': 'bautraeger_direct'},
+                 'source_enum': {'$in': [*PURCHASE_DETAIL, *PORTALS]},
+                 '$nor': [{'url': AUCTION_URL}, {'title': AUCTION_TITLE}, {'url': {'$regex': '/mietwohnungen/'}}]}
+        if source:
+            query.update(source_enum=source, listing_status={'$ne': 'taken'}, url_is_valid={'$ne': False})
+        fields = ('source_enum url title address floor unit_number rooms bezirk area_m2 price_total price_on_request '
+                  'parent_project_id processed_at price_checked_at property_id listing_status url_is_valid')
+        return list(self.collection.find(query, {k: 1 for k in fields.split()}))
+
+    def group_purchases(self, *, apply=False):
+        rows = self.sale_snapshots()
+        groups = property_groups(rows)
+        writes = []
+        for row in rows:
+            key = groups.get(row['_id'])
+            if key != row.get('property_id'):
+                change = {'$set': {'property_id': key}} if key else {'$unset': {'property_id': ''}}
+                writes.append(pymongo.UpdateOne(self._sale_snapshot_filter(row), change))
+        saved = 0
+        if apply:
+            self.collection.create_index('property_id', sparse=True)
+            if writes:
+                saved = self.collection.bulk_write(writes, ordered=False).matched_count
+        return dict(ads=len(rows), linked=len(groups), properties=len(set(groups.values())),
+                    updates=len(writes), saved=saved)
+
+    @staticmethod
+    def _sale_snapshot_filter(row):
+        return {k: row.get(k) for k in ('_id', 'url', 'processed_at', 'price_total', 'price_on_request',
+                                        'price_checked_at', 'property_id')}
+
+    def confirm_prices(self, confirmed):
+        """Checkpoint unchanged prices in batches, independently of full scrape freshness."""
+        writes = [pymongo.UpdateOne({**self._sale_snapshot_filter(row), 'listing_status': {'$ne': 'taken'},
+                                    'url_is_valid': {'$ne': False}}, {'$set': {'price_checked_at': checked}})
+                  for row, checked in confirmed]
+        return self.collection.bulk_write(writes, ordered=False).matched_count if writes else 0
 
     def active_listing_snapshots(self, source_filter=None) -> List[Dict]:
         # The transfer verifier reads the ad's status and revisits reservations.

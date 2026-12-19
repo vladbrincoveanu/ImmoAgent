@@ -1,6 +1,8 @@
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit } from '@/components/AccountStatus'
 import { AskMuse } from '@/components/AskMuse'
+import { PriceHistory } from '@/components/PriceHistory'
+import { propertyPrices } from '@/lib/property-prices'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
 import { NearbyMap } from '@/components/NearbyMap'
@@ -127,7 +129,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   if (listing.price_on_request) mapSearch.set('include_price_on_request', 'true')
   // Keep possible reposts in the search until the map has chosen the newest.
   const candidates = builder ? { _id: listing._id } : {
-    $or: [{ bezirk: listing.bezirk, area_m2: listing.area_m2 }, { url: listing.url }],
+    $or: [{ bezirk: listing.bezirk, area_m2: listing.area_m2 }, { url: listing.url },
+      ...(listing.property_id ? [{ property_id: listing.property_id }] : [])],
   }
   const canMap = pin.coordinates && !transfer && await getDb()?.collection('listings').aggregate([
     { $match: candidates }, ...mapSearchStages(mapSearch), { $match: { _id: listing._id } }, { $project: { _id: 1 } },
@@ -248,6 +251,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
       <div className={styles.more}>
         <div className={styles.about}>
+          {!coop && <PriceHistory sources={await propertyPrices(getDb()!, listing)} />}
           {details.length > 0 && <section>
             <h2>{coop ? 'Rental details' : 'Property details'}</h2>
             <dl className={styles.details}>

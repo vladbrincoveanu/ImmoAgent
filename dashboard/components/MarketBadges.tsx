@@ -46,7 +46,7 @@ export function TimeOnMarketBadge({ processedAt }: TimeOnMarketBadgeProps) {
 }
 
 interface PriceDropBadgeProps {
-  priceHistory: Array<{ price_total?: number; date?: number }> | null | undefined;
+  priceHistory: Array<{ price_total?: number | null; date?: number }> | null | undefined;
   currentPrice: number | null | undefined;
 }
 

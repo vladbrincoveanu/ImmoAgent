@@ -169,7 +169,7 @@ def distinct_purchases(rows):
         if (row.get('is_genossenschaft') or row.get('coop_kind') == 'private_transfer'
                 or auction_ad(row.get('url'), row.get('title'))):
             continue
-        key = purchase_key(row)
+        key = row.get('property_id') or purchase_key(row)
         if key in seen:
             continue
         seen.add(key)

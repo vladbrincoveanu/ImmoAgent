@@ -224,7 +224,8 @@ def test_relisted_home_can_withdraw_and_then_publish_its_asking_price(box):
     assert home['estimated_equity_eur'] == ad.estimated_equity_eur > 0
     assert home['estimated_down_pct'] == ad.estimated_down_pct > 0
     assert home['estimated_down_pct_kimv'] == ad.estimated_down_pct_kimv > 0
-    assert len(home['price_history']) == 1
+    assert len(home['price_history']) == 2
+    assert home['price_history'][-1] == {'price_total': None, 'price_on_request': True, 'recorded_at': ANY}
 
 
 def test_repost_order_uses_time_instead_of_storage_format():
@@ -1081,6 +1082,10 @@ def test_derstandard_reads_apartment_sale_and_rejects_promoted_unrelated_ads():
     assert parse()['image_url'] == gallery
     assert parse(preview.replace('home.jpg', 'other.jpg'))['image_url'] == gallery
     assert parse(preview.replace('https:', 'http:'))['image_url'] == gallery
+    sale['offers']['price'] = 'Preis auf Anfrage'
+    assert parse()['price_on_request'] and parse()['price_total'] is None
+    sale['offers']['price'] = None
+    assert not parse()['price_on_request']
     for target, key, wrong in [(home, '@type', 'House'), (home['address'], 'postalCode', 2232),
                                (sale, 'url', url + '4'), (sale['offers'], 'businessFunction', {'@id': 'gr#LeaseOut'})]:
         original = target[key]

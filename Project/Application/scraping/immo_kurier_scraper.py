@@ -20,6 +20,19 @@ from Application.helpers.utils import get_walking_times, estimate_betriebskosten
 
 DIBEO_BASE_URL = "https://www.dibeo.at"
 
+
+def purchase_label(soup):
+    labels = [node.find_next_sibling() for node in soup.select('.attribute-value span:first-child')
+              if node.get_text(strip=True).rstrip(':') == 'Kaufpreis']
+    if len(labels) == 1 and labels[0]:
+        return ' '.join(labels[0].get_text(' ', strip=True).split())
+    return ''
+
+
+def on_request(label):
+    return bool(re.fullmatch(r'(?:Preis )?auf Anfrage', label, re.I))
+
+
 @dataclass
 class Amenity:
     name: str
@@ -170,13 +183,15 @@ class ImmoKurierScraper(PurchaseScraper):
 
             # Create a Listing object
             certificate = advertised_energy(soup)
+            enquiry = on_request(purchase_label(soup))
             listing = Listing(
                 url=url,
                 source=Source.IMMO_KURIER,
                 title=self.extract_title(soup),
                 bezirk=self.extract_bezirk(soup),
                 address=self.extract_address(soup),
-                price_total=self.extract_price(soup),
+                price_total=None if enquiry else self.extract_price(soup),
+                price_on_request=enquiry,
                 area_m2=self.extract_area(soup),
                 rooms=self.extract_rooms(soup),
                 year_built=self.extract_year_built(soup),

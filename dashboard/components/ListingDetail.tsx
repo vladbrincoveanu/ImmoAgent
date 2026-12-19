@@ -18,6 +18,7 @@ import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { Neighbourhood } from './Neighbourhood';
 import { NearbyMap } from './NearbyMap';
 import { ListingMarket } from './ListingMarket';
+import { PriceHistory } from './PriceHistory';
 import { providerLink, sourceLink } from '@/lib/listing-link';
 import { Availability, Icon, ListingSummary, PropertyFacts, EquityDetails, LocalDistances } from './PropertyFacts';
 import styles from './ListingDetail.module.css';
@@ -127,6 +128,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
               Details: <>
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
                 {builder && !source && <p>Provider link unavailable</p>}
+                {!rental && <PriceHistory sources={listing.price_sources} />}
                 <PropertyFacts listing={listing} rental={rental} />
               </>,
               Area: <>

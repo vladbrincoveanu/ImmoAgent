@@ -103,6 +103,7 @@ def parse_ad(source, url, soup):
         agency_name=advertised_agency(soup),
         coordinates=pin, coordinate_source='publisher' if pin else None,
         price_total=number(fields['Kaufpreis']), area_m2=number(area), rooms=number(fields.get('Zimmer', '')),
+        price_on_request=bool(re.fullmatch(r'(?:Preis )?auf Anfrage', fields['Kaufpreis'], re.I)),
         year_built=int(year) if re.fullmatch(r'(?:1[5-9]|20)\d{2}', year) else None,
         condition=fields.get('Zustand'),
         image_url=photo if photo and photo.startswith('https://') else None,

@@ -1,4 +1,5 @@
 import { purchaseFacts } from '@/lib/purchase-listing-query';
+import { propertyPrices } from '@/lib/property-prices';
 import { currentListing, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
@@ -47,6 +48,7 @@ export async function GET(
     }
     // Override the score field to reflect the active profile
     result['image_url'] = listingPhoto(listing);
+    result['price_sources'] = await propertyPrices(db, listing);
     if (listing.coop_kind === 'private_transfer') result['price_total'] = privateTransferRent(listing);
     result['ubahn_walk_minutes'] = walkMinutes(listing);
     result['scores'] = currentScores(listing);

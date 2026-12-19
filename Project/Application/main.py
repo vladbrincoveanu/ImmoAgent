@@ -623,6 +623,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             existing_by_url = collection.find_one({"url": listing.url})
 
             if existing_by_url:
+                if (not listing_dict.get('is_genossenschaft')
+                        and (timestamp_seconds(existing_by_url.get('price_checked_at')) or 0) > listing_dict['processed_at']):
+                    # A queued scrape can predate today's already verified price.
+                    continue
                 listing_dict['_id'] = existing_by_url['_id']
                 withdrawn = (existing_by_url.get('listing_status') == 'taken'
                              or existing_by_url.get('url_is_valid') is False)
@@ -645,6 +649,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 existing_by_fingerprint = collection.find_one(
                     {"content_fingerprint": fingerprint, "source_enum": source_enum}
                 )
+                if existing_by_fingerprint and bool(existing_by_fingerprint.get('is_genossenschaft')) != bool(
+                        listing_dict.get('is_genossenschaft')):
+                    existing_by_fingerprint = None
                 # Keep concurrent portal ads separately. A repost can reuse a closed
                 # history only when both the unit and the disclosed seller agree.
                 if existing_by_fingerprint and not listing_dict.get('is_genossenschaft'):
