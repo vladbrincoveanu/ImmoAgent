@@ -31,6 +31,13 @@ logger = logging.getLogger(__name__)
 
 # Per-profile precalculation support
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
+# Project and guard the same fields. A certificate or price can change without
+# advancing processed_at, and missing inputs can be filled during the backfill.
+_PROFILE_SNAPSHOT = {
+    'processed_at', 'scores', 'scores_version', 'scores_updated_at', 'is_genossenschaft', 'coop_kind',
+    'bezirk', 'maklerprovision_pct', 'price_total', 'price_on_request', 'ubahn_walk_source',
+    'hwb_class_verified', 'hwb_checked_at',
+} | {key for profile in BUYER_PROFILES.values() for key in profile['weights']}
 LISTING_DELIVERY_CHANNELS = {"vienna", "coop", "private_coop"}
 NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
 
@@ -564,30 +571,20 @@ class MongoDBHandler:
             logging.error(f"upsert_coop_listing error: {e}")
             return "error"
 
-    def update_profile_scores(self, listing_id, scores: dict) -> None:
-        """Persist per-profile scores subdoc for a listing.
+    def profile_score_rows(self, batch: int):
+        """Include historical purchases without touching co-ops or private transfers."""
+        purchases = {'is_genossenschaft': {'$ne': True}, 'coop_kind': {'$ne': 'private_transfer'}}
+        projection = {key: 1 for key in _PROFILE_SNAPSHOT}
+        return self.collection.find(purchases, projection).sort('_id', 1).batch_size(batch)
 
-        Idempotent: $set is a no-op if values are unchanged.
-        Skips silently if collection not initialized (e.g., when no Mongo connection).
-        """
-        if not scores:
-            return
-        if self.collection is None:
-            logging.warning("update_profile_scores: collection unavailable; skipping")
-            return
-        try:
-            from datetime import datetime, timezone
-            self.collection.update_one(
-                {"_id": listing_id},
-                {
-                    "$set": {
-                        "scores": scores,
-                        "scores_updated_at": datetime.now(timezone.utc),
-                    }
-                },
-            )
-        except Exception as e:
-            logging.warning(f"update_profile_scores failed for _id={listing_id}: {e}")
+    def backfill_profile_scores(self, updates) -> int:
+        """A concurrent refresh wins. Never replace listing facts or the raw scraper score."""
+        operations = []
+        for row, fields in updates:
+            match = {key: {'$eq': row.get(key)} for key in _PROFILE_SNAPSHOT}
+            match['_id'] = row['_id']
+            operations.append(pymongo.UpdateOne(match, {'$set': fields}))
+        return self.collection.bulk_write(operations, ordered=False).modified_count
 
     def upsert_listing_with_history(self, listing: Dict) -> bool:
         """Insert or update listing with price history tracking.
