@@ -39,6 +39,13 @@ WILLHABEN_PRIVATE_COOP_URL = os.environ.get(
 TRANSFER_SEARCH = ('https://www.willhaben.at/iad/immobilien/mietwohnungen/wien'
                    '?keyword=Genossenschaftswohnung&rows=90&sort=1')
 
+# Match only ads the daily verifier can actually check. Older records
+# tagged as transfers include sales that would otherwise block the queue.
+TRANSFER_DETAIL = (
+    r'https://(?:www\.)?willhaben\.at/iad/immobilien/d/mietwohnungen/wien/'
+    r'[\w-]+/[\w-]+-([0-9]+)/?'
+)
+
 # Detail fetches per poll. With the minutely external trigger this is at most ~25
 # requests per minute in the worst case, and in the steady state far fewer,
 # because only genuinely new URLs are fetched at all.

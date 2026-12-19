@@ -169,9 +169,7 @@
 .source p { flex-basis: 100%; }
 .source p[data-available=true], .positive { color: var(--positive); }
 .source p[data-available=false], .negative { color: light-dark(#b92218, var(--p-action)); }
-.provider { display: inline-flex; gap: 6px; align-items: center; color: var(--positive); font-weight: 500; min-height: 44px; }
-.provider:hover { text-decoration: underline; text-underline-offset: 4px; }
-.source + h3, .provider + h3 { margin-top: 12px; }
+.source + h3 { margin-top: 12px; }
 .facts > div, .breakdown dl > div, .comparison > div:nth-child(odd) {
   display: flex;
   justify-content: space-between;

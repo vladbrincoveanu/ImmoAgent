@@ -2,7 +2,7 @@ import { marketAccess } from '@/lib/market-access';
 import { privateHeaders } from '@/lib/mcp/access';
 import { NextRequest, NextResponse } from 'next/server';
 import { coerceDateExpr } from '@/lib/mongo-date';
-import { EXCLUDE_RESERVED_TRANSFERS } from '@/lib/coop-query';
+import { EXCLUDE_INELIGIBLE_TRANSFERS } from '@/lib/coop-query';
 
 export async function GET(request: NextRequest) {
   const db = await marketAccess(request);
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
 
     // A pending reservation is neither available nor a completed withdrawal.
     // Keep every taken record, even if it still carries an old reservation flag.
-    const active = { ...EXCLUDE_RESERVED_TRANSFERS, listing_status: { $ne: 'taken' },
+    const active = { ...EXCLUDE_INELIGIBLE_TRANSFERS, listing_status: { $ne: 'taken' },
       url_is_valid: { $ne: false }, purchase_reserved: { $ne: true } };
     const counted = { $or: [active, { listing_status: 'taken' }] };
     const totalActive = await db.collection('listings').countDocuments(active);
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
     const timing = await db.collection('listings').aggregate(timingPipeline).toArray();
 
     const pricePipeline = [
-      { $match: { $or: [{ listing_status: 'taken' }, { ...EXCLUDE_RESERVED_TRANSFERS, listing_status: null }] } },
+      { $match: { $or: [{ listing_status: 'taken' }, { ...EXCLUDE_INELIGIBLE_TRANSFERS, listing_status: null }] } },
       { $group: {
         _id: '$listing_status',
         avg_price: { $avg: '$price_total' }

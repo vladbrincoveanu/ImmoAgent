@@ -10,16 +10,6 @@ import { ListingPhoto } from './ListingPhoto';
 import { PriceDropBadge, TimeOnMarketBadge } from './MarketBadges';
 import styles from './ListingDetail.module.css';
 
-export function sourceLink(value?: string | null) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
 export function Icon({ path }: { path: string }) {
   return (
     <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -185,6 +175,7 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
       <h3>{rental ? 'Rental details' : 'Apartment'}</h3>
       <Facts rows={[
         ['Listing type', listing.coop_kind === 'private_transfer' ? 'Private transfer' : rental ? 'Co-op rental' : 'For sale'],
+        ['Provider', rental && listing.coop_kind !== 'private_transfer' ? listing.bautraeger : null],
         ['Available from', !rental ? listing.available_from : null],
         ['Commission', listing.commission_free ? 'Provisionsfrei' : null],
         ['Operating costs', listing.betriebskosten != null && listing.betriebskosten > 0

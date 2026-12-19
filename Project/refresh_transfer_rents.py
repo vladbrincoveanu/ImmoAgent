@@ -10,59 +10,57 @@ from bs4 import BeautifulSoup
 import requests
 
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Integration.mongodb_handler import MongoDBHandler
 
-DETAIL = re.compile(
-    r'https://(?:www\.)?willhaben\.at/iad/immobilien/d/mietwohnungen/wien/'
-    r'[\w-]+/[\w-]+-([0-9]+)/?'
-)
+DETAIL = re.compile(TRANSFER_DETAIL)
 
 
 def inspect_transfer(session, url, *, retry_after=None):
-    """Return a publisher status and advertised monthly rent for this exact ad."""
+    """Return status, monthly rent and upfront contribution for this exact ad."""
     match = DETAIL.fullmatch(url or '')
     if not match:
-        return 'unsupported', None
+        return 'unsupported', None, None
     for hop in range(2):
         response = session.get(url, allow_redirects=False, timeout=15)
         if response.status_code == 429 and retry_after and retry_after(response.headers.get('Retry-After')):
             response = session.get(url, allow_redirects=False, timeout=15)
         if response.status_code in (403, 429):
-            return 'blocked', None
+            return 'blocked', None, None
         if response.status_code in (404, 410):
             # A broken redirect target is not evidence that the original ad expired.
-            return ('redirect' if hop else 'expired'), None
+            return ('redirect' if hop else 'expired'), None, None
         if response.status_code not in (301, 302, 303, 307, 308):
             break
         target = urlsplit(urljoin(url, response.headers.get('Location', '')))
         if target.scheme != 'https' or target.netloc not in ('www.willhaben.at', 'willhaben.at'):
-            return 'redirect', None
+            return 'redirect', None, None
         expired = parse_qs(target.query, keep_blank_values=True).get('fromExpiredAdId')
         if expired is not None:
             if target.path.startswith('/iad/') and expired == [match[1]]:
-                return 'expired', None
-            return 'redirect', None
+                return 'expired', None, None
+            return 'redirect', None, None
         # Follow a changed slug once, only for this exact Vienna rental.
         canonical = target._replace(query='', fragment='').geturl()
         other = DETAIL.fullmatch(canonical)
         if hop or canonical == url or not other or other[1] != match[1]:
-            return 'redirect', None
+            return 'redirect', None, None
         url = canonical
     if response.status_code != 200:
-        return 'unavailable', None
+        return 'unavailable', None, None
     soup = BeautifulSoup(response.content, 'html.parser')
     advert = WillhabenScraper.get_advert_details(soup)
     if not isinstance(advert, dict) or str(advert.get('id')) != match[1]:
-        return 'unrecognized', None
+        return 'unrecognized', None, None
     status = (advert.get('advertStatus') or {}).get('id')
     if status not in ('active', 'reserved', 'sold'):
-        return 'unrecognized', None
+        return 'unrecognized', None, None
     if status == 'active' and (advert.get('disposed') or not validated_detail_url(
             url, soup, final_url=response.url)):
-        return 'unrecognized', None
-    return status, WillhabenScraper.extract_monthly_rent(soup, advert)
+        return 'unrecognized', None, None
+    return status, WillhabenScraper.extract_monthly_rent(soup, advert), WillhabenScraper.extract_transfer_contribution(advert)
 
 
 def refresh(handler, session, *, apply=False):
@@ -86,9 +84,9 @@ def refresh(handler, session, *, apply=False):
         if stats['checked']:
             time.sleep(1)
         try:
-            status, rent = inspect_transfer(session, row['url'], retry_after=retry_after)
+            status, rent, contribution = inspect_transfer(session, row['url'], retry_after=retry_after)
         except (requests.RequestException, ValueError, AttributeError, TypeError):
-            status, rent = 'unavailable', None
+            status, rent, contribution = 'unavailable', None, None
         stats['checked'] += 1
         stats[status] += 1
         if status not in ('active', 'reserved', 'sold', 'expired'):
@@ -101,8 +99,10 @@ def refresh(handler, session, *, apply=False):
         consecutive_failures = 0
         if rent is not None:
             stats[f'{status}_with_rent'] += 1
+        if contribution is not None:
+            stats[f'{status}_with_contribution'] += 1
         if apply:
-            updated = handler.record_transfer_check(row, status, rent)
+            updated = handler.record_transfer_check(row, status, rent, contribution)
             stats['updated' if updated else 'changed_since_read'] += 1
     # Do not replay an observation over a concurrent update. The next pass
     # reads both the saved record and the publisher's page again.
@@ -114,7 +114,7 @@ def refresh(handler, session, *, apply=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--apply', action='store_true', help='Save verified rents and availability (default is a dry run)')
+    parser.add_argument('--apply', action='store_true', help='Save advertised rents, contributions and availability (default is a dry run)')
     args = parser.parse_args()
     if not os.getenv('MONGODB_URI'):
         parser.error('MONGODB_URI is required')

@@ -5,7 +5,7 @@ import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditi
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
 import { validateDistrict, validateSort } from './validators';
-import { coopBaseQuery, EXCLUDE_RESERVED_TRANSFERS } from './coop-query';
+import { coopBaseQuery, EXCLUDE_INELIGIBLE_TRANSFERS } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
 // Only a fresh scrape qualifies. Older documents remain available for history.
@@ -60,7 +60,7 @@ export function sourceAvailable(response: Pick<Response, 'url' | 'status'>, requ
 // Keep existing co-op detail views available through the shared ID routes.
 export function currentListing() {
   return {
-    ...EXCLUDE_RESERVED_TRANSFERS,
+    ...EXCLUDE_INELIGIBLE_TRANSFERS,
     $or: [currentPurchase(), { ...ACTIVE_LISTING_QUERY, is_genossenschaft: true },
       { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }],
   };

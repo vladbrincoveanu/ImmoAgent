@@ -62,7 +62,7 @@ function createServer(db: Db, keyHash: string, includeDerStandard: boolean) {
     inputSchema: saleFilters, annotations,
   }, input => report(reductions(market, input)));
   server.registerTool('search_coops', {
-    description: 'Find individual Vienna co-op flats with links, lowest rent first. Set source to builder for developer offers or private_transfer for tenant transfers. Transfers with unknown rent appear last unless a rent cap excludes them. Filter by district, rent, upfront contribution, rooms and size. Pass next_offset back as offset with the same filters until null.' + areaInfo,
+    description: 'Find individual Vienna co-op flats with links, lowest rent first. Set source to builder for developer offers or private_transfer for tenant transfers. Use provider_url when available to visit the provider directly. It may open a shared offer list. Transfers with unknown rent appear last unless a rent cap excludes them. Filter by district, rent, upfront contribution, rooms and size. Pass next_offset back as offset with the same filters until null.' + areaInfo,
     inputSchema: coopSearchFilters, annotations,
   }, input => report(searchCoops(market, input)));
   server.registerTool('compare_coops', {

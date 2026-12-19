@@ -282,12 +282,12 @@ test('removed properties and failed availability checks have distinct messages',
   await expect(panel.getByRole('button', { name: 'Check again' })).toHaveCount(0);
 });
 
-test('co-op rent is never compared with past fees and the provider is separate from the ad', async ({ page }) => {
+test('the co-op panel links directly to the provider and never compares rent with past fees', async ({ page }) => {
   await fixtures(page);
   const provider = 'https://fixture.invalid/reserve';
   await page.route(path, r => r.fulfill({ json: {
     ...home, is_genossenschaft: true, coop_kind: 'mygewo', price_total: 465.18, own_funds: 13410,
-    builder_url: provider, bautraeger: 'Housing association',
+    url: 'https://mygewo.at/genossenschaftswohnungen/angebot/123', builder_url: provider, bautraeger: 'Housing association',
   } }));
   await page.goto('/dashboard/map?genossenschaft=true');
   await page.getByTestId('slim-listing-card').first().click();
@@ -295,6 +295,7 @@ test('co-op rent is never compared with past fees and the provider is separate f
   const panel = page.getByRole('dialog');
   await expect(panel.getByText('€465.18')).toBeVisible();
   await expect(panel.getByTestId('price-drop-badge')).toHaveCount(0);
-  await expect(panel.getByRole('link', { name: 'Visit Housing association' })).toHaveAttribute('href', provider);
-  await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', home.url);
+  await expect(panel.getByText('Housing association')).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Visit provider' })).toHaveAttribute('href', provider);
+  await expect(panel.locator('a[href*="mygewo.at"]')).toHaveCount(0);
 });

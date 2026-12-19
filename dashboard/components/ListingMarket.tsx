@@ -4,7 +4,8 @@ import type { ListingDetail, ListingBase } from '@/lib/types';
 import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
 import { TransitDistances } from './TransitDistances';
 import { DistrictTrendChart } from './DistrictTrendChart';
-import { Facts, Icon, sourceLink } from './PropertyFacts';
+import { sourceLink } from '@/lib/listing-link';
+import { Facts, Icon } from './PropertyFacts';
 import styles from './ListingDetail.module.css';
 
 interface DistrictStats {

@@ -5,10 +5,13 @@ import { ACTIVE_LISTING_QUERY } from './listing-queries';
 // tagged as "Wohnung" (e.g. a 12,5 m² Stellplatz) — below this, it isn't housing.
 export const MIN_LIVABLE_AREA_M2 = 15;
 
-// Only private transfers have a publisher reservation status. The verifier
-// controls writes. Once recorded, a reservation pauses the offer until release.
-export const EXCLUDE_RESERVED_TRANSFERS = {
-  $nor: [{ coop_kind: 'private_transfer', transfer_status: 'reserved' }],
+// Older Willhaben sales were tagged as transfers when the page mentioned
+// a co-op and a handover. They cannot supply a rental contribution.
+export const EXCLUDE_INELIGIBLE_TRANSFERS = {
+  $nor: [
+    { coop_kind: 'private_transfer', transfer_status: 'reserved' },
+    { coop_kind: 'private_transfer', url: /\/iad\/immobilien\/d\/eigentumswohnung\//i },
+  ],
 };
 
 // Older Willhaben records can contain the tenant's one-time fee in price_total.
@@ -62,7 +65,7 @@ export function privateCoopQuery(): Document {
   return {
     coop_kind: 'private_transfer',
     ...ACTIVE_LISTING_QUERY,
-    ...EXCLUDE_RESERVED_TRANSFERS,
+    ...EXCLUDE_INELIGIBLE_TRANSFERS,
     bezirk: { $regex: '^1\\d{3}$' },
     $or: [{ area_m2: null }, { area_m2: { $gte: MIN_LIVABLE_AREA_M2 } }],
   };

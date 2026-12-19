@@ -11,6 +11,7 @@ import { estimateRent } from '@/lib/rent-estimate';
 import { SOURCE_LABELS } from '@/lib/utils';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
 import { coopBaseQuery, privateCoopQuery, privateTransferRent } from '@/lib/coop-query';
+import { providerLink } from '@/lib/listing-link';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
@@ -75,7 +76,7 @@ type Unit = {
   address?: string; coordinates?: unknown; coordinate_source?: string;
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
   source_enum?: string; source?: string; score?: number; scores?: { default?: number }; first_scraped_at?: unknown; first_seen_estimated?: boolean;
-  monthly_rent_eur?: number | null;
+  monthly_rent_eur?: number | null; builder_url?: string; url?: string;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   previous_price?: number | null; estimated_rental_yield_pct?: number;
 };
@@ -174,6 +175,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
         first_scraped_at: 1, first_seen_estimated: 1, score: 1, 'scores.default': 1,
       }),
       ...(rent && { own_funds: 1, monthly_rent_eur: 1 }),
+      ...(rent && location && !transfer && { builder_url: 1, url: 1 }),
       ...(!location && { processed_at: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1 }),
       ...(!rent && !(location && photos) && { previous_price: { $cond: [
         { $isArray: '$price_history' }, { $let: { vars: { last: { $last: '$price_history' } }, in: '$$last.price_total' } }, null,
@@ -223,6 +225,30 @@ function pageInfo(offset: number, returned: number, matched: number) {
   return { matched_listings: matched, offset, next_offset: returned > 0 && next < matched ? next : null };
 }
 
+// Only publish known provider sites and public offer identifiers to assistants.
+// Other providers remain reachable from the listing page.
+const providerHosts = new Set([
+  'angebote.sozialbau.at', 'arwag.at', 'bauhilfe.at', 'bwsg.at', 'familienwohnbau.at', 'frieden.at',
+  'gesiba.at', 'lebenswert-wohnen.at', 'nhg.at', 'oesw.at', 'oevw.at', 'siedlungsunion.at', 'wohnen.at',
+]);
+
+function publicProvider(row: Unit) {
+  const link = providerLink(row.builder_url, row.url);
+  if (!link) return null;
+  const url = new URL(link);
+  const host = url.hostname.replace(/^www\./, '');
+  if (url.protocol !== 'https:' || url.port || !providerHosts.has(host)) return null;
+  for (const [key, value] of url.searchParams) {
+    if (host === 'gesiba.at' && key === 'objektnummer' && /^\d{15}$/.test(value)) continue;
+    if (host === 'nhg.at' && key === 'id' && /^\d+$/.test(value)) continue;
+    if (host === 'oesw.at' && key === 'tx_mhimmo_pi1[erpId]' && z.uuid().safeParse(value).success) continue;
+    if (host === 'oesw.at' && key === 'cHash' && /^[a-f0-9]{32}$/i.test(value)) continue;
+    return null;
+  }
+  url.hash = '';
+  return url.href;
+}
+
 export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSearchFilters>) {
   const hits = [];
   for await (const row of inventory(market, f, { location: true })) {
@@ -236,6 +262,7 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
   const listings = hits.slice(f.offset, f.offset + f.limit).map(({ row, id, rent, contribution }) => withArea({
     pin: listingLocation(row),
     listing: site + '/dashboard/listings/' + id, district: row.bezirk,
+    ...(f.source === 'builder' && { provider_url: publicProvider(row) }),
     monthly_rent_eur: rent, contribution_eur: contribution,
     area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
     ubahn_walk_minutes: walkMinutes(row),

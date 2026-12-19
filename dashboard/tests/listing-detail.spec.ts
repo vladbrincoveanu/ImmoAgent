@@ -28,7 +28,7 @@ async function checkOverview(page: Page, overview: Locator) {
     await expect(overview).toBeInViewport({ ratio: 1 });
     const media = overview.getByRole('button', { name: /Enlarge/ });
     if (await media.count()) await expect(media).toBeInViewport({ ratio: 1 });
-    await expect(overview.getByRole('link', { name: 'Original listing' })).toBeVisible();
+    await expect(overview.getByRole('link', { name: /Original listing|Visit provider/ })).toBeVisible();
     await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveText('Dashboard');
     for (const link of await overview.getByRole('link').all()) {
       await expect(link).toBeInViewport({ ratio: 1 });
@@ -43,6 +43,7 @@ async function checkOverview(page: Page, overview: Locator) {
 
 test('listing details put the photo, costs and provider first, with an aerial fallback only for verified entrances', async ({ page, data }) => {
   const { homes, run, url } = data;
+  const index = 'https://mygewo.at/genossenschaftswohnungen/angebot/' + run;
   const address = 'Inzersdorfer Straße 60, 1100 Wien';
   const home = {
     run, is_genossenschaft: true, coop_kind: 'mygewo', bezirk: '1100', address, rooms: 2, area_m2: 45,
@@ -51,7 +52,7 @@ test('listing details put the photo, costs and provider first, with an aerial fa
     image_url: '/missing-photo.jpg',
   };
   const { insertedIds } = await homes.insertMany([
-    { ...home, url, minio_image_path: '/vienna-small.webp', lift_present: true, floor: 0,
+    { ...home, url: index, minio_image_path: '/vienna-small.webp', lift_present: true, floor: 0,
       special_features: ['Balkon'], free_area_m2: 5.2, kitchen_included: false },
     { ...home, url: url + '/no-photo', image_url: 'https://mygewo.at/data/pub/prospect/img/interessentenweb_slider_1.png' },
     { run, url: url + '/transfer', bezirk: '1100', is_genossenschaft: true,
@@ -86,11 +87,11 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(main.getByText('5.2 m²')).toBeVisible();
   await expect(main.getByText('Lift', { exact: true }).locator('..')).toContainText('Yes');
   await expect(main.getByText('Kitchen included').locator('..')).toContainText('No');
-  const provider = main.getByRole('link', { name: 'Visit SOZIALBAU AG' });
+  await expect(main.getByText('SOZIALBAU AG', { exact: true })).toBeVisible();
+  const provider = main.getByRole('link', { name: 'Visit provider' });
   await expect(provider).toHaveAttribute('href', home.builder_url);
   await expect(provider).toBeInViewport();
-  const original = main.getByRole('link', { name: /Original listing/ });
-  await expect(original).toHaveAttribute('href', url);
+  await expect(main.locator('a[href*="mygewo.at"]')).toHaveCount(0);
   const dashboard = overview.getByRole('link', { name: 'Back to Dashboard' });
   await expect(dashboard).toHaveAttribute('href', '/dashboard');
   await expect(overview).toContainText('01.02.2027');
@@ -146,7 +147,7 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(main.getByTestId('address-detail')).toContainText('Approximate pin');
   await expect(main.getByTestId('directions-link')).toHaveCount(0);
   await expect(main.getByRole('button', { name: /Enlarge/ })).toHaveCount(0);
-  await expect(original).toHaveAttribute('href', url + '/transfer');
+  await expect(overview.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', url + '/transfer');
   await expect(overview.getByRole('link', { name: 'Private transfer' })).toHaveAttribute('href', '/coop/private');
   await checkOverview(page, overview);
 });
@@ -188,6 +189,6 @@ test('long district and street names keep the provider fallback reachable in lan
   const overview = page.getByRole('region', { name: 'Listing overview' });
   await expect(overview).toContainText('Rudolfsheim-Fünfhaus');
   await expect(overview).toContainText('Verified entrance');
-  await expect(overview.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', url);
+  await expect(overview.getByRole('link', { name: 'Visit provider' })).toHaveAttribute('href', url);
   await checkOverview(page, overview);
 });

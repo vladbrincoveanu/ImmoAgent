@@ -16,7 +16,8 @@ import { FinancingEstimate } from './FinancingEstimate';
 import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { Neighbourhood } from './Neighbourhood';
 import { ListingMarket } from './ListingMarket';
-import { Availability, Icon, ListingSummary, PropertyFacts, EquityDetails, LocalDistances, sourceLink } from './PropertyFacts';
+import { providerLink, sourceLink } from '@/lib/listing-link';
+import { Availability, Icon, ListingSummary, PropertyFacts, EquityDetails, LocalDistances } from './PropertyFacts';
 import styles from './ListingDetail.module.css';
 
 interface ListingDetailProps {
@@ -75,9 +76,8 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
   const plan = listing?.price_total && listing.price_total > 0 && !rental
     ? financing(listing.price_total, scenario.ltv ?? (100 - (listing.estimated_down_pct ?? 20)), scenario.fees, scenario.rate)
     : undefined;
-  const source = sourceLink(listing?.url);
-  const provider = rental && listing?.coop_kind !== 'private_transfer' ? sourceLink(listing?.builder_url) : null;
-  const original = source || provider;
+  const builder = rental && listing?.coop_kind !== 'private_transfer';
+  const source = builder ? providerLink(listing?.builder_url, listing?.url) : sourceLink(listing?.url);
   const address = listing?.entrance_label ?? listing?.street_label ?? listing?.address;
   const fullSearch = listingSearch(params, plan);
   const mapHref = !fromMap && listing?.coordinates && available !== false
@@ -108,8 +108,8 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
               <Icon path="M4 5h16v14H4zM4 9h16M8 9v10" />
               <span>Full page</span>
             </a>
-            {original && <a className={styles.primary} href={original} rel="noopener noreferrer" target="_blank">
-              Original listing <Icon path="M5 19 19 5M6 5h13v13" />
+            {source && <a className={styles.primary} href={source} rel="noopener noreferrer" target="_blank">
+              {builder ? 'Visit provider' : 'Original listing'} <Icon path="M5 19 19 5M6 5h13v13" />
             </a>}
           </>}
         </header>
@@ -120,10 +120,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
             sections={{
               Details: <>
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
-                {provider && provider !== original && available !== false &&
-                  <a className={styles.provider} href={provider} target="_blank" rel="noopener noreferrer">
-                    Visit {listing.bautraeger || 'provider website'} <Icon path="M5 19 19 5M6 5h13v13" />
-                  </a>}
+                {builder && !source && <p>Provider link unavailable</p>}
                 <PropertyFacts listing={listing} rental={rental} />
               </>,
               Area: <>
