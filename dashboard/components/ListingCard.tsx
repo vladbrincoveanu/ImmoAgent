@@ -165,7 +165,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           <DealScoreBadge listing={listing} />
           {!listing.price_warning && <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />}
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
-          <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />
+          {!warning && <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />}
           {destLat != null && destLon != null && destName && (
             listing.coordinate_source === 'exact' && listing.coordinates
               ? <CommuteBadge lat={listing.coordinates.lat} lon={listing.coordinates.lon} destLat={destLat} destLon={destLon} destName={destName} />

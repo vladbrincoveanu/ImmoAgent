@@ -539,7 +539,7 @@ class MongoDBHandler:
             print(f"MongoDB insert error: {e}")
             return False
 
-    def _replace_preserving_state(self, existing: Dict, listing: Dict) -> bool:
+    def _replace_preserving_state(self, existing: Dict, listing: Dict, *, alias=None) -> bool:
         """Replace an existing co-op doc with fresh data, carrying over the state
         the scrape can't know: delivery state and the detail-page-resolved
         builder/image fields. Fresh resolved values win, while an existing empty
@@ -551,13 +551,14 @@ class MongoDBHandler:
         returned = (listing.get('coop_source') == 'bautraeger_direct' and existing.get('listing_status') == 'taken'
                     and checked is not None and withdrawn is not None and checked > withdrawn)
         replacement = refreshed_listing(existing, listing, reactivate=returned)
+        location = existing if has_street(existing.get('address')) else alias
         if ((listing.get('content_fingerprint_xsrc') or '').startswith('gesiba:')
-                and has_street(existing.get('address')) and not has_street(listing.get('address'))):
+                and location and has_street(location.get('address')) and not has_street(listing.get('address'))):
             # A postcode-only refresh can still contain a newer rent. Keep the
             # known street and its location together when replacing the row.
             for field in ('address', 'coordinates', 'coordinate_source'):
-                if field in existing:
-                    replacement[field] = existing[field]
+                if field in location:
+                    replacement[field] = location[field]
         replacement['_id'] = existing['_id']
         matched = self.collection.replace_one(observation_filter(existing), replacement).matched_count
         if not matched:
@@ -591,13 +592,13 @@ class MongoDBHandler:
                     listing_data['content_fingerprint_xsrc'] = xfp
                     existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
                     if existing and existing.get('url') != listing_data.get('url'):
-                        if (xfp.startswith("gesiba:") and has_street(listing_data.get("address"))
-                                and not has_street(existing.get("address"))):
-                            # Older inventories may already have both URLs. Update
-                            # the addressed row in place if its URL is taken.
-                            existing = self.collection.find_one({"url": listing_data.get("url")}) or existing
+                        if xfp.startswith("gesiba:"):
+                            # The poll already chose the best current URL. Refresh
+                            # it even when only the postcode-only alias remains.
+                            target = self.collection.find_one({"url": listing_data.get("url")}) or existing
                             listing_data['content_fingerprint'] = xfp
-                            return "updated" if self._replace_preserving_state(existing, listing_data) else "duplicate"
+                            updated = self._replace_preserving_state(target, listing_data, alias=existing)
+                            return "updated" if updated else "duplicate"
                         if (listing_data.get('coop_source') == 'bautraeger_direct'
                                 and existing.get('coop_source') == 'willhaben'):
                             # Migrate the Willhaben row to the Bauträger-direct

@@ -64,6 +64,7 @@ function cleanFilters(raw: Record<string, unknown> | undefined) {
     out[key] = value.trim();
   }
   if (raw?.rounded_rooms === true) out.rounded_rooms = true;
+  if (raw?.strict_budget === true && (out.max_price != null || out.max_contribution != null)) out.strict_budget = true;
   // Compile ranges here from the same bucket definitions as /coop. Never
   // accept field names or range operators supplied by a caller.
   const fields = { rooms: 'rooms', area: 'area_m2', rent: 'price_total', capital: 'own_funds' };

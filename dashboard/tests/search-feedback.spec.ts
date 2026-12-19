@@ -19,7 +19,8 @@ test.beforeAll(async ({ baseURL }) => {
     { ...rent, builder_url: geo + 'detail?objektnummer=010001418110017', price_total: 957 },
     { ...rent, own_funds: 1 }, { ...rent, own_funds: null },
     ...Array.from({ length: 10 }, (_, i) => ({ ...sale, price_total: 360000 + i })),
-    { ...sale, address: 'Praterstraße 19', title: 'Pool penthouse', price_total: 210000, area_m2: 140 },
+    { ...sale, address: 'Praterstraße 19', title: 'Pool penthouse', price_total: 210000, area_m2: 140,
+      price_history: [{ price_total: 625000 }] },
     { ...sale, address: 'Praterstraße 19', title: 'Pool loft', price_total: 210000, area_m2: 70 },
     { ...sale, title: 'Low unit price', price_total: 180000, area_m2: 120 },
     { ...sale, title: 'GOLDENER PHÖNIX | Pool', address: 'Wien, 02. Bezirk', price_total: 391828, area_m2: 244.79 },
@@ -27,8 +28,8 @@ test.beforeAll(async ({ baseURL }) => {
     { ...sale, title: 'Project A', parent_project_id: 120, price_total: 469990, area_m2: 90 },
     { ...sale, title: 'Project B', parent_project_id: 120, price_total: 469990, area_m2: 72 },
     { ...sale, title: 'Different building', parent_project_id: 121, price_total: 469990, area_m2: 65 },
-    { ...sale, title: 'Normal price', address: '1020 Wien', price_total: 350000, area_m2: 65 },
-    { ...sale, title: 'Another flat', address: '1020 Wien', price_total: 350000, area_m2: 58 },
+    { ...sale, title: 'PROVISIONSFREI | Flat', address: '1020 Wien', price_total: 350000, area_m2: 65 },
+    { ...sale, title: 'PROVISIONSFREI | Loft', address: '1020 Wien', price_total: 350000, area_m2: 58 },
   ];
   await client.db().collection('listings').insertMany(ads.map((ad, i) => ({
     ...ad, marker, bezirk: '1020', title: (ad.title ?? 'Flat ' + i) + ' ' + marker,
@@ -113,7 +114,7 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
   const saved = await client.db().collection('alert_subscriptions').findOne({ pro_reservation: marker });
   expect(saved).toMatchObject({ kind: 'mygewo', filters: {
     district: '1020', min_rooms: 3, max_area: 70, max_price: 950, max_contribution: 0,
-    q: 'GESIBA', feature: ['Balkon'], rent: ['750-999'], rounded_rooms: true,
+    q: 'GESIBA', feature: ['Balkon'], rent: ['750-999'], rounded_rooms: true, strict_budget: true,
     ranges: { price_total: [{ min: 750, max: 999 }] },
   } });
 });
@@ -129,17 +130,21 @@ test('deal labels account for the whole district even when a budget hides compar
   await expect(card).toContainText('Possible project price');
   await expect(card).toHaveAccessibleDescription(/Possible project price/);
   await expect(card).not.toContainText(/Great deal|Good deal/);
+  await expect(card.getByTestId('price-drop-badge')).toHaveCount(0);
 });
 
 test('project evidence is consistent across the list and map, without grouping unrelated flats', async ({ request }) => {
   for (const endpoint of ['top', 'map']) {
     const data = await (await request.get('/api/listings/' + endpoint + '?district=1020&sources=willhaben')).json();
     const rows = data.listings.filter((row: Document) => row.title.includes(marker));
-    const repeated = rows.filter((row: Document) => /^(GOLDENER|Project)/.test(row.title));
-    expect(repeated).toHaveLength(4);
-    for (const row of repeated) expect(row.price_warning).toBe('project');
-    const distinct = rows.filter((row: Document) => /^(Different|Normal|Another)/.test(row.title));
+    const distinct = rows.filter((row: Document) => /^(Different|PROVISIONSFREI)/.test(row.title));
     expect(distinct).toHaveLength(3);
     for (const row of distinct) expect(row.price_warning).toBeUndefined();
+    const repeated = rows.filter((row: Document) => /^(Pool|Project)/.test(row.title));
+    expect(repeated).toHaveLength(4);
+    for (const row of repeated) expect(row.price_warning).toBe('project');
+    const low = rows.filter((row: Document) => row.title.startsWith('GOLDENER'));
+    expect(low).toHaveLength(2);
+    for (const row of low) expect(row.price_warning).toBe('low');
   }
 });

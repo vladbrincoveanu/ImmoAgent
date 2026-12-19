@@ -318,3 +318,15 @@ def test_builder_search_matches_displayed_rooms_provider_and_any_selected_range(
         setattr(flat, field, previous)
     assert not alert_matches({"kind": "mygewo", "filters": {"min_rooms": 3}}, flat)
     assert not alert_matches({"kind": "mygewo", "filters": {"bautraeger": "Other"}}, flat)
+
+
+def test_search_budgets_require_disclosed_amounts_but_legacy_alerts_still_flag_unknowns():
+    flat = _L()
+    caps = {"max_price": 950, "max_contribution": 0}
+    assert gate_result({"filters": caps}, flat) == (True, True)
+    search = {"filters": {**caps, "strict_budget": True}}
+    for rent, upfront in [(950, None), (None, 0), (0, 0), (950, -1), (957, 0), (950, 1)]:
+        flat.price_total, flat.own_funds = rent, upfront
+        assert gate_result(search, flat) == (False, False)
+    flat.price_total, flat.own_funds = 950, 0
+    assert gate_result(search, flat) == (True, False)

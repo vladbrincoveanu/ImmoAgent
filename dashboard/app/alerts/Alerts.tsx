@@ -293,7 +293,9 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
         </fieldset>
         {labels.length > 0 && <div className="flex items-start gap-3 justify-between">
           <p className="break-words min-w-0"><strong>Search filters</strong><br />{labels.join(' · ')}</p>
-          <button type="button" className="underline shrink-0" onClick={() => setSelection({})}>Remove filters</button>
+          <button type="button" className="underline shrink-0" onClick={() => setSelection({
+            strict_budget: selection.strict_budget, rounded_rooms: selection.rounded_rooms,
+          })}>Remove filters</button>
         </div>}
         <label className="block">District
           <DistrictSelect allLabel="All Vienna" value={district} onChange={event => setDistrict(event.target.value)} className={inputCls} />
@@ -320,7 +322,9 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
           <input type="text" value={keyword} onChange={e => setKeyword(e.target.value)}
             placeholder="Balkon, Terrasse" data-testid="alert-keywords" className={inputCls} />
         </label>
-        <p className="text-neutral-600">Any comma-separated keyword can match. Missing listing details are flagged as unverified.</p>
+        <p className="text-neutral-600">Any comma-separated keyword can match. {selection.strict_budget && (maxPrice || maxContribution)
+          ? 'Offers must state each amount you limit. Other missing details are flagged as unverified.'
+          : 'Missing listing details are flagged as unverified.'}</p>
         <fieldset className="border-t border-neutral-300 pt-5">
           <legend className="pr-3 text-lg font-medium">Where to send alerts</legend>
           <div className="grid gap-3 sm:grid-cols-2">

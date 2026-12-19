@@ -50,6 +50,20 @@ class TestUpsertCoopListing(unittest.TestCase):
         self.assertEqual(refreshed["address"], better["address"])
         self.assertEqual(refreshed["price_total"], 920)
 
+        # The addressed URL disappears. Only the postcode-only alias is re-advertised.
+        refreshed.update(listing_status="taken", taken_at=1700000000, coordinate_source="exact",
+                         coordinates={"lat": 48.16, "lon": 16.37})
+        alias = _doc(url=existing["url"], builder_url=existing["builder_url"], address="1100 Wien",
+                     price_total=945, processed_at=1700000100)
+        h.collection.find_one.side_effect = [refreshed, None]
+        self.assertEqual(h.upsert_coop_listing(alias), "updated")
+        current = h.collection.replace_one.call_args.args[1]
+        for field in ("_id", "address", "coordinates", "coordinate_source", "sent_to_telegram"):
+            self.assertEqual(current[field], refreshed[field])
+        self.assertEqual(current["url"], alias["url"])
+        self.assertEqual(current["price_total"], 945)
+        self.assertEqual(current["listing_status"], "active")
+
     def test_inserts_new_listing_without_price(self):
         h = _handler()
         h.collection.find_one.return_value = None       # no xsrc, no url, no fp match

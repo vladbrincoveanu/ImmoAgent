@@ -6,13 +6,12 @@ export type PriceContext = {
   projects?: { ids: ObjectId[] }[];
 };
 
-const text = (field: string | Document) => ({ $trim: { input: { $convert: {
+const text = (field: string) => ({ $trim: { input: { $convert: {
   input: field, to: 'string', onNull: '', onError: '',
 } } } });
 
-// Older ads may lack the publisher's project ID. A numbered street address
-// or a shared project heading ("GOLDENER PHÖNIX | …") provides a fallback.
-// Never infer a project from a postcode or a shared asking price alone.
+// Without a project ID require a numbered street address. Unrelated ads
+// often share a headline such as "PROVISIONSFREI | …" and the same price.
 const projectId = { $convert: { input: '$parent_project_id', to: 'long', onNull: 0, onError: 0 } };
 const project = { $switch: {
   branches: [
@@ -22,10 +21,7 @@ const project = { $switch: {
     { case: { $regexMatch: { input: text('$address'), regex: /[a-zäöüß.]\s+\d{1,3}(?![\d.])/i } },
       then: { address: { $toLower: text('$address') } } },
   ],
-  default: { $let: {
-    vars: { prefix: { $regexFind: { input: text('$title'), regex: /^([^|]{8,80})\|/ } } },
-    in: { $toLower: text({ $first: '$$prefix.captures' }) },
-  } },
+  default: null,
 } };
 
 // Run on the full, deduplicated district inventory before any page, budget,

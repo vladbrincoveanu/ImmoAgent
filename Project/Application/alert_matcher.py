@@ -18,10 +18,9 @@ Keys are OR, not AND. They are how a user lists synonyms for one thing —
 "Ablöse, Weitergabe, Nachmieter" — so requiring all of them would let a single
 absent word silently disable the alert.
 
-A listing field the source did not publish never FAILS a gate. Newest-first list
-pages routinely omit size and rooms, and treating unknown as too-small would
-drop exactly the fresh ads this poller exists to catch. Those matches are
-delivered flagged `unverified` instead.
+Missing measurements normally leave a match flagged `unverified`. An exact
+budget carried over from co-op search requires each capped amount to be
+disclosed, just as it was in the search results.
 
 Matching is substring, case-insensitive, across title + address + district + the
 ad body. The body is the important part: "Nachmieter gesucht" and the district
@@ -154,6 +153,9 @@ def gate_result(alert: Dict, listing) -> Tuple[bool, bool]:
         if limit is None:
             continue
         value = getattr(listing, attr, None)
+        if filters.get("strict_budget") and attr in ("price_total", "own_funds"):
+            if value is None or value < 0 or (attr == "price_total" and value == 0):
+                return False, False
         if value is None:
             unverified = True
         elif value > limit + (0.49 if attr == "rooms" and filters.get("rounded_rooms") else 0):

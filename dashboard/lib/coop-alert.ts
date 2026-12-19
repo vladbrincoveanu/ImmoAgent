@@ -6,7 +6,7 @@ export const choices = {
 };
 export const groups = Object.keys(choices) as (keyof typeof choices)[];
 export type Selection = Partial<Record<keyof typeof choices, string[]>> & {
-  q?: string; bautraeger?: string; rounded_rooms?: boolean;
+  q?: string; bautraeger?: string; rounded_rooms?: boolean; strict_budget?: boolean;
 };
 
 const bounds = {
@@ -87,6 +87,7 @@ export function readSearch() {
       if (values.length) selection[key] = values;
     }
     if (params.get('rooms_min') || params.get('rooms_max')) selection.rounded_rooms = true;
+    if (params.get('rent_max') || params.get('capital_max')) selection.strict_budget = true;
   }
   const fields = Object.fromEntries(Object.entries(bounds).map(([key, param]) =>
     [key, String(numParam(params.get(param) ?? undefined) ?? '')])) as Record<keyof typeof bounds, string>;
