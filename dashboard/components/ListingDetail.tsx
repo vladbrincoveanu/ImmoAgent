@@ -10,6 +10,7 @@ import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property } from '@/lib/types';
 import { ListingVisit } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
+import { AskMuse } from './AskMuse';
 import { BankFinancingPanel } from './BankFinancingPanel';
 import { CommuteAndRentPanel } from './CommuteAndRentPanel';
 import { FinancingEstimate } from './FinancingEstimate';
@@ -101,7 +102,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
         <header className={styles.toolbar}>
           <button type="button" onClick={close} aria-label={fromMap ? 'Back to map' : 'Back to dashboard'}>
             <Icon path="M20 12H4m7-7-7 7 7 7" />
-            {fromMap ? 'Map' : 'Dashboard'}
+            <span>{fromMap ? 'Map' : 'Dashboard'}</span>
           </button>
           {listing && available !== false && <>
             <a className={styles.fullPage} aria-label="Full page" title="Open full page" target="_blank"
@@ -109,6 +110,10 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
               <Icon path="M4 5h16v14H4zM4 9h16M8 9v10" />
               <span>Full page</span>
             </a>
+            {source && <AskMuse source={source} kind={builder ? 'coop' : rental ? 'transfer' : 'sale'}
+              coopPath={builder ? '/dashboard/listings/' + id : undefined}
+              district={listing.bezirk} rooms={listing.rooms} area={listing.area_m2}
+              price={listing.price_is_estimated ? null : listing.price_total} />}
             {source && <a className={styles.primary} href={source} rel="noopener noreferrer" target="_blank">
               {builder ? 'Visit provider' : 'Original listing'} <Icon path="M5 19 19 5M6 5h13v13" />
             </a>}

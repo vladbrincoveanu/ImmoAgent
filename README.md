@@ -181,6 +181,12 @@ Dashboard uses Next.js API routes under `dashboard/app/api/`. The legacy Flask `
 - **MongoDB storage**: Robust data persistence
 - **GitHub Actions ready**: Full CI/CD support
 
+### Ask Muse about a flat
+
+Open a property from the list or map and select **Ask Muse**. The same button appears on full listing pages and co-op results when there’s a direct ad or provider link. Edit the request to tell Muse what to ask the advertiser. The default asks for a German inquiry about availability and viewing times, with your approval before booking or sharing documents.
+
+Choose **Share…** and select Muse if it appears in your device’s share menu. On the web, choose **Copy & open Muse**, then paste and send in [Muse](https://muse.ai/). The request includes the listing link and available property facts. For co-op providers, it includes the flat’s public Immo-Wien page alongside the provider link. Immo-Wien leaves your search filters, commute and financing settings out of it and never contacts the advertiser itself.
+
 ## 🏗️ Architecture
 
 ```

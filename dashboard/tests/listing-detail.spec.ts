@@ -103,6 +103,12 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await main.getByRole('button', { name: 'Copy public link' }).click();
   await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
+  await overview.getByRole('button', { name: 'Ask Muse' }).click();
+  const muse = page.getByRole('dialog', { name: 'Ask Muse' });
+  await expect(muse.getByLabel('Instructions for Muse')).toHaveValue(/co-op provider/);
+  await expect(muse.getByRole('link').first()).toHaveAttribute('href', home.builder_url);
+  await expect(muse.getByRole('link', { name: /Selected flat/ })).toHaveAttribute('href', 'https://immo-wien.xyz' + path);
+  await page.keyboard.press('Escape');
   await image.click();
   await expect(page.getByRole('dialog').getByRole('img')).toHaveAttribute('src', '/vienna-small.webp');
   await page.keyboard.press('Escape');

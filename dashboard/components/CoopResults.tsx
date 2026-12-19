@@ -3,6 +3,8 @@
 import { memo, useCallback, useState } from 'react';
 import { FEATURE_OPTIONS } from '@/lib/coop-rent';
 import { AerialView } from './AerialView';
+import { AskMuse } from './AskMuse';
+import { sourceLink } from '@/lib/listing-link';
 import { CoopDistricts } from './CoopDistricts';
 import { districtName } from './useDistrictPaths';
 import { TransitCredit, TransitDistances } from './TransitDistances';
@@ -60,6 +62,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
   const rooms = row.rooms == null ? null : Math.round(row.rooms);
   const aerial = !unavailable && row.entrance;
   const district = row.bezirk ?? '';
+  const source = transfers ? sourceLink(row.url) : row.builder_url;
   return (
     <li className="coop-row" data-testid={prefix + '-item'}
       onMouseEnter={() => highlight(district)} onMouseLeave={() => highlight('')}
@@ -103,12 +106,16 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
           </span>
         </div>
       </a>
-      {row.mapHref && row.coordinateSource && (
-        <p className="flex items-center gap-2 text-sm text-neutral-600">
-          <a className="inline-flex items-center min-h-10 underline underline-offset-4 font-medium" href={row.mapHref}>Show on map</a>
-          · {locationLabel[row.coordinateSource]}
-        </p>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+        {row.mapHref && row.coordinateSource && (
+          <p className="flex items-center gap-2 text-neutral-600">
+            <a className="inline-flex items-center min-h-10 underline underline-offset-4 font-medium" href={row.mapHref}>Show on map</a>
+            · {locationLabel[row.coordinateSource]}
+          </p>
+        )}
+        {source && <AskMuse source={source} kind={transfers ? 'transfer' : 'coop'}
+          coopPath={transfers ? undefined : row.url} district={row.bezirk} rooms={row.rooms} area={row.area_m2} price={row.price_total} />}
+      </div>
       <CoopNeighbourhood places={row.places} transit={row.transit} />
     </li>
   );
