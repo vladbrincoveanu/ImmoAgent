@@ -1,4 +1,5 @@
 import { brand, monthlyEuro } from '@/lib/site';
+import contact from '@/lib/contact.json';
 import { operator } from '@/lib/operator';
 import { Disclosure } from './Disclosure';
 import styles from './legal.module.css';
@@ -10,8 +11,7 @@ export const metadata = {
 
 async function showEmail() {
   'use server';
-  const contact = 'contact@vladbrincoveanu.xyz';
-  return <a href={'mailto:' + contact}>{contact}</a>;
+  return <a href={'mailto:' + contact.email}>{contact.email}</a>;
 }
 
 async function showOperator() {
@@ -26,7 +26,6 @@ async function showOperator() {
 
 export default async function Legal({ searchParams }: { searchParams: Promise<{ lang?: string }> }) {
   const de = (await searchParams).lang === 'de';
-  const permalink = de ? '/legal?lang=de#imprint' : '/legal#imprint';
   return <main className={'wrap ' + styles.page} id="top" tabIndex={-1} lang={de ? 'de-AT' : 'en'}>
     <a className={styles.lang} href={de ? '/legal' : '/legal?lang=de'} hrefLang={de ? 'en' : 'de-AT'}>{de ? 'English' : 'Deutsch'}</a>
     <h1>{de ? 'Rechtliches' : 'Privacy & terms'}<span>.</span></h1>
@@ -62,9 +61,9 @@ export default async function Legal({ searchParams }: { searchParams: Promise<{ 
     <section id="imprint" data-nosnippet="">
       <h2>{de ? 'Impressum' : 'Legal notice'}</h2>
       <p id="contact"><strong>{brand}</strong></p>
-      <Disclosure action={showEmail} permalink={permalink}
+      <Disclosure action={showEmail} de={de}
         label={de ? 'E-Mail-Adresse anzeigen' : 'Show email address'} />
-      {operator() && <Disclosure action={showOperator} permalink={permalink}
+      {operator() && <Disclosure action={showOperator} de={de}
         label={de ? 'Name und Anschrift anzeigen' : 'Show operator name and address'} />}
       <p>{de ? 'Zweck der Website ist die Suche und der Vergleich von Immobilien in Wien.' : 'This website provides search and comparison tools for Vienna real estate.'}</p>
     </section>

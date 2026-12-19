@@ -159,7 +159,7 @@ Offer views include repeat visits and can miss people who go straight to the com
 
 ## Waitlist fallback
 
-When checkout is unavailable or all 50 seats are taken, the offer collects interest. Pending checkouts count toward capacity. Joining the waitlist is free and reserves no seat. Use `MONGODB_URI` and a strong `ADMIN_PASSWORD` for the demand report. The report shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message. Contact goes to [Immo-Wien](mailto:contact@vladbrincoveanu.xyz) via Cloudflare Email Routing.
+When checkout is unavailable or all 50 seats are taken, the offer collects interest. Pending checkouts count toward capacity. Joining the waitlist is free and reserves no seat. Use `MONGODB_URI` and a strong `ADMIN_PASSWORD` for the demand report. The report shows the latest 100 requests, optional use cases and separate mail statuses for the subscriber and owner. A sent status means the SMTP provider accepted the message. The [Immo-Wien contact address](https://immo-wien.xyz/legal#contact) uses Cloudflare Email Routing.
 
 ## Waitlist mail
 

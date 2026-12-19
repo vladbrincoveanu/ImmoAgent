@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.headerregistry import Address
+from pathlib import Path
 from uuid import uuid4
 
 import certifi
@@ -20,7 +21,9 @@ from pymongo import MongoClient, ReturnDocument
 from Domain.brand import BRAND, SITE
 from Integration.mongodb_handler import KeyMailQueue
 
-CONTACT = "contact@vladbrincoveanu.xyz"
+CONTACT = json.loads(
+    (Path(__file__).resolve().parents[2] / "dashboard/lib/contact.json").read_text(encoding="utf-8")
+)["email"]
 RETRY_MINUTES = (2, 10, 30, 120)
 logger = logging.getLogger("waitlist_mail")
 

@@ -53,3 +53,18 @@ for (const de of [false, true]) {
     });
   });
 }
+
+test('a failed disclosure keeps the legal notice available for a retry', async ({ page }) => {
+  const ready = page.waitForResponse(r => r.url().endsWith('/api/account'));
+  await page.goto('/legal#imprint');
+  await ready;
+  await page.route('**/legal', route => route.fulfill({ status: 503, body: 'Unavailable' }), { times: 1 });
+  const button = page.getByRole('button', { name: 'Show operator name and address' });
+  await button.click();
+  const notice = page.locator('#imprint');
+  await expect(notice.getByRole('alert')).toContainText('Please try again');
+  await expect(notice.locator('address')).toHaveCount(0);
+  await button.click();
+  await expect(notice.locator('address')).toContainText(testOperator.SITE_OPERATOR_ADDRESS);
+  await expect(notice.getByRole('alert')).toHaveCount(0);
+});
