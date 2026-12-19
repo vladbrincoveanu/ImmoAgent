@@ -17,7 +17,7 @@ from Application.helpers.utils import load_config
 from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
-from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
+from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL, TRANSFER_SLUG, transfer_ad_id
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_identity import property_groups
 from Application.scraping.purchase_quality import (
@@ -822,6 +822,11 @@ class MongoDBHandler:
         for key in ("_id", "url", "processed_at", "hwb_checked_at", "energy_class", "hwb_value"):
             query[key] = row.get(key)
         return self.collection.update_one(query, {"$set": fields}).modified_count == 1
+
+    def known_transfer_ids(self) -> set[str]:
+        """Title changes do not make a previously seen ad new, even after withdrawal."""
+        rows = self.collection.find({"coop_kind": "private_transfer"}, {"url": 1, "_id": 0})
+        return {key for row in rows if (key := transfer_ad_id(row.get("url")))}
 
     def transfer_snapshots(self) -> List[Dict]:
         """Oldest checks first. A reservation can lapse, so revisit it too."""
@@ -1778,6 +1783,13 @@ class MongoDBHandler:
         than an unbounded repeat. Any write failure is a refusal, not a send:
         silence is recoverable, a message per minute is not."""
         try:
+            # Older claims may be the only trace of a send after a failed upsert.
+            # The unique insert below still arbitrates concurrent claims.
+            if dedup_key.startswith("willhaben:") and (ad_id := transfer_ad_id(url)):
+                if self.db["coop_channel_sends"].find_one({
+                    "chat_id": chat_id, "url": {"$regex": rf"\A{TRANSFER_SLUG}{ad_id}/?(?:[?#].*)?\z"},
+                }, {"_id": 1}):
+                    return False
             self.db["coop_channel_sends"].insert_one({
                 "chat_id": chat_id,
                 "dedup_key": dedup_key,
@@ -1845,7 +1857,7 @@ class MongoDBHandler:
                     {"coop_kind": {"$exists": True, "$nin": [None, ""]}},
                     {"url": {"$regex": r"mygewo\.at"}},
                 ]},
-                {"url": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
+                {"url": 1, "coop_kind": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
                  "address": 1, "area_m2": 1, "rooms": 1},
             ))
         except Exception as e:

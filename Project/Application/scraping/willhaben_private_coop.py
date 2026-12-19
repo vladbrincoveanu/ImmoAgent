@@ -19,6 +19,7 @@ Every dependency is injected, so the tests below run without touching the networ
 """
 import logging
 import os
+import re
 import time
 from typing import Callable, List, Optional
 
@@ -41,10 +42,11 @@ TRANSFER_SEARCH = ('https://www.willhaben.at/iad/immobilien/mietwohnungen/wien'
 
 # Match only ads the daily verifier can actually check. Older records
 # tagged as transfers include sales that would otherwise block the queue.
-TRANSFER_DETAIL = (
+TRANSFER_SLUG = (
     r'https://(?:www\.)?willhaben\.at/iad/immobilien/d/mietwohnungen/wien/'
-    r'[\w-]+/[\w-]+-([0-9]+)/?'
+    r'[\w-]+/[\w-]+-'
 )
+TRANSFER_DETAIL = TRANSFER_SLUG + r'([0-9]+)/?'
 
 # Detail fetches per poll. With the minutely external trigger this is at most ~25
 # requests per minute in the worst case, and in the steady state far fewer,
@@ -56,6 +58,12 @@ try:
         1, int(os.environ.get("WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS", "10")))
 except ValueError:
     MAX_FEED_URLS_PER_POLL = 10
+
+
+def transfer_ad_id(url: Optional[str]) -> Optional[str]:
+    """The headline slug can change while the rental ad ID stays the same."""
+    match = re.fullmatch(rf'{TRANSFER_DETAIL}(?:[?#].*)?', url or '')
+    return match[1] if match else None
 
 
 def is_private_transfer(listing) -> bool:
@@ -104,13 +112,15 @@ def crawl_newest(
         f"considering {len(urls)} newest")
 
     out: List[Listing] = []
+    seen_ids = set()
     fetched = 0
     skipped_for_cap = 0
     next_fetch_at = 0.0
     for listing_url in urls:
         if getattr(scraper, 'source_available', True) is False:
             break
-        if not is_new(listing_url):
+        ad_id = transfer_ad_id(listing_url)
+        if ad_id in seen_ids or not is_new(listing_url):
             continue
         if fetched >= max_details:
             skipped_for_cap += 1
@@ -133,6 +143,8 @@ def crawl_newest(
             continue
         if keep(listing):
             out.append(listing)
+            if ad_id and is_private_transfer(listing):
+                seen_ids.add(ad_id)
 
     if skipped_for_cap:
         # Never silent: a cap that hides new ads during a first-come-first-served
@@ -161,10 +173,10 @@ def crawl_private_coop(
 
 def missed_transfers(scraper, already_seen, is_new):
     """Supplement the busy general rental feed with a bounded co-op search."""
-    seen = {row.url for row in already_seen}
+    seen = {transfer_ad_id(row.url) or row.url for row in already_seen}
 
     def eligible(url):
-        return (url not in seen and '/d/mietwohnungen/wien/' in url
+        return ((transfer_ad_id(url) or url) not in seen and '/d/mietwohnungen/wien/' in url
                 and getattr(scraper, 'source_available', True) and is_new(url))
 
     return crawl_newest(scraper, eligible, is_private_transfer, search_url=TRANSFER_SEARCH,

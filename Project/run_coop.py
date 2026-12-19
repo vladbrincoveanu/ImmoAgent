@@ -13,6 +13,7 @@ import hashlib
 import logging
 import os
 from dataclasses import asdict
+from functools import cache
 from typing import Dict, List, Optional, Tuple
 
 import requests
@@ -27,7 +28,7 @@ from Application.alert_dispatcher import dispatch, retry_pending
 from Application.alert_matcher import gate_result, keyword_hit, match, rubric_hit
 from Application.coop_alert_router import missing_channels, route
 from Application.scraping.willhaben_private_coop import (
-    crawl_newest, is_private_transfer, missed_transfers)
+    crawl_newest, missed_transfers, transfer_ad_id)
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Application.coop_format import format_coop_message
 from Application.helpers.listing_validator import (
@@ -425,27 +426,28 @@ def run(no_send: bool = False) -> int:
     if os.environ.get("WILLHABEN_PRIVATE_COOP", "1") != "0":
         try:
             scraper = WillhabenScraper(config=load_config() or {}, mongo=handler)
+            # Load transfer IDs at most once per poll, only on an exact URL miss.
+            known_ids = cache(handler.known_transfer_ids)
+
+            def is_new(url):
+                if handler.get_listing(url) is not None:
+                    return False
+                ad_id = transfer_ad_id(url)
+                return not ad_id or ad_id not in known_ids()
+
             new_from_willhaben = crawl_newest(
                 scraper,
-                is_new=lambda u: handler.get_listing(u) is None,
-                # Everything new: keyword alerts do their own matching, and the
-                # transfer rubric is re-applied per listing just below. Narrowing
-                # here would make an alert for "Balkon" silently unmatchable.
+                is_new=is_new,
+                # Keyword alerts also need ordinary rentals. The detail scraper
+                # labels private transfers individually.
                 keep=lambda listing: True,
             )
             if os.environ.get('WILLHABEN_TRANSFER_SWEEP') == 'true' and getattr(scraper, 'source_available', True):
                 try:
                     new_from_willhaben.extend(missed_transfers(
-                        scraper, new_from_willhaben, lambda u: handler.get_listing(u) is None))
+                        scraper, new_from_willhaben, is_new))
                 except Exception:
                     logger.exception("Extra Willhaben search failed, keeping the general feed")
-            # Per listing, not blanket. Every ad this returned used to be a
-            # transfer by construction; with the widened feed, tagging them all
-            # would route ordinary rentals into the private-Ablöse channel and
-            # corrupt /coop/private.
-            for listing in new_from_willhaben:
-                if is_private_transfer(listing):
-                    listing.coop_kind = "private_transfer"
             seen.extend(new_from_willhaben)
         except Exception as e:
             # A Willhaben block must not take the mygewo half of the poll with it.
