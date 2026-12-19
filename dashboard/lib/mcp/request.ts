@@ -15,5 +15,5 @@ export async function mcpAccess(req: Request, via: 'mcp' | 'feedback') {
   const access = await authorize(db, key, via);
   if (access.status === 429) return access;
   if (access.status !== 200) return error(access.status, 'Invalid or expired key');
-  return { db, keyHash: key.key_hash };
+  return { db, keyHash: key.key_hash, includeDerStandard: access.includeDerStandard };
 }

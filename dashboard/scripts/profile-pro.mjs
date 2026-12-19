@@ -4,9 +4,9 @@ import { MongoClient } from 'mongodb';
 
 async function main() {
   const [action, account_id, ...extra] = process.argv.slice(2);
-  if (!['grant', 'suspend'].includes(action) || extra.length || !/^acct_[a-f0-9]{64}$/.test(account_id)
+  if (!['grant', 'suspend', 'allow-derstandard', 'deny-derstandard'].includes(action) || extra.length || !/^acct_[a-f0-9]{64}$/.test(account_id)
       || !process.env.MONGODB_URI) {
-    console.error('Set MONGODB_URI and pass grant or suspend followed by the web_accounts ID.');
+    console.error('Set MONGODB_URI and pass grant, suspend, allow-derstandard or deny-derstandard followed by the web_accounts ID.');
     process.exitCode = 1;
     return;
   }
@@ -17,6 +17,16 @@ async function main() {
     // Checkout uses positive integers. A different account cannot overwrite
     // this grant or inherit the existing reservation, alerts or MCP key.
     const target = { _id: 0, account_id };
+    if (action === 'allow-derstandard' || action === 'deny-derstandard') {
+      const allow = action === 'allow-derstandard';
+      const result = await seats.updateOne(
+        { ...target, ...(allow && { state: 'active', paid_until: { $gt: new Date() } }) },
+        allow ? { $set: { derstandard_account_id: account_id } } : { $unset: { derstandard_account_id: '' } },
+      );
+      if (!result.matchedCount) throw new Error();
+      console.log(`DER STANDARD access ${allow ? 'enabled' : 'disabled'} for this profile's MCP key.`);
+      return;
+    }
     if (action === 'suspend') {
       const result = await seats.updateOne(target, {
         $set: { state: 'suspended' }, $unset: { key_hash: '', market_sessions: '' },
