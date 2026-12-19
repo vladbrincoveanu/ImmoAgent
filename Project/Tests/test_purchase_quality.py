@@ -493,6 +493,12 @@ def test_bulk_refresh_rescores_the_saved_facts_with_price_history(purchase_write
     for key in ('budget_buyer', 'retiree'):
         assert updated['scores'][key] > saved['scores'][key]
 
+    price_only = Listing(ad.url, ad.source, price_total=300000, area_m2=80)
+    assert MongoDBHandler.save_listings_to_mongodb([price_only]) == 1
+    refreshed = purchase_writer.collection.find_one({'_id': saved['_id']})
+    assert refreshed['lift_present'] and refreshed['floor_level'] == 4 and refreshed['bezirk'] == '1010'
+    assert refreshed['scores'] == score_all_profiles({**updated, 'price_per_m2': 3750})
+
 
 @pytest.mark.integration
 def test_failed_profile_queues_retry_without_overwriting_or_blocking_other_homes(purchase_writer, monkeypatch):
@@ -511,8 +517,15 @@ def test_failed_profile_queues_retry_without_overwriting_or_blocking_other_homes
         return score(row, weights)
 
     monkeypatch.setattr(profile_scoring, 'score_apartment_simple', fail_one)
-    with pytest.raises(RuntimeError, match='Incomplete buyer scores'):
-        main.save_listings_to_mongodb([ad, other], raise_on_error=True)
+    bot = MagicMock(min_score_threshold=40)
+    bot.calculate_listing_score.return_value = 80
+    with patch.dict(os.environ, {}, clear=True), patch.object(main, 'load_config', return_value={'cleanup': {'enabled': False}}), \
+            patch.object(main, 'MongoDBHandler', return_value=purchase_writer), \
+            patch.object(main, 'scrape_willhaben', return_value=([ad, other], 'willhaben')), \
+            patch.object(main, 'resolve_vienna_telegram_bot', return_value=bot), \
+            patch.object(main, 'send_vienna_listings') as send:
+        main.main(main.parse_args(['--quick-scan', '--require-fresh-purchases', '--willhaben-only', '--send-to-telegram']))
+    send.assert_called_once_with([other], bot, purchase_writer)
     assert purchase_writer.collection.find_one({'url': ad.url}) == original
     assert len(purchase_writer.collection.find_one({'url': other.url})['scores']) == 10
     retry = purchase_writer.db.partial_purchases.find_one({'url': ad.url})
@@ -1461,7 +1474,7 @@ def test_recovery_saves_healthy_portals_before_reporting_missing_source(monkeypa
          patch.object(main, 'save_listings_to_mongodb', return_value=1) as save:
         with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
             main.main()
-        save.assert_called_once_with([sample], raise_on_error=True)
+        save.assert_called_once_with([sample], raise_on_error=True, deferred_urls=set())
         details.assert_not_called()
 
 

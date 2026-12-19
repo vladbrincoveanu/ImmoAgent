@@ -7,7 +7,7 @@ import logging
 from itertools import islice
 
 from Application.buyer_profiles import BUYER_PROFILES
-from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, valid_score
+from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_all_profiles, valid_score
 from Application.scraping.purchase_quality import timestamp_seconds
 from Integration.mongodb_handler import MongoDBHandler
 
@@ -36,7 +36,12 @@ def repair_fields(row, only_profile=None):
     # Old snapshots often store zero for a Vienna postcode. Derive inputs on a
     # copy so the write guard still compares against the original observation.
     listing = normalize_profile_inputs({**row, 'bezirk_score': None})
-    fields = profile_score_fields(listing)
+    if only_profile:
+        fields = {'scores': score_all_profiles(listing)}
+        if not valid_score(fields['scores'].get(only_profile)):
+            raise ValueError(f"Missing or invalid buyer score: {only_profile}")
+    else:
+        fields = profile_score_fields(listing)
     changed = {k: fields['scores'][k] for k in needed
                if not valid_score(existing.get(k)) or existing[k] != fields['scores'][k]}
     if not changed and (only_profile or not legacy):

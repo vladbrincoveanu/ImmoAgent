@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -695,7 +696,13 @@ class MongoDBHandler:
             if is_purchase(existing) and is_purchase(listing):
                 # History updates may be sparse. Score the resulting observation,
                 # guarding against a concurrent price or certificate repair.
-                current = normalize_profile_inputs({**existing, **listing, **update, 'price_per_m2': None})
+                facts = {key: value for key, value in listing.items() if value is not None or withdrawn}
+                if listing.get('ubahn_walk_source') != 'listing':
+                    facts.pop('ubahn_walk_minutes', None)
+                if 'maklerprovision_pct' in facts:
+                    facts.setdefault('is_provisionsfrei', None)
+                current = normalize_profile_inputs({**existing, **facts, **update, 'price_per_m2': None,
+                                                    'bezirk_score': None})
                 if not attach_purchase_scores(current, self):
                     return False
                 update.update({key: current[key] for key in _PROFILE_INPUTS | _PROFILE_OUTPUTS if key in current})
@@ -895,6 +902,10 @@ class MongoDBHandler:
         if not isinstance(url, str) or not url or self.db is None:
             return
         source = listing.get('source_enum') or listing.get('source')
+        if not source or source == 'unknown':
+            # Importers may supply just the URL. Only retry recognized publisher ads.
+            source = next((name for name, pattern in PURCHASE_DETAIL.items() if re.fullmatch(pattern, url)), None)
+            source = source or next((name for name in PORTALS if detail_link(name, url, absolute=True)), None)
         try:
             partials = self.db['partial_purchases']
             if not getattr(self, '_partial_indexes_ready', False):

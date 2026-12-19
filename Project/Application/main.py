@@ -528,8 +528,8 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
 
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings", *,
-                            raise_on_error: bool = False) -> int:
-    """Return new inserts, or zero on failure for legacy callers. Jobs must stop before delivery."""
+                            raise_on_error: bool = False, deferred_urls: Optional[set[str]] = None) -> int:
+    """Return new inserts. Report deferred ads separately so only published homes can trigger alerts."""
     if not listings:
         return 0
 
@@ -548,7 +548,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         collection = mongodb_handler.collection
         saved_count = 0
         updated_count = 0
-        scoring_failed = False
 
         for listing in listings:
             # Direct save callers can bypass the pre-scoring check in main().
@@ -595,7 +594,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                             logging.info("Skipping cross-source co-op duplicate: %s", xfp)
                         continue
             elif not attach_purchase_scores(listing_dict, mongodb_handler):
-                scoring_failed = True
+                if deferred_urls is not None:
+                    deferred_urls.add(listing.url)
                 continue
 
             fingerprint = compute_content_fingerprint_v2(listing_dict)
@@ -690,6 +690,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 saved_count += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
+        logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
+        return saved_count
+
     except Exception as exc:
         logging.error("Error saving to MongoDB (%s)", type(exc).__name__)
         if raise_on_error:
@@ -698,12 +701,6 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
     finally:
         if mongodb_handler is not None:
             mongodb_handler.close()
-
-    logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
-    if scoring_failed and raise_on_error:
-        # Finish saving healthy ads, then stop the job before sending notifications.
-        raise RuntimeError("Incomplete buyer scores")
-    return saved_count
 
 
 def check_purchase_coverage(mongo, results, started):
@@ -976,7 +973,9 @@ def main(args=None):
                     logging.info(f"⏭️  Low score listing ({score:.1f}): {listing.title} - skipping Telegram (threshold: {telegram_bot.min_score_threshold})")
         
         # Save all listings to MongoDB (regardless of score)
-        saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True)
+        deferred_urls = set()
+        saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True, deferred_urls=deferred_urls)
+        high_score_listings = [ad for ad in high_score_listings if ad.url not in deferred_urls]
 
         # Broadcast new co-op units to the dedicated Genossenschaft channel,
         # independent of the main channel's score threshold.

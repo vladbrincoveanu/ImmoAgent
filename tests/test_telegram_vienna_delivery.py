@@ -605,7 +605,7 @@ def test_main_completes_coop_route_without_dev_or_vienna_bot(storage_error):
 
     telegram_bot.assert_called_once_with("main-token", "coop-chat")
     score_listing.assert_called_once_with(coop_listing.__dict__)
-    save_listings.assert_called_once_with([coop_listing], raise_on_error=True)
+    save_listings.assert_called_once_with([coop_listing], raise_on_error=True, deferred_urls=set())
     coop_bot.send_message.assert_not_called()
     send_coop.assert_called_once()
     send_args, send_kwargs = send_coop.call_args
