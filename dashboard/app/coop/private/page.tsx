@@ -5,7 +5,7 @@ import { pageInfo } from '@/lib/site';
 import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { coopOffers, coopSort } from '@/lib/coop-sort';
-import { privateCoopQuery, privateTransferRent, upfrontContribution } from '@/lib/coop-query';
+import { privateTransferRent, upfrontContribution } from '@/lib/coop-query';
 import { detailPhotos } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
@@ -29,16 +29,16 @@ function escapeRegex(s: string): string {
 }
 
 function buildQuery(q: string, bezirk: string): Document {
-  const and: Document[] = [privateCoopQuery()];
-  if (bezirk) and.push({ bezirk });
+  const query: Document = {};
+  if (bezirk) query.bezirk = bezirk;
   if (q) {
     // Across title, address AND the ad body. Body matters most here: "Nachmieter
     // gesucht" or "Ablöse VB" is usually buried in the description, not the title,
     // so a title-only search would miss most of the feed.
     const rx = { $regex: escapeRegex(q), $options: 'i' };
-    and.push({ $or: [{ title: rx }, { address: rx }, { description: rx }] });
+    query.$or = [{ title: rx }, { address: rx }, { description: rx }];
   }
-  return { $and: and };
+  return query;
 }
 
 export default async function PrivateCoopPage({

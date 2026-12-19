@@ -1,6 +1,6 @@
 import { purchaseFacts } from '@/lib/purchase-listing-query';
 import { propertyPrices } from '@/lib/property-prices';
-import { currentListing, walkMinutes } from '@/lib/purchase-quality';
+import { currentListingById, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { privateTransferRent } from '@/lib/coop-query';
@@ -24,9 +24,7 @@ export async function GET(
     if (!db) {
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
     }
-    const listing = await db.collection('listings').findOne({
-      _id: new ObjectId(validId), ...currentListing(),
-    });
+    const listing = await currentListingById(db, new ObjectId(validId));
 
     if (!listing) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });

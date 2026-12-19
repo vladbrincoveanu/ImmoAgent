@@ -1,11 +1,11 @@
-import type { Document, ObjectId } from 'mongodb';
+import { type Db, type Document, ObjectId } from 'mongodb';
 import { coerceDateExpr } from './mongo-date';
 import { buyerProfile } from './profile';
 import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
 import { validateDistrict, validateSort } from './validators';
-import { coopBaseQuery, EXCLUDE_INELIGIBLE_TRANSFERS } from './coop-query';
+import { coopBaseQuery, EXCLUDE_INELIGIBLE_TRANSFERS, privateTransferKey, privateTransferStages } from './coop-query';
 
 // A live HTTP response alone doesn't confirm that the asking price is current.
 // Only a fresh scrape qualifies. Older documents remain available for history.
@@ -64,6 +64,49 @@ export function currentListing() {
     $or: [currentPurchase(), { ...ACTIVE_LISTING_QUERY, is_genossenschaft: true },
       { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }],
   };
+}
+
+// Preserve saved detail IDs while showing the same terms as the transfer feed.
+export async function currentListingById(db: Db, _id: ObjectId) {
+  const homes = db.collection('listings');
+  // A sibling may have confirmed a reservation's release. Check the URL here
+  // and resolve the ad's availability across all its slugs below.
+  const row = await homes.findOne({ _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] });
+  if (row?.coop_kind !== 'private_transfer') return row;
+  const terms = await homes.aggregate(privateTransferStages(true)).match({ _id })
+    .project({ monthly_rent_eur: 1, own_funds: 1, transfer_status: 1, transfer_checked_at: 1 }).next();
+  return terms && Object.assign(row, terms);
+}
+
+// Resolve up to 20 visits together. Identity survives a reservation or expiry,
+// but only the same IDs eligible for the detail page can supply a link.
+export async function historyListings(db: Db, ids: string[]) {
+  const listings = new Map<string, { label: string | null; aliases: string[] }>();
+  if (!ids.length) return listings;
+  const homes = db.collection('listings');
+  const rows = await homes.find({
+    _id: { $in: ids.map(id => new ObjectId(id)) }, $or: [currentListing(), { coop_kind: 'private_transfer' }],
+  }, { projection: { title: 1, bezirk: 1, coop_kind: 1 } }).toArray();
+  const transfers = rows.filter(row => row.coop_kind === 'private_transfer').map(row => row._id);
+  const [state] = transfers.length ? await homes.aggregate<{
+    groups: { aliases: string[] }[]; active: { _id: ObjectId }[];
+  }>([
+    { $match: { coop_kind: 'private_transfer' } },
+    { $facet: {
+      groups: [
+        { $group: { _id: privateTransferKey(), aliases: { $push: { $toString: '$_id' } } } },
+        { $match: { aliases: { $in: ids } } },
+      ],
+      active: [...privateTransferStages(true), { $match: { _id: { $in: transfers } } }, { $project: { _id: 1 } }],
+    } },
+  ]).toArray() : [];
+  for (const row of rows) {
+    const id = String(row._id);
+    const aliases = state?.groups.find(g => g.aliases.includes(id))?.aliases ?? [id];
+    const active = row.coop_kind !== 'private_transfer' || state?.active.some(t => t._id.equals(row._id));
+    listings.set(id, { label: active ? row.title || 'Apartment in ' + row.bezirk : null, aliases });
+  }
+  return listings;
 }
 
 export function sourcedWalk(max = 120) {

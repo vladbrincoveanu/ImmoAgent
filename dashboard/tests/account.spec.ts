@@ -162,6 +162,63 @@ test('listing history is opt-in, exportable and erased on withdrawal or deletion
   }
 });
 
+test('Recently viewed follows transfer availability across title edits and keeps the last link opened', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(uri));
+  const client = await MongoClient.connect(uri);
+  const db = client.db('immo');
+  const accounts = db.collection<{ _id: string; recent?: { id: string }[] }>('web_accounts');
+  const id = 'acct_' + digest(random()), token = random(), now = new Date();
+  const base = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1100-favoriten/';
+  const ad = { run: id, bezirk: '1100', area_m2: 60, rooms: 2, monthly_rent_eur: 840,
+    coop_kind: 'private_transfer', is_genossenschaft: true, processed_at: now };
+  const path = (key: string) => '/dashboard/listings/' + key;
+  const history = async () => (await accounts.findOne({ _id: id }))?.recent?.map(v => v.id);
+  try {
+    const { insertedIds } = await db.collection('listings').insertMany([
+      { ...ad, title: 'Original transfer', url: base + 'old-12345678/', transfer_status: 'reserved', transfer_checked_at: new Date(0) },
+      { ...ad, title: 'Renamed transfer', url: base + 'new-12345678/', transfer_status: 'active', transfer_checked_at: now },
+    ]);
+    const old = String(insertedIds[0]), current = String(insertedIds[1]);
+    await db.collection('web_accounts').insertOne({
+      _id: id as never, name: 'Alex', email: 'alex@example.org', created_at: now, last_sign_in: now,
+      sessions: [{ digest: digest(token), expires: new Date(Date.now() + 300000) }], history_since: now,
+      recent: [{ id: old, viewed_at: now }, { id: current, viewed_at: new Date(now.getTime() - 3600000) }],
+    });
+    await page.context().addCookies([{ name: 'immo_session', value: token, url: baseURL! }]);
+    await page.goto('/account');
+    const recent = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Recently viewed' }) });
+    await expect(recent.getByRole('link', { name: 'Original transfer' })).toHaveAttribute('href', path(old));
+    await expect(recent.locator('li')).toHaveCount(1);
+
+    const listings = db.collection('listings');
+    // An expired link must not move this visit back to the time of an older one.
+    await listings.updateOne({ _id: insertedIds[0] }, { $set: { transfer_status: 'expired' } });
+    await page.reload();
+    await expect(recent.locator('time')).toHaveAttribute('datetime', now.toISOString());
+    await expect(recent.getByText('Listing no longer available')).toHaveCount(1);
+
+    // Existing visits should stay grouped when a newer check closes the ad.
+    await listings.updateOne({ _id: insertedIds[0] }, { $set: { transfer_status: 'active' } });
+    await listings.updateOne({ _id: insertedIds[1] }, { $set: { transfer_status: 'reserved' } });
+    await page.reload();
+    await expect(recent.getByText('Listing no longer available')).toHaveCount(1);
+    await expect(recent.getByRole('link')).toHaveCount(0);
+    await listings.updateOne({ _id: insertedIds[1] }, { $set: { transfer_status: 'active' } });
+    await listings.updateOne({ _id: insertedIds[0] }, { $set: { transfer_status: 'reserved' } });
+
+    for (const key of [current, old]) {
+      const recorded = page.waitForResponse(response => response.url().endsWith('/api/account/history'));
+      await page.goto(path(key));
+      expect((await recorded).status()).toBe(204);
+      expect(await history()).toEqual([key]);
+    }
+  } finally {
+    await accounts.deleteOne({ _id: id });
+    await db.collection('listings').deleteMany({ run: id });
+    await client.close();
+  }
+});
+
 test('account and legal links work on small screens without sharing data with Google on page load', async ({ page }) => {
   const google: string[] = [];
   page.on('request', request => {
