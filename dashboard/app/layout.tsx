@@ -6,9 +6,11 @@ import { LegalFooter } from '@/components/LegalLinks';
 import { AccountStatus } from '@/components/AccountStatus';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { SiteHeader } from '@/components/SiteHeader';
+import { WebAnalytics } from '@/components/WebAnalytics';
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
+  referrer: 'strict-origin',
   verification: { google: process.env.GOOGLE_SITE_VERIFICATION },
   title: { default: `${brand} · Apartments in Vienna`, template: `%s · ${brand}` },
   applicationName: brand,
@@ -35,6 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <LegalFooter />
           </AccountStatus>
         </ThemeProvider>
+        <WebAnalytics />
       </body>
     </html>
   );
