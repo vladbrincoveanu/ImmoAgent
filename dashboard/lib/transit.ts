@@ -6,17 +6,12 @@ import { nearest, position } from './nearest';
 
 function prepare(rows: (string | number)[][]) {
   return (rows as [number, number, string, string][]).map(([lat, lon, name, lines]) =>
-    ({ ...position(lat, lon), name, lines }));
+    ({ ...position(lat, lon), coordinates: { lat, lon }, name, lines }));
 }
 
 const bus = prepare(platforms.bus);
 const metro = prepare(platforms.metro);
 const tram = prepare(platforms.tram);
-
-function stopAt(home: ReturnType<typeof position>, stops: typeof bus): TransitStop {
-  const { point, distance_m } = nearest(home, stops);
-  return { name: point.name, lines: point.lines, distance_m };
-}
 
 function transitOrigin({ coordinate_source: origin, coordinates }: ReturnType<typeof listingLocation>) {
   if (!coordinates || (origin !== 'exact' && origin !== 'publisher' && origin !== 'street')) return null;
@@ -30,11 +25,15 @@ export function metroDistance(pin: ReturnType<typeof listingLocation>) {
   return point ? nearest(point.home, metro).distance_m : null;
 }
 
-export function nearestTransit(pin: ReturnType<typeof listingLocation>): Transit | null {
+export function nearestTransit(pin: ReturnType<typeof listingLocation>, forMap = false): Transit | null {
   const point = transitOrigin(pin);
   if (!point) return null;
   const { origin, home } = point;
-  return { origin, bus: stopAt(home, bus), metro: stopAt(home, metro), tram: stopAt(home, tram) };
+  function stopAt(stops: typeof bus): TransitStop {
+    const { point, distance_m } = nearest(home, stops);
+    return { name: point.name, lines: point.lines, distance_m, ...(forMap && { coordinates: point.coordinates }) };
+  }
+  return { origin, bus: stopAt(bus), metro: stopAt(metro), tram: stopAt(tram) };
 }
 
 export function listingWithTransit(ad: Record<string, unknown>) {

@@ -177,9 +177,9 @@
 .about:empty { display: none; }
 .about:empty + .nearby { grid-column: 1 / -1; }
 .nearby > section { border: 0; padding: 0; }
-.nearby [role="group"] { margin-top: 4px; }
-.nearby button { min-height: 44px; font-size: .875rem; padding-inline: 12px; }
-.nearby [aria-live] { margin-block: 20px; }
+.nearby section [role="group"] { margin-top: 4px; }
+.nearby section button { min-height: 44px; font-size: .875rem; padding-inline: 12px; }
+.nearby section [aria-live] { margin-block: 20px; }
 .nearby summary { display: list-item; padding-block: 12px; min-height: 44px; font-size: .875rem; }
 .credit { color: var(--p-muted); font-size: .75rem; }
 .credit summary { font-weight: 500; cursor: pointer; }
@@ -243,8 +243,8 @@
   .specs li, .facts dd { font-size: .9375rem; }
   .summary dt { font-size: .875rem; }
   .actions a { font-size: .9375rem; padding-inline: 14px; min-height: 48px; }
-  .nearby [role="group"] { width: 100%; }
-  .nearby button { flex: 1; padding-inline: 6px; white-space: nowrap; }
+  .nearby section [role="group"] { width: 100%; }
+  .nearby section button { flex: 1; padding-inline: 6px; white-space: nowrap; }
 }
 @media (max-width: 374px) {
   .specs { column-gap: 8px; }

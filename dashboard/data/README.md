@@ -12,7 +12,11 @@ A matched entrance locates the advertised property access point. It gives no gua
 
 The importer and dashboard check the same examples in `tests/vienna-addresses.json`. They accept unambiguous German spellings such as `oe` for `ö` and remove staircase and unit details from pin labels. A leading project address in the title can complete a matching street. If the address field is empty or contains only the postcode, the title must also include the same Vienna postcode. A range like `153–155` needs a single registered access point for that range to qualify as an entrance. When both endpoints are registered separately, their midpoint is a street estimate.
 
-**Show on map** carries the listing ID to the map. The map applies the search filters and groups reposts before prioritizing that ID within its 200 results. The dot below a price marks the registered entrance. Approximate pins show their precision on the marker and card, and only verified entrances offer directions.
+The importer and dashboard recognize Willhaben district labels like `1130 Wien, 13. Bezirk, Hietzing` after an address when the postcode, district number and name agree. The district label alone cannot identify an entrance.
+
+**City map** carries the listing ID and search filters to the main map. The map groups reposts before prioritizing that ID within its 200 results. The dot below a price marks the registered entrance. Approximate pins show their precision on the marker and card.
+
+**Map & nearby** opens the embedded map in the listing’s Area section. The full listing page shows the same map. It selects the nearest bus, tram or U-Bahn platform by straight-line distance. Selecting a category or marker changes the destination. Walking directions open Google Maps with the verified entrance or the explicitly labelled approximate publisher pin as the starting point. Only verified entrances support door-to-door commute estimates. Street midpoints show estimates without directions. A district or landmark shows an overview without a home marker or distances.
 
 ## Migrating location filters
 
@@ -36,7 +40,9 @@ The server measures straight-line distances to the closest platform in each cate
 
 ## Neighborhood access
 
-Datenquelle: Stadt Wien – [data.wien.gv.at](https://www.wien.gv.at/stadtplanung/geoportal) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `uv run scripts/build_vienna_neighbourhoods.py` from the repository root to regenerate `vienna-places.json` from the city's public WFS. The date records the download. The snapshot keeps only latitude, longitude and display name. It covers mapped parks (PARKINFOOGD), pharmacies (APOTHEKEOGD), public primary schools (SCHULEOGD) and children's playgrounds (SPIELPLATZPUNKTOGD). Sports courts without a children's play area are excluded.
+Datenquelle: Stadt Wien – [data.wien.gv.at](https://www.wien.gv.at/stadtplanung/geoportal) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `uv run scripts/build_vienna_neighbourhoods.py` from the repository root to regenerate `vienna-places.json` from the city's public WFS. The date records the download. The snapshot keeps only latitude, longitude and display name. It covers mapped parks (PARKINFOOGD), pharmacies (APOTHEKEOGD), public primary schools (SCHULEOGD), kindergartens (KINDERGARTENOGD) and children's playgrounds (SPIELPLATZPUNKTOGD). Kindergarten points use street addresses for sites offering kindergarten or mixed-age family groups. Sports courts without a children's play area are excluded.
+
+The same command builds [the separate supermarket extract](../public/vienna-supermarkets.json) from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). It keeps named or branded `shop=supermarket` features in Vienna, excludes private or prohibited access and uses bounding box centers for ways and relations. The embedded map adds supermarkets and kindergartens on detail requests only. They do not change scores or search results.
 
 The dashboard and MCP searches measure straight-line distances to the nearest mapped points using the same origin as transit. Approximate pins remain estimates. A district or landmark alone yields no assessment. City points do not identify park gates, guarantee admissions or describe a walking route. Sites over the city boundary can be missing.
 

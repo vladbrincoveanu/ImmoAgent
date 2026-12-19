@@ -50,7 +50,7 @@ function Photo({ photos, title }: { photos: string[]; title: string }) {
 
 type FactsProps = { listing: Property; rental: boolean };
 
-export function ListingSummary({ listing, rental, plan, mapHref }: FactsProps & { plan?: Financing; mapHref?: string }) {
+export function ListingSummary({ listing, rental, plan, openArea }: FactsProps & { plan?: Financing; openArea: () => void }) {
   const { price_total: price, rooms, area_m2: area, score, bezirk, image_url, minio_image_path } = listing;
   const profile = buyerProfile(listing.profile);
   const title = listing.title || listing.entrance_label || listing.address || 'Apartment in Vienna';
@@ -78,7 +78,11 @@ export function ListingSummary({ listing, rental, plan, mapHref }: FactsProps & 
           <Icon path="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
           {place && place + ' · '}{locationLabel[listing.coordinate_source] ?? locationLabel.none}
         </p>
-        {mapHref && <a className="inline-flex items-center min-h-10 text-sm font-medium underline underline-offset-4" href={mapHref}>Show on map</a>}
+        {listing.coordinates && <button type="button" onClick={openArea} aria-controls="property-Area"
+          className="inline-flex items-center gap-2 min-h-11 text-sm font-medium underline underline-offset-4">
+          <Icon path="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15" />
+          Map &amp; nearby
+        </button>}
         {plan && <dl className={styles.estimate}>
           <div><dt>Est. loan payment</dt><dd>{eur(plan.monthly_payment_eur)} <span>/ mo</span></dd></div>
           <div><dt>Cash needed</dt><dd>{eur(plan.cash_needed_eur)}</dd></div>

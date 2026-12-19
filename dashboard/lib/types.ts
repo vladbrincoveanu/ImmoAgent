@@ -11,9 +11,11 @@ export interface Coordinates {
 export interface NearbyPlace {
   name: string;
   distance_m: number;
+  coordinates?: Coordinates;
 }
 
-export type Places = Record<'park' | 'pharmacy' | 'primary_school' | 'playground', NearbyPlace>;
+export type Places = Record<'park' | 'pharmacy' | 'primary_school' | 'playground', NearbyPlace> &
+  Partial<Record<'supermarket' | 'kindergarten', NearbyPlace>>;
 
 export interface TransitStop extends NearbyPlace {
   lines: string;

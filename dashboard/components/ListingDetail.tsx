@@ -15,6 +15,7 @@ import { CommuteAndRentPanel } from './CommuteAndRentPanel';
 import { FinancingEstimate } from './FinancingEstimate';
 import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { Neighbourhood } from './Neighbourhood';
+import { NearbyMap } from './NearbyMap';
 import { ListingMarket } from './ListingMarket';
 import { providerLink, sourceLink } from '@/lib/listing-link';
 import { Availability, Icon, ListingSummary, PropertyFacts, EquityDetails, LocalDistances } from './PropertyFacts';
@@ -116,7 +117,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
         {listing && <ListingVisit id={id} />}
 
         {listing ? (
-          <Sections summary={<ListingSummary mapHref={mapHref} listing={listing} rental={rental} plan={plan} />}
+          <Sections summary={openArea => <ListingSummary openArea={openArea} listing={listing} rental={rental} plan={plan} />}
             sections={{
               Details: <>
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
@@ -127,6 +128,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
                 <AddressBlock address={address} bezirk={listing.bezirk} coordinateSource={listing.coordinate_source}
                   coordinates={listing.coordinates} destLat={destination?.lat}
                   destLon={destination?.lon} destName={destination?.name} variant="detail" />
+                <NearbyMap listing={listing} mapHref={mapHref} />
                 <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />
                 <CommuteAndRentPanel listing={listing} destination={destination} rental={rental} />
                 <LocalDistances listing={listing} />
@@ -158,7 +160,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
 
 // These are shortcuts in one scrollable document. A reader can also just
 // scroll, search for a word or tab through all the details in order.
-function Sections({ summary, sections }: { summary: ReactNode; sections: Record<string, ReactNode> }) {
+function Sections({ summary, sections }: { summary: (openArea: () => void) => ReactNode; sections: Record<string, ReactNode> }) {
   const scroll = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
   const blocks = useRef<Record<string, HTMLElement | null>>({});
@@ -195,7 +197,7 @@ function Sections({ summary, sections }: { summary: ReactNode; sections: Record<
 
   return (
     <div className={styles.scroll} ref={scroll} onScroll={trackSection}>
-      {summary}
+      {summary(() => jump('Area', true))}
       <div className={styles.content}>
         <nav className={styles.nav} aria-label="Property sections" ref={nav}>
           {labels.map(label => (

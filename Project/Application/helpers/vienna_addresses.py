@@ -11,6 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
+from .utils import ViennaDistrictHelper
+
 INDEX = Path(__file__).resolve().parents[3] / 'dashboard/data/vienna-addresses.json.gz'
 
 
@@ -106,6 +108,10 @@ def match_address(address, bezirk, title=None):
     code = str(bezirk or (codes[0] if codes else ''))
     if not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', code) or any(c != code for c in codes):
         return None
+    # Willhaben can append the full district label to a property address.
+    district = f'{code} Wien, {int(code[1:3])}. Bezirk, {ViennaDistrictHelper.get_district_name(code)}'
+    if text == district or text.endswith(' ' + district):
+        text = text[:-len(district)]
     line = re.sub(rf'\b{code}\b(?: Wien\b)?', '', text, flags=re.I).strip(' ,')
     headline = _headline(title, code)
     if not line:

@@ -52,7 +52,7 @@ export async function GET(
     result['scores'] = currentScores(listing);
     result['score'] = profileScore(listing, profile);
     result['profile'] = profile;
-    const pin = listingWithArea(listing);
+    const pin = listingWithArea(listing, { map: true });
     // Keep the legacy source estimates for API clients. Never reuse a stale
     // radius after the address is rechecked or present it as measured accuracy.
     const estimate = pin.coordinate_source === 'exact' ? 10 : pin.coordinate_source === 'landmark' ? 200 : null;

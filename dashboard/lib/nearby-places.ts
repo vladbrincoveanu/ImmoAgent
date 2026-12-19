@@ -1,5 +1,6 @@
 // Server only. No listing coordinates are sent to the city or a geocoder.
 import data from '@/data/vienna-places.json';
+import markets from '@/public/vienna-supermarkets.json';
 import { listingLocation } from './listing-location';
 import { nearest, position } from './nearest';
 import { nearestTransit } from './transit';
@@ -7,32 +8,36 @@ import type { Places } from './types';
 
 function prepare(rows: (string | number)[][]) {
   return (rows as [number, number, string][]).map(([lat, lon, name]) =>
-    ({ ...position(lat, lon), name }));
+    ({ ...position(lat, lon), coordinates: { lat, lon }, name }));
 }
 
 const park = prepare(data.park);
 const pharmacy = prepare(data.pharmacy);
 const primarySchool = prepare(data.primary_school);
 const playground = prepare(data.playground);
+const kindergarten = prepare(data.kindergarten);
+const supermarket = prepare(markets.supermarket);
 
-export function surroundings(pin: ReturnType<typeof listingLocation>) {
-  const transit = nearestTransit(pin);
+export function surroundings(pin: ReturnType<typeof listingLocation>, forMap = false) {
+  const transit = nearestTransit(pin, forMap);
   // One origin policy for stops and places. A station or a district centre
   // says nothing about which amenities are actually near the advertised flat.
   if (!transit || !pin.coordinates) return { transit, places: null };
   const home = position(pin.coordinates.lat, pin.coordinates.lon);
   function closest(points: typeof park) {
     const { point, distance_m } = nearest(home, points);
-    return { name: point.name, distance_m };
+    return { name: point.name, distance_m, ...(forMap && { coordinates: point.coordinates }) };
   }
   const places: Places = {
     park: closest(park), pharmacy: closest(pharmacy),
     primary_school: closest(primarySchool), playground: closest(playground),
+    ...(forMap && { kindergarten: closest(kindergarten), supermarket: closest(supermarket) }),
   };
   return { transit, places };
 }
 
-export function listingWithArea(ad: Record<string, unknown>) {
+// Only individual listing views need marker coordinates and the extra categories.
+export function listingWithArea(ad: Record<string, unknown>, { map = false } = {}) {
   const pin = listingLocation(ad);
-  return { ...pin, ...surroundings(pin) };
+  return { ...pin, ...surroundings(pin, map) };
 }

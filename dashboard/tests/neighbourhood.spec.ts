@@ -25,7 +25,28 @@ test('area advice follows the buyer profile and keeps unclear locations honest',
     const card = page.getByRole('button', { name: run + ' exact' });
     await expect(card.getByTestId('area-summary')).toContainText(/school/i);
     await expect(page.getByRole('button', { name: run + ' unknown' }).getByTestId('area-summary')).toHaveCount(0);
+    await page.setViewportSize({ width: 1320, height: 600 });
     await card.click();
+    await page.getByRole('button', { name: 'Map & nearby' }).click();
+    const map = page.getByRole('region', { name: 'Location map' });
+    const walk = map.getByRole('link', { name: /Walking directions/ });
+    await expect(map.locator('.leaflet-marker-icon[title="Verified entrance"]')).toBeInViewport();
+    await expect(map).toContainText('Closest stop · Bus 1A');
+    await expect(map).toContainText('Teinfaltstraße');
+    const route = new URL((await walk.getAttribute('href'))!);
+    expect(route.origin + route.pathname).toBe('https://www.google.com/maps/dir/');
+    expect(Object.fromEntries(route.searchParams)).toEqual({
+      api: '1', origin: '48.21225,16.363872', destination: '48.211774,16.3647', travelmode: 'walking',
+    });
+    // The map is partly visible. Focusing it must not move the marker during the click.
+    await map.locator('.leaflet-marker-icon[title^="Kindergarten"]').click();
+    await expect(map.getByRole('button', { name: 'Kindergarten' })).toHaveAttribute('aria-pressed', 'true');
+    for (const [label, name] of [['Supermarket', 'Billa'], ['Kindergarten', 'Freyung'], ['School', 'VS Börsegasse']]) {
+      await map.getByRole('button', { name: label }).click();
+      await expect(map.locator('.leaflet-marker-icon[title*="' + name + '"]')).toBeInViewport();
+      await expect(map).toContainText(name);
+      expect(new URL((await walk.getAttribute('href'))!).searchParams.get('destination')).not.toBe(route.searchParams.get('destination'));
+    }
     const area = page.getByRole('region', { name: 'Neighborhood' });
     await expect(area.getByRole('button', { name: 'With kids' })).toHaveAttribute('aria-pressed', 'true');
     await expect(area).toContainText('Public primary school');
@@ -35,6 +56,9 @@ test('area advice follows the buyer profile and keeps unclear locations honest',
     await expect(area).toContainText('Good transit access');
     await page.setViewportSize({ width: 320, height: 812 });
     await page.goto('/dashboard/listings/' + insertedIds[0]);
+    await map.getByRole('button', { name: 'U-Bahn' }).click();
+    await expect(map).toContainText('Schottentor');
+    expect(await map.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await expect(area).toContainText('Pharmacy');
     await expect(area).toContainText('Park');
     await expect(area).toContainText('from entrance');
@@ -44,6 +68,12 @@ test('area advice follows the buyer profile and keeps unclear locations honest',
     await page.goto('/dashboard/listings/' + insertedIds[1]);
     await expect(area).toContainText('Ask for the nearest cross street');
     await expect(area.getByRole('button')).toHaveCount(0);
+    await expect(map.getByRole('group', { name: 'Nearest places' })).toHaveCount(0);
+    await page.goto('/dashboard/listings/' + insertedIds[2]);
+    await expect(map).toContainText('from street midpoint');
+    await expect(map.locator('a[href*="/dir/"]')).toHaveCount(0);
+    await page.goto('/dashboard/listings/' + insertedIds[3]);
+    await expect(map.getByRole('link', { name: /Walk from approximate pin/ })).toHaveAttribute('href', /origin=48.21%2C16.37&/);
     for (const [path, basis] of [['/coop', 'street midpoint'], ['/coop/private', 'approximate pin']]) {
       await page.goto(path + '?q=' + run);
       await page.getByRole('button', { name: /Neighborhood/ }).click();
