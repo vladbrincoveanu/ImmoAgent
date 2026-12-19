@@ -150,7 +150,9 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
 
   // Keep the budget with its inputs. Restore the other criteria only on their original feed.
   const selection: Selection = search?.transfers === privateOnly
-    ? search.selection : { strict_budget: search?.selection.strict_budget };
+    ? { ...search.selection } : { strict_budget: search?.selection.strict_budget };
+  // A half-room edit is an exact limit even after switching back to this feed.
+  if ([minRooms, maxRooms].some(value => !Number.isInteger(Number(value)))) delete selection.rounded_rooms;
   const filters: AlertFilters = {
     ...selection,
     min_area: num(minArea), max_area: num(maxArea),
