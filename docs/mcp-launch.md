@@ -187,6 +187,14 @@ Visit `/mcp/account` in the checkout browser within 24 hours to see the same MCP
 
 ## Private operator access
 
+### Admin access
+
+Set `MONGODB_URI` for the intended installation. Verify the existing Google profile in `web_accounts` and use its immutable `_id` with `node dashboard/scripts/profile-admin.mjs grant <account-id>`. Keep the account ID private. The next request from a signed-in session has access to **My profile → Admin tools** at `/admin`. The admin can read the demand report, waitlist and MCP feedback, and preview or apply missing bank scores in batches of up to 100.
+
+Use `node dashboard/scripts/profile-admin.mjs revoke <account-id>` to remove that access. Deleting the profile removes the grant. Pro access and MCP keys are independent of admin access.
+
+The demand report also accepts a configured `ADMIN_PASSWORD`. For automated bank-score updates, set a separate `ADMIN_BACKFILL_SECRET` and send it in the `X-Admin-Secret` header. Omit the setting to disable script access. Keep secrets out of URLs.
+
 ### Complimentary Google profile
 
 One existing Google profile can use Market history, alerts and a personal MCP key without a Stripe subscription. Look up the verified profile in `web_accounts` and check its immutable `_id`. Set `MONGODB_URI` for the intended installation, then run `node dashboard/scripts/profile-pro.mjs grant <account-id>`. Repeating the grant for the same ID preserves alerts and keys. A different ID cannot take over the grant. Seat zero is excluded from customer capacity and paid demand reports.

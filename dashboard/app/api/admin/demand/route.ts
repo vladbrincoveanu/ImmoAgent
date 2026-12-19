@@ -1,4 +1,6 @@
+import type { NextRequest } from 'next/server';
 import { getDb } from '@/lib/mongodb';
+import { adminMarker } from '@/lib/user';
 import { adminAllowed, customerSeats, error, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
 import { feedback } from '@/lib/mcp/feedback';
 import { limited } from '@/lib/mcp/demand';
@@ -6,12 +8,20 @@ import { capacity, monthlyEuro } from '@/lib/site';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const db = getDb();
   if (!db) return error(503, 'Unavailable');
   if (await limited(db, req, 'admin', 20)) return error(429, 'Please try again later.');
-  if (!adminAllowed(req)) return error(401, 'Invalid admin password');
+  if (req.headers.has('authorization')) {
+    if (!adminAllowed(req)) return error(401, 'Invalid admin password');
+  } else {
+    const marker = await adminMarker(db, req.cookies);
+    if (!marker) return error(401, 'Admin access required');
+    if (req.headers.has('X-Immo-Profile') && req.headers.get('X-Immo-Profile') !== marker) {
+      return error(403, 'Session changed');
+    }
+  }
   const leads = db.collection('upgrade_requests');
   const query = { reason: 'mcp_beta' };
   const [customers, funnel, bySource, recent, messages] = await Promise.all([

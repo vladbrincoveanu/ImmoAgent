@@ -100,6 +100,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </> : <p className={styles.lead}>Google sign-in is currently unavailable.{data && ' You can still browse and save searches in this browser.'}</p>}
           <a className={styles.browse} href="/dashboard">Browse listings <span aria-hidden="true">→</span></a>
         </>}
+        {account?.admin === true && <section>
+          <h2>Admin</h2>
+          <div className={styles.links}>
+            <a href="/admin">Admin tools</a><a href="/admin/demand">Pro demand</a>
+          </div>
+        </section>}
         <section>
           <h2>{proName}</h2>
           {data?.pro ? <>
@@ -153,6 +159,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             <Action name="export"><button>Download profile, searches and history</button></Action>
             <details>
               <summary>Delete account</summary>
+              {account.admin === true && <p>Deleting this profile also removes its admin access.</p>}
               <p>This permanently removes your search profile, saved searches and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Paid subscriptions and their alerts continue separately.</p>
               <Action name="delete">
                 <label>Type DELETE to confirm<input name="confirm" pattern="DELETE" required autoComplete="off" /></label>

@@ -1,8 +1,17 @@
+import { cookies } from 'next/headers';
+import { getDb } from '@/lib/mongodb';
+import { adminMarker } from '@/lib/user';
 import { Demand } from './Demand';
 import '../../mcp/mcp.css';
 
 export const metadata = { title: 'Pro demand', robots: { index: false, follow: false } };
 
-export default function ReportPage() {
-  return <main className="wrap beta manage" id="top"><h1>Pro demand</h1><Demand /></main>;
+export default async function ReportPage() {
+  const db = getDb();
+  const marker = db && await adminMarker(db, await cookies());
+  return <main className="wrap beta manage" id="top">
+    {marker && <a className="beta-link" href="/admin">Admin tools</a>}
+    <h1>Pro demand</h1>
+    <Demand marker={marker} />
+  </main>;
 }

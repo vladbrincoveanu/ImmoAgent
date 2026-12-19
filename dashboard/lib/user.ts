@@ -17,6 +17,7 @@ export type Account = {
   created_at: Date;
   last_sign_in: Date;
   sessions: { digest: string; expires: Date }[];
+  admin?: boolean;
   history_since?: Date;
   recent?: { id: string; viewed_at: Date }[];
   search_revision?: number;
@@ -78,6 +79,12 @@ export async function currentAccount(db: Db, cookies: Cookies) {
 export function profileMarker(cookies: Cookies) {
   const token = cookies.get(sessionCookie)?.value;
   return token ? hash('form/' + token) : 'guest';
+}
+
+// Check the live session and the offline grant together on every admin request.
+export async function adminMarker(db: Db, cookies: Cookies) {
+  const account = await currentAccount(db, cookies);
+  return account?.admin === true ? profileMarker(cookies) : null;
 }
 
 export async function signIn(db: Db, req: NextRequest, res: NextResponse,

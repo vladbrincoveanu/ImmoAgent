@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
+import { error, matchesSecret, privateHeaders, sameOrigin } from '@/lib/mcp/access';
+import { accountRequest, adminMarker } from '@/lib/user';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,17 +82,28 @@ function calcBankScore(l: Record<string, unknown>) {
 }
 
 export async function POST(request: NextRequest) {
-  const url = new URL(request.url);
-  const secret = url.searchParams.get('secret') ?? request.headers.get('x-admin-secret');
-  if (secret !== (process.env.ADMIN_BACKFILL_SECRET ?? 'dev-backfill')) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!sameOrigin(request)) return error(403, 'Invalid origin');
+  const db = getDb();
+  if (!db) return error(503, 'Database unavailable');
+  const secret = request.headers.get('x-admin-secret');
+  if (secret !== null) {
+    if (!matchesSecret(secret, process.env.ADMIN_BACKFILL_SECRET)) return error(401, 'Unauthorized');
+  } else {
+    const marker = await adminMarker(db, request.cookies);
+    if (!marker) return error(401, 'Admin access required');
+    if (!accountRequest(request) || request.headers.get('X-Immo-Profile') !== marker) {
+      return error(403, 'Invalid origin or session');
+    }
   }
 
-  const dryRun = url.searchParams.get('dry_run') === 'true';
-  const limit = Number(url.searchParams.get('limit') ?? '0');
-
-  const db = getDb();
-  if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
+  const url = new URL(request.url);
+  // Browser actions default to preview. A write must specify the batch size.
+  const mode = url.searchParams.get('dry_run');
+  const dryRun = secret === null ? mode !== 'false' : mode === 'true';
+  const limit = Number(url.searchParams.get('limit') ?? (secret === null && dryRun ? 100 : 0));
+  if (!Number.isSafeInteger(limit) || limit < 0 || (secret === null && (limit < 1 || limit > 100))) {
+    return error(400, 'Invalid limit');
+  }
 
   const query = { bank_score_confidence: { $exists: false } };
   const total = await db.collection('listings').countDocuments(query);
@@ -109,10 +122,9 @@ export async function POST(request: NextRequest) {
   for await (const doc of cursor) {
     try {
       const score = calcBankScore(doc);
-      if (dryRun) {
-        // skip
-      } else {
-        await db.collection('listings').updateOne({ _id: doc._id }, { $set: score });
+      if (!dryRun) {
+        const result = await db.collection('listings').updateOne({ _id: doc._id, ...query }, { $set: score });
+        if (!result.modifiedCount) continue;
       }
       updated += 1;
       confDist[score.bank_score_confidence] += 1;
@@ -121,5 +133,5 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ dry_run: dryRun, total, updated, failed, confidence: confDist });
+  return NextResponse.json({ dry_run: dryRun, total, updated, failed, confidence: confDist }, { headers: privateHeaders });
 }

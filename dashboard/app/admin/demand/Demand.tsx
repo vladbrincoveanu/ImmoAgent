@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Report = {
   views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
@@ -12,17 +12,33 @@ type Report = {
   }[];
 };
 
-export function Demand() {
+async function loadReport(headers: HeadersInit, signal?: AbortSignal): Promise<Report> {
+  const res = await fetch('/api/admin/demand', { cache: 'no-store', headers, signal });
+  if (!res.ok) throw new Error();
+  return res.json();
+}
+
+export function Demand({ marker }: { marker: string | null }) {
   const [report, setReport] = useState<Report>();
   const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!marker) return;
+    const controller = new AbortController();
+    loadReport({ 'X-Immo-Profile': marker }, controller.signal).then(data => {
+      if (!controller.signal.aborted) setReport(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage('Report unavailable. Check your sign-in and try again.');
+    });
+    return () => controller.abort();
+  }, [marker]);
+  if (marker && !report) return <p role="status">{message
+    ? <>{message} <a className="beta-link" href="/admin/demand">Retry</a></> : 'Loading report…'}</p>;
   if (!report) return <form className="beta-form" onSubmit={async e => {
     e.preventDefault();
     const password = new FormData(e.currentTarget).get('password');
     e.currentTarget.reset();
     try {
-      const res = await fetch('/api/admin/demand', { cache: 'no-store', headers: { Authorization: `Bearer ${password}` } });
-      if (!res.ok) throw new Error();
-      setReport(await res.json());
+      setReport(await loadReport({ Authorization: `Bearer ${password}` }));
     } catch { setMessage('Report unavailable. Check your admin password and try again.'); }
   }}>
     <label>Admin password<input required name="password" type="password" autoComplete="current-password" /></label>
@@ -48,6 +64,7 @@ export function Demand() {
     {report.recent.map(r => <p key={r.email}><b>{r.email}</b> · {r.source} · {r.created_at.slice(0, 10)}{r.interest && <><br />{r.interest}</>}
         {r.mail && <><br /><small>Subscriber confirmation {r.mail.receipt?.status} · Owner notification {r.mail.owner?.status}</small></>}
       </p>)}
-    <button className="beta-link" onClick={() => { setMessage(''); setReport(undefined); }}>Close report</button>
+    {marker ? <a className="beta-link" href="/admin">Close report</a>
+      : <button className="beta-link" onClick={() => { setMessage(''); setReport(undefined); }}>Close report</button>}
   </>;
 }

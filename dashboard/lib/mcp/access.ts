@@ -27,9 +27,13 @@ export function sameOrigin(req: Request) {
 
 export function adminAllowed(req: Request) {
   const password = process.env.ADMIN_PASSWORD;
-  if (!password) return false;
-  const expected = Buffer.from(`Bearer ${password}`);
-  const supplied = Buffer.from(req.headers.get('authorization') ?? '');
+  return matchesSecret(req.headers.get('authorization'), password && `Bearer ${password}`);
+}
+
+export function matchesSecret(value: string | null, secret: string | undefined) {
+  if (!secret) return false;
+  const expected = Buffer.from(secret);
+  const supplied = Buffer.from(value ?? '');
   // Always compare the full expected width, including for a short or missing header.
   const candidate = Buffer.alloc(expected.length);
   supplied.copy(candidate);
