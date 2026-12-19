@@ -1,5 +1,6 @@
 import { Document } from 'mongodb';
-import { ACTIVE_LISTING_QUERY } from './listing-queries';
+import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
+import { coerceDateExpr } from './mongo-date';
 
 // Parking spots / storage units occasionally slip through a builder's own site
 // tagged as "Wohnung" (e.g. a 12,5 m² Stellplatz) — below this, it isn't housing.
@@ -84,4 +85,45 @@ export function coopBaseQuery(): Document {
     // no separate $exists:false clause needed.
     $or: [{ area_m2: null }, { area_m2: { $gte: MIN_LIVABLE_AREA_M2 } }],
   };
+}
+
+// A title edit changes the Willhaben slug, but the terminal rental ad ID stays
+// the same. Rechecks follow redirects and update only status and costs. Apply
+// those facts to the latest scrape before filtering. The German directory
+// keeps the aliases long enough to preserve its already indexed detail URL.
+export function privateTransferStages(keepAliases = false): Document[] {
+  const ad = { $regexFind: {
+    input: { $cond: [{ $eq: [{ $type: '$url' }, 'string'] }, '$url', ''] },
+    regex: /^https?:\/\/(?:www\.)?willhaben\.at\/iad\/immobilien\/d\/mietwohnungen\/wien\/[^/?#]+\/[^/?#]+-([0-9]+)\/?(?:[?#].*)?$/i,
+  } };
+  return [
+    // A direct 404 retires this URL. A sibling may still resolve to the live ad.
+    { $match: { coop_kind: 'private_transfer', transfer_status: { $ne: 'expired' } } },
+    { $set: { _scraped: coerceDateExpr({ $ifNull: ['$processed_at', null] }) } },
+    { $set: {
+      _observed: { $ifNull: ['$transfer_checked_at', '$_scraped'] },
+      _rentDate: { $ifNull: ['$rent_verified_at', '$_scraped'] },
+      // Only this URL's own positive check can extend its sitemap eligibility.
+      transfer_checked_at: { $cond: [{ $eq: ['$transfer_status', 'active'] }, '$transfer_checked_at', null] },
+    } },
+    { $setWindowFields: {
+      partitionBy: { $let: { vars: { ad }, in: { $ifNull: [{ $arrayElemAt: ['$$ad.captures', 0] }, '$_id'] } } },
+      sortBy: { _observed: -1, _id: -1 },
+      output: {
+        _current: { $top: { sortBy: { _scraped: -1, _id: -1 }, output: '$_id' } },
+        // A successful status check need not have established the rent.
+        monthly_rent_eur: { $top: { sortBy: { _rentDate: -1, _id: -1 }, output: '$monthly_rent_eur' } },
+        transfer_status: { $first: '$transfer_status' }, own_funds: { $first: '$own_funds' },
+      },
+    } },
+    { $match: { ...privateCoopQuery(), transfer_status: { $ne: 'sold' },
+      ...(!keepAliases && { $expr: { $eq: ['$_id', '$_current'] } }) } },
+  ];
+}
+
+export function coopInventoryStages(mode: 'current' | 'directory' = 'current'): Document[] {
+  return [
+    { $match: coopBaseQuery() },
+    { $unionWith: { coll: COLLECTIONS.LISTINGS, pipeline: privateTransferStages(mode === 'directory') } },
+  ];
 }

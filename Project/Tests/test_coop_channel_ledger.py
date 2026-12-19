@@ -194,14 +194,15 @@ class TestSendOnce(unittest.TestCase):
         handler = _handler(ledger)
         made, factory = bots = _bot_factory()
         mygewo = _l(url="https://mygewo.at/angebot/9")
-        private = _l(url="https://www.willhaben.at/iad/immobilien/d/9/",
-                     source=Source.WILLHABEN, coop_kind="private_transfer")
+        base = "https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1100-favoriten/"
+        private = [_l(url=base + slug, source=Source.WILLHABEN, coop_kind="private_transfer")
+                   for slug in ("wohnung-111/", "renamed-111/", "wohnung-222/")]
 
-        self.assertEqual(_poll(handler, [mygewo, private], bots), 0)
-        self.assertEqual(_poll(handler, [mygewo, private], bots), 0)
+        self.assertEqual(_poll(handler, [mygewo, *private], bots), 0)
+        self.assertEqual(_poll(handler, [mygewo, *private], bots), 0)
 
         self.assertEqual(made[MYGEWO_CHAT].send_message.call_count, 1)
-        self.assertEqual(made[PRIVATE_CHAT].send_message.call_count, 1)
+        self.assertEqual(made[PRIVATE_CHAT].send_message.call_count, 2)
 
     def test_ledger_write_failure_sends_nothing(self):
         """D5, fail closed: if the claim cannot be recorded, do not send. Spam can

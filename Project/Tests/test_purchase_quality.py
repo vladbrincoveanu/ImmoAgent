@@ -1407,11 +1407,21 @@ def test_transfer_history_survives_reservation_release_and_purchase_cleanup():
                     comprehensive_cleanup_all_listings(handler, verify_urls=True)
                     head.assert_not_called()
             assert handler.transfer_snapshots() == []
+            assert handler.known_transfer_ids() == {'12345'}
             assert rows.count_documents(CLEANUP_QUERY) == 0
             clean_stale_or_broken_listings(handler, aggressive=False, verify_urls=False)
             comprehensive_cleanup_all_listings(handler, verify_urls=False)
             deep_cleanup_database(handler)
             assert rows.find_one({**original, 'listing_status': 'taken', 'monthly_rent_eur': 750})
+
+            # Two different ad IDs can have identical copy and dimensions.
+            ad = dict(is_genossenschaft=True, coop_kind='private_transfer', source_enum='willhaben',
+                      title='Genossenschaftswohnung', bezirk='1110', rooms=2, area_m2=60, price_total=750)
+            with patch('Integration.mongodb_handler.geocode_listing'):
+                for number in ('22345', '32345'):
+                    assert handler.upsert_coop_listing(dict(ad, url=url.replace('12345', number))) == 'inserted'
+                renamed = url.replace('wohnung-12345', 'neu-22345')
+                assert handler.upsert_coop_listing(dict(ad, url=renamed, title='New title')) == 'duplicate'
         finally:
             rows.drop()
 

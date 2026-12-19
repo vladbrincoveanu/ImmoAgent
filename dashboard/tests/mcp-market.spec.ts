@@ -305,3 +305,39 @@ test('history counts separate portal withdrawals even when no closing price is u
     { taken: 0, partial: true },
   ]);
 });
+
+test('renamed Willhaben transfers count once before filtering, sorting and pagination', async ({ market: { add, call }, page }) => {
+  const base = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1010-innere-stadt/';
+  const ad = { title: 'TransferSlugTest', coop_kind: 'private_transfer', rooms: 12, image_url: null,
+    monthly_rent_eur: 840, own_funds: 13000, transfer_checked_at: new Date() };
+  const old = { ...ad, title: 'TransferSlugTest outdated', processed_at: 1700000000, transfer_checked_at: new Date(0), monthly_rent_eur: 600, own_funds: 0 };
+  const [current, other] = await add([
+    { ...ad, url: base + 'new-name-987654321/', transfer_checked_at: new Date(1), own_funds: 0 },
+    { ...ad, url: base + 'new-name-987654322/', transfer_status: 'active' },
+    // A recheck of an old URL confirmed the contribution and status, but no rent.
+    { ...old, url: base + 'old-name-987654321', transfer_checked_at: new Date(), own_funds: 13000 },
+    { ...old, url: base + 'old-name-987654323/' },
+    { ...ad, url: base + 'new-name-987654323/', transfer_status: 'reserved' },
+  ]);
+  const filters = { source: 'private_transfer', districts: ['1010'], min_rooms: 12 };
+  expect((await call('compare_coops', filters)).listings).toBe(2);
+  const first = await call('search_coops', { ...filters, limit: 1 });
+  expect(first).toMatchObject({ matched_listings: 2, next_offset: 1 });
+  const last = await call('search_coops', { ...filters, limit: 1, offset: first.next_offset });
+  expect([first, last].map(r => r.listings[0].listing.split('/').pop())).toEqual([String(other), String(current)]);
+  expect((await call('search_coops', { ...filters, max_monthly_rent_eur: 700 })).matched_listings).toBe(0);
+  expect((await call('search_coops', { ...filters, max_contribution_eur: 0 })).matched_listings).toBe(0);
+
+  // A later 404 on an old slug doesn't withdraw the working URL.
+  await add([{ ...old, url: base + 'gone-987654322/', transfer_status: 'expired', transfer_checked_at: new Date(), listing_status: 'taken' }]);
+  expect((await call('compare_coops', filters)).listings).toBe(2);
+
+  await page.goto('/dashboard/listings/' + current);
+  await expect(page.getByText('€13,000', { exact: true })).toBeVisible();
+  expect(await (await page.request.get('/api/listings/' + current)).json()).toMatchObject({ own_funds: 13000 });
+  await page.goto('/coop/private?q=TransferSlugTest&sort=rent');
+  await expect(page.getByTestId('private-count')).toHaveText('2 matches');
+  await expect(page.getByTestId('private-item')).toHaveCount(2);
+  await page.goto('/coop/private?q=TransferSlugTest+outdated');
+  await expect(page.getByTestId('private-count')).toHaveText('0 matches');
+});
