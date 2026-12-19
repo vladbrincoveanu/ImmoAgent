@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
+from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
@@ -390,7 +391,7 @@ class WillhabenScraper(PurchaseScraper):
             # New fields for prime_new_build profile
             listing.street_view = self.extract_street_view(soup)
             listing.orientation = self.extract_orientation(soup)
-            listing.floor_level = self.extract_floor_level(soup)
+            listing.floor_level = calculate_floor_level(vars(listing))
             listing.balcony_terrace = self.extract_balcony_terrace(soup)
 
             # New fields for bank_loan_ready profile
@@ -1011,47 +1012,30 @@ class WillhabenScraper(PurchaseScraper):
         return None
 
     def extract_floor(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract floor information"""
-        try:
-            all_text = soup.get_text()
-            
-            # Enhanced floor patterns
-            floor_patterns = [
-                r'[Hh]ochparterre',  # "Hochparterre"
-                r'[Ee]rdgeschoss',  # "Erdgeschoss"
-                r'[Dd]achgeschoss',  # "Dachgeschoss"
-                r'(\d+)\.?\s*[Ss]tock',  # "3. Stock"
-                r'(\d+)\.?\s*[Ee]tage',  # "3. Etage"
-                r'[Ss]tock[:\s]*(\d+)',  # "Stock: 3"
-                r'[Ee]tage[:\s]*(\d+)',  # "Etage: 3"
-                r'[Ff]loor[:\s]*(\d+)',  # "Floor: 3"
-            ]
-            
-            for pattern in floor_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    if pattern in [r'[Hh]ochparterre', r'[Ee]rdgeschoss', r'[Dd]achgeschoss']:
-                        return match.group(0)  # Return the full match
-                    else:
-                        floor_num = match.group(1)
-                        return f"{floor_num}. Stock"
-            
-            # Try selectors as fallback
-            selectors = [
-                '[data-testid="attribute-floor"]',
-                '.floor-value',
-                '.floor-info'
-            ]
-            
-            for selector in selectors:
-                elem = soup.select_one(selector)
-                if elem:
-                    return elem.get_text().strip()
-            
-            return None
-        except Exception as e:
-            print(f"Error extracting floor: {e}")
-            return None
+        """Read the unit's own floor. Page text can join Zimmer 3 to Stockwerk(e) 1."""
+        values = self.extract_attributes_dict(soup).get('FLOOR')
+        raw = values[0] if isinstance(values, list) and len(values) == 1 else None
+        if raw is None or not str(raw).strip():
+            value = None
+            for row in soup.select('[data-testid="attribute-item"]'):
+                title = row.select_one('[data-testid="attribute-title"]')
+                if title and title.get_text(strip=True) in ('Stockwerk(e)', 'Stockwerk', 'Etage'):
+                    value = row.select_one('[data-testid="attribute-value"]')
+                    break
+            if value is None:
+                value = soup.select_one('[data-testid="attribute-floor"], .floor-value, .floor-info')
+            if value is None:
+                return None
+            raw = value.get_text(' ', strip=True)
+
+        text = str(raw).strip()
+        number = re.fullmatch(r'(\d{1,2})\.?\s*(?:Stock(?:werk)?|Etage|OG)?', text, re.I)
+        if number:
+            level = int(number[1])
+            return f'{level}. Stock' if level else 'Erdgeschoss'
+        if re.fullmatch(r'EG|DG|(?:Erd|Dach)gescho(?:ss|ß)|(?:Hoch)?parterre|Souterrain', text, re.I):
+            return text
+        return None
 
     def extract_condition(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract property condition with more specific patterns"""
@@ -1387,29 +1371,6 @@ class WillhabenScraper(PurchaseScraper):
             return None
         except Exception as e:
             print(f"Error extracting orientation: {e}")
-            return None
-
-    def extract_floor_level(self, soup: BeautifulSoup) -> Optional[int]:
-        """Extract floor level as integer: 0=ground, 1+=floors"""
-        try:
-            all_text = soup.get_text()
-            floor_patterns = [
-                (r'hochparterre', 0),
-                (r'erdgeschoss|ground\s*floor', 0),
-                (r'dachgeschoss|attic', 4),
-                (r'(\d+)\.\s*[Ss]tock|(\d+)\.\s*[Ee]tage|(\d+)\s*[Ss]tock', None),
-            ]
-            for pattern, level in floor_patterns:
-                match = re.search(pattern, all_text, re.IGNORECASE)
-                if match:
-                    if level is not None:
-                        return level
-                    for group in match.groups():
-                        if group:
-                            return int(group)
-            return None
-        except Exception as e:
-            print(f"Error extracting floor level: {e}")
             return None
 
     def extract_balcony_terrace(self, soup: BeautifulSoup) -> Optional[int]:
