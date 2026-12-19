@@ -231,25 +231,28 @@ def calculate_balcony_terrace(listing: Dict[str, Any]) -> bool:
         logging.warning(f"Error calculating balcony/terrace: {e}")
         return False
 
-def calculate_floor_level(listing: Dict[str, Any]) -> int:
-    """
-    Extract floor level from property data.
-    
-    Returns:
-        int: Floor level (0 for ground floor, 1+ for upper floors)
-    """
+def calculate_floor_level(listing: Dict[str, Any]) -> Optional[int]:
+    """Only explicit ground floors score as level zero. An unnumbered attic has no known level."""
     try:
         floor = listing.get('floor')
         if isinstance(floor, (int, float)):
             return int(floor)
         if floor and str(floor).strip().lstrip('-').isdigit():
             return int(floor)
+        # A Willhaben headline can describe the floor of a shared amenity.
+        source = listing.get('source') or listing.get('source_enum')
+        if not floor and getattr(source, 'value', source) == 'willhaben':
+            return None
         text = str(floor or listing.get('title') or '')
         level = re.search(r'\b(\d{1,2})\.\s*(?:stock|og)\b', text, re.I)
-        return int(level[1]) if level else 0
+        if level:
+            return int(level[1])
+        if re.search(r'\b(?:EG|Erdgescho(?:ss|ß)|(?:Hoch)?parterre|ground floor)\b', text, re.I):
+            return 0
+        return None
     except Exception as e:
         logging.warning(f"Error calculating floor level: {e}")
-        return 0
+        return None
 
 def calculate_all_ratings(listing: Dict[str, Any]) -> Dict[str, Any]:
     """

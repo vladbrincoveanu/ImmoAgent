@@ -821,6 +821,39 @@ def test_willhaben_shares_request_spacing_and_retry_after_with_sweep(retry_after
             mongo.source_meta_collection.drop()
 
 
+@pytest.mark.parametrize('floor, visible, expected, level', [
+    ('1', '1', '1. Stock', 1),
+    ('4', '4', '4. Stock', 4),
+    ('2. Stockwerk', '', '2. Stock', 2),
+    (None, '4. OG', '4. Stock', 4),
+    ('0', 'EG', 'Erdgeschoss', 0),
+    (None, 'Dachgeschoss', 'Dachgeschoss', None),
+    (None, '', None, None),
+])
+def test_willhaben_floor_comes_from_the_unit_not_the_room_count(floor, visible, expected, level):
+    import json
+    from Application.rating_calculator import calculate_all_ratings
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
+    url = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wohnung-123/'
+    attrs = [{'name': 'NO_OF_ROOMS', 'values': ['3']}]
+    if floor is not None:
+        attrs.append({'name': 'FLOOR', 'values': [floor]})
+    advert = {'attributes': {'attribute': attrs}}
+    data = json.dumps({'props': {'pageProps': {'advertDetails': advert}}})
+    html = (f'<script id="__NEXT_DATA__">{data}</script><h1>Helle Wohnung mit Fahrradraum im EG</h1>'
+            '<li>Zimmer<span>3</span></li><li data-testid="attribute-item">'
+            '<div data-testid="attribute-title"><span>Stockwerk(e)</span></div>'
+            f'<div data-testid="attribute-value">{visible}</div></li>'
+            '<p>Anzahl Etagen: 9</p><p>Weitere Wohnung im 2. Stock</p>')
+    scraper = object.__new__(WillhabenScraper)
+    scraper._fetch_with_retry = MagicMock(return_value=MagicMock(status_code=200, url=url, content=html.encode()))
+    listing = scraper.scrape_single_listing(url)
+    assert (listing.rooms, listing.floor, listing.floor_level) == (3, expected, level)
+    # The batch scores again after the scraper converts the source enum to a string.
+    assert calculate_all_ratings(vars(listing))['floor_level'] == level
+
+
 def test_willhaben_public_results_include_embedded_ads_and_skip_only_real_blocks():
     import json
     from Application.scraping.willhaben_scraper import WillhabenScraper, _check_for_block
