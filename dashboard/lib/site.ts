@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import identity from './brand.json';
+import { directory, withoutFunds } from './coop-directory';
 
 export const brand = identity.name;
 export const proName = `${brand} Pro`;
@@ -15,4 +16,4 @@ export function pageInfo(path: string, title: string, description: string): Meta
   };
 }
 
-export const publicPaths = ['/', '/de', '/dashboard', '/dashboard/map', '/coop', '/coop/private', '/alerts', '/mcp'];
+export const publicPaths = ['/', '/de', directory, withoutFunds, '/dashboard', '/dashboard/map', '/coop', '/coop/private', '/alerts', '/mcp'];

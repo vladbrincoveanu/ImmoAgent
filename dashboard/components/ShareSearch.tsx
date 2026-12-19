@@ -7,7 +7,7 @@ const purchase = ['district', 'sources', 'max_price', 'min_rooms', 'min_area', '
   'include_indefinitely_rented', 'include_leasehold', 'include_price_on_request', 'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
 const coop = ['bezirk', 'q', 'bautraeger', 'rooms', 'area', 'rooms_min', 'rooms_max', 'area_min', 'area_max', 'rent', 'capital', 'feature'];
 
-export function ShareSearch({ pathname, listing = false }: { pathname: string; listing?: boolean }) {
+export function ShareSearch({ pathname, listing = false, german = false }: { pathname: string; listing?: boolean; german?: boolean }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -15,32 +15,42 @@ export function ShareSearch({ pathname, listing = false }: { pathname: string; l
     return () => clearTimeout(timeout);
   }, [copied]);
 
-  if (!listing && !['/dashboard', '/dashboard/map', '/coop', '/coop/private'].includes(pathname)) return null;
+  if (!german && !listing && !['/dashboard', '/dashboard/map', '/coop', '/coop/private'].includes(pathname)) return null;
+  const prompt = german ? 'Seitenlink kopieren' : 'Copy public link';
+  const success = german ? 'Link kopiert' : 'Link copied';
 
   async function copy() {
     // Share the public alias even on a protected deployment. Keep commute
     // coordinates, personal financing, tokens and tracking parameters private.
     const url = new URL(pathname, site);
-    const allowed = listing ? [] : pathname.startsWith('/coop') ? coop : purchase;
+    const allowed = listing || german ? [] : pathname.startsWith('/coop') ? coop : purchase;
     for (const [name, value] of new URLSearchParams(window.location.search)) {
       if (value && allowed.includes(name)) url.searchParams.append(name, value);
+    }
+    if (german && navigator.share) {
+      try {
+        await navigator.share({ title: document.title, url: url.href });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+      }
     }
     try {
       await navigator.clipboard.writeText(url.href);
       setCopied(true);
     } catch {
-      window.prompt('Copy public link', url.href);
+      window.prompt(prompt, url.href);
     }
   }
 
   return (
-    <button type="button" className="share-search" onClick={copy} title="Copy public link"
-      aria-label={copied ? 'Link copied' : 'Copy public link'} aria-live="polite">
+    <button type="button" className="share-search" onClick={copy} title={german ? 'Seite teilen' : prompt}
+      aria-label={copied ? success : german ? 'Seite teilen' : prompt} aria-live="polite">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={copied ? 'M4 13l5 5L20 6' : 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5m2 6a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19'} />
       </svg>
-      {copied ? 'Copied' : 'Share'}
+      {german ? copied ? 'Kopiert' : 'Teilen' : copied ? 'Copied' : 'Share'}
     </button>
   );
 }

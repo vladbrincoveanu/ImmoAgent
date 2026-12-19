@@ -1,6 +1,7 @@
 'use client';
 
 import { brand } from '@/lib/site';
+import { directory } from '@/lib/coop-directory';
 import { AccountLink, useProfilePro } from './AccountStatus';
 import Link from 'next/link';
 import { ThemeToggle } from './ThemeToggle';
@@ -18,16 +19,17 @@ const pages = [
 ];
 
 function PageLinks({ pathname, close, query = '' }: { pathname: string; close: () => void; query?: string }) {
+  const de = pathname === '/de' || pathname.startsWith('/de/');
   const district = new URLSearchParams(query).get('district');
   const market = district ? '/dashboard/taken?district=' + encodeURIComponent(district) : '/dashboard/taken';
   return pages.map(({ href, label, german, icon }) => (
-    <Link key={href} href={href === '/dashboard/taken' ? market : query && href.startsWith('/dashboard') ? `${href}?${query}` : href} onClick={close}
-      aria-current={pathname === href || (href === '/coop' && pathname.startsWith('/coop/')) ? 'page' : undefined}>
+    <Link key={href} href={de && href === '/coop' ? directory : href === '/dashboard/taken' ? market : query && href.startsWith('/dashboard') ? `${href}?${query}` : href} onClick={close}
+      aria-current={pathname === href || (href === '/coop' && (pathname.startsWith('/coop/') || pathname.startsWith(directory))) ? 'page' : undefined}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
         <path d={icon} />
       </svg>
-      {pathname === '/de' ? german : label}
+      {de ? german : label}
     </Link>
   ));
 }
@@ -39,7 +41,7 @@ function SearchLinks({ pathname, close }: { pathname: string; close: () => void 
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const de = pathname === '/de';
+  const de = pathname === '/de' || pathname.startsWith('/de/');
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
 
@@ -98,7 +100,7 @@ function CampaignProLink({ close }: { close: () => void }) {
 
 function ProLink({ href, close }: { href: string; close: () => void }) {
   const pathname = usePathname();
-  const de = pathname === '/de';
+  const de = pathname === '/de' || pathname.startsWith('/de/');
   const active = useProfilePro();
   return (
     <Link className="site-alerts" href={active ? '/alerts' : href}

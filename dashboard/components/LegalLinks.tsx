@@ -14,10 +14,11 @@ export function LegalLinks({ de = false }: { de?: boolean }) {
 export function LegalFooter() {
   const path = usePathname();
   if (path === '/' || path === '/de' || path === '/dashboard/map') return null;
-  return <footer className="legal-footer">
+  const de = path.startsWith('/de/');
+  return <footer className="legal-footer" lang={de ? 'de-AT' : 'en'}>
     <div className="wrap">
-      <p>Check prices and availability with the advertiser. Estimates are for guidance only.</p>
-      <LegalLinks />
+      <p>{de ? 'Bitte prüfe Preise und Verfügbarkeit beim Anbieter.' : 'Check prices and availability with the advertiser. Estimates are for guidance only.'}</p>
+      <LegalLinks de={de} />
     </div>
   </footer>;
 }

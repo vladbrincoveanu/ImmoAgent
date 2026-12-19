@@ -1,4 +1,6 @@
 const { PHASE_PRODUCTION_BUILD } = require('next/constants');
+const { writeFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { readAddressIndex } = require('./lib/vienna-index');
 
 const ALLOWED_IMAGE_HOSTS = [
@@ -23,7 +25,7 @@ const nextConfig = {
   async redirects() {
     // Keep existing webhook, MCP and account URLs working on the old host.
     // Match each base path explicitly so Vercel never interpolates an empty segment.
-    return ['/', '/de', '/dashboard', '/dashboard/:path+', '/coop', '/coop/:path+', '/mcp'].map(source => ({
+    return ['/', '/de', '/de/:path+', '/dashboard', '/dashboard/:path+', '/coop', '/coop/:path+', '/mcp'].map(source => ({
       source,
       has: [{ type: 'host', value: 'immo-agent-vienna\\.vercel\\.app' }],
       destination: 'https://immo-wien.xyz' + source,
@@ -39,6 +41,14 @@ const nextConfig = {
 };
 
 module.exports = (phase) => {
-  if (phase === PHASE_PRODUCTION_BUILD) readAddressIndex();
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    readAddressIndex();
+    // IndexNow verifies ownership by fetching /<key>.txt. Only the production
+    // build has this value. Never put it in client JS or source control.
+    const key = process.env.INDEXNOW_KEY;
+    if (key && /^indexnow-[a-f0-9]{32}$/.test(key)) {
+      writeFileSync(join(__dirname, 'public', key + '.txt'), key);
+    }
+  }
   return nextConfig;
 };

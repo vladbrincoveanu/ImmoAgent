@@ -286,7 +286,13 @@ Success returns HTTP 200 with `{"received":true}`. Both channels share the five-
 
 Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-wien.xyz/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
 
-The sitemap contains the public product pages and up to 45,000 current photographed purchase listings. Private report and account pages have noindex metadata. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts`, `Project/Application/waitlist_mail.py` and `scripts/apollo_partners.py` in sync when changing it.
+The sitemap contains the public product pages, German rental searches, current co-op rentals and up to 45,000 current photographed purchase listings. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts`, `Project/Application/waitlist_mail.py` and `scripts/apollo_partners.py` in sync when changing it.
+
+The [German rental search](https://immo-wien.xyz/de/genossenschaftswohnungen) links to districts with at least three eligible offers. Districts below this threshold remain usable via saved links and carry `noindex`. The [Eigenmittel guide](https://immo-wien.xyz/de/genossenschaftswohnungen/ohne-eigenmittel) separates explicit €0 contributions from positive alternatives and unknown amounts. Budget filters stay on the device. Private reports and account pages retain `noindex`.
+
+The directory, rental metadata and sitemap share `indexableRentals`. It checks for a recent observation or positive availability check within seven days. Private transfers require a monthly rent. GESIBA object numbers and Willhaben ad numbers group alternate source links. A listing outside this set can still be accessible from an old link.
+
+If the sitemap loses a whole category, check the Vercel logs for `[sitemap]`. Keep the projection before the purchase sort to avoid exceeding MongoDB's memory limit. To support [IndexNow](https://www.indexnow.org/documentation), the production build writes the public verification file from `INDEXNOW_KEY` (prefix `indexnow-` followed by 32 lowercase hexadecimal characters). Keep the key out of source control. Submit only changed canonical URLs after checking the deployment. IndexNow does not submit the Google sitemap.
 
 ## Purchase data quality
 

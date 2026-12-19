@@ -5,6 +5,17 @@
   padding-bottom: 4rem;
   overflow-wrap: anywhere;
 }
+.page:has(> .related) { padding-bottom: 0; }
+.related {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 4rem;
+  padding-block: 10px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.related:hover { color: var(--p-action); }
 .top, .more {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
