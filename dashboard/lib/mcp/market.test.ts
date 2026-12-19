@@ -33,17 +33,17 @@ test('only co-op search accepts paging and always requires whole, bounded page s
   expect(rentFilters.safeParse({ offset: 25 }).success).toBe(false);
 });
 
-test('district insights restrict the database query while the dashboard keeps citywide map coverage', async () => {
+test('district insights read every district, like the dashboard, so catch-up days are judged on the same ads', async () => {
   const queries: Document[] = [];
   const aggregate = (pipeline: Document[], options: Document) => {
     queries.push({ district: pipeline[0].$match.bezirk, options });
     return [];
   };
-  const db = { collection: () => ({ aggregate }) } as unknown as Db;
+  const db = { collection: () => ({ aggregate, find: () => ({ toArray: async () => [] }) }) } as unknown as Db;
   await marketInsights(mcpMarket(db, false), { district: '1020', size: 'medium' });
   await marketInsights(mcpMarket(db, false), { size: 'medium' });
   await loadMarketReport(db, '1020', 'medium');
-  expect(queries[0]).toMatchObject({ district: '1020', options: { signal: expect.any(AbortSignal) } });
-  expect(queries[1].district.$in).toHaveLength(23);
-  expect(queries[2].district).toEqual(queries[1].district);
+  expect(queries[0].options).toMatchObject({ signal: expect.any(AbortSignal) });
+  expect(queries[0].district.$in).toHaveLength(23);
+  for (const query of queries) expect(query.district).toEqual(queries[0].district);
 });
