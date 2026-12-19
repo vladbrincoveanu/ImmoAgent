@@ -16,6 +16,7 @@ import { ListingBase } from '@/lib/types';
 import { financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
+import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
 import { useFilters, useHomeRequirements } from '@/lib/useFilters';
 import { DEFAULT_PROFILE } from '@/lib/profile';
@@ -54,7 +55,14 @@ function DashboardContent() {
   } = filters;
 
   const [rows, setListings] = useState<ListingBase[]>([]);
-  const { listings, onPhotoError } = usePhotographedListings(rows);
+  const [alternatives, setAlternatives] = useState<ListingBase[] | null>(null);
+  const candidates = useMemo(() => {
+    if (!alternatives?.length) return rows;
+    const seen = new Set(rows.map(row => row._id));
+    const extra = alternatives.filter(row => !seen.has(row._id)).map(row => ({ ...row, alternative: true }));
+    return [...rows, ...extra];
+  }, [rows, alternatives]);
+  const { listings, onPhotoError } = usePhotographedListings(candidates);
   const [inventoryTotal, setInventoryTotal] = useState(0);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -70,8 +78,10 @@ function DashboardContent() {
   const clientFilter = !!walk || showUnfinanceable;
   const pendingRequest = useRef<AbortController | null>(null);
   const fetchListings = useCallback(async (offset = 0, refresh = false) => {
-    pendingRequest.current?.abort();
-    const controller = new AbortController();
+    // Pagination and suggestions belong to the same search. Cancel both only
+    // when the user refreshes, changes the search or leaves the page.
+    if (!offset) pendingRequest.current?.abort();
+    const controller = (offset && pendingRequest.current) || new AbortController();
     pendingRequest.current = controller;
     setLoading(!offset);
     setLoadingMore(!!offset);
@@ -104,6 +114,16 @@ function DashboardContent() {
         const seen = new Set(previous.map(row => row._id));
         return [...previous, ...incoming.filter(row => !seen.has(row._id))];
       });
+      if (!offset) {
+        const wider = !data.listings.length && alternativeSearch(params);
+        setAlternatives(wider && !params.has('unfinanceable') ? [] : null);
+        if (wider) {
+          // The original page owns the count, pagination and error state.
+          void loadPurchasePage(`/api/listings/top?${wider}`, controller.signal).then(extra => {
+            if (!controller.signal.aborted && extra.listings.length) setAlternatives(extra.listings);
+          }).catch(() => { /* Keep the original search and its recovery controls. */ });
+        }
+      }
     } catch {
       if (controller.signal.aborted) return;
       if (offset) {
@@ -146,27 +166,19 @@ function DashboardContent() {
     return { ...l, customLtv: scenario.ltv != null, financing: financing(l.price_total, percent, scenario.fees, scenario.rate) };
   }), [listings, scenario.ltv, scenario.fees, scenario.rate]);
 
-  const filteredListings = useMemo(() => {
-    const maxPriceNum = maxPrice ? Number(maxPrice) : null;
-    const maxEquityNum = maxEquity ? Number(maxEquity) : null;
-    const belowAvgNum = belowAvgPct ? Number(belowAvgPct) : null;
-    return enrichedListings.filter((l) => {
-      if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && l.price_total > maxPriceNum) return false;
-      const cash = ltv ? l.financing?.cash_needed_eur : l.estimated_equity_eur;
-      if (maxEquityNum != null && Number.isFinite(maxEquityNum) && cash != null && cash > maxEquityNum) return false;
-      if (
-        !ltv && !showUnfinanceable &&
-        l.estimated_down_pct != null &&
-        l.estimated_down_pct > 30 &&
-        l.bank_score_confidence !== 'low'
-      ) return false;
-      if (belowAvgNum != null && Number.isFinite(belowAvgNum)) {
-        const lAvg = (l as ListingBase & { price_vs_avg_pct?: number | null }).price_vs_avg_pct;
-        if (lAvg == null || lAvg > -belowAvgNum) return false;
-      }
-      return !walk || walk.matches(l);
-    });
-  }, [enrichedListings, maxPrice, ltv, showUnfinanceable, maxEquity, belowAvgPct, walk]);
+  const { matches: filteredListings, closest } = purchaseMatches(enrichedListings, filters, walk);
+  const empty = !filteredListings.length;
+  const cards = empty ? closest : filteredListings.map(listing => ({ listing, reason: undefined }));
+  const noInventory = !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
+  const loadMore = nextOffset !== null && (
+    <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
+      {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
+      <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
+        disabled={loadingMore} onClick={() => fetchListings(nextOffset)}>
+        {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset} of ${inventoryTotal}`}
+      </button>
+    </div>
+  );
 
   return (
     <main id="top" tabIndex={-1} className="purchase-page min-h-[calc(100svh-var(--nav))] bg-[var(--p-bg)] pt-8 pb-24">
@@ -176,6 +188,7 @@ function DashboardContent() {
             <h1>Vienna apartments</h1>
             {!loading && !fetchError && <span role="status">
               {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
+              {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
               {nextOffset !== null && <span className="sr-only"> · {nextOffset} of {inventoryTotal} ads loaded</span>}
             </span>}
           </div>
@@ -217,53 +230,47 @@ function DashboardContent() {
               Retry loading listings
             </button>
           </div>
-        ) : filteredListings.length === 0 ? (
-          nextOffset !== null ? (
-            <p className="text-muted">No matches in the listings loaded so far.</p>
-          ) : listings.length === 0 ? (
-            <div className="rounded-lg border border-border bg-white p-6" data-testid="dashboard-empty">
-              {minEnergyClass || commissionFree ? <>
-                <h2 className="text-base font-semibold text-heading">No homes match all your filters</h2>
-                <p className="mt-1 text-sm text-muted">
-                  {minEnergyClass
-                    ? 'Homes without a confirmed HWB class are excluded.'
-                    : 'Only ads that explicitly waive buyer commission qualify.'}
-                </p>
-                <button type="button" className="mt-4 text-sm font-medium underline underline-offset-4"
-                  onClick={() => update(minEnergyClass ? { minEnergyClass: '' } : { commissionFree: false })}>
-                  {minEnergyClass ? 'Show any energy class' : 'Remove commission filter'}
-                </button>
-              </> : <>
-                <h2 className="text-base font-semibold text-heading">No active purchase listings</h2>
-                <p className="mt-1 text-sm text-muted">No properties with photos match these filters right now.</p>
-                <a
-                  href="/coop"
-                  className="mt-4 inline-flex rounded-md border border-border px-3 py-1.5 text-sm font-medium text-heading hover:bg-gray-50"
-                >
-                  Browse co-op flats
-                </a>
-              </>}
-            </div>
-          ) : (
-            <p className="text-gray-400">All listings filtered out.</p>
-          )
+        ) : noInventory ? (
+          <div className="search-empty" data-testid="dashboard-empty">
+            <h2>No active purchase listings</h2>
+            <p>No properties with photos are available right now.</p>
+            <a href="/coop">Browse co-op flats</a>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredListings.map((l) => (
-              <ListingCard profile={profile} onPhotoError={onPhotoError} key={l._id} listing={l} onClick={setSelectedId} destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined} destName={destName || undefined} />
-            ))}
-          </div>
+          <>
+            {empty && (
+              <div className="search-empty" data-testid="dashboard-empty">
+                <h2>{nextOffset !== null ? 'No exact matches so far' : 'No exact matches'}</h2>
+                {nextOffset !== null ? loadMore : minEnergyClass || commissionFree ? <>
+                  <p>{minEnergyClass
+                    ? 'Homes without a confirmed HWB class are excluded.'
+                    : 'Only ads that explicitly waive buyer commission qualify.'}</p>
+                  <button type="button"
+                    onClick={() => update(minEnergyClass ? { minEnergyClass: '' } : { commissionFree: false })}>
+                    {minEnergyClass ? 'Show any energy class' : 'Remove commission filter'}
+                  </button>
+                </> : (
+                  <button type="button" onClick={() => setFilterDrawerOpen(true)}>Adjust filters</button>
+                )}
+              </div>
+            )}
+            {closest.length > 0 && <h2 className="closest-title">Closest matches</h2>}
+            {cards.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {cards.map(({ listing, reason }) => (
+                  <ListingCard key={listing._id} listing={listing} reason={reason} profile={profile}
+                    onPhotoError={onPhotoError} onClick={setSelectedId}
+                    destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined}
+                    destName={destName || undefined} />
+                ))}
+              </div>
+            )}
+            {!empty && loadMore}
+            {cards.some(({ listing }) => listing.transit) && (
+              <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>
+            )}
+          </>
         )}
-        {!loading && !fetchError && nextOffset !== null && (
-          <div className="mt-8 text-center">
-            {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
-            <button type="button" className="rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50"
-              disabled={loadingMore} onClick={() => fetchListings(nextOffset)}>
-              {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset} of ${inventoryTotal}`}
-            </button>
-          </div>
-        )}
-        {!loading && !fetchError && filteredListings.some(row => row.transit) && <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>}
       </div>
 
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}

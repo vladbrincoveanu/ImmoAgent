@@ -42,6 +42,7 @@ export interface ListingBase extends PurchaseFacts {
   price_total: number | null;
   area_m2: number | null;
   rooms: number | null;
+  year_built?: number | null;
   score: number | null;
   processed_at: number | null;
   first_scraped_at?: number | string | null;

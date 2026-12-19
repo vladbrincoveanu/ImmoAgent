@@ -72,7 +72,7 @@ export function WalkLimitNotice({ minutes, includeUnknown, verifiedOnly = false 
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 bg-neutral-50 text-sm text-neutral-700">
       <span role="status">{includeUnknown && !verifiedOnly
         ? `The ${minutes}-minute limit applies only to homes with verified entrances.`
-        : `Only verified entrances within an estimated ${minutes}-minute walk are shown.`}</span>
+        : `Only verified entrances within an estimated ${minutes}-minute walk count as matches.`}</span>
       {!verifiedOnly && <label className="inline-flex items-center gap-2">
         <input type="checkbox" checked={includeUnknown}
           onChange={event => update({ includeUnknownWalk: event.target.checked })} />
