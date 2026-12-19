@@ -33,6 +33,13 @@ interface PurchaseFacts {
   hwb_grade?: string | null;
 }
 
+export type PreviousAsk = {
+  price_total: number | null;
+  price_on_request?: boolean;
+  recorded_at?: string | number;
+  date?: number;
+};
+
 export interface ListingBase extends PurchaseFacts {
   places?: Places | null;
   transit?: Transit | null;
@@ -63,7 +70,7 @@ export interface ListingBase extends PurchaseFacts {
   price_vs_avg_pct?: number | null;
   ubahn_walk_minutes?: number | null;
   coordinates?: Coordinates | null;
-  price_history?: Array<{ price_total: number; date: number }> | null;
+  price_history?: PreviousAsk[] | null;
   address?: string | null;
   street_view?: number | null;
 }
@@ -93,7 +100,7 @@ export interface MapListing extends PurchaseFacts {
   bank_score_confidence?: BankScoreConfidence;
   price_vs_avg_pct?: number | null;
   ubahn_walk_minutes?: number | null;
-  price_history?: Array<{ price_total: number; date: number }> | null;
+  price_history?: PreviousAsk[] | null;
   is_genossenschaft?: boolean | null;
 }
 
@@ -125,6 +132,7 @@ export interface InvestmentProfile {
 }
 
 export interface ListingDetail extends PurchaseFacts {
+  price_sources?: import('./property-prices').PriceSource[];
   places?: Places | null;
   transit?: Transit | null;
   is_genossenschaft?: boolean;
@@ -204,7 +212,7 @@ export interface ListingDetail extends PurchaseFacts {
   infrastructure_distances: Record<string, number | string | { distance_m: number | null; raw: string }>;
   mortgage_details: MortgageDetails | null;
   structured_analysis: Record<string, unknown> | null;
-  price_history: Array<{ price_total: number; date: number }> | null;
+  price_history: PreviousAsk[] | null;
   url_is_valid?: boolean | null;
   price_is_estimated: boolean | null;
   regulatory: RegulatoryProfile | null;

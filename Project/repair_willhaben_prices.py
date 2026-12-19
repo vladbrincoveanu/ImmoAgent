@@ -17,23 +17,24 @@ from Integration.mongodb_handler import MongoDBHandler
 SEARCH = 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien?rows=200&sort=3&page='
 
 
+def catalogue_page(scraper, page):
+    response = scraper._fetch_with_retry(SEARCH + str(page))
+    if response is None or response.status_code != 200:
+        raise RuntimeError(f'Could not load Willhaben results page {page}')
+    script = BeautifulSoup(response.content, 'html.parser').find('script', id='__NEXT_DATA__')
+    result = json.loads(script.string)['props']['pageProps']['searchResult']
+    if result['pageRequested'] != page or not result['advertSummaryList']['advertSummary']:
+        raise RuntimeError(f'Unexpected Willhaben results page {page}')
+    return result
+
+
 def enquiry_urls(scraper):
     """Ascending prices put projects and unpriced ads last. Don't fetch every priced detail."""
-    def search(page):
-        response = scraper._fetch_with_retry(SEARCH + str(page))
-        if response is None or response.status_code != 200:
-            raise RuntimeError(f'Could not load Willhaben results page {page}')
-        script = BeautifulSoup(response.content, 'html.parser').find('script', id='__NEXT_DATA__')
-        result = json.loads(script.string)['props']['pageProps']['searchResult']
-        if result['pageRequested'] != page or not result['advertSummaryList']['advertSummary']:
-            raise RuntimeError(f'Unexpected Willhaben results page {page}')
-        return result
-
-    first = search(1)
+    first = catalogue_page(scraper, 1)
     last = math.ceil(first['rowsFound'] / first['rowsRequested'])
     urls = {}
     for page in range(last, 0, -1):
-        result = first if page == 1 else search(page)
+        result = first if page == 1 else catalogue_page(scraper, page)
         priced_only = True
         for ad in result['advertSummaryList']['advertSummary']:
             attrs = {f['name']: f['values'][0] for f in ad['attributes']['attribute'] if f.get('values')}
@@ -52,7 +53,7 @@ def enquiry_urls(scraper):
     return urls
 
 
-def correction(scraper, row, url):
+def verified_unit(scraper, row, url):
     response = scraper._fetch_with_retry(url)
     if response is None or response.status_code != 200:
         raise RuntimeError(f'Could not fetch unit {url}')
@@ -63,6 +64,11 @@ def correction(scraper, row, url):
             or ad.get('disposed') or (ad.get('advertStatus') or {}).get('id') != 'active'
             or (row.get('parent_project_id') is not None and ad.get('parentAdId') != row['parent_project_id'])):
         raise RuntimeError(f'Could not verify unit {url}')
+    return soup, ad
+
+
+def correction(scraper, row, url):
+    soup, ad = verified_unit(scraper, row, url)
     if scraper._purchase_price(soup) != (None, True):
         return None
 

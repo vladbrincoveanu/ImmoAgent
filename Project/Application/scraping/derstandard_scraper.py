@@ -200,7 +200,9 @@ class DerStandardScraper(PurchaseScraper):
                 label = item.select_one('.sc-metadata-label')
                 value = item.select_one('.sc-metadata-value')
                 if label and value:
-                    details[label.get_text(strip=True)] = value.get_text(strip=True)
+                    details[label.get_text(strip=True).rstrip(':')] = value.get_text(' ', strip=True)
+            enquiry = any(re.fullmatch(r'(?:(?:Kauf)?preis\s+)?(?:auf Anfrage|nach Vereinbarung)', str(value).strip(), re.I)
+                          for value in (offer.get('price'), details.get('Kaufpreis')))
             year = details.get('Baujahr') or home.get('yearBuilt')
             photos = data.get('image') or []
             photo = photos if isinstance(photos, str) else next(iter(photos), None)
@@ -214,7 +216,7 @@ class DerStandardScraper(PurchaseScraper):
             return {
                 'title': data.get('name'), 'bezirk': postcode,
                 'address': ', '.join(filter(None, [address.get('streetAddress'), postcode + ' Wien'])),
-                'price_total': number(offer.get('price')),
+                'price_total': None if enquiry else number(offer.get('price')), 'price_on_request': enquiry,
                 'area_m2': number((home.get('floorSize') or {}).get('value')),
                 'rooms': number(home.get('numberOfRooms')),
                 'floor': details.get('Stockwerk'), 'condition': details.get('Zustand'),
@@ -769,6 +771,7 @@ class DerStandardScraper(PurchaseScraper):
                 # Populate listing with extracted data
                 listing.title = property_data.get('title', '')
                 listing.price_total = property_data.get('price_total')
+                listing.price_on_request = property_data.get('price_on_request', False)
                 listing.area_m2 = property_data.get('area_m2')
                 listing.rooms = property_data.get('rooms') or self.extract_rooms(listing.title)
                 listing.address = property_data.get('address', '')

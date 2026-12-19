@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
         ...listingWithArea(l),
         price_vs_avg_pct: priceVsAvgPct,
         ubahn_walk_minutes: walkMinutes(l),
-        price_history: (l as { price_history?: Array<{ price_total: number; date: number }> }).price_history ?? null,
+        price_history: (l as { price_history?: import('@/lib/types').PreviousAsk[] }).price_history ?? null,
         address: (l as { address?: string | null }).address ?? null,
         is_genossenschaft: isCoop,
       };

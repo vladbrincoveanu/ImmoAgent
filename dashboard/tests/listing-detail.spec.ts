@@ -199,3 +199,53 @@ test('long district and street names keep the provider fallback reachable in lan
   await expect(overview.getByRole('link', { name: 'Visit provider' })).toHaveAttribute('href', url);
   await checkOverview(page, overview);
 });
+
+test('one result links publisher histories without inventing cuts between sites', async ({ data, page, request }) => {
+  const { homes, run, url } = data;
+  const now = Math.floor(Date.now() / 1000);
+  const title = 'Sonnige Wohnung mit Balkon ' + run;
+  const base = {
+    run, property_id: run, title, bezirk: '1010', area_m2: 80, rooms: 3, score: 80,
+    image_url: '/vienna-small.webp', first_scraped_at: now - 12 * 86400, processed_at: now - 100,
+    price_total: 420000, address: '1010 Wien', source_enum: 'willhaben', url,
+  };
+  const changedAt = new Date((now - 86400) * 1000);
+  const { insertedIds } = await homes.insertMany([
+    { ...base, price_checked_at: new Date((now - 20) * 1000),
+      price_history: [{ price_total: 460000, recorded_at: changedAt }] },
+    { ...base, address: 'Schottengasse 1, 1010 Wien', source_enum: 'derstandard', url: url + '/second',
+      price_total: 395000, processed_at: now - 120, price_checked_at: new Date((now - 5) * 1000) },
+    { ...base, source_enum: 'tips', url: url + '/archive', listing_status: 'taken', price_total: 455000 },
+    { ...base, source_enum: 'wrong', url: url + '/rental', is_genossenschaft: true, price_total: 350000 },
+    { ...base, url: url + '/old', processed_at: now - 90000, first_scraped_at: now - 15 * 86400,
+      price_total: 460000, price_history: [
+        { price_total: 460000, recorded_at: new Date((now - 3 * 86400) * 1000) },
+        { price_total: 445000, recorded_at: new Date((now - 2 * 86400) * 1000) },
+      ] },
+  ]);
+  for (const endpoint of ['top', 'map']) {
+    const response = await request.get('/api/listings/' + endpoint + '?district=1010');
+    const { listings } = await response.json();
+    expect(listings.filter((l: { title: string }) => l.title === title).map((l: { _id: string }) => l._id))
+      .toEqual([String(insertedIds[0])]);
+  }
+  const id = String(insertedIds[0]);
+  const detail = await (await request.get('/api/listings/' + id)).json();
+  expect(detail.price_sources).toHaveLength(3);
+  expect(detail.price_sources[0].asks).toEqual([
+    { at: (now - 15 * 86400) * 1000, price: 460000 }, { at: (now - 3 * 86400) * 1000, price: 445000 },
+    { at: (now - 2 * 86400) * 1000, price: 460000 }, { at: changedAt.getTime(), price: 420000 },
+  ]);
+  await page.goto('/dashboard?district=1010');
+  await page.getByRole('button', { name: title }).click();
+  const panel = page.getByRole('dialog', { name: 'Property details' });
+  await expect(panel.getByRole('region', { name: 'Willhaben price history' })).toContainText('−€40,000');
+  await expect(panel.getByRole('region', { name: 'derStandard price history' })).toContainText('€395,000');
+  await expect(panel).not.toContainText('−€25,000');
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto('/dashboard/listings/' + id);
+  await expect(page.getByRole('region', { name: 'Willhaben price history' })).toContainText('€460,000');
+  await expect(page.getByRole('region', { name: 'Tips Immobilien price history' })).toContainText('Off market');
+  await expect(page.getByRole('link', { name: /derStandard/ })).toHaveAttribute('href', url + '/second');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+});

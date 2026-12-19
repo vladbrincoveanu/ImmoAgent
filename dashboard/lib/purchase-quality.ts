@@ -139,14 +139,15 @@ function groupedPurchases(match: Document, { historical, excludeId, search }: {
     } },
     // Keep an explicit enquiry until grouping so an older ask cannot reappear under a budget.
     ...(search ? [{ $match: { $or: [{ price_total: { $gt: 0 } }, onRequest] } }] : []),
+    // A routine price confirmation must not change which publisher represents the home.
     { $set: { _observed: coerceDateExpr({ $ifNull: ['$processed_at', null] }) } },
     { $group: {
-      _id: { $cond: [enough, {
+      _id: { $ifNull: ['$property_id', { $cond: [enough, {
         title, address, unit, district: '$bezirk', rooms: '$rooms', floor: { $ifNull: ['$floor', null] },
         area: '$area_m2', price: { $cond: [identified, null, '$price_total'] },
-      }, { $ifNull: ['$url', '$_id'] }] },
+      }, { $ifNull: ['$url', '$_id'] }] }] },
       // Holding a full listing per home exceeds MongoDB's group memory limit citywide.
-      listingId: { $top: { sortBy: { _observed: -1, _id: -1 }, output: '$_id' } },
+      listingId: { $top: { sortBy: { _observed: -1, source_enum: 1, price_checked_at: -1, _id: -1 }, output: '$_id' } },
       ...(excludeId && { containsSubject: { $max: { $eq: ['$_id', excludeId] } } }),
     } },
     ...(excludeId ? [{ $match: { containsSubject: false } }] : []),

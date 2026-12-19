@@ -1,0 +1,33 @@
+.history {
+  margin-block: 16px;
+  color: var(--p-ink);
+  font-size: .9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.history summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.history span {
+  color: var(--p-muted);
+  font-size: .875rem;
+  font-weight: 400;
+}
+.history summary span { margin-left: 12px; }
+.history section { border-top: 1px solid var(--rule); padding: 8px 0; }
+.history header, .history li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 5px 0;
+}
+.history a { text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+.history ol { list-style: none; margin: 0; padding: 0; }
+.history li > :first-child { margin-right: auto; }
+.history li strong { white-space: nowrap; font-weight: 500; }
+.history li:first-child strong { font-weight: 650; }
+.history .cut { color: var(--p-positive); font-weight: 500; }
