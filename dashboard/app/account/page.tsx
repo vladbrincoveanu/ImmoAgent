@@ -1,10 +1,10 @@
 import { brand, proName } from '@/lib/site';
 import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
-import { getDb, ObjectId } from '@/lib/mongodb';
+import { getDb } from '@/lib/mongodb';
 import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
-import { currentListing } from '@/lib/purchase-quality';
+import { historyListings } from '@/lib/purchase-quality';
 import { savedSearches } from '@/lib/saved-searches';
 import { currentAccount, guestId, profileMarker } from '@/lib/user';
 import { enabled as shortlists, localTest } from '@/lib/shortlist/config';
@@ -36,11 +36,17 @@ async function load() {
     profileMembership(db, account),
     id ? savedSearches(db, id) : [],
     account && guest ? db.collection('saved_searches').countDocuments({ user_id: guest }) : 0,
-    recent.length ? db.collection('listings').find({
-      _id: { $in: recent.map(view => new ObjectId(view.id)) }, ...currentListing(),
-    }, { projection: { title: 1, bezirk: 1 } }).toArray() : [],
+    historyListings(db, recent.map(view => view.id)),
   ]);
-  return { account, pro, searches, guestCount, listings, form: account && profileMarker(jar) };
+  // Stored visits are newest first, including visits from before ad deduplication.
+  const seen = new Set<string>();
+  const visits = recent.flatMap(view => {
+    if (seen.has(view.id)) return [];
+    const listing = listings.get(view.id);
+    listing?.aliases.forEach(id => seen.add(id));
+    return [{ ...view, label: listing?.label }];
+  });
+  return { account, pro, searches, guestCount, visits, form: account && profileMarker(jar) };
 }
 
 function GoogleButton() {
@@ -157,14 +163,13 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               </Action>
               {!!account.recent?.length && <Action name="clear"><button>Clear history</button></Action>}
             </div>
-            <ul>{account.recent?.map(view => {
-              const listing = data.listings.find(l => String(l._id) === view.id);
-              return <li key={view.id}>
-                {listing ? <a href={'/dashboard/listings/' + view.id}>{listing.title || 'Apartment in ' + listing.bezirk}</a>
+            <ul>{data.visits.map(view => (
+              <li key={view.id}>
+                {view.label ? <a href={'/dashboard/listings/' + view.id}>{view.label}</a>
                   : <span>Listing no longer available</span>}
                 <time dateTime={view.viewed_at.toISOString()}>{date.format(view.viewed_at)}</time>
-              </li>;
-            })}</ul>
+              </li>
+            ))}</ul>
           </section>
           <section>
             <h2>Your data</h2>

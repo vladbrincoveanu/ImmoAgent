@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
-import { getDb, ObjectId } from '@/lib/mongodb';
+import { getDb } from '@/lib/mongodb';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { accountRequest, accounts, profileMarker, sessionFilter } from '@/lib/user';
-import { currentListing } from '@/lib/purchase-quality';
+import { historyListings } from '@/lib/purchase-quality';
 
 export async function POST(req: NextRequest) {
   if (!accountRequest(req)) return error(403, 'Invalid origin');
@@ -15,14 +15,13 @@ export async function POST(req: NextRequest) {
   if (!active || req.headers.get('X-Immo-Profile') !== profileMarker(req.cookies)) {
     return error(409, 'Account changed.');
   }
-  const listing = await db.collection('listings').findOne({ _id: new ObjectId(id), ...currentListing() },
-    { projection: { _id: 1 } });
-  if (!listing) return done();
+  const listing = (await historyListings(db, [id])).get(id);
+  if (!listing?.label) return done();
   // Check consent on the write itself. A stale tab cannot restart history.
   await accounts(db).updateOne({ ...active, history_since: { $type: 'date' } }, [
     { $set: { recent: { $slice: [{ $concatArrays: [
       [{ id, viewed_at: '$$NOW' }],
-      { $filter: { input: { $ifNull: ['$recent', []] }, as: 'view', cond: { $ne: ['$$view.id', id] } } },
+      { $filter: { input: { $ifNull: ['$recent', []] }, as: 'view', cond: { $not: [{ $in: ['$$view.id', listing.aliases] }] } } },
     ] }, 20] } } },
   ]);
   return done();

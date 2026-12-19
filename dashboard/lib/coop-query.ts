@@ -87,15 +87,20 @@ export function coopBaseQuery(): Document {
   };
 }
 
+// History also needs to recognize the same ad when all of its URLs are offline.
+export function privateTransferKey() {
+  const ad = { $regexFind: {
+    input: { $cond: [{ $eq: [{ $type: '$url' }, 'string'] }, '$url', ''] },
+    regex: /^https?:\/\/(?:www\.)?willhaben\.at\/iad\/immobilien\/d\/mietwohnungen\/wien\/[^/?#]+\/[^/?#]+-([0-9]+)\/?(?:[?#].*)?$/i,
+  } };
+  return { $let: { vars: { ad }, in: { $ifNull: [{ $arrayElemAt: ['$$ad.captures', 0] }, '$_id'] } } };
+}
+
 // A title edit changes the Willhaben slug, but the terminal rental ad ID stays
 // the same. Rechecks follow redirects and update only status and costs. Apply
 // those facts to the latest scrape before filtering. The German directory
 // keeps the aliases long enough to preserve its already indexed detail URL.
 export function privateTransferStages(keepAliases = false): Document[] {
-  const ad = { $regexFind: {
-    input: { $cond: [{ $eq: [{ $type: '$url' }, 'string'] }, '$url', ''] },
-    regex: /^https?:\/\/(?:www\.)?willhaben\.at\/iad\/immobilien\/d\/mietwohnungen\/wien\/[^/?#]+\/[^/?#]+-([0-9]+)\/?(?:[?#].*)?$/i,
-  } };
   return [
     // A direct 404 retires this URL. A sibling may still resolve to the live ad.
     { $match: { coop_kind: 'private_transfer', transfer_status: { $ne: 'expired' } } },
@@ -107,7 +112,7 @@ export function privateTransferStages(keepAliases = false): Document[] {
       transfer_checked_at: { $cond: [{ $eq: ['$transfer_status', 'active'] }, '$transfer_checked_at', null] },
     } },
     { $setWindowFields: {
-      partitionBy: { $let: { vars: { ad }, in: { $ifNull: [{ $arrayElemAt: ['$$ad.captures', 0] }, '$_id'] } } },
+      partitionBy: privateTransferKey(),
       sortBy: { _observed: -1, _id: -1 },
       output: {
         _current: { $top: { sortBy: { _scraped: -1, _id: -1 }, output: '$_id' } },
