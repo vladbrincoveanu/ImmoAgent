@@ -155,7 +155,7 @@ test('a broken listing photo falls back to the same image in the summary and vie
     ...home, image_url: '/missing-panel-photo.jpg', minio_image_path: home.image_url,
   } }));
   await page.route('**/missing-panel-photo.jpg', route => route.fulfill({ status: 404 }));
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await page.getByRole('button', { name: home.title }).click();
   await page.getByText('Scoring factors').click();
   await expect(page.getByRole('dialog')).toContainText('83.5');
@@ -169,7 +169,7 @@ test('a broken listing photo falls back to the same image in the summary and vie
 test('narrow screens keep the price, room count and original link in view with section shortcuts', async ({ page }) => {
   await fixtures(page);
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await page.getByRole('button', { name: home.title }).click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByText('€360,000', { exact: true }).first()).toBeInViewport({ ratio: 1 });
@@ -214,7 +214,7 @@ test('district trends need at least two months with positive prices', async ({ p
   await page.route(trend, route => route.fulfill({ json: { months: [
     zero, { ...zero, ym: '2026-03' },
   ] } }), { times: 1 });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   const card = page.getByRole('button', { name: home.title });
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await card.click();
@@ -262,7 +262,7 @@ test('closing a loading property cancels its request and keeps the next home sel
     await held;
     await route.fulfill({ json: home });
   });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   const pending = page.waitForRequest(path);
   await page.getByRole('button', { name: home.title }).click();
   const first = await pending;
@@ -299,7 +299,7 @@ test('a failed detail request can be retried without losing the result list', as
     await held;
     return route.fulfill({ json: home });
   });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   await page.getByRole('button', { name: home.title }).click();
   const panel = page.getByRole('dialog');
   const retry = panel.getByRole('button', { name: 'Try again' });
@@ -342,7 +342,7 @@ test('removed properties and failed availability checks have distinct messages',
   await fixtures(page);
   await page.route(path, r => r.fulfill({ status: 404, json: { error: 'Not found' } }), { times: 1 });
   await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: false } }));
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?sort=score_desc');
   const card = page.getByRole('button', { name: home.title });
   await card.click();
   const panel = page.getByRole('dialog');

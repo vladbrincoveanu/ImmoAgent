@@ -1,3 +1,4 @@
+import { observePurchaseInvalidation } from '@/lib/dashboard-snapshot';
 import { buyerProfile, DEFAULT_PROFILE } from '@/lib/profile';
 import { useRef, useState } from 'react';
 import { districts } from '@/lib/district-names';
@@ -109,6 +110,7 @@ export function Availability({ listing, source, available, onCheck }: {
     setChecking(true);
     try {
       const response = await fetch('/api/listings/' + listing._id + '/check', { method: 'POST' });
+      await observePurchaseInvalidation(response);
       if (response.status === 404) return onCheck(false);
       if (!response.ok) throw new Error();
       const { url_is_valid } = await response.json();

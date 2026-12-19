@@ -1,11 +1,9 @@
 import { revalidateTag, unstable_cache } from 'next/cache';
-import type { Document } from 'mongodb';
+import { INVALIDATION_HEADER, MAX_PURCHASE_AGE_MS, type DashboardSnapshot, type PurchasePage } from './dashboard-snapshot';
 import { DEFAULT_PROFILE } from './profile';
 
 const tag = 'first-purchase-page';
-type Page = { listings: Document[]; total: number; inventoryTotal: number; nextOffset: number | null };
-type Snapshot = { page: Page; loadedAt: number };
-const pending = new Map<string, Promise<Page>>();
+const pending = new Map<string, Promise<PurchasePage>>();
 let revision = 0;
 class PageInvalidated extends Error {}
 
@@ -24,13 +22,14 @@ export function invalidatePurchasePages() {
   revision++;
   pending.clear();
   revalidateTag(tag);
+  return { [INVALIDATION_HEADER]: String(Date.now()) };
 }
 
-export async function firstPurchasePage(limit: number, financeableOnly: boolean, load: () => Promise<Page>) {
+export async function firstPurchasePage(limit: number, financeableOnly: boolean, load: () => Promise<PurchasePage>) {
   const key = limit + (financeableOnly ? '-financeable' : '-all');
 
   // Next shares completed results. Also share simultaneous misses on this server.
-  function readOnce(): Promise<Page> {
+  function readOnce(): Promise<PurchasePage> {
     const active = pending.get(key);
     if (active) return active;
     const query = load().finally(() => {
@@ -40,7 +39,7 @@ export async function firstPurchasePage(limit: number, financeableOnly: boolean,
     return query;
   }
 
-  async function fill(): Promise<Snapshot> {
+  async function fill(): Promise<DashboardSnapshot> {
     // Retry once if a withdrawal or Refresh invalidated the in-flight read.
     for (let attempt = 0; attempt < 2; attempt++) {
       const start = revision;
@@ -54,10 +53,10 @@ export async function firstPurchasePage(limit: number, financeableOnly: boolean,
   try {
     const snapshot = await cached();
     // After a quiet period, wait for the background refresh instead of showing old ads.
-    return Date.now() - snapshot.loadedAt > 300_000 ? (await fill()).page : snapshot.page;
+    return Date.now() - snapshot.loadedAt > MAX_PURCHASE_AGE_MS ? await fill() : snapshot;
   } catch (error) {
     if (!(error instanceof PageInvalidated)) throw error;
     // Keep the live fallback outside unstable_cache so it cannot repopulate a cleared page.
-    return readOnce();
+    return { page: await readOnce(), loadedAt: Date.now() };
   }
 }
