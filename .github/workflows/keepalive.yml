@@ -1,0 +1,29 @@
+name: Keep scheduled scans enabled
+
+# GitHub turns off scheduled workflows in a public repository after 60 days
+# without a commit. That stopped every scan from 18 November to 11 December 2026.
+# Enabling a workflow again restarts its 60 days, this one included.
+permissions:
+  actions: write
+
+on:
+  schedule:
+    - cron: '23 4 1,15 * *'  # Twice a month UTC
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-enable workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Workflows someone disabled by hand stay disabled.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows" \
+            -q '.workflows[] | select(.path | startswith(".github/workflows/"))
+                | select(.state == "active" or .state == "disabled_inactivity") | .id' |
+            while read -r id; do
+              gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$id/enable"
+            done
