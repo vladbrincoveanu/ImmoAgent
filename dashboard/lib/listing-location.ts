@@ -3,6 +3,7 @@
 import manifest from '../data/vienna-index.json';
 import { readAddressIndex } from './vienna-index';
 import { DISTRICT_CENTROIDS, getDistrictCentroid } from './district-centroids';
+import { districts } from './district-names';
 import type { CoordinateSource, Coordinates } from './types';
 
 type Index = Record<string, Record<string, [number, number]>>;
@@ -66,8 +67,12 @@ const unitSuffix = /(?:(?: | ?[,/] ?)(?:Top|Stiege|Stg\.?|Haus|Apartment|Wohnung
 // Mirrors Project/Application/helpers/vienna_addresses.py.
 function matchAddress(address: unknown, postcode: string, title: unknown): Location | null {
   if (address != null && (typeof address !== 'string' || address.length > 250)) return null;
-  const text = clean(address ?? '');
+  let text = clean(address ?? '');
   if (text.match(/\b\d{4}\b/g)?.some(code => code !== postcode)) return null;
+  // Strip Willhaben’s district label only when the postcode, number and name agree.
+  const districtNumber = Number(postcode.slice(1, 3));
+  const district = postcode + ' Wien, ' + districtNumber + '. Bezirk, ' + districts[districtNumber - 1];
+  if (text === district || text.endsWith(' ' + district)) text = text.slice(0, -district.length);
   let line = text.replace(/\b\d{4}\b(?: Wien\b)?/gi, '').replace(/^[ ,]+|[ ,]+$/g, '');
   const headline = headlineAddress(title, postcode);
   if (!line) {

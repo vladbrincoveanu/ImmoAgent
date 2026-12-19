@@ -2,6 +2,7 @@ import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit } from '@/components/AccountStatus'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
+import { NearbyMap } from '@/components/NearbyMap'
 import { TransitCredit } from '@/components/TransitDistances'
 import { ShareSearch } from '@/components/ShareSearch'
 import { ListingMedia } from './ListingMedia'
@@ -89,7 +90,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const transfer = listing.coop_kind === 'private_transfer'
   const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
-  const pin = listingWithArea(listing)
+  const pin = listingWithArea(listing, { map: true })
   const facts = purchaseFacts(listing)
   const query = await searchParams
   const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
@@ -261,6 +262,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           </details>}
         </div>
         <div className={styles.nearby}>
+          <NearbyMap listing={pin} />
           <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key}
             detailPage />
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"

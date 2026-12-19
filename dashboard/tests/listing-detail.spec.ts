@@ -133,7 +133,8 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(main.getByText(/Entrance coordinates/)).toBeVisible();
   await expect(main.getByRole('link', { name: /Stop data · Wiener Linien/ })).toBeVisible();
   await page.route('https://maps.wien.gv.at/wmts/**', route => route.abort());
-  await page.reload();
+  // Start at the overview again. Reload restores the scroll position below the neighborhood map.
+  await page.goto('/dashboard/listings/' + insertedIds[1]);
   await expect(aerial).toHaveCount(0);
   await expect(provider).toBeVisible();
   await expect(main.getByRole('link', { name: 'Back to co-ops' })).toBeVisible();

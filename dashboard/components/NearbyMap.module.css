@@ -1,0 +1,105 @@
+.block {
+  container-type: inline-size;
+  margin-bottom: 20px;
+  color: var(--p-ink);
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+.top, .choice, .options button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.top { min-height: 48px; }
+.top strong { font-weight: 550; font-size: 1.125rem; }
+.top a, .choice a, .download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: .875rem;
+}
+.frame { position: relative; isolation: isolate; overflow: hidden; border-radius: 10px; }
+.map { height: clamp(216px, 60cqw, 300px); background: var(--p-surface); z-index: 0; }
+.map :global(.leaflet-tile-pane) { filter: saturate(.55); }
+:global(.dark) .map :global(.leaflet-tile-pane) { filter: invert(1) hue-rotate(180deg) saturate(.45) brightness(1.3); }
+.map :global(.leaflet-bar) { border: 0; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 5px #17171635; }
+.map :global(.leaflet-bar) a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  background: var(--p-card);
+  color: var(--p-ink);
+  border-color: var(--rule);
+}
+.map :global(.leaflet-bar) a:hover { background: var(--p-surface); }
+.credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  font: 11px/1.35 Arial, sans-serif;
+  background: var(--p-card);
+}
+.credit:hover { text-decoration: underline; }
+.marker, .home, .estimate { padding: 7px; }
+.marker span, .home span, .estimate span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  color: white;
+  background: #303633;
+  border: 2px solid white;
+  box-shadow: 0 1px 4px #0005;
+}
+.home span {
+  background: var(--p-button);
+  border-radius: 50% 50% 50% 0;
+  rotate: -45deg;
+}
+.home svg { rotate: 45deg; }
+.estimate span { background: var(--p-button); outline: 2px dashed var(--p-button); outline-offset: 3px; }
+.marker.active span, .marker:hover span {
+  background: #156357;
+  box-shadow: 0 0 0 5px #15635750, 0 2px 6px #0004;
+}
+.block svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke: currentColor;
+  fill: none;
+}
+.choice { padding-block: 12px; flex-wrap: wrap; gap: 0 12px; }
+.choice strong { display: block; font-size: 1.125rem; font-weight: 550; line-height: 1.25; }
+.choice span { color: var(--p-muted); font-size: .8125rem; }
+.choice a { color: var(--p-positive); }
+.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.options button {
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  font-size: .875rem;
+  padding: 4px;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+}
+.options button:hover { background: var(--p-surface); }
+.options button[aria-pressed=true] {
+  color: var(--p-positive);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-color: currentColor;
+  font-weight: 550;
+}
+.download { color: var(--p-muted); font-size: .75rem; font-weight: 400; }
+@container (max-width: 390px) {
+  .options button { flex-direction: column; font-size: .8125rem; gap: 3px; white-space: normal; padding: 6px 1px; }
+}

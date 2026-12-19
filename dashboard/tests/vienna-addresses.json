@@ -1,4 +1,7 @@
 [
+  { "bezirk": "1130", "address": "Hietzinger Hauptstraße 150, 1130 Wien, 13. Bezirk, Hietzing", "label": "Hietzinger Hauptstraße 150, 1130 Wien", "point": [48.18787, 16.269877] },
+  { "bezirk": "1130", "address": "1130 Wien, 13. Bezirk, Hietzing", "title": "Gartenwohnung im grünen Ober St. Veit" },
+  { "bezirk": "1130", "address": "Hietzinger Hauptstraße 150, 1130 Wien, 14. Bezirk, Penzing" },
   { "bezirk": "1210", "address": "Johannes-de-la-Salle-Gasse 12, Top 11, Stiege 2, 1210 Wien", "label": "Johannes-de-la-Salle-Gasse 12, 1210 Wien", "point": [48.299814, 16.389026] },
   { "bezirk": "1210", "address": "Brünner Straße 91 / 16, 1210 Wien", "label": "Brünner Straße 91, 1210 Wien", "point": [48.272562, 16.406217] },
   { "bezirk": "1020", "address": "Stuwerstraße 60/K6, 1020 Wien", "label": "Stuwerstraße 60, 1020 Wien", "point": [48.218691, 16.406675] },
