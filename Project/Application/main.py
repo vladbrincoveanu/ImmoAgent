@@ -724,10 +724,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             mongodb_handler.close()
 
 
-def check_purchase_coverage(mongo, results, started, *, allow_blocked=None):
-    """Report partial outages even when another portal saved fresh homes."""
-    missing = {}
-    healthy_count = 0
+def check_purchase_coverage(mongo, results, started):
+    """Warn about each failed publisher. Fail for Willhaben without inventory or a third failure in a row."""
+    failed, fatal = [], []
     for source, result in results.items():
         if source not in PURCHASE_SOURCES:
             continue
@@ -739,25 +738,30 @@ def check_purchase_coverage(mongo, results, started, *, allow_blocked=None):
             started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
         if healthy:
-            healthy_count += 1
+            mongo.set_purchase_failures(source, 0)
+            continue
+        failed.append(source)
+        if source == 'willhaben':
+            if not mongo.has_purchase_observation(started - 86400, None, source=source):
+                fatal.append(source)
         else:
-            missing[source] = result.get('blocked', False) and not urls
-    if missing:
-        problem = "Incomplete purchase coverage: " + ", ".join(sorted(missing))
-        # A failed save must still fail the run, even if other publishers succeeded.
-        if len(missing) != 1 or not missing.get(allow_blocked) or healthy_count < 2:
-            raise RuntimeError(problem)
+            failures = mongo.purchase_failures(source) + 1
+            mongo.set_purchase_failures(source, failures)
+            if failures >= 3:
+                fatal.append(source)
+    if failed:
+        problem = "Incomplete purchase coverage: " + ", ".join(sorted(failed))
         logging.warning(problem)
         if os.getenv('GITHUB_ACTIONS'):
             print('::warning::' + problem)
+    if fatal:
+        raise RuntimeError("Incomplete purchase coverage: " + ", ".join(sorted(fatal)))
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Vienna real estate scraper")
     parser.add_argument("--require-fresh-purchases", action="store_true", help="Check persisted inventory per publisher")
     parser.add_argument("--purchase-refresh", action="store_true", help="Refresh purchases without cleanup or reports")
-    parser.add_argument("--allow-blocked", choices=PURCHASE_SOURCES,
-                        help="Warn on a block for this publisher only if two others have current inventory")
     parser.add_argument("--skip-images", action="store_true")
     parser.add_argument("--download-only", action="store_true")
     parser.add_argument("--optimize-only", action="store_true")
@@ -898,7 +902,6 @@ def main(args=None):
                     'listings': listings,
                     'count': len(listings),
                     'source_available': source_available,
-                    'blocked': len(result) > 3 and result[3],
                 }
                 all_listings.extend(listings)
                 if source_available:
@@ -1060,7 +1063,7 @@ def main(args=None):
             raise RuntimeError("No current purchase observations after refresh")
         if not mongo.has_purchase_observation(refresh_started - 86400):
             raise RuntimeError("No current purchase observations in the last day")
-        check_purchase_coverage(mongo, scraping_results, refresh_started, allow_blocked=args.allow_blocked)
+        check_purchase_coverage(mongo, scraping_results, refresh_started)
 
     logging.info("\n✅ Integrated Immo-Wien Main Job Completed")
     logging.info("=" * 60)

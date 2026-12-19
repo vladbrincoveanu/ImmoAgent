@@ -243,42 +243,55 @@ def test_daily_cache_does_one_lookup_and_keeps_incomplete_or_expired_ads_pending
     assert handler.collection.find.call_args.args[0]['url'] == {'$in': urls}
 
 
-def test_only_explicit_blocks_can_warn_when_two_other_publishers_have_coverage(caplog):
-    mongo = MagicMock()
-    mongo.has_purchase_observation.return_value = True
+def _coverage_mongo():
+    mongo = object.__new__(MongoDBHandler)
+    state = {}
+    meta = mongo.source_meta_collection = MagicMock()
+    meta.find_one.side_effect = lambda key: state.get(key['_id'])
+    meta.update_one.side_effect = lambda key, update, upsert: state.update({key['_id']: update['$set']})
+    mongo.has_purchase_observation = MagicMock(return_value=True)
+    return mongo
+
+
+def test_publisher_fails_the_run_only_on_its_third_consecutive_failure(caplog):
+    mongo = _coverage_mongo()
     healthy = dict(source_available=True, listings=[])
-    blocked = dict(source_available=False, blocked=True, listings=[])
-    results = {'tips': healthy, 'derstandard': blocked}
-    with pytest.raises(RuntimeError):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
-    results['wohnnet'] = healthy
-    main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+    down = dict(source_available=False, listings=[])
+    results = {'tips': healthy, 'derstandard': down}
+    main.check_purchase_coverage(mongo, results, 100000)
     assert 'Incomplete purchase coverage: derstandard' in caplog.text
-    with pytest.raises(RuntimeError):
+    main.check_purchase_coverage(mongo, results, 100000)
+    # A run that does not read the publisher leaves its count alone.
+    main.check_purchase_coverage(mongo, {'tips': healthy}, 100000)
+    with pytest.raises(RuntimeError, match='Incomplete purchase coverage: derstandard$'):
         main.check_purchase_coverage(mongo, results, 100000)
-    with pytest.raises(RuntimeError, match='willhaben'):
-        main.check_purchase_coverage(mongo, {**results, 'willhaben': blocked}, 100000, allow_blocked='derstandard')
+    main.check_purchase_coverage(mongo, {'derstandard': healthy}, 100000)
+    assert mongo.purchase_failures('derstandard') == 0
+    for _ in range(2):
+        main.check_purchase_coverage(mongo, results, 100000)
+    # A search that answers but saves nothing counts as a failure too.
+    mongo.has_purchase_observation.return_value = False
     with pytest.raises(RuntimeError, match='derstandard'):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='tips')
-    ad = Listing('https://immobilien.derstandard.at/detail/1', Source.DERSTANDARD, price_total=300000, area_m2=70)
-    results['derstandard'] = dict(blocked, listings=[ad])
-    with pytest.raises(RuntimeError, match='derstandard'):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
-    results['derstandard'] = dict(blocked, blocked=False)
-    with pytest.raises(RuntimeError):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
-    results['derstandard'] = healthy
-    mongo.has_purchase_observation.side_effect = [True, False, True]
-    with pytest.raises(RuntimeError):
-        main.check_purchase_coverage(mongo, results, 100000, allow_blocked='derstandard')
+        main.check_purchase_coverage(mongo, {'derstandard': healthy}, 100000)
+
+
+def test_willhaben_fails_the_run_only_without_a_valid_listing_in_the_last_day(caplog):
+    mongo = _coverage_mongo()
+    results = {'willhaben': dict(source_available=False, listings=[])}
+    for _ in range(4):
+        main.check_purchase_coverage(mongo, results, 100000)
+    assert 'Incomplete purchase coverage: willhaben' in caplog.text
+    mongo.has_purchase_observation.assert_called_with(100000 - 86400, None, source='willhaben')
+    mongo.has_purchase_observation.return_value = False
+    with pytest.raises(RuntimeError, match='Incomplete purchase coverage: willhaben'):
+        main.check_purchase_coverage(mongo, results, 100000)
 
 
 def test_source_selection_and_depth():
     assert main.parse_args(['--sources', 'tips,wohnnet,tips']).sources == ['tips', 'wohnnet']
     assert main.parse_args(['--immo-kurier-only']).sources == ['immo_kurier']
     assert main.parse_args(['--ohne-makler-only']).sources == ['ohne_makler']
-    assert main.parse_args(['--allow-blocked', 'derstandard']).allow_blocked == 'derstandard'
-    for args in (['--allow-blocked'], ['--allow-blocked', 'unknown'], ['--sources', 'unknown'], ['--max-pages', '0'],
+    for args in (['--sources', 'unknown'], ['--max-pages', '0'],
                  ['--quick-scan', '--deep-scan'], ['--purchase-refresh', '--genossenschaft-only']):
         with pytest.raises(SystemExit):
             main.parse_args(args)

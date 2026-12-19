@@ -973,14 +973,17 @@ def test_source_outage_or_failed_save_cannot_be_masked_by_other_sources():
     results = {'immo_kurier': {'source_available': True, 'listings': [ad]},
                'willhaben': {'source_available': False, 'listings': []}}
     started = time.time()
+    mongo.has_purchase_observation.side_effect = [True, False]
     with pytest.raises(RuntimeError, match='willhaben'):
         main.check_purchase_coverage(mongo, results, started)
-    mongo.has_purchase_observation.assert_called_once_with(started, [ad.url], source='immo_kurier')
+    mongo.has_purchase_observation.assert_any_call(started, [ad.url], source='immo_kurier')
     results['willhaben']['source_available'] = True
     mongo.has_purchase_observation.side_effect = [False, True]
+    mongo.purchase_failures.return_value = 2
     with pytest.raises(RuntimeError, match='immo_kurier'):
         main.check_purchase_coverage(mongo, results, started)
     mongo.has_purchase_observation.assert_called_with(started - 86400, None, source='willhaben')
+    mongo.set_purchase_failures.assert_any_call('immo_kurier', 3)
 
 
 def test_derstandard_cleanup_requires_visible_removal_evidence_and_checks_snapshot():
@@ -1222,7 +1225,7 @@ def test_recovery_saves_healthy_portals_before_reporting_missing_source(monkeypa
     sample = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER,
                      price_total=300000, area_m2=70, rooms=3, processed_at=time.time())
     mongo = MagicMock()
-    mongo.has_purchase_observation.return_value = True
+    mongo.has_purchase_observation.side_effect = lambda since, urls=None, source=None: source != 'willhaben'
     with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/'}), \
          patch.object(main, 'MongoDBHandler', return_value=mongo), \
          patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben', False)), \
