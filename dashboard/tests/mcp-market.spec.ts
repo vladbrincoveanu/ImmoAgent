@@ -62,6 +62,34 @@ test('ID lookup and Vienna-wide totals work above 10,000 homes', async ({ market
   });
 });
 
+test('MCP filters DER STANDARD before deduplication, paging, comparisons and history', async ({ market: { add, call }, request }) => {
+  const now = new Date();
+  const same = { title: 'Matching ad', address: 'Example 1', first_scraped_at: now };
+  const [allowed, newer, legacy, byHost] = await add([
+    { ...same, source_enum: 'willhaben', processed_at: new Date(now.getTime() - 60000) },
+    { ...same, source_enum: 'derstandard', price_history: [{ price_total: 360000 }] },
+    { source: 'DER STANDARD', price_total: 310000 },
+    { url: 'https://immobilien.derstandard.at/detail/123', price_total: 320000 },
+    { source_enum: 'derstandard', listing_status: 'taken', taken_at: now },
+  ]);
+  const district = '1010';
+  const filters = { districts: [district] };
+  expect(await call('search_listings', { ...filters, limit: 1 })).toMatchObject({
+    candidates: 1, matched_listings: 1, next_offset: null, listings: [{ listing_id: String(allowed) }],
+  });
+  for (const id of [newer, legacy, byHost]) {
+    expect(await call('search_listings', { listing_id: String(id) })).toMatchObject({ matched_listings: 0, listings: [] });
+  }
+  expect((await call('compare_districts', filters)).listings).toBe(1);
+  expect(await call('price_cuts', filters)).toMatchObject({ matched_listings: 1, reduced_listings: 0 });
+  const basis = await call('benchmark_apartment', { district, area_m2: 60, asking_price_eur: 300000 });
+  expect(basis.comparable_eur_per_m2.n).toBe(1);
+  expect(await call('market_insights', { district })).toMatchObject({ tracked: 1, active: 1 });
+  expect((await call('district_history', { district, months: 1 })).months[0].taken).toBe(0);
+  const publicAd = await request.get('/api/listings/' + newer);
+  expect(await publicAd.json()).toMatchObject({ source_enum: 'derstandard' });
+});
+
 test('benchmark includes both decimal area boundaries and excludes their neighbours', async ({ market: { add, call } }) => {
   const args = { district: '1010', area_m2: 63, asking_price_eur: 315000 };
   const before = (await call('benchmark_apartment', args)).comparable_eur_per_m2.n;
@@ -235,7 +263,7 @@ test('history counts separate portal withdrawals even when no closing price is u
   const event = { delisted_at: later, republished_at: new Date(later.getTime() + day), reason: 'sold' };
   await add([
     { ...sameHome, source_enum: 'willhaben', taken_at: earlier },
-    { ...sameHome, source_enum: 'derstandard', taken_at: later },
+    { ...sameHome, source_enum: 'wohnnet', taken_at: later },
     { first_scraped_at: new Date(later.getTime() - 4 * day), relist_events: [event] },
     { listing_status: 'taken', taken_at: later, price_at_removal: 30000000 },
     { listing_status: 'taken', taken_at: later, url: 'https://fixture.invalid/mietwohnungen/abc' },

@@ -2,7 +2,7 @@ import { expect, test } from '@jest/globals';
 import type { Db, Document } from 'mongodb';
 import { loadMarketReport } from '../market-report';
 import { marketInsights } from './market-insights';
-import { coopSearchFilters, rentFilters, saleFilters, searchFilters } from './market';
+import { coopSearchFilters, mcpMarket, rentFilters, saleFilters, searchFilters } from './market';
 
 test('purchase searches keep their original first page unless the caller chooses an order or offset', () => {
   expect(searchFilters.parse({})).toMatchObject({ sort: 'precision', offset: 0, limit: 10 });
@@ -40,8 +40,8 @@ test('district insights restrict the database query while the dashboard keeps ci
     return [];
   };
   const db = { collection: () => ({ aggregate }) } as unknown as Db;
-  await marketInsights(db, { district: '1020', size: 'medium' });
-  await marketInsights(db, { size: 'medium' });
+  await marketInsights(mcpMarket(db, false), { district: '1020', size: 'medium' });
+  await marketInsights(mcpMarket(db, false), { size: 'medium' });
   await loadMarketReport(db, '1020', 'medium');
   expect(queries[0]).toMatchObject({ district: '1020', options: { signal: expect.any(AbortSignal) } });
   expect(queries[1].district.$in).toHaveLength(23);

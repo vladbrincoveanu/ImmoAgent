@@ -6,7 +6,7 @@ import { districts } from '@/lib/district-names';
 const sample = unstable_cache(async () => {
   const db = getDb();
   if (!db) return [];
-  const result = await compare(db, { max_price_eur: 400000 }, true);
+  const result = await compare({ db, sourceFilter: {} }, { max_price_eur: 400000 }, true);
   return result.districts.map(d => ({
     name: districts[(Number(d.postcode) - 1010) / 10],
     postcode: d.postcode, area: d.area_m2.median ?? 0, count: d.listings,

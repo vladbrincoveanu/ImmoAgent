@@ -1,8 +1,7 @@
-import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { buyingSignals, fullMarketMonths } from '@/lib/market-history';
 import { loadMarketReport } from '@/lib/market-report';
-import { district } from './market';
+import { district, type MarketScope } from './market';
 
 export const insightFilters = z.strictObject({
   district: district.optional().describe('Vienna postcode. Omit for all Vienna.'),
@@ -10,8 +9,8 @@ export const insightFilters = z.strictObject({
     .describe('Floor area in m². Small is under 50, medium is 50 to under 80, large is 80 or more.'),
 });
 
-export async function marketInsights(db: Db, { district, size }: z.infer<typeof insightFilters>) {
-  const report = await loadMarketReport(db, district ?? null, size, 'summary');
+export async function marketInsights({ db, sourceFilter }: MarketScope, { district, size }: z.infer<typeof insightFilters>) {
+  const report = await loadMarketReport(db, district ?? null, size, { sourceFilter });
   const months = report.months.slice(-13);
   const signals = buyingSignals(fullMarketMonths(report.months));
   // Keep the tool bounded and free of ad text, seller names and individual records.

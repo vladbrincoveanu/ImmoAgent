@@ -43,6 +43,8 @@ export function matchesSecret(value: string | null, secret: string | undefined) 
 export type Seat = {
   _id: number;
   account_id?: string;
+  // Offline grant bound to the profile, never to the seat number or key alone.
+  derstandard_account_id?: string;
   reservation: string;
   state: 'reserved' | 'active' | 'suspended';
   source: string;
@@ -95,7 +97,7 @@ export function bearer(req: Request) {
   return match ? { owner: !!match[2], key_hash: hash(match[1]) } : null;
 }
 
-type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 'requests'> & {
+type AccessRecord = Pick<Seat, 'key_hash' | 'state' | 'paid_until' | 'window' | 'requests' | 'account_id' | 'derstandard_account_id'> & {
   _id: number | string;
   market_sessions?: { digest: string; expires: Date; key_hash: string }[];
 };
@@ -113,15 +115,20 @@ export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; k
     ? { _id: 'owner', key_hash }
     : { key_hash, state: 'active' as const, paid_until: { $gt: new Date() } };
   const options = deadline(5000);
-  const granted = await keys.updateOne({
+  const granted = await keys.findOneAndUpdate({
     // A delayed request from the previous minute must never reset a newer window.
     ...active, $or: [{ window: { $exists: false } }, { window: { $lt: window } }, { window, requests: { $lt: 60 } }],
   }, [{ $set: {
     window, requests: { $cond: [{ $eq: ['$window', window] }, { $add: ['$requests', 1] }, 1] },
     // The demand report counts connected MCP clients. Direct HTTP calls only consume quota.
     ...(via === 'mcp' && { last_used: '$$NOW', calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } }),
-  } }], options);
-  if (granted.matchedCount) return { status: 200 } as const;
+  } }], { ...options, projection: { _id: 1, account_id: 1, derstandard_account_id: 1 } });
+  if (granted) {
+    const includeDerStandard = via === 'mcp' && !owner && granted._id === 0 &&
+      typeof granted.account_id === 'string' && /^acct_[a-f0-9]{64}$/.test(granted.account_id) &&
+      granted.account_id === granted.derstandard_account_id;
+    return { status: 200, includeDerStandard } as const;
+  }
   if (!await keys.findOne(active, { projection: { _id: 1 }, ...options })) return { status: 401 } as const;
   return { status: 429, retryAt: (window + 1) * minute } as const;
 }

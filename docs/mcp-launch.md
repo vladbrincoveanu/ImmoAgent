@@ -201,6 +201,12 @@ One existing Google profile can use Market history, alerts and a personal MCP ke
 
 Sign in at `/account` to open alerts and Market or create a key at `/mcp/account`. Signing out ends web access for that session. Alerts and connected MCP clients keep running. Use `node dashboard/scripts/profile-pro.mjs suspend <account-id>` to pause the alerts and revoke the profile's key. Granting access again restores the rules and allows a new key. Deleting the profile removes its complimentary seat and rules. The separate operator key and admin password are unaffected.
 
+### DER STANDARD access in MCP
+
+MCP excludes DER STANDARD by default, including for the standalone operator key. Only the active complimentary Google profile can receive an exception. Verify its immutable account ID as above and run `node dashboard/scripts/profile-pro.mjs allow-derstandard <account-id>`. To remove the exception, run `node dashboard/scripts/profile-pro.mjs deny-derstandard <account-id>`. Both commands leave keys and Pro membership unchanged.
+
+The exception follows that profile's personal key when it is replaced. MCP checks it on every request, including searches by ID and market reports. Collection, website listings and the web dashboard keep their existing coverage.
+
 ### Standalone MCP key
 
 The site operator can provision one MCP key without a Stripe subscription. It has the same nine tools, Market report and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.

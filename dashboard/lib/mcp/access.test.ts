@@ -38,7 +38,7 @@ test('Vercel counters are shared across instances without using admin credential
 });
 
 test('rate limit retries use the original minute even if the lookup crosses the boundary', async () => {
-  const keys = { updateOne: async () => ({ matchedCount: 0 }), findOne: async () => ({ _id: 1 }) };
+  const keys = { findOneAndUpdate: async () => null, findOne: async () => ({ _id: 1 }) };
   const db = { collection: () => keys } as unknown as Db;
   const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(119_999).mockReturnValue(120_001);
   try {
@@ -46,4 +46,22 @@ test('rate limit retries use the original minute even if the lookup crosses the 
   } finally {
     clock.mockRestore();
   }
+});
+
+test('only the exact granted profile can use DER STANDARD through its MCP key', async () => {
+  const account_id = 'acct_' + 'a'.repeat(64);
+  const linked = { _id: 0, account_id, derstandard_account_id: account_id };
+  const check = (record: object, owner = false, via: 'mcp' | 'market' | 'feedback' = 'mcp') => {
+    const db = { collection: () => ({ findOneAndUpdate: async () => record }) } as unknown as Db;
+    return authorize(db, { owner, key_hash: 'test' }, via);
+  };
+  expect(await check(linked)).toEqual({ status: 200, includeDerStandard: true });
+  for (const record of [{ _id: 0 }, { _id: 0, account_id }, { ...linked, _id: 1 },
+    { ...linked, account_id: 'acct_' + 'b'.repeat(64) }, { _id: 0, account_id: '', derstandard_account_id: '' }]) {
+    expect(await check(record)).toEqual({ status: 200, includeDerStandard: false });
+  }
+  expect(await check({ _id: 'owner' }, true)).toEqual({ status: 200, includeDerStandard: false });
+  expect(await check(linked, true)).toEqual({ status: 200, includeDerStandard: false });
+  expect(await check(linked, false, 'market')).toEqual({ status: 200, includeDerStandard: false });
+  expect(await check(linked, false, 'feedback')).toEqual({ status: 200, includeDerStandard: false });
 });

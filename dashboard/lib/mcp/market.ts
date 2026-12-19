@@ -1,5 +1,5 @@
 import { marketSaleAd, purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality';
-import { ObjectId, type Db } from 'mongodb';
+import { ObjectId, type Db, type Document } from 'mongodb';
 import { z } from 'zod';
 import { brand, site } from '@/lib/site';
 import { commissionFreeExpression } from '@/lib/commission-free';
@@ -96,6 +96,20 @@ export function distribution(values: unknown[]) {
   return { n: sorted.length, p25: percentile(.25), median: percentile(.5), p75: percentile(.75) };
 }
 
+export type MarketScope = { db: Db; sourceFilter: Document };
+
+// Older imports can lack either source field. Check the original host too.
+// The scope comes from the authenticated key and is never part of a tool schema.
+const derStandard = /^\s*der[\s_-]*standard(?:\.at)?\s*$/i;
+const restricted = { $nor: [
+  { source_enum: derStandard }, { source: derStandard }, { coop_source: derStandard },
+  { url: /^\s*(?:https?:\/\/|\/\/)?(?:[\w-]+\.)*derstandard\.at\.?(?=[:/?#]|$)/i },
+] };
+
+export function mcpMarket(db: Db, includeDerStandard: boolean): MarketScope {
+  return { db, sourceFilter: includeDerStandard ? {} : restricted };
+}
+
 type View = {
   photos?: boolean; location?: boolean; listingId?: string;
   sort?: Record<string, 1 | -1>;
@@ -103,14 +117,14 @@ type View = {
 
 // Stream a narrow projection. A limit before counting or sorting would silently
 // change the market being measured and make some results unreachable.
-async function* inventory(db: Db, f: Filter, { photos, location, listingId, sort }: View = {}) {
+async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos, location, listingId, sort }: View = {}) {
   const homes = db.collection(COLLECTIONS.LISTINGS);
   let districts = f.districts ?? Object.keys(DISTRICT_CENTROIDS);
   const _id = listingId && new ObjectId(listingId);
   if (_id) {
     // Narrow the initial scan by postcode, then match the ID *after* grouping.
     // Matching only the ID up front could resurrect a superseded repost.
-    const target = await homes.findOne({ _id }, { projection: { bezirk: 1 }, ...deadline(4000) });
+    const target = await homes.findOne({ _id, ...sourceFilter }, { projection: { bezirk: 1 }, ...deadline(4000) });
     if (!target || !districts.includes(target.bezirk)) return;
     districts = [target.bezirk];
   }
@@ -151,6 +165,8 @@ async function* inventory(db: Db, f: Filter, { photos, location, listingId, sort
     ...(f.max_ubahn_walk_minutes !== undefined && { ...sourcedWalk(f.max_ubahn_walk_minutes) }),
   };
   const rows = homes.aggregate<Unit>([
+    // Exclude ads before grouping so an allowed copy of the same home can win.
+    { $match: sourceFilter },
     ...(rent ? [{ $match: match }] : purchaseStages(match)),
     { $project: { ...(location && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
       ...(location && photos && !rent && {
@@ -207,9 +223,9 @@ function pageInfo(offset: number, returned: number, matched: number) {
   return { matched_listings: matched, offset, next_offset: returned > 0 && next < matched ? next : null };
 }
 
-export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) {
+export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSearchFilters>) {
   const hits = [];
-  for await (const row of inventory(db, f, { photos: true, location: true })) {
+  for await (const row of inventory(market, f, { photos: true, location: true })) {
     const id = String(row._id);
     const contribution = present(row.own_funds) ? row.own_funds : null;
     if (!/^[a-f0-9]{24}$/.test(id) || (f.max_contribution_eur != null &&
@@ -231,13 +247,13 @@ export async function searchCoops(db: Db, f: z.infer<typeof coopSearchFilters>) 
 
 // Use the public inventory gates, including photos, and return a strict allowlist.
 // Never forward raw listing text, a unit number or a district centre as a home.
-export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
+export async function searchListings(market: MarketScope, f: z.infer<typeof searchFilters>) {
   const sort: View['sort'] = f.sort === 'area_desc' ? { area_m2: -1, _id: 1 }
     : { price_total: f.sort === 'price_desc' ? -1 : 1, _id: 1 };
   // The local address index determines precision. Mongo supplies a stable
   // order within each group. Keep at most one page per group at any offset.
   async function scan(skip: number[]) {
-    const rows = inventory(db, f, { photos: true, location: true, listingId: f.listing_id, sort });
+    const rows = inventory(market, f, { photos: true, location: true, listingId: f.listing_id, sort });
     const buckets: { row: Unit; pin: ReturnType<typeof listingLocation> }[][] = [[], [], []];
     const counts = [0, 0, 0];
     let candidates = 0, verified = 0, matched = 0;
@@ -274,8 +290,8 @@ export async function searchListings(db: Db, f: z.infer<typeof searchFilters>) {
   const free = new Set<string>();
   if (!f.commission_free && page.length) {
     const ids = page.map(({ row }) => row._id);
-    const waived = await db.collection(COLLECTIONS.LISTINGS)
-      .distinct('_id', { _id: { $in: ids }, $expr: commissionFreeExpression() }, deadline(4000));
+    const waived = await market.db.collection(COLLECTIONS.LISTINGS)
+      .distinct('_id', { _id: { $in: ids }, ...market.sourceFilter, $expr: commissionFreeExpression() }, deadline(4000));
     for (const id of waived) free.add(String(id));
   }
   const plan = f.financing;
@@ -331,13 +347,13 @@ function districtSummary(group: Unit[], f: Filter) {
     reduced_since_last_price: group.filter(u => positive(u.previous_price) && u.previous_price > u.price_total).length };
 }
 
-export async function compare(db: Db, f: Filter, publicPreview = false) {
+export async function compare(market: MarketScope, f: Filter, publicPreview = false) {
   // Compute exact quartiles a district at a time instead of retaining the entire city.
   const districts = [];
   let group: Unit[] = [];
   let latest = 0, listings = 0;
   const now = Date.now();
-  for await (const row of inventory(db, f, { photos: publicPreview, sort: { bezirk: 1 } })) {
+  for await (const row of inventory(market, f, { photos: publicPreview, sort: { bezirk: 1 } })) {
     if (group.length && group[0].bezirk !== row.bezirk) {
       districts.push(districtSummary(group, f));
       group = [];
@@ -353,12 +369,12 @@ export async function compare(db: Db, f: Filter, publicPreview = false) {
     ...(!rent && { yield_note: 'Where stored estimates are missing for a whole district, gross yield uses the dashboard’s fixed district rent assumption, annualised and divided by asking price. Actual rent and expenses are unknown.' }) };
 }
 
-export async function benchmark(db: Db, f: z.infer<typeof comparable>) {
+export async function benchmark(market: MarketScope, f: z.infer<typeof comparable>) {
   const rates = [];
   const filter = saleFilters.parse({ districts: [f.district] });
   // Decimal areas exactly on either boundary can round outwards on subtraction.
   const tolerance = (.15 + Number.EPSILON) * f.area_m2;
-  for await (const row of inventory(db, filter)) {
+  for await (const row of inventory(market, filter)) {
     if (Math.abs(row.area_m2 - f.area_m2) <= tolerance) rates.push(rate(row));
   }
   const prices = distribution(rates);
@@ -368,11 +384,11 @@ export async function benchmark(db: Db, f: z.infer<typeof comparable>) {
     versus_median_pct: prices.median ? Math.round((target / prices.median - 1) * 1000) / 10 : null };
 }
 
-export async function reductions(db: Db, f: z.infer<typeof saleFilters>) {
+export async function reductions(market: MarketScope, f: z.infer<typeof saleFilters>) {
   let matched = 0, compared = 0, reduced = 0;
   const limit = 25;
   const cuts: { row: Unit; id: string; previous: number; pct: number }[] = [];
-  for await (const row of inventory(db, f, { location: true })) {
+  for await (const row of inventory(market, f, { location: true })) {
     matched++;
     const previous = row.previous_price;
     if (!positive(previous)) continue;
@@ -400,7 +416,7 @@ export const historyFilter = z.strictObject({
   district, months: z.number().int().min(1).max(24).default(12),
 });
 
-export async function marketHistory(db: Db, f: z.infer<typeof historyFilter>) {
+export async function marketHistory({ db, sourceFilter }: MarketScope, f: z.infer<typeof historyFilter>) {
   const end = new Date();
   const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - f.months + 1, 1));
   const first = start.toISOString().slice(0, 7);
@@ -408,7 +424,7 @@ export async function marketHistory(db: Db, f: z.infer<typeof historyFilter>) {
   for (let i = 0; i < f.months; i++) groups.set(monthOffset(first, i), { taken: 0, sold: 0, days: [], rates: [] });
   // One home can have distinct removals on different portals. Do not group its ads here.
   const rows = db.collection(COLLECTIONS.LISTINGS).find({
-    ...marketSaleAd, bezirk: f.district,
+    ...marketSaleAd, bezirk: f.district, $and: [sourceFilter],
     $or: [{ listing_status: 'taken' }, { 'relist_events.0': { $exists: true } }],
   }, {
     ...deadline(15000),
