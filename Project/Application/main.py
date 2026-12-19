@@ -25,7 +25,8 @@ from Application.helpers.utils import (
 )
 from Application.scraping.portal_scraper import PortalScraper
 from Application.scraping.purchase_quality import (
-    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds, verified_return,
+    PORTALS, PURCHASE_SOURCES, auction_ad, observation_seconds, purchase_key, purchase_tenure_fields,
+    retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
@@ -352,16 +353,6 @@ def cleanup_url_verification_enabled(cleanup_config: Dict, explicitly_requested:
     return bool(explicitly_requested or cleanup_config.get('verify_urls', False))
 
 
-_DETAIL_PREFIXES = {
-    'willhaben': ('https://www.willhaben.at/iad/immobilien/d/',),
-    'immo_kurier': ('https://www.dibeo.at/expose/',),
-    'derstandard': ('https://immobilien.derstandard.at/detail/',
-                    'https://immobilien.derstandard.at/immobiliendetail/',
-                    'https://immobilien.derstandard.at/immobiliensuche/neubau/detail/'),
-}
-PURCHASE_SOURCES = (*_DETAIL_PREFIXES, *PORTALS)
-
-
 def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> None:
     """Revisit saved detail URLs even if they have left the source's search results."""
     try:
@@ -375,15 +366,8 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
         for url in chain(pending, stale):
             if getattr(scraper, 'source_available', True) is False:
                 break
-            if not isinstance(url, str) or auction_ad(url, None):
-                continue
-            if source in PORTALS:
-                url = detail_link(source, url, absolute=True)
-                if not url:
-                    continue
-            elif not url.startswith(_DETAIL_PREFIXES[source]):
-                continue
-            if url in attempted:
+            url = retry_detail_url(source, url)
+            if not url or url in attempted:
                 continue
             attempted.add(url)
             smart_sleep(1)
@@ -703,14 +687,14 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             mongodb_handler.close()
 
 
-def check_purchase_coverage(mongo, results, started):
+def check_purchase_coverage(mongo, results, started, deferred_urls=()):
     """Warn about each failed publisher. Fail for Willhaben without inventory or a third failure in a row."""
     failed, fatal = [], []
     for source, result in results.items():
         if source not in PURCHASE_SOURCES:
             continue
         urls = [ad.url for ad in result['listings'] if not ad.is_genossenschaft
-                and not auction_ad(ad.url, ad.title)
+                and ad.url not in deferred_urls and not auction_ad(ad.url, ad.title)
                 and is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]]
         # A warm page can contain only cached homes and one ineligible ad.
         healthy = result['source_available'] and mongo.has_purchase_observation(
@@ -929,6 +913,7 @@ def main(args=None):
     else:
         logging.info("📱 Telegram notifications disabled (use --send-to-telegram to enable)")
 
+    deferred_urls = set()
     all_listings = [ad for ad in all_listings if ready_for_inventory(ad, mongo)]
     if all_listings:
         # Calculate scores for all listings and save to MongoDB
@@ -973,7 +958,6 @@ def main(args=None):
                     logging.info(f"⏭️  Low score listing ({score:.1f}): {listing.title} - skipping Telegram (threshold: {telegram_bot.min_score_threshold})")
         
         # Save all listings to MongoDB (regardless of score)
-        deferred_urls = set()
         saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True, deferred_urls=deferred_urls)
         high_score_listings = [ad for ad in high_score_listings if ad.url not in deferred_urls]
 
@@ -1037,7 +1021,7 @@ def main(args=None):
     
     if recovery or require_inventory:
         # Record each publisher's outcome before a run-wide check can end the run.
-        check_purchase_coverage(mongo, scraping_results, refresh_started)
+        check_purchase_coverage(mongo, scraping_results, refresh_started, deferred_urls)
         if recovery and not args.quick_scan and not mongo.has_purchase_observation(
                 refresh_started, [ad.url for ad in all_listings]):
             raise RuntimeError("No current purchase observations after refresh")

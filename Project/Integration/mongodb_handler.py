@@ -2,7 +2,6 @@ import json
 import logging
 import math
 import os
-import re
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -22,7 +21,7 @@ from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
-    observation_seconds, timestamp_seconds, verified_return,
+    PURCHASE_SOURCES, observation_seconds, retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
@@ -904,8 +903,7 @@ class MongoDBHandler:
         source = listing.get('source_enum') or listing.get('source')
         if not source or source == 'unknown':
             # Importers may supply just the URL. Only retry recognized publisher ads.
-            source = next((name for name, pattern in PURCHASE_DETAIL.items() if re.fullmatch(pattern, url)), None)
-            source = source or next((name for name in PORTALS if detail_link(name, url, absolute=True)), None)
+            source = next((name for name in PURCHASE_SOURCES if retry_detail_url(name, url)), None)
         try:
             partials = self.db['partial_purchases']
             if not getattr(self, '_partial_indexes_ready', False):

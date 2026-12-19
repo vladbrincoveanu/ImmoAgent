@@ -401,38 +401,6 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
             unused.assert_not_called()
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize('save', ['pipeline', 'insert_listing', 'upsert_listing_with_history'])
-def test_price_on_request_is_a_fresh_observation_and_survives_cleanup(save):
-    from Application.cleanup import clean_stale_or_broken_listings
-    from pymongo import MongoClient
-    from uuid import uuid4
-
-    uri = os.getenv('MONGODB_URI', '')
-    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
-        pytest.skip('Requires local MongoDB')
-    with MongoClient(uri) as client:
-        handler = object.__new__(MongoDBHandler)
-        handler.collection = client.immo_ci['enquiry_' + uuid4().hex]
-        ad = Listing('https://fixture.invalid/penthouse', Source.WILLHABEN, title='Penthouse',
-                     price_on_request=True, area_m2=244, processed_at=time.time() - 60)
-        try:
-            if save == 'pipeline':
-                assert main.save_listings_to_mongodb([ad], uri, 'immo_ci', handler.collection.name, raise_on_error=True) == 1
-            else:
-                assert getattr(handler, save)(dict(vars(ad), source=ad.source.value))
-            saved = handler.collection.find_one({'url': ad.url})
-            assert saved['scores'] == score_all_profiles(saved)
-            assert len(saved['scores']) == 10 and saved['scores_version'] == SCORES_VERSION
-            assert saved['scores_updated_at'] and saved.get('price_per_m2') is None
-            assert handler.recently_scraped(ad.url)
-            assert handler.has_purchase_observation(ad.processed_at - 1, [ad.url])
-            clean_stale_or_broken_listings(handler, max_age_days=0, verify_urls=False)
-            assert handler.recently_scraped(ad.url)
-        finally:
-            handler.collection.drop()
-
-
 @pytest.fixture
 def purchase_writer(monkeypatch):
     from uuid import uuid4
@@ -457,24 +425,30 @@ def purchase_writer(monkeypatch):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize('save', ['pipeline', 'insert_listing', 'bulk'])
-def test_new_purchases_are_scored_before_publication(save, purchase_writer):
+@pytest.mark.parametrize('save', ['pipeline', 'insert_listing', 'upsert_listing_with_history', 'bulk'])
+@pytest.mark.parametrize('price', [None, 480000], ids=['price_on_request', 'priced'])
+def test_new_purchases_are_scored_before_publication_and_survive_cleanup(save, price, purchase_writer):
+    from Application.cleanup import clean_stale_or_broken_listings
+
     ad = Listing('https://fixture.invalid/new', Source.WILLHABEN, title='New home', bezirk='1010',
-                 price_total=480000, area_m2=80, rooms=3, floor_level=4, lift_present=False,
+                 price_total=price, price_on_request=price is None, area_m2=80, rooms=3,
                  ubahn_walk_minutes=1, score=14, processed_at=time.time() - 60)
     if save == 'pipeline':
         assert main.save_listings_to_mongodb([ad], raise_on_error=True) == 1
     elif save == 'bulk':
         assert MongoDBHandler.save_listings_to_mongodb([ad]) == 1
     else:
-        assert purchase_writer.insert_listing(dict(vars(ad), scores={'default': 99}, scores_version=1))
+        assert getattr(purchase_writer, save)(dict(vars(ad), scores={'default': 99}, scores_version=1))
     saved = purchase_writer.collection.find_one({'url': ad.url})
     assert saved['source_enum'] == ad.source.value and saved['score'] == 14
-    assert saved['price_per_m2'] == 6000 and saved['bezirk_score'] == 1
-    assert saved['school_walk_minutes'] == 5 and saved['ubahn_walk_minutes'] is None
-    assert saved['scores'] == score_all_profiles(saved)
-    assert len(saved['scores']) == 10 and saved['scores_version'] == SCORES_VERSION
-    assert saved['scores_updated_at']
+    assert saved['price_per_m2'] == (None if price is None else 6000)
+    assert saved['bezirk_score'] == 1 and saved['school_walk_minutes'] == 5 and saved['ubahn_walk_minutes'] is None
+    assert saved['scores'] == score_all_profiles(saved) and len(saved['scores']) == 10
+    assert saved['scores_version'] == SCORES_VERSION and saved['scores_updated_at']
+    assert purchase_writer.recently_scraped(ad.url)
+    assert purchase_writer.has_purchase_observation(ad.processed_at - 1, [ad.url])
+    clean_stale_or_broken_listings(purchase_writer, max_age_days=0, verify_urls=False)
+    assert purchase_writer.recently_scraped(ad.url)
 
 
 @pytest.mark.integration
@@ -504,10 +478,13 @@ def test_bulk_refresh_rescores_the_saved_facts_with_price_history(purchase_write
 def test_failed_profile_queues_retry_without_overwriting_or_blocking_other_homes(purchase_writer, monkeypatch):
     from Application import profile_scoring
 
-    ad = Listing('https://fixture.invalid/retry', Source.WILLHABEN, title='Retry', price_total=240000, area_m2=70)
+    ad = Listing('https://www.dibeo.at/expose/1234', Source.IMMO_KURIER, title='Retry', price_total=240000, area_m2=70)
     other = Listing('https://fixture.invalid/other', Source.WILLHABEN, title='Other', price_total=350000, area_m2=90)
     assert purchase_writer.insert_listing(vars(ad))
     original = purchase_writer.collection.find_one()
+    # Only the cached ad is usable on this publisher. Do not count a third outage.
+    for _ in range(2):
+        purchase_writer.add_purchase_failure('immo_kurier')
     ad.price_total = 210000
     score = profile_scoring.score_apartment_simple
 
@@ -521,15 +498,16 @@ def test_failed_profile_queues_retry_without_overwriting_or_blocking_other_homes
     bot.calculate_listing_score.return_value = 80
     with patch.dict(os.environ, {}, clear=True), patch.object(main, 'load_config', return_value={'cleanup': {'enabled': False}}), \
             patch.object(main, 'MongoDBHandler', return_value=purchase_writer), \
-            patch.object(main, 'scrape_willhaben', return_value=([ad, other], 'willhaben')), \
+            patch.object(main, 'scrape_willhaben', return_value=([other], 'willhaben')), \
+            patch.object(main, 'scrape_immo_kurier', return_value=([ad], 'immo_kurier')), \
             patch.object(main, 'resolve_vienna_telegram_bot', return_value=bot), \
             patch.object(main, 'send_vienna_listings') as send:
-        main.main(main.parse_args(['--quick-scan', '--require-fresh-purchases', '--willhaben-only', '--send-to-telegram']))
+        main.main(main.parse_args(['--require-fresh-purchases', '--skip-images', '--sources', 'willhaben,immo_kurier', '--send-to-telegram']))
     send.assert_called_once_with([other], bot, purchase_writer)
     assert purchase_writer.collection.find_one({'url': ad.url}) == original
     assert len(purchase_writer.collection.find_one({'url': other.url})['scores']) == 10
     retry = purchase_writer.db.partial_purchases.find_one({'url': ad.url})
-    assert retry['source_enum'] == 'willhaben' and retry['next_retry_at']
+    assert retry['source_enum'] == 'immo_kurier' and retry['next_retry_at']
 
 
 @pytest.mark.integration

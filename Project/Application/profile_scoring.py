@@ -49,6 +49,13 @@ def profile_score_fields(listing: dict[str, Any]) -> dict[str, Any]:
                 scores_updated_at=datetime.now(timezone.utc))
 
 
+def score_profile(listing: dict[str, Any], key: str) -> float:
+    score = score_apartment_simple(listing, weights=BUYER_PROFILES[key]['weights'])
+    if not valid_score(score):
+        raise ValueError(f"Invalid buyer score: {key}")
+    return round(float(score), 2)
+
+
 def score_all_profiles(listing_dict: dict[str, Any]) -> dict[str, float]:
     """Score a single listing against every buyer profile.
 
@@ -56,11 +63,9 @@ def score_all_profiles(listing_dict: dict[str, Any]) -> dict[str, float]:
     Returns dict with all profile keys (missing ones omitted on failure).
     """
     scores: dict[str, float] = {}
-    for profile_key, profile in BUYER_PROFILES.items():
+    for profile_key in BUYER_PROFILES:
         try:
-            weights = profile['weights']
-            score = score_apartment_simple(listing_dict, weights=weights)
-            scores[profile_key] = round(float(score), 2)
+            scores[profile_key] = score_profile(listing_dict, profile_key)
         except Exception as e:
             logger.warning(
                 "profile_scoring: failed to score profile=%s listing=%s err=%s",
