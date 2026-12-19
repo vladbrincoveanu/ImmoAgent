@@ -97,6 +97,32 @@ test('benchmark includes both decimal area boundaries and excludes their neighbo
   expect((await call('benchmark_apartment', args)).comparable_eur_per_m2.n).toBe(before + 2);
 });
 
+test('co-op search offers direct provider links without forwarding aggregator or private ad URLs', async ({ market: { add, call } }) => {
+  const ad = { is_genossenschaft: true, buyable: false, price_total: 888, rooms: 12 };
+  const provider = 'https://www.gesiba.at/immobilien/wohnungen/detail?objektnummer=010002250110148';
+  const index = 'https://mygewo.at/genossenschaftswohnungen/angebot/';
+  const ids = await add([
+    { ...ad, url: index + '1', builder_url: provider + '#secret' },
+    { ...ad, url: 'https://www.oevw.at/suche/6127' },
+    { ...ad, url: index + '2', builder_url: 'https://redirect.mygewo.at/angebot' },
+    { ...ad, url: index + '3', builder_url: 'https://secret@www.gesiba.at/listing' },
+    { ...ad, url: index + '4', builder_url: 'https://www.gesiba.at.invalid/secret' },
+    { ...ad, url: index + '5', builder_url: 'https://www.nhg.at/Projekte/Details/?id=https://mygewo.at/secret' },
+    { ...ad, coop_kind: 'private_transfer', builder_url: provider, own_funds: 15360, monthly_rent_eur: 811 },
+    { ...ad, coop_kind: 'private_transfer', url: 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/haus-123' },
+  ]);
+  const args = { districts: ['1010'], min_rooms: 12 };
+  const result = await call('search_coops', args);
+  expect(result.listings).toContainEqual(expect.objectContaining({
+    listing: 'https://immo-wien.xyz/dashboard/listings/' + ids[0], provider_url: provider,
+  }));
+  expect(result.listings.filter((row: Document) => row.provider_url)).toHaveLength(2);
+  expect(JSON.stringify(result)).not.toMatch(/mygewo|secret/);
+  const transfers = await call('search_coops', { ...args, source: 'private_transfer' });
+  expect(transfers.listings).toMatchObject([{ contribution_eur: 15360, monthly_rent_eur: 811 }]);
+  expect(JSON.stringify(transfers)).not.toMatch(/gesiba|fixture.invalid/);
+});
+
 for (const source of ['builder', 'private_transfer']) {
   test(`co-op pages reach every ${source} offer, including ties, missing photos and undisclosed rents`, async ({ market: { add, call } }) => {
     const transfer = source === 'private_transfer';

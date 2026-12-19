@@ -1211,15 +1211,17 @@ def test_transfer_history_survives_reservation_release_and_purchase_cleanup():
     with MongoClient(uri) as client:
         handler = object.__new__(MongoDBHandler)
         rows = handler.collection = client['immo_ci']['transfer_' + uuid4().hex]
-        original = dict(url='private', coop_kind='private_transfer', processed_at=time.time() - 400 * 86400,
+        url = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1110-simmering/wohnung-12345/'
+        original = dict(url=url, coop_kind='private_transfer', processed_at=time.time() - 400 * 86400,
                         title='', price_per_m2=12, area_m2=60, score=43, sent_to_telegram=True)
         try:
-            rows.insert_one(dict(original))
+            rows.insert_many([dict(original, url=url.replace('mietwohnungen', 'eigentumswohnung')), dict(original)])
             for status, rent in [('reserved', 720), ('active', 750), ('sold', 750)]:
                 row, = handler.transfer_snapshots()
-                assert handler.record_transfer_check(row, status, rent)
+                assert row['url'] == url
+                assert handler.record_transfer_check(row, status, rent, 15360)
                 assert not handler.record_transfer_check(row, 'expired', None)
-                assert rows.find_one({**original, 'monthly_rent_eur': rent, 'transfer_status': status})
+                assert rows.find_one({**original, 'monthly_rent_eur': rent, 'transfer_status': status, 'own_funds': 15360})
                 # The generic HEAD probe cannot tell a reservation from a removal.
                 with patch('Application.cleanup.requests.Session.head', return_value=MagicMock(status_code=404)) as head:
                     mark_taken_listings(handler)

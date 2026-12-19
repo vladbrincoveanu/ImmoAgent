@@ -1,3 +1,4 @@
+import { providerLink } from '@/lib/listing-link';
 import { listingMapUrl } from '@/lib/location-label';
 import { listingLocation } from '@/lib/listing-location';
 import { surroundings } from '@/lib/nearby-places';
@@ -133,7 +134,7 @@ async function getCoopListings(
       const location = listingLocation(d);
       const photo = detailPhotos(d)[0];
       return {
-        url: String(d.url ?? ''),
+        url: '/dashboard/listings/' + d._id,
         mapHref: location.coordinates && monthlyRent(d.price_total) && d.title
           ? listingMapUrl(String(d._id), new URLSearchParams({ genossenschaft: 'true', district: d.bezirk })) : undefined,
         coordinateSource: location.coordinate_source,
@@ -145,7 +146,7 @@ async function getCoopListings(
         price_total: monthlyRent(d.price_total),
         own_funds: upfrontContribution(d.own_funds),
         bautraeger: (d.bautraeger as string) ?? null,
-        builder_url: (d.builder_url as string) ?? null,
+        builder_url: providerLink(d.builder_url, d.url),
         image_url: photo ?? null,
         entrance: !photo && location.coordinate_source === 'exact' ? location.coordinates : null,
         ...surroundings(location),

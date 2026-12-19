@@ -52,9 +52,12 @@ test.describe('/coop co-op listings page', () => {
     expect(firstHref).not.toContain('mygewo.at');
     expect(firstHref).not.toContain('willhaben');
 
-    // The 1220 unit has no builder_url → falls back to the mygewo offer page.
+    // Keep the apartment visible even when we only have the aggregator's URL.
     const secondHref = await second.getByRole('link').first().getAttribute('href');
-    expect(secondHref).toContain('mygewo.at/genossenschaftswohnungen/angebot/');
+    expect(secondHref).toMatch(/^\/dashboard\/listings\/[a-f0-9]{24}$/);
+    await page.goto(secondHref!);
+    await expect(page.getByRole('main')).toContainText('Provider link unavailable');
+    await expect(page.locator('a[href*="mygewo.at"]')).toHaveCount(0);
 
     expect(errors).toHaveLength(0);
   });
@@ -157,7 +160,7 @@ test('the district map and rent ordering keep the current search and its repeate
   await expect(offers.first().getByTestId('coop-rent')).toContainText('€550');
 
   const map = page.getByRole('complementary', { name: 'District map' });
-  await offers.first().getByRole('link', { name: /View offer/ }).focus();
+  await offers.first().getByRole('link', { name: /Visit provider/ }).focus();
   await expect(map.locator('p')).toHaveText('Hietzing · 1 match');
   const donaustadt = map.getByRole('button', { name: /Donaustadt/ });
   await donaustadt.press('Enter');

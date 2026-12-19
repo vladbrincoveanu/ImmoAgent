@@ -95,8 +95,8 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
         </div>
         <div className="coop-transit"><TransitDistances transit={row.transit} /></div>
         <div className="coop-source">
-          <span data-testid="coop-dev">{transfers ? 'Willhaben' : row.bautraeger || 'MyGEWO'}</span>
-          <span>{transfers ? 'View ad' : 'View offer'}
+          <span data-testid="coop-dev">{transfers ? 'Willhaben' : row.bautraeger || 'Co-op'}</span>
+          <span>{transfers ? 'View ad' : row.builder_url ? 'Visit provider' : 'View details'}
             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
               <path d="M4 16 16 4M5 4h11v11" />
             </svg>

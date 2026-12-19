@@ -14,6 +14,7 @@ import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
 import { currentListing, mapSearchStages } from '@/lib/purchase-quality'
+import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
@@ -76,13 +77,6 @@ function yesNo(value: unknown) {
   return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : null
 }
 
-function externalUrl(value: unknown) {
-  if (typeof value !== 'string' || !URL.canParse(value)) return null
-  const url = new URL(value)
-  if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return null
-  return url.href
-}
-
 function Icon({ path }: { path: string }) {
   return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
@@ -119,12 +113,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const location = [street && !title.includes(street) && street, city, district && !title.includes(district) && district]
     .filter(Boolean).join(' · ')
   const rentalType = transfer ? 'Private transfer' : 'Co-op rental'
-  const original = externalUrl(listing.url)
-  const builderUrl = builder && externalUrl(listing.builder_url)
-  const offer = original || builderUrl
-  const providerLink = builderUrl && builderUrl !== offer ? builderUrl : null
+  const offer = builder ? providerLink(listing.builder_url, listing.url) : sourceLink(listing.url)
   const company = typeof listing.bautraeger === 'string' ? listing.bautraeger.trim() : ''
-  const provider = builder && (company || (providerLink && 'Provider website'))
+  const provider = builder && company
   const available = typeof listing.available_from === 'string' && listing.available_from.trim()
   const seen = firstSeen(listing.first_seen_at ?? listing.first_scraped_at)
   const photos = detailPhotos(listing)
@@ -229,10 +220,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             {(provider || score != null || available || seen) && <dl className={styles.facts}>
               {provider && <div>
                 <dt>Provider</dt>
-                <dd>{providerLink
-                  ? <a href={providerLink} target="_blank" rel="noopener noreferrer" aria-label={'Visit ' + provider}>
-                    {provider} <Icon path="M5 19 19 5M6 5h13v13" />
-                  </a> : provider}</dd>
+                <dd>{provider}</dd>
               </div>}
               {score != null && <div><dt>{scoreLabel}</dt><dd>{score}/100</dd></div>}
               {(available || seen) && <div>
@@ -243,8 +231,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           </div>
         </div>
         <div className={styles.actions}>
+          {builder && !offer && <p>Provider link unavailable</p>}
           {offer && <a className={styles.offer} href={offer} target="_blank" rel="noopener noreferrer">
-            Original listing <Icon path="M5 19 19 5M6 5h13v13" />
+            {builder ? 'Visit provider' : 'Original listing'} <Icon path="M5 19 19 5M6 5h13v13" />
           </a>}
           {canMap && <Link className={styles.map} href={listingMapUrl(String(listing._id), mapSearch)} aria-label="Show on map">
             <Icon path="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15" /> Map

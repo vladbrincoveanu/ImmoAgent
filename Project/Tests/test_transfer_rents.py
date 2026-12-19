@@ -13,10 +13,11 @@ from Application.scraping.willhaben_scraper import WillhabenScraper
 URL = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1110-simmering/wohnung-12345/'
 
 
-def detail(status='active', advert_id='12345', rent='873', display='€ 873'):
+def detail(status='active', advert_id='12345', rent='873', display='€ 873', fields=None):
     advert = {
         'id': advert_id, 'advertStatus': {'id': status}, 'disposed': 5 if status == 'reserved' else 0,
         'attributes': {'attribute': [
+            *({'name': key, 'values': [value]} for key, value in (fields or {}).items()),
             {'name': 'RENTAL_PRICE/PER_MONTH', 'values': [rent]},
             {'name': 'RENTAL_PRICE/PER_MONTH_FOR_DISPLAY', 'values': [display]},
             {'name': 'RENTAL_PRICE/FURNITURE_COST', 'values': ['19000']},
@@ -25,6 +26,7 @@ def detail(status='active', advert_id='12345', rent='873', display='€ 873'):
     }
     data = json.dumps({'props': {'pageProps': {'advertDetails': advert}}})
     return (f'<meta charset="utf-8"><h1>Genossenschaftswohnung</h1><script id="__NEXT_DATA__">{data}</script>'
+            '<p>Nachmieter gesucht</p><div class="own-funds">45000</div>'
             '<div data-testid="contact-box-price-box">€ 873 € 9,33/m² € 1.373 Gesamtbelastung 2 BMM Kaution</div>')
 
 
@@ -51,28 +53,94 @@ def session_for(body='', code=200, location=''):
     return session
 
 
+@pytest.mark.parametrize('fields, expected', [
+    ({'DESCRIPTION': '<p>Miete € 818</p><p>Genossenschaftsbeitrag: 22&nbsp;828€</p>'}, 22828),
+    ({'GENERAL_TEXT_ADVERT/Sonstiges': 'Der Genossenschaftsanteil beträgt ca. 13 200€'}, 13200),
+    ({'GENERAL_TEXT_ADVERT/Sonstiges': 'Genossenschaftsbeitrag: 15.360 ,- EUR'}, 15360),
+    ({'RENTAL_PRICE/PRICE_DESCRIPTION': 'Genossenschaft Anteil 35000€'}, 35000),
+    ({'DESCRIPTION': 'Der Genossenschaftsbeitrag beträgt aktuell 15.450€'}, 15450),
+    ({'DESCRIPTION': 'Einmaliger Finanzierungsbeitrag: EUR 42.184,64',
+      'GENERAL_TEXT_ADVERT/Preis - Detailinformation': 'Kaution: 3000 Finanzierungsbeitrag: 42184,64 Eur'}, 42184.64),
+    ({'DESCRIPTION': 'Eigenmittelanteil: € 0,00'}, 0),
+    ({'DESCRIPTION': 'Genossenschaftsanteil: 15k €'}, 15000),
+    ({'DESCRIPTION': 'Genossenschaftsanteil: 500 € jährlich'}, None),
+    ({'DESCRIPTION': 'Jährlicher Genossenschaftsbeitrag: 500 €'}, None),
+    ({'DESCRIPTION': 'Genossenschaftsbeitrag: 500 € halbjährlich'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 500,- EUR (jährlich)'}, None),
+    ({'DESCRIPTION': 'Kaution 2.877 EUR, Ablöse 19.000 EUR', 'ADDITIONAL_COST/DEPOSIT': '2877'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag auf Anfrage. Miete: 873 €'}, None),
+    ({'DESCRIPTION': 'Genossenschaftsbeitrag: voraussichtlich 18.000–20.000 €'}, None),
+    ({'DESCRIPTION': 'Genossenschaftsanteil 18.000 bis 20.000 €'}, None),
+    ({'DESCRIPTION': 'Genossenschaftsanteil: ursprünglich 19.000 €'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag 250 €/m²'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag 100 € monatlich'}, None),
+    ({'DESCRIPTION': 'Genossenschaftsanteil 12.000 €', 'RENTAL_PRICE/PRICE_DESCRIPTION': 'Eigenmittel: € 18.000'}, None),
+])
+def test_transfer_costs_on_entry_and_recheck(fields, expected):
+    from refresh_transfer_rents import inspect_transfer
+    session = session_for(detail(fields=fields))
+    scraper = object.__new__(WillhabenScraper)
+    scraper._fetch_with_retry = session.get
+    listing = scraper.scrape_single_listing(URL)
+    assert listing.coop_kind == 'private_transfer'
+    assert listing.own_funds == expected
+    assert listing.monthly_rent_eur == 873
+    assert inspect_transfer(session, URL) == ('active', 873, expected)
+
+
+def test_purchase_ad_with_transfer_words_cannot_supply_a_transfer_contribution():
+    url = URL.replace('mietwohnungen', 'eigentumswohnung')
+    session = session_for(detail(fields={'DESCRIPTION': 'Finanzierungsbeitrag: € 12.500'}))
+    session.get.return_value.url = url
+    scraper = object.__new__(WillhabenScraper)
+    scraper._fetch_with_retry = session.get
+    listing = scraper.scrape_single_listing(url)
+    assert listing.coop_kind != 'private_transfer'
+    assert listing.own_funds == 45000  # purchase calculator only
+
+
+def test_recheck_writes_disclosed_contribution_using_the_observed_version():
+    from refresh_transfer_rents import refresh
+    from Integration.mongodb_handler import MongoDBHandler
+    handler = MongoDBHandler.__new__(MongoDBHandler)
+    handler.collection = Mock()
+    row = {'_id': 42, 'url': URL, 'own_funds': None}
+    handler.transfer_snapshots = lambda: [row]
+    handler.collection.update_one.return_value.modified_count = 1
+    stats = refresh(handler, session_for(detail(fields={'DESCRIPTION': 'Finanzierungsbeitrag: € 12.500'})), apply=True)
+    assert stats['active_with_contribution'] == stats['updated'] == 1
+    query, change = handler.collection.update_one.call_args.args
+    assert query['own_funds'] is None
+    assert change['$set']['own_funds'] == 12500
+    assert change['$set']['monthly_rent_eur'] == 873
+    row['own_funds'] = 12500
+    refresh(handler, session_for(detail(fields={'DESCRIPTION': 'Finanzierungsbeitrag auf Anfrage'})), apply=True)
+    query, change = handler.collection.update_one.call_args.args
+    assert query['own_funds'] == 12500 and change['$set']['own_funds'] is None
+
+
 @pytest.mark.parametrize('status', ['active', 'reserved', 'sold'])
 def test_only_same_ad_may_supply_a_rent(status):
     from refresh_transfer_rents import inspect_transfer
     session = session_for(detail(status))
-    assert inspect_transfer(session, URL) == (status, 873)
+    assert inspect_transfer(session, URL) == (status, 873, None)
     session.get.assert_called_once_with(URL, allow_redirects=False, timeout=15)
-    assert inspect_transfer(session_for(detail(status, '999')), URL) == ('unrecognized', None)
+    assert inspect_transfer(session_for(detail(status, '999')), URL) == ('unrecognized', None, None)
 
 
 def test_require_matching_expiry_and_reject_unrelated_redirects():
     from refresh_transfer_rents import inspect_transfer
     target = 'https://www.willhaben.at/iad/immobilien/mietwohnungen/wien/?fromExpiredAdId=12345'
-    assert inspect_transfer(session_for(code=308, location=target), URL) == ('expired', None)
+    assert inspect_transfer(session_for(code=308, location=target), URL) == ('expired', None, None)
     generic = 'https://www.willhaben.at/iad/kaufen-und-verkaufen/?fromExpiredAdId=12345'
-    assert inspect_transfer(session_for(code=308, location=generic), URL) == ('expired', None)
-    assert inspect_transfer(session_for(code=308, location=generic + '6'), URL) == ('redirect', None)
-    assert inspect_transfer(session_for(code=308, location='/iad/immobilien/?fromExpiredAdId=12345'), URL) == ('expired', None)
+    assert inspect_transfer(session_for(code=308, location=generic), URL) == ('expired', None, None)
+    assert inspect_transfer(session_for(code=308, location=generic + '6'), URL) == ('redirect', None, None)
+    assert inspect_transfer(session_for(code=308, location='/iad/immobilien/?fromExpiredAdId=12345'), URL) == ('expired', None, None)
     for bad in (target + '6', target.split('?')[0], target.replace('www.willhaben.at', 'other.test')):
-        assert inspect_transfer(session_for(code=308, location=bad), URL) == ('redirect', None)
+        assert inspect_transfer(session_for(code=308, location=bad), URL) == ('redirect', None, None)
     session = session_for()
     for bad in (URL.replace('.at/', '.at.other.test/'), URL.replace('mietwohnungen', 'eigentumswohnung')):
-        assert inspect_transfer(session, bad) == ('unsupported', None)
+        assert inspect_transfer(session, bad) == ('unsupported', None, None)
     session.get.assert_not_called()
 
 
@@ -93,7 +161,7 @@ def test_one_canonical_redirect_requires_the_same_id_in_path_and_page():
     for location in (canonical.replace('12345', '999'), canonical.replace('www.willhaben.at', 'other.test'),
                      canonical.replace('https:', 'http:'), URL):
         session = session_for(code=302, location=location)
-        assert inspect_transfer(session, URL) == ('redirect', None)
+        assert inspect_transfer(session, URL) == ('redirect', None, None)
         session.get.assert_called_once()
 
 
@@ -120,7 +188,7 @@ def test_rate_limit_retries_once_per_run_at_the_requested_time(monkeypatch):
 @pytest.mark.parametrize('code, expected', [(404, 'expired'), (410, 'expired'), (503, 'unavailable')])
 def test_direct_removal_vs_temporary_failure(code, expected):
     from refresh_transfer_rents import inspect_transfer
-    assert inspect_transfer(session_for(code=code), URL) == (expected, None)
+    assert inspect_transfer(session_for(code=code), URL) == (expected, None, None)
 
 
 def test_preview_is_read_only_and_block_stops_the_pass():

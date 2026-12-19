@@ -36,6 +36,17 @@ from Application.scraping.field_extractors import (
 logger = logging.getLogger(__name__)
 
 
+_RECURRING = r'(?:\w*(?:jährlich|jaehrlich|monatlich|wöchentlich|woechentlich|quartalsweise)|mtl\.?|p\.\s*[am]\.)'
+_TRANSFER_CONTRIBUTION = re.compile(
+    rf'(?P<period>\b{_RECURRING}(?:e[mnrs]?)?\s+)?'
+    r'\b(?:finanzierungsbeitrag|genossenschafts?[ -]?(?:anteil|beitrag)|eigenmittel(?:anteil)?)\b'
+    r'\s*:?\s*(?:beträgt\s+|in höhe von\s+|von\s+)?(?:aktuell\s+)?(?:ca\.?\s*|rund\s+)?'
+    r'(?:€|euro?)?\s*(?P<amount>[0-9](?:[0-9., ]{0,18}[0-9])?(?:\s*k\b)?)'
+    r'(?=euro?\b|(?!\w|[.,][0-9]))'
+    r'\s*(?:,[-–])?\s*(?:€|euro?\b)?'
+)
+
+
 def _is_blocked_page(content: str) -> Tuple[bool, str]:
     """Advertising scripts and metadata can name a CDN on healthy pages."""
     soup = BeautifulSoup(content, 'html.parser')
@@ -416,7 +427,7 @@ class WillhabenScraper(PurchaseScraper):
             # from a Bauträger listing one: no waiting list, first-come-first-served,
             # and gone within hours. Tag it off the same single fetch so the fast
             # poll can route it to its own channel.
-            if extract_is_private_coop_transfer(_full_text):
+            if rental and extract_is_private_coop_transfer(_full_text):
                 listing.coop_kind = "private_transfer"
                 listing.is_genossenschaft = True
                 listing.coop_source = "willhaben"
@@ -471,7 +482,10 @@ class WillhabenScraper(PurchaseScraper):
 
             # Monatsrate and other financial details
             listing.monatsrate = self.extract_monatsrate(soup)
-            listing.own_funds = self.extract_own_funds(soup)
+            if listing.coop_kind == 'private_transfer':
+                listing.own_funds = self.extract_transfer_contribution(advert)
+            elif not rental:
+                listing.own_funds = self.extract_own_funds(soup)
             
             # Handle Betriebskosten - extract if available, estimate if not
             extracted_betriebskosten = self.extract_betriebskosten(soup)
@@ -758,6 +772,40 @@ class WillhabenScraper(PurchaseScraper):
             return None
         price = float(raw.replace(',', '.')) * {'': 1, 'k': 1000, 'm': 1000000}[suffix.lower()]
         return price if price > (0 if rental else 1000) else None
+
+    @classmethod
+    def extract_transfer_contribution(cls, advert: Dict) -> Optional[float]:
+        """Only an explicitly labelled, one-off amount in this tenant's ad.
+
+        Willhaben puts the headline in description on some ads. Check the
+        actual body and price notes independently. Never read the calculator,
+        deposit, furniture cost or prices of other properties on the page.
+        """
+        texts = [advert.get('description')]
+        for field in advert.get('attributes', {}).get('attribute', []):
+            if field.get('name') in {
+                'DESCRIPTION', 'RENTAL_PRICE/PRICE_DESCRIPTION', 'GENERAL_TEXT_ADVERT/Sonstiges',
+                'GENERAL_TEXT_ADVERT/Preis - Detailinformation', 'GENERAL_TEXT_ADVERT/Zusatzinformationen',
+            } and isinstance(field.get('values'), list):
+                texts.extend(field['values'])
+
+        amounts = set()
+        for raw in texts:
+            if not isinstance(raw, str):
+                continue
+            text = ' '.join(_strip_html_to_text(raw).split())
+            for match in _TRANSFER_CONTRIBUTION.finditer(text):
+                value = match['amount']
+                # A range, rate or instalment isn't the amount due upfront.
+                if match['period'] or re.match(
+                        rf'\s*\(?\s*(?:{_RECURRING}|[-–—/%]|bis\b|pro\b|je\b|(?:im )?(?:monat|jahr|quartal)|jähr|wöch|'
+                        r'm²|bmm\b|tsd\b|mio\b)', text[match.end():]):
+                    return None
+                amount = 0.0 if re.fullmatch(r'0(?:[.,]0{1,2})?', value) else cls._advertised_amount(value, rental=True)
+                if amount is None:
+                    return None
+                amounts.add(amount)
+        return amounts.pop() if len(amounts) == 1 else None
 
     @classmethod
     def extract_monthly_rent(cls, soup: BeautifulSoup, advert: Optional[Dict] = None) -> Optional[float]:

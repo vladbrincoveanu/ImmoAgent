@@ -17,6 +17,7 @@ from Application.helpers.utils import load_config
 from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
 from Application.helpers.url_hash import url_hash
+from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
@@ -721,11 +722,12 @@ class MongoDBHandler:
         """Oldest checks first. A reservation can lapse, so revisit it too."""
         return list(self.collection.find({
             "coop_kind": "private_transfer", "listing_status": {"$ne": "taken"},
-            "url_is_valid": {"$ne": False}, "url": {"$type": "string"},
-        }, {"url": 1, "processed_at": 1, "transfer_checked_at": 1, "monthly_rent_eur": 1})
+            "url_is_valid": {"$ne": False}, "url": {"$regex": rf"\A{TRANSFER_DETAIL}\z"},
+        }, {"url": 1, "processed_at": 1, "transfer_checked_at": 1, "monthly_rent_eur": 1, "own_funds": 1})
             .sort([("transfer_checked_at", 1), ("_id", 1)]).limit(250))
 
-    def record_transfer_check(self, row: Dict, status: str, rent: Optional[float]) -> bool:
+    def record_transfer_check(self, row: Dict, status: str, rent: Optional[float],
+                              contribution: Optional[float] = None) -> bool:
         """Only change the observed version. Never replace a listing or its delivery ledger."""
         if status not in ("active", "sold", "expired", "reserved"):
             raise ValueError("Unconfirmed transfer status")
@@ -737,11 +739,18 @@ class MongoDBHandler:
             if isinstance(rent, bool) or not math.isfinite(rent) or rent <= 0:
                 raise ValueError("Invalid monthly rent")
             fields.update(monthly_rent_eur=rent, rent_verified_at=now)
+        if contribution is not None:
+            if isinstance(contribution, bool) or not math.isfinite(contribution) or contribution < 0:
+                raise ValueError("Invalid contribution")
+            fields["own_funds"] = contribution
+        elif status == "active" and row.get("own_funds") is not None:
+            # The confirmed ad no longer discloses a single amount.
+            fields["own_funds"] = None
         return self.collection.update_one({
             "_id": row["_id"], "url": row["url"], "coop_kind": "private_transfer",
             "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
             "processed_at": row.get("processed_at"), "transfer_checked_at": row.get("transfer_checked_at"),
-            "monthly_rent_eur": row.get("monthly_rent_eur"),
+            "monthly_rent_eur": row.get("monthly_rent_eur"), "own_funds": row.get("own_funds"),
         }, {"$set": fields}).modified_count == 1
 
     def hide_invalid(self, criteria: Dict) -> int:
