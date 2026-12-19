@@ -2,7 +2,7 @@
 
 import { brand } from '@/lib/site';
 import { directory } from '@/lib/coop-directory';
-import { AccountLink, useProfilePro } from './AccountStatus';
+import { AccountLink, useProfileAdmin, useProfilePro } from './AccountStatus';
 import Link from 'next/link';
 import { ThemeToggle } from './ThemeToggle';
 import { ShareSearch } from './ShareSearch';
@@ -44,6 +44,7 @@ export function SiteHeader() {
   const de = pathname === '/de' || pathname.startsWith('/de/');
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const admin = useProfileAdmin();
 
   function close() {
     setOpen(false);
@@ -80,6 +81,7 @@ export function SiteHeader() {
             </Suspense>
           ) : <PageLinks pathname={pathname} close={close} />}
           <ShareSearch key={pathname} pathname={pathname} />
+          {admin && <Link href="/admin" onClick={close} aria-current={pathname.startsWith('/admin') ? 'page' : undefined}>Admin</Link>}
           <AccountLink de={de} close={close} />
         </nav>
         <div className="nav-actions">

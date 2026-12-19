@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-type Status = { marker: string; initial: string | null; history: boolean; available: boolean; profilePro: boolean };
+type Status = { marker: string; initial: string | null; history: boolean; available: boolean; profilePro: boolean; admin: boolean };
 const Context = createContext<Status | null>(null);
 
 export function useProfileMarker() {
@@ -11,6 +11,10 @@ export function useProfileMarker() {
 
 export function useProfilePro() {
   return useContext(Context)?.profilePro === true;
+}
+
+export function useProfileAdmin() {
+  return useContext(Context)?.admin === true;
 }
 
 export function AccountStatus({ children }: { children: ReactNode }) {

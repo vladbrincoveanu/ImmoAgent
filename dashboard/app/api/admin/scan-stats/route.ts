@@ -1,8 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { getDb } from '@/lib/mongodb';
-import { adminMarker } from '@/lib/user';
-import { adminAllowed, error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
-import { limited } from '@/lib/mcp/demand';
+import { adminDb } from '@/lib/admin-access';
+import { privateHeaders } from '@/lib/mcp/access';
 import { coerceDateExpr } from '@/lib/mongo-date';
 
 export const dynamic = 'force-dynamic';
@@ -12,20 +10,8 @@ const source = { $ifNull: ['$source_enum', { $ifNull: ['$source', 'Unknown'] }] 
 const dayOf = (date: string) => ({ $dateToString: { format: '%Y-%m-%d', date } });
 
 export async function GET(req: NextRequest) {
-  if (!sameOrigin(req)) return error(403, 'Invalid origin');
-  const db = getDb();
-  if (!db) return error(503, 'Unavailable');
-  // Same checks, in the same order, as /api/admin/demand.
-  if (await limited(db, req, 'admin', 20)) return error(429, 'Please try again later.');
-  if (req.headers.has('authorization')) {
-    if (!adminAllowed(req)) return error(401, 'Invalid admin password');
-  } else {
-    const marker = await adminMarker(db, req.cookies);
-    if (!marker) return error(401, 'Admin access required');
-    if (req.headers.has('X-Immo-Profile') && req.headers.get('X-Immo-Profile') !== marker) {
-      return error(403, 'Session changed');
-    }
-  }
+  const db = await adminDb(req);
+  if (db instanceof Response) return db;
 
   // Same UTC days and fields as /api/stats/timeline, so both reports agree.
   const now = Date.now();
