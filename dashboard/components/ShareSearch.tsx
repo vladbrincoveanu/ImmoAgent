@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { site } from '@/lib/site';
 
 const purchase = ['district', 'sources', 'max_price', 'min_rooms', 'min_area', 'min_year', 'commission_free',
-  'include_indefinitely_rented', 'include_leasehold', 'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
+  'include_indefinitely_rented', 'include_leasehold', 'include_price_on_request', 'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
 const coop = ['bezirk', 'q', 'bautraeger', 'rooms', 'area', 'rooms_min', 'rooms_max', 'area_min', 'area_max', 'rent', 'capital', 'feature'];
 
 export function ShareSearch({ pathname, listing = false }: { pathname: string; listing?: boolean }) {

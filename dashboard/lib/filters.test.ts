@@ -45,3 +45,12 @@ test('website choices are allowlisted, deduplicated and cleared when switching t
   expect(paramsFromFilters({ ...filters, genossenschaft: true }).has('sources')).toBe(false);
   expect(filtersFromParams(new URLSearchParams('sources=findmyhome&genossenschaft=true')).sources).toBe('');
 });
+
+test('homes without a listed price stay hidden unless a link opts in', () => {
+  expect(filtersFromParams(new URLSearchParams('')).includePriceOnRequest).toBe(false);
+  const filters = filtersFromParams(new URLSearchParams('include_price_on_request=true'));
+  expect(filters.includePriceOnRequest).toBe(true);
+  expect(paramsFromFilters(filters).toString()).toBe('include_price_on_request=true');
+  expect(filtersFromParams(new URLSearchParams('include_price_on_request=true&genossenschaft=true'))
+    .includePriceOnRequest).toBe(false);
+});

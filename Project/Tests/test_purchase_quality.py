@@ -199,6 +199,34 @@ def test_relisted_unit_with_millisecond_withdrawal_keeps_history():
     assert update['relist_events'][0]['republished_at'] == recorded_at
 
 
+@pytest.mark.parametrize('box', ['data-testid="contact-box-price-box"', 'class="price-box"'])
+def test_relisted_home_can_withdraw_and_then_publish_its_asking_price(box):
+    from types import SimpleNamespace
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
+    home = dict(price_total=360000, price_per_m2=4500, area_m2=80, listing_status='taken',
+                estimated_down_pct=32, estimated_equity_eur=115200)
+    change = handle_fingerprint_match(home, dict(price_total=None, price_on_request=True), reactivate=True)
+    home.update(change)
+    assert home['price_total'] is None and home['price_per_m2'] is None and home['price_on_request']
+    assert home['estimated_down_pct'] is home['estimated_equity_eur'] is None
+    assert home['relist_events'][-1]['price_at_relist'] is None
+    assert home['price_history'][0]['price_total'] == 360000
+
+    url = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wohnung-123/'
+    body = ('<meta charset="utf-8"><h1>Wohnung in Wien</h1><p>80 m²</p>'
+            f'<div {box}><span>Kaufpreis</span><span>€ 344.000</span></div>')
+    scraper = WillhabenScraper(config={'criteria': {}}, mongo=MagicMock())
+    scraper._fetch_with_retry = lambda _: SimpleNamespace(status_code=200, url=url, content=body.encode())
+    ad = scraper.scrape_single_listing(url)
+    home.update(handle_fingerprint_match(home, vars(ad)))
+    assert home['price_total'] == 344000 and home['price_per_m2'] == 4300 and not home['price_on_request']
+    assert home['estimated_equity_eur'] == ad.estimated_equity_eur > 0
+    assert home['estimated_down_pct'] == ad.estimated_down_pct > 0
+    assert home['estimated_down_pct_kimv'] == ad.estimated_down_pct_kimv > 0
+    assert len(home['price_history']) == 1
+
+
 def test_repost_order_uses_time_instead_of_storage_format():
     rows = [
         {'url': 'https://fixture.invalid/repost', 'processed_at': 1767225600000},
@@ -369,6 +397,34 @@ def test_recovery_skips_integrations_and_fails_if_inventory_still_stale(monkeypa
         fake.collection.insert_one.assert_not_called()
         for unused in [probe, cleanup, coops, sweep]:
             unused.assert_not_called()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('save', ['pipeline', 'insert_listing', 'upsert_listing_with_history'])
+def test_price_on_request_is_a_fresh_observation_and_survives_cleanup(save):
+    from Application.cleanup import clean_stale_or_broken_listings
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.collection = client.immo_ci['enquiry_' + uuid4().hex]
+        ad = Listing('https://fixture.invalid/penthouse', Source.WILLHABEN, title='Penthouse',
+                     price_on_request=True, area_m2=244, processed_at=time.time() - 60)
+        try:
+            if save == 'pipeline':
+                assert main.save_listings_to_mongodb([ad], uri, 'immo_ci', handler.collection.name, raise_on_error=True) == 1
+            else:
+                assert getattr(handler, save)(dict(vars(ad), source=ad.source.value))
+            assert handler.recently_scraped(ad.url)
+            assert handler.has_purchase_observation(ad.processed_at - 1, [ad.url])
+            clean_stale_or_broken_listings(handler, max_age_days=0, verify_urls=False)
+            assert handler.recently_scraped(ad.url)
+        finally:
+            handler.collection.drop()
 
 
 @pytest.mark.integration

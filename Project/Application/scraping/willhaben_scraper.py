@@ -337,14 +337,15 @@ class WillhabenScraper(PurchaseScraper):
             heading = soup.find('h1')
             rental = '/mietwohnungen/' in urlparse(url).path
             certificate = advertised_energy(soup, advert)
+            price, on_request = (self.extract_monthly_rent(soup, advert), False) if rental else self._purchase_price(soup)
             listing = Listing(
                 url=url,
                 source=Source.WILLHABEN,
                 title=(heading.get_text(' ', strip=True) if heading else None) or json_data.get('name'),
                 bezirk=self.extract_bezirk(soup),
                 address=self.extract_address(soup),
-                price_total=(self.extract_monthly_rent(soup, advert) if rental else
-                             self.extract_price(soup) or json_data.get('offers', {}).get('price')),
+                price_total=price,
+                price_on_request=on_request,
                 area_m2=self.extract_area(soup) or json_data.get('floorSize', {}).get('value'),
                 rooms=self.extract_rooms(soup) or json_data.get('numberOfRooms'),
                 year_built=self.extract_year_built(soup),
@@ -826,43 +827,30 @@ class WillhabenScraper(PurchaseScraper):
                 return None
         return cls._advertised_amount(text, rental=True)
 
-    _EURO_AMOUNT = re.compile(r'€\s*([\d.,]+(?:[ \xa0\u202f]\d{3}\b)*(?:[.,]\d{1,2})?)')
+    def _purchase_price(self, soup: BeautifulSoup) -> tuple[Optional[float], bool]:
+        """Only this unit can disclose an asking price. A project teaser can list other units."""
+        attrs = self.extract_attributes_dict(soup)
+        enquiry = str((attrs.get('ESTATE_PRICE/ONENQUIRY') or [''])[0]).strip().lower()
+        fields = [str((attrs.get(key) or [''])[0]) for key in ('PRICE', 'PRICE_FOR_DISPLAY')]
+        primary = soup.select('[data-testid="contact-box-price-box"]', limit=2)
+        boxes = primary or soup.select('.price-box', limit=2)
+        if len(boxes) == 1:
+            # Legacy boxes can split the Kaufpreis label and amount across spans.
+            value, labelled = re.subn(r'\bKaufpreis\b\s*:?', '', boxes[0].get_text(' ', strip=True), flags=re.I)
+            if primary or labelled:
+                fields.append(value)
+        if enquiry in ('1', 'true', 'preis auf anfrage') or any('auf anfrage' in field.lower() for field in fields):
+            return None, True
+        for field in fields:
+            if amount := self._advertised_amount(field):
+                return amount, False
+        return None, False
 
     def extract_price(self, soup: BeautifulSoup | str) -> Optional[float]:
         """Read the purchase price from the ad or its standalone price field."""
         if isinstance(soup, str):
             return self._advertised_amount(soup)
-        try:
-            # Try multiple selectors that actually work on Willhaben
-            price_selectors = [
-                '[data-testid="contact-box-price-box"]',
-                '[data-testid*="price"]',
-                '.price-box',
-                '.price-value'
-            ]
-            
-            for selector in price_selectors:
-                elements = soup.select(selector)
-                if elements:
-                    for element in elements:
-                        text = element.get_text(strip=True)
-                        if '€' in text and (price := self._advertised_amount(text)):
-                            return price
-                        price_match = self._EURO_AMOUNT.search(text)
-                        if price_match and (price := self._advertised_amount(price_match[1].rstrip('.,'))):
-                            return price
-
-            # Fallback: search for any text containing price pattern
-            price_texts = soup.find_all(string=self._EURO_AMOUNT)
-            for text in price_texts:
-                price_match = self._EURO_AMOUNT.search(text)
-                if price_match and (price := self._advertised_amount(price_match[1].rstrip('.,'))):
-                    return price
-
-            return None
-        except Exception as e:
-            print(f"Error extracting price: {e}")
-            return None
+        return self._purchase_price(soup)[0]
 
     def extract_area(self, soup: BeautifulSoup) -> Optional[float]:
         """Extract living area"""

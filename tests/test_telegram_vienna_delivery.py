@@ -37,6 +37,10 @@ def listing(**overrides):
     return result
 
 
+def test_vienna_alerts_skip_price_on_request_even_with_a_high_score():
+    assert vienna_filter_reason(listing(score=90, price_total=None, price_on_request=True), 40) is not None
+
+
 def coop_listing(**overrides):
     value = {
         "url": "https://example.test/coop-1",

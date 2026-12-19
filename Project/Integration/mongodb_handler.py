@@ -105,7 +105,7 @@ def _claimed_listing_delivery_query(
 def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = False) -> Tuple[bool, str]:
     """
     Validate listing data against GLOBAL_VALIDATION thresholds.
-    Current purchase observations require a usable price and floor area.
+    Purchases need a floor area and an advertised price or explicit enquiry.
     Other callers may validate partial records or rentals.
     """
     config = GLOBAL_VALIDATION  # noqa: F811 - imported from buyer_profiles at module level
@@ -114,9 +114,13 @@ def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = Fals
     if require_purchase_fields:
         if listing.get('processed_at') is not None and observation_seconds(listing['processed_at']) is None:
             return False, "invalid processed_at"
-        if price is None or area is None:
+        # An ad that says 'Preis auf Anfrage' is complete without a price.
+        on_request = listing.get('price_on_request') is True
+        if on_request and price is not None:
+            return False, "conflicting purchase prices"
+        if (price is None and not on_request) or area is None:
             return False, "missing price or area"
-        for value in (price, area):
+        for value in (area,) if on_request else (price, area):
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not math.isfinite(value) or value <= 0):
                 return False, "invalid price or area"
@@ -147,6 +151,15 @@ def is_valid_listing_data(listing: Dict, *, require_purchase_fields: bool = Fals
             return False, f"price_per_m2 {per_m2:.0f} above maximum {config['max_price_per_m2']}"
 
     return True, ""
+
+
+def _validate_insert(row: Dict) -> Tuple[bool, str]:
+    # Legacy co-op inserts require a rent but can omit floor area.
+    if row.get('is_genossenschaft'):
+        rent = row.get('price_total')
+        if not isinstance(rent, (int, float)) or rent <= 0:
+            return False, "invalid or missing rent"
+    return is_valid_listing_data(row, require_purchase_fields=not row.get('is_genossenschaft'))
 
 
 def start_history(row: Dict) -> None:
@@ -234,11 +247,16 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False
 
     old_price = existing.get('price_total')
     new_price = incoming.get('price_total')
-    if new_price is not None and old_price is not None and new_price != old_price:
-        price_history = list(existing.get('price_history', []))
-        price_history.append({'price_total': old_price, 'recorded_at': recorded_at})
-        update['price_history'] = price_history
-        update['price_total'] = new_price
+    on_request = new_price is None and incoming.get('price_on_request') is True
+    if (new_price is not None or on_request) and (new_price != old_price or on_request != bool(existing.get('price_on_request'))):
+        if old_price is not None:
+            price_history = list(existing.get('price_history') or [])
+            price_history.append({'price_total': old_price, 'recorded_at': recorded_at})
+            update['price_history'] = price_history
+        update.update(price_total=new_price, price_on_request=on_request)
+        # Scrapers compute these from the new asking price before the save.
+        for field in ('price_per_m2', 'estimated_equity_eur', 'estimated_down_pct', 'estimated_down_pct_kimv'):
+            update[field] = None if on_request else incoming.get(field)
 
     if reactivate and existing.get('listing_status') == 'taken':
         taken_at = existing.get('taken_at')
@@ -253,7 +271,7 @@ def handle_fingerprint_match(existing: Dict, incoming: Dict, *, reactivate=False
             'agency_name': existing.get('agency_name'),
             'republished_at': recorded_at,
             'days_off_market': days_off_market,
-            'price_at_relist': new_price if new_price is not None else old_price,
+            'price_at_relist': new_price if new_price is not None or on_request else old_price,
         })
         update['relist_events'] = relist_events
         update['times_relisted'] = existing.get('times_relisted', 0) + 1
@@ -402,14 +420,8 @@ class MongoDBHandler:
         start_history(listing_data)
         if not listing_data.get('is_genossenschaft') and auction_ad(listing_data.get('url'), listing_data.get('title')):
             return False
-        price_val = listing_data.get('price_total')
-        if not isinstance(price_val, (int, float)) or price_val <= 0:
-            logging.info(f"🚫 Skipping save: invalid or missing price_total ({price_val}) for URL {listing_data.get('url')}")
-            return False
-
         # Scrapers may try an early insert before the integrated save records failures.
-        valid, reason = is_valid_listing_data(
-            listing_data, require_purchase_fields=not listing_data.get('is_genossenschaft'))
+        valid, reason = _validate_insert(listing_data)
         if not valid:
             logging.info(f"🚫 Skipping save: validation failed — {reason}")
             source = listing_data.get('source_enum', listing_data.get('source', 'unknown'))
@@ -586,12 +598,7 @@ class MongoDBHandler:
         """
         listing = dict(listing)
         validated_url = listing.pop('validated_url', None)
-        price_val = listing.get('price_total')
-        if not isinstance(price_val, (int, float)) or price_val <= 0:
-            logging.info(f"🚫 Skipping: invalid price_total ({price_val})")
-            return False
-
-        valid, reason = is_valid_listing_data(listing)
+        valid, reason = _validate_insert(listing)
         if not valid:
             logging.info(f"🚫 Skipping: validation failed — {reason}")
             return False
@@ -638,7 +645,7 @@ class MongoDBHandler:
             update = {
                 **history_fields(existing, listing),
                 **handle_fingerprint_match(existing, listing, reactivate=withdrawn),
-                'price_total': price_val, 'processed_at': observed,
+                'price_total': listing.get('price_total'), 'processed_at': observed,
                 'unit_fingerprint': listing.get('unit_fingerprint'),
             }
             if withdrawn:
@@ -647,6 +654,13 @@ class MongoDBHandler:
         except Exception as e:
             logging.error(f"❌ upsert_listing_with_history error: {e}")
             return False
+
+    def correct_purchase_price(self, row: Dict, fields: Dict) -> bool:
+        """Correct only the snapshot rechecked against the publisher, without renewing it."""
+        query = observation_filter(row)
+        query.update({key: row.get(key) for key in ('url', 'parent_project_id', 'price_total',
+                                                  'price_at_scrape', 'price_history', 'price_on_request')})
+        return bool(self.collection.update_one(query, {'$set': fields}).matched_count)
 
     def active_listing_snapshots(self, source_filter=None) -> List[Dict]:
         # The transfer verifier reads the ad's status and revisits reservations.
@@ -920,15 +934,15 @@ class MongoDBHandler:
             "$or": windows,
             "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
             "is_genossenschaft": {"$ne": True}, "coop_kind": {"$ne": "private_transfer"},
-            "price_total": {"$type": "number"}, "area_m2": {"$type": "number"},
+            "area_m2": {"$type": "number"},
             "$nor": [{"url": AUCTION_URL}, {"title": AUCTION_TITLE}],
         }
         if source is not None:
             query["source_enum"] = source
         if urls is not None:
             query["url"] = {"$in": urls}
-        # Stop on the first valid price without duplicating GLOBAL_VALIDATION in MongoDB.
-        fields = {"_id": 0, "url": 1, "price_total": 1, "area_m2": 1}
+        # Stop on the first complete purchase without duplicating the validation rules here.
+        fields = {"_id": 0, "url": 1, "price_total": 1, "price_on_request": 1, "area_m2": 1}
         with self.collection.find(query, fields).batch_size(10) as rows:
             return any(row.get('url') and is_valid_listing_data(row, require_purchase_fields=True)[0]
                        for row in rows)
@@ -937,7 +951,8 @@ class MongoDBHandler:
         """One indexed lookup per search page. Incomplete and withdrawn ads need a fresh visit."""
         rows = self.collection.find({
             "url": {"$in": urls}, "url_is_valid": {"$ne": False}, "listing_status": {"$ne": "taken"},
-        }, {"_id": 0, "url": 1, "processed_at": 1, "price_total": 1, "area_m2": 1, "is_genossenschaft": 1})
+        }, {"_id": 0, "url": 1, "processed_at": 1, "price_total": 1, "price_on_request": 1, "area_m2": 1,
+            "is_genossenschaft": 1})
         now = time.time()
         cached = set()
         for row in rows:
