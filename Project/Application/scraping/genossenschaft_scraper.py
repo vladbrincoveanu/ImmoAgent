@@ -512,11 +512,14 @@ def parse_mygewo(html: str) -> List[Listing]:
 # {search:{states}, page} payload and returns a seroval-JSON graph of the same
 # unit objects — plus `total`/`hasNextPage` for paging. We replicate that exact
 # request (headers + payload envelope) to fetch pages 1..N.
+# Last known address. Each run reads the current one from the site's scripts.
 _MYGEWO_SERVERFN = (_MYGEWO_BASE +
     "/_serverFn/0bd589189b0d5f0ef7b3cef8396d61c095f0ec654c167c01db5d05fca34b86db")
 _MYGEWO_RPC_HEADERS = {**_HEADERS,
     "accept": "application/x-tss-framed, application/x-ndjson, application/json",
-    "x-tsr-serverfn": "true"}
+    "x-tsr-serverfn": "true",
+    # The feed answers 403 without the header the site's own pages send (measured 2026-12-19).
+    "Sec-Fetch-Site": "same-origin"}
 _MYGEWO_MAX_PAGES = 20  # safety cap (~500 units) so a server bug can't loop forever
 
 
@@ -573,9 +576,25 @@ def _mygewo_rpc_payload(states: str, page: int) -> dict:
             {"t": 0, "s": page}]}, "o": 0}]}, "o": 0}, "f": 63, "m": []}
 
 
-def _fetch_mygewo_page(states: str, page: int) -> Tuple[List[dict], int, bool]:
+def _mygewo_feed_url(html: str) -> str:
+    """Read the paged feed's current address from the site's scripts. A redeploy can change it."""
+    for path in dict.fromkeys(re.findall(r'/assets/api-[\w-]+\.js', html)):
+        try:
+            script = fetch(_MYGEWO_BASE + path)
+        except requests.RequestException:
+            continue
+        used = re.search(r'queryKey:\[`units`[^\]]*\],queryFn:\(\)=>([\w$]+)\(', script)
+        found = used and re.search(
+            r'(?<![\w$])%s=[\w$]+\(\)\.handler\([\w$]+\(`([0-9a-f]{64})`\)\)' % re.escape(used.group(1)), script)
+        if found:
+            return f"{_MYGEWO_BASE}/_serverFn/{found.group(1)}"
+    logger.warning("mygewo: feed address not found on the site, using the last known one")
+    return _MYGEWO_SERVERFN
+
+
+def _fetch_mygewo_page(states: str, page: int, feed: str = _MYGEWO_SERVERFN) -> Tuple[List[dict], int, bool]:
     """GET one RPC page. Returns (raw unit dicts, total, has_next_page)."""
-    url = _MYGEWO_SERVERFN + "?payload=" + quote(
+    url = feed + "?payload=" + quote(
         json.dumps(_mygewo_rpc_payload(states, page), separators=(",", ":")))
     resp = requests.get(url, headers=_MYGEWO_RPC_HEADERS, timeout=20)
     resp.raise_for_status()
@@ -630,12 +649,11 @@ def _mygewo_rpc_fallback(reason: str, html: str, uuid_to_offer: dict) -> List[Li
     Degrade to the SSR page instead of silently returning an empty feed; if the
     SSR page yields nothing either, raise so `run_coop` counts the adapter as
     failed rather than exiting 0 on a dead source."""
-    logger.error(f"❌ mygewo: {reason}; falling back to SSR page 0")
     listings = _units_to_listings(_mygewo_units(html), uuid_to_offer) if html else []
     if not listings:
         raise RuntimeError(f"mygewo crawl produced no listings: {reason}, "
                            "and the SSR fallback was empty")
-    logger.warning(f"mygewo: SSR fallback yielded {len(listings)} rental(s) "
+    logger.warning(f"mygewo: {reason}; SSR fallback yielded {len(listings)} rental(s) "
                    "(page 0 only — full inventory NOT crawled)")
     return listings
 
@@ -655,13 +673,14 @@ def fetch_all_mygewo(states: str = "28_") -> List[Listing]:
         logger.warning(f"mygewo SSR page fetch failed ({e}); offer-url map empty")
         uuid_to_offer = {}
 
+    feed = _mygewo_feed_url(html)
     units: List[dict] = []
     seen: set = set()
     page, total = 0, 0
     has_next = False
     while page < _MYGEWO_MAX_PAGES:
         try:
-            page_units, total, has_next = _fetch_mygewo_page(states, page)
+            page_units, total, has_next = _fetch_mygewo_page(states, page, feed)
         except Exception as e:  # transient RPC hiccup mid-crawl → keep pages fetched so far
             if page == 0:
                 return _mygewo_rpc_fallback(f"page 0 RPC failed ({e})", html, uuid_to_offer)
