@@ -31,11 +31,12 @@ export function CoopSearch({ transfers = false, q, bezirk, sort, maxLength, buil
             {enabled() && <> <a className="coop-pro" href={'/shortlist'+(bezirk ? '?district='+encodeURIComponent(bezirk) : '')}>Check my budget →</a></>}
           </p>
         </div>
-        <a className="coop-pro" href={'/alerts?' + alert}>
+        <a className="coop-pro coop-alert" href={'/alerts?' + alert} aria-label="Co-op alerts · Pro">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21h4" />
           </svg>
-          <span>Co-op alerts · Pro</span>
+          <span className="coop-alert-extra">Co-op alerts · Pro</span>
+          <span className="coop-alert-short">Alerts</span>
         </a>
         <nav className="coop-tabs" data-testid="coop-tabs" aria-label="Co-op feeds">
           <a data-testid="coop-tab-offers" href="/coop" aria-current={!transfers ? 'page' : undefined}>Developer offers</a>

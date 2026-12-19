@@ -55,12 +55,22 @@ test('the exact budget intersects buckets, includes zero upfront and excludes un
   await page.goto('/coop?q=' + encodeURIComponent(marker) + '&rent=750-999&rent_max=950&capital_max=0');
   await expect(page.getByTestId('coop-count')).toHaveText('1 match');
   await expect(page.getByTestId('coop-address')).toContainText('Praterstraße 1');
-  await page.getByRole('button', { name: /Filters/ }).click();
+  await expect(page.getByRole('button', { name: /Filters/ })).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByLabel('Max rent (€)')).toHaveValue('950');
   await expect(page.getByLabel('Max upfront (€)')).toHaveValue('0');
   await page.getByLabel('Max rent (€)').fill('949');
   await page.getByTestId('filter-apply').click();
   await expect(page.getByTestId('coop-empty')).toBeVisible();
+});
+
+test('the sample email fits the chosen ranges and exact limits', async ({ page }) => {
+  await page.goto('/alerts?feed=builder&district=1020&rooms=1&area=0-50&rent=0-500&capital=5000-9999');
+  const example = page.getByRole('figure').filter({ hasText: 'Sample email' });
+  await expect(example).toContainText('1 Zimmer · 50 m² · €500 Miete');
+  await expect(example).toContainText('Finanzierungsbeitrag: 5000 €');
+  await page.goto('/alerts?feed=builder&rent=1000-&rent=750-999&rent_max=800&capital_max=0');
+  await expect(example).toContainText('€800 Miete');
+  await expect(example).toContainText('Finanzierungsbeitrag: 0 €');
 });
 
 test('a filtered search survives the Pro prompt and opens an editable watch', async ({ page }) => {
@@ -71,7 +81,14 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
   for (const term of ['1020', 'GESIBA', '3 rooms', '70 m²', '€950', '€0', 'Balcony', '€750–999']) {
     await expect(summary).toContainText(term);
   }
-  await expect(page.getByText('Sample email')).toBeVisible();
+  await expect(page.getByText('Sample email')).toBeInViewport();
+  await page.getByRole('link', { name: 'Edit search' }).click();
+  await expect(page.getByLabel('Max rent (€)')).toHaveValue('950');
+  await expect(page.getByLabel('Max upfront (€)')).toHaveValue('0');
+  await expect(page.getByTestId('filter-bezirk')).toHaveValue('1020');
+  expect(new URL(page.url()).searchParams.get('feature')).toBe('Balkon');
+  await page.getByRole('link', { name: /Co-op alerts/ }).click();
+  await expect(summary).toContainText('€950');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.getByTestId('alert-form')).toHaveCount(0);
   await page.getByRole('link', { name: 'Explore Pro', exact: true }).click();
@@ -109,6 +126,7 @@ test('deal labels account for the whole district even when a budget hides compar
   await page.goto('/dashboard?district=1020&max_price=215000');
   const card = page.getByRole('button', { name: 'Pool penthouse ' + marker });
   await expect(card).toContainText('Possible project price');
+  await expect(card).toHaveAccessibleDescription(/Possible project price/);
   await expect(card).not.toContainText(/Great deal|Good deal/);
 });
 

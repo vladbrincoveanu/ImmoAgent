@@ -50,9 +50,9 @@ function SampleSearch() {
     } catch { setState('error'); }
   }
 
-  return <figure className="market-sample">
-    <figcaption>Try a search here</figcaption>
-    <p>“Find co-ops in 1020 with at least three rooms for up to €950 a month. Compare upfront costs.”</p>
+  return <figure className="mcp-sample">
+    <figcaption>Try a co-op search</figcaption>
+    <blockquote>“Find co-ops in 1020 with at least three rooms for up to €950 a month. Compare upfront costs.”</blockquote>
     <button type="button" className="beta-button" onClick={search} disabled={state === 'loading'}>
       {state === 'loading' ? 'Searching…' : 'Run sample search'}
     </button>
@@ -67,7 +67,7 @@ function SampleSearch() {
         </tr>)}</tbody>
       </table>}
     </div>
-    <p>Try the same prompt in your assistant. The demo should return two fictional flats.</p>
+    <p>Use the same prompt in your assistant to check for the two sample flats.</p>
   </figure>;
 }
 
@@ -76,30 +76,50 @@ export function McpConnect({ member, profilePro }: { member: boolean; profilePro
   const [pro, setPro] = useState(member);
   const [copy, setCopy] = useState('');
   const code = snippet(client, pro);
-  return <section id="connect" className="beta-guide mcp-connect" aria-labelledby="connect-title">
-    <div>
+  return <section id="connect" className="mcp-connect" aria-labelledby="connect-title">
+    <header>
       <h2 id="connect-title">Connect your assistant</h2>
-      <p>Test Streamable HTTP for free with fictional co-ops. The demo needs no key and only runs <strong>search_coops</strong>.</p>
       <div role="group" aria-label="MCP access">
         {['Free demo', 'Pro'].map((label, i) => <button key={label} type="button" aria-pressed={pro === Boolean(i)}
           onClick={() => { setPro(Boolean(i)); setCopy(''); }}>{label}</button>)}
       </div>
-      <div role="group" aria-label="MCP client">
-        {(Object.keys(clients) as Client[]).map(name => <button key={name} type="button" aria-pressed={client === name}
-          onClick={() => { setClient(name); setCopy(''); }}>{name}</button>)}
+    </header>
+    <div className="mcp-columns">
+      <div>
+        {pro ? <>
+          <h3>Search live listings</h3>
+          <p>Set <strong>IMMO_WIEN_MCP_KEY</strong> in your client’s environment.
+            {' '}{profilePro ? <a href="/mcp/account" className="beta-link">Manage your MCP key</a>
+              : 'We email your MCP key after payment. Keep the management key private.'}</p>
+          <blockquote>“Use market_insights to compare asking prices and time online in 1020 over the last year.”</blockquote>
+        </> : <>
+          <p>Search fictional co-ops for free. No key required. The demo only runs <strong>search_coops</strong>.</p>
+          <SampleSearch />
+        </>}
       </div>
-      {pro && <p>For live listings, set <strong>IMMO_WIEN_MCP_KEY</strong> in your client’s environment.
-        {' '}{profilePro ? <a href="/mcp/account" className="beta-link">Manage your MCP key</a>
-          : 'We email your MCP key after payment. Keep the management key private.'}</p>}
-      <p>Merge this into <strong>{clients[client].file}</strong> and reload your client.{' '}
-        <a className="beta-link" href={clients[client].docs}>Setup guide</a></p>
-      <pre><code>{code}</code></pre>
-      <button type="button" className="beta-link" onClick={async () => {
-        try { await navigator.clipboard.writeText(code); setCopy('Copied'); }
-        catch { setCopy('Select and copy the configuration above.'); }
-      }}>{copy || 'Copy configuration'}</button>
-      {pro && <p>Try “Use market_insights to compare asking prices and time online in 1020 over the last year.”</p>}
+      <div className="mcp-config">
+        <div role="group" aria-label="MCP client">
+          {(Object.keys(clients) as Client[]).map(name => <button key={name} type="button" aria-pressed={client === name}
+            onClick={() => { setClient(name); setCopy(''); }}>{name}</button>)}
+        </div>
+        <div className="mcp-code">
+          <div>
+            <strong>{clients[client].file}</strong>
+            <button type="button" onClick={async () => {
+              try { await navigator.clipboard.writeText(code); setCopy('Copied'); }
+              catch { setCopy('Select and copy the configuration below.'); }
+            }} aria-live="polite">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <rect x="8" y="8" width="13" height="13" rx="2" /><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1" />
+              </svg>
+              {copy || 'Copy configuration'}
+            </button>
+          </div>
+          <pre><code>{code}</code></pre>
+        </div>
+        <p>Merge this into your {client} configuration and reload the client.{' '}
+          <a className="beta-link" href={clients[client].docs}>Streamable HTTP setup guide</a></p>
+      </div>
     </div>
-    <SampleSearch />
   </section>;
 }

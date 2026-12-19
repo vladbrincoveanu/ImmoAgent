@@ -271,7 +271,7 @@ export default async function CoopPage({
       name: 'area', value, label: AREA_BUCKETS.find(b => b.value === value)?.label ?? value,
     })),
   ];
-  const active = [roomsMin, roomsMax, areaMin, areaMax, rentMax, capitalMax].filter(n => n != null).length
+  const active = [roomsMin, roomsMax, areaMin, areaMax].filter(n => n != null).length
     + rent.length + capital.length + feature.length + saved.length;
 
   const chipGroup = (name: string, options: readonly Bucket[], selected: string[]) => (
@@ -288,9 +288,12 @@ export default async function CoopPage({
 
   const budget = (name: 'rent' | 'capital', value: number | null) => {
     const label = name === 'rent' ? 'Max rent (€)' : 'Max upfront (€)';
-    return <input type="number" name={name + '_max'} min="0" step="0.01"
-      max={name === 'capital' ? MAX_CONTRIBUTION_EUR : undefined} defaultValue={value ?? ''}
-      placeholder={label} aria-label={label} data-testid={`filter-${name}-max`} />;
+    return <label>
+      <span>{name === 'rent' ? 'Max rent / month' : 'Max upfront'}</span>
+      <input type="number" inputMode="decimal" name={name + '_max'} min="0" step="0.01"
+        max={name === 'capital' ? MAX_CONTRIBUTION_EUR : undefined} defaultValue={value ?? ''}
+        placeholder="Any" aria-label={label} data-testid={`filter-${name}-max`} />
+    </label>;
   };
 
   const rangeInputs = (name: string, min: number | null, max: number | null, unit: string) => (
@@ -310,6 +313,10 @@ export default async function CoopPage({
       <CoopSearch q={q} bezirk={bezirk} maxLength={Q_MAX_LEN} builders={builders} sort={sort}
         filters={{ bautraeger, rooms, area, rent, capital, feature, rooms_min: roomsMin, rooms_max: roomsMax,
           area_min: areaMin, area_max: areaMax, rent_max: rentMax, capital_max: capitalMax }}>
+        <div className="coop-budgets">
+          {budget('rent', rentMax)}
+          {budget('capital', capitalMax)}
+        </div>
         <CoopFilters active={active}>
           {saved.length > 0 && (
             <fieldset className="coop-saved">
@@ -328,8 +335,8 @@ export default async function CoopPage({
             <fieldset><legend>Rooms</legend>{rangeInputs('rooms', roomsMin, roomsMax, 'rooms')}</fieldset>
             <fieldset><legend>Size (m²)</legend>{rangeInputs('area', areaMin, areaMax, 'm²')}</fieldset>
           </div>
-          <fieldset><legend>Monthly rent</legend>{budget('rent', rentMax)}{chipGroup('rent', RENT_BUCKETS, rent)}</fieldset>
-          <fieldset><legend>Upfront contribution</legend>{budget('capital', capitalMax)}{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
+          <fieldset><legend>Monthly rent</legend>{chipGroup('rent', RENT_BUCKETS, rent)}</fieldset>
+          <fieldset><legend>Upfront contribution</legend>{chipGroup('capital', CAPITAL_BUCKETS, capital)}</fieldset>
           <fieldset><legend>Outdoor space</legend>{chipGroup('feature', FEATURE_OPTIONS, feature)}</fieldset>
         </CoopFilters>
       </CoopSearch>

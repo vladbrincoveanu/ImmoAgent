@@ -23,15 +23,14 @@ export default async function MCPPage() {
   return <main className="wrap beta" tabIndex={-1} id="top">
     <section className="beta-pitch">
       <div>
-        <p className="font-medium text-[var(--p-action)] mb-4">{proName}</p>
         <h1>Co-op alerts<br />and MCP<span>.</span></h1>
         <div className="pro-benefits">
           <h2>Get new offers by email or Telegram</h2>
           <p>Choose your district, rent and upfront contribution. Set separate alerts for housing providers and private transfers.</p>
           <h2><a className="beta-link" href="/dashboard/taken">Compare Vienna’s property market</a></h2>
           <p>Track asking prices, price cuts and time online by district and agency each month.{!profilePro && ' Open Market with your MCP key or management key.'}</p>
-          <h2><a className="beta-link" href="#connect">Search with your AI assistant</a></h2>
-          <p>Compare contributions across flats, open the listings and check price drops on homes for sale. Alerts work without AI.</p>
+          <h2><a className="beta-link" href="#connect">Try MCP with your AI assistant</a></h2>
+          <p>Test the connection free with sample flats. Pro adds live listings, upfront costs and price drops. Alerts work without AI.</p>
           {enabled() && <>
             <h2><a className="beta-link" href="/shortlist">Try a free shortlist preview →</a></h2>
             <p>Open the first three matches for free. All additional homes cost €4.99 together in test mode and are included with active Pro.</p>
@@ -70,7 +69,7 @@ export default async function MCPPage() {
         </details>
         <details>
           <summary>What stays free?</summary>
-          <p><a className="beta-link" href="/dashboard">Browse listings</a>, use the map, compare apartments and save searches without a subscription.</p>
+          <p><a className="beta-link" href="/dashboard">Browse listings</a>, use the map, compare apartments, save searches and <a className="beta-link" href="#connect">try MCP on sample flats</a> without a subscription.</p>
         </details>
         <p className="mt-6">Questions? <a className="beta-link" href="/legal#contact">Contact us</a></p>
       </div>

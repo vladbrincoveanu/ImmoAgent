@@ -28,12 +28,17 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ listing, reason, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
+  const warning = listing.price_warning === 'project'
+    ? 'Possible project price. Check the price for this flat.'
+    : listing.price_warning === 'low'
+      ? 'Price per m² is below half the district median. Check with the seller.'
+      : undefined;
   return (
     <div
       role="button"
       tabIndex={0}
       aria-label={listing.title || 'View listing'}
-      aria-description={reason}
+      aria-description={[warning, reason].filter(Boolean).join(' ') || undefined}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -61,6 +66,15 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         <p className="text-2xl font-medium tracking-tight mb-1">
           {formatPrice(listing.price_total, listing.price_is_estimated)}
         </p>
+        {warning && (
+          <p className="mb-2 flex items-start gap-1.5 text-sm font-medium text-[color:light-dark(#884707,#ffca84)]">
+            <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" />
+            </svg>
+            {warning}
+          </p>
+        )}
         {!listing.customLtv && listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
           Equity {' '}<EquityBadge
             downPct={listing.estimated_down_pct}

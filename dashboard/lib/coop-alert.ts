@@ -1,4 +1,4 @@
-import { AREA_BUCKETS, CAPITAL_BUCKETS, FEATURE_OPTIONS, RENT_BUCKETS, ROOM_BUCKETS, numParam } from './coop-rent';
+import { AREA_BUCKETS, CAPITAL_BUCKETS, FEATURE_OPTIONS, RENT_BUCKETS, ROOM_BUCKETS, numParam, type Bucket } from './coop-rent';
 import { validateDistrict } from './validators';
 
 export const choices = {
@@ -14,6 +14,43 @@ const bounds = {
   max_price: 'rent_max', max_contribution: 'capital_max',
 };
 export type AlertFilters = Selection & Partial<Record<keyof typeof bounds, number>> & { district?: string };
+
+// Show a plausible example within both the presets and the typed limits.
+// Omit a detail if the filters leave no whole number to display.
+export function sampleDetails(f: AlertFilters) {
+  function pick(key: 'rooms' | 'area' | 'rent' | 'capital', preferred: number, min: number, max = Infinity) {
+    const selected = f[key];
+    const ranges: Pick<Bucket, 'min' | 'max'>[] = selected?.length
+      ? choices[key].filter(band => selected.includes(band.value))
+      : [{}];
+    for (const range of ranges) {
+      const lo = Math.ceil(Math.max(min, range.min ?? 0));
+      const hi = Math.floor(Math.min(max, range.max ?? Infinity));
+      if (lo <= hi) return Math.max(lo, Math.min(preferred, hi));
+    }
+    return null;
+  }
+  return {
+    rooms: pick('rooms', 3, f.min_rooms ?? 1, f.max_rooms),
+    area: pick('area', 65, f.min_area ?? 1, f.max_area),
+    rent: pick('rent', 890, 1, f.max_price),
+    funds: pick('capital', 0, 0, f.max_contribution),
+  };
+}
+
+export function editSearch(f: AlertFilters, transfers: boolean) {
+  const params = new URLSearchParams();
+  if (f.district) params.set('bezirk', f.district);
+  if (f.q) params.set('q', f.q);
+  if (!transfers) {
+    if (f.bautraeger) params.set('bautraeger', f.bautraeger);
+    for (const name of groups) for (const value of f[name] ?? []) params.append(name, value);
+    for (const key of Object.keys(bounds) as (keyof typeof bounds)[]) {
+      if (f[key] != null) params.set(bounds[key], String(f[key]));
+    }
+  }
+  return (transfers ? '/coop/private' : '/coop') + (params.size ? '?' + params : '');
+}
 
 // Only retain search criteria across checkout in this tab. Delivery details,
 // keys and arbitrary URL parameters must never become part of this draft.

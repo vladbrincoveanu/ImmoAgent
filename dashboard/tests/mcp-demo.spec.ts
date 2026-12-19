@@ -38,6 +38,7 @@ test('connect deep link offers client configs and runs the example without a key
   await page.goto('/mcp#connect');
   const guide = page.locator('#connect');
   await expect(guide.getByRole('heading', { name: 'Connect your assistant' })).toBeInViewport();
+  await expect(guide.getByRole('button', { name: 'Run sample search' })).toBeInViewport();
   for (const label of ['Claude Code', 'VS Code', 'Codex']) {
     await guide.getByRole('button', { name: label, exact: true }).click();
     const snippet = await guide.locator('pre').innerText();

@@ -41,14 +41,6 @@ export function dealScore(listing: ListingBase | MapListing): number | null {
 }
 
 export function DealScoreBadge({ listing }: DealScoreBadgeProps) {
-  if (listing.price_warning) {
-    const project = listing.price_warning === 'project';
-    return <span className="text-xs font-medium text-amber-900 bg-amber-50 rounded px-2 py-1"
-      title={project ? 'The same price appears on different sizes in this project. Check the price for this flat.'
-        : 'The price per m² is below half the district median. Check the asking price with the seller.'}>
-      {project ? 'Possible project price' : 'Unusually low €/m²'} · Verify price
-    </span>;
-  }
   const score = dealScore(listing);
   if (score == null) return null;
   let cls = 'bg-red-100 text-red-800';
