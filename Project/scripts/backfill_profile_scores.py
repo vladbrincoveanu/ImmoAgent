@@ -7,9 +7,7 @@ import logging
 from itertools import islice
 
 from Application.buyer_profiles import BUYER_PROFILES
-from Application.feasibility import derive_profile_fields
-from Application.helpers.utils import get_walking_times
-from Application.profile_scoring import SCORES_VERSION, profile_score_fields
+from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
 from Application.scraping.purchase_quality import timestamp_seconds
 from Integration.mongodb_handler import MongoDBHandler
 
@@ -18,10 +16,6 @@ logger = logging.getLogger(__name__)
 # These are the scores hidden by dashboard/lib/profile.ts on legacy rows.
 REVISED_PROFILES = {'diy_renovator', 'retiree', 'bank_loan_ready'}
 HWB_PROFILES = {key for key, profile in BUYER_PROFILES.items() if profile['weights'].get('hwb_value')}
-
-
-def valid_score(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100
 
 
 def repair_fields(row, only_profile=None):
@@ -41,19 +35,11 @@ def repair_fields(row, only_profile=None):
 
     # Old snapshots often store zero for a Vienna postcode. Derive inputs on a
     # copy so the write guard still compares against the original observation.
-    listing = derive_profile_fields({**row, 'bezirk_score': None})
-    if listing.get('ubahn_walk_source') != 'listing':
-        listing['ubahn_walk_minutes'] = None
-    if listing.get('bezirk') and not listing.get('school_walk_minutes'):
-        _, listing['school_walk_minutes'] = get_walking_times(str(listing['bezirk']))
-    if not listing.get('price_per_m2') and not listing.get('price_on_request'):
-        price, area = listing.get('price_total'), listing.get('area_m2')
-        if isinstance(price, (float, int)) and isinstance(area, (float, int)) and price > 0 and area > 0:
-            listing['price_per_m2'] = price / area
-
-    fields = profile_score_fields(listing)
-    if any(not valid_score(fields['scores'].get(key)) for key in needed):
-        raise ValueError(f"Incomplete scores for listing {row['_id']}")
+    listing = normalize_profile_inputs({**row, 'bezirk_score': None})
+    if only_profile:
+        fields = {'scores': {only_profile: score_profile(listing, only_profile)}}
+    else:
+        fields = profile_score_fields(listing)
     changed = {k: fields['scores'][k] for k in needed
                if not valid_score(existing.get(k)) or existing[k] != fields['scores'][k]}
     if not changed and (only_profile or not legacy):

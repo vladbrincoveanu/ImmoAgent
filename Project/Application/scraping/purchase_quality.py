@@ -31,6 +31,14 @@ PORTALS = {
        for source, host in NEWSPAPERS.items()},
     'ohne_makler': ('https://www.ohne-makler.at/immobilien/wohnung-kaufen/wien/', r'/immobilie/\d+/'),
 }
+_DETAIL_PREFIXES = {
+    'willhaben': ('https://www.willhaben.at/iad/immobilien/d/',),
+    'immo_kurier': ('https://www.dibeo.at/expose/',),
+    'derstandard': ('https://immobilien.derstandard.at/detail/',
+                    'https://immobilien.derstandard.at/immobiliendetail/',
+                    'https://immobilien.derstandard.at/immobiliensuche/neubau/detail/'),
+}
+PURCHASE_SOURCES = (*_DETAIL_PREFIXES, *PORTALS)
 
 
 def detail_link(source, href, *, absolute=False):
@@ -94,6 +102,15 @@ def verified_return(existing, *, url, validated_url, processed_at):
 
 def auction_ad(url, title):
     return bool(AUCTION_URL.search(url or '') or AUCTION_TITLE.search(title or ''))
+
+
+def retry_detail_url(source, url):
+    """Match only the publisher URLs our detail retry worker can revisit."""
+    if not isinstance(url, str) or auction_ad(url, None):
+        return None
+    if source in PORTALS:
+        return detail_link(source, url, absolute=True)
+    return url if url.startswith(_DETAIL_PREFIXES.get(source, ())) else None
 
 
 def removed_redirect(url):

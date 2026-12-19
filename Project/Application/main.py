@@ -21,18 +21,17 @@ from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
     format_currency,
     load_config,
-    get_walking_times,
     smart_sleep,
 )
 from Application.scraping.portal_scraper import PortalScraper
 from Application.scraping.purchase_quality import (
-    PORTALS, auction_ad, detail_link, observation_seconds, purchase_key, purchase_tenure_fields, timestamp_seconds, verified_return,
+    PORTALS, PURCHASE_SOURCES, auction_ad, observation_seconds, purchase_key, purchase_tenure_fields,
+    retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
-from Application.feasibility import derive_profile_fields
-from Application.profile_scoring import profile_score_fields
+from Application.profile_scoring import normalize_profile_inputs
 from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
 from Application.telegram_delivery import (
@@ -354,16 +353,6 @@ def cleanup_url_verification_enabled(cleanup_config: Dict, explicitly_requested:
     return bool(explicitly_requested or cleanup_config.get('verify_urls', False))
 
 
-_DETAIL_PREFIXES = {
-    'willhaben': ('https://www.willhaben.at/iad/immobilien/d/',),
-    'immo_kurier': ('https://www.dibeo.at/expose/',),
-    'derstandard': ('https://immobilien.derstandard.at/detail/',
-                    'https://immobilien.derstandard.at/immobiliendetail/',
-                    'https://immobilien.derstandard.at/immobiliensuche/neubau/detail/'),
-}
-PURCHASE_SOURCES = (*_DETAIL_PREFIXES, *PORTALS)
-
-
 def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> None:
     """Revisit saved detail URLs even if they have left the source's search results."""
     try:
@@ -377,15 +366,8 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
         for url in chain(pending, stale):
             if getattr(scraper, 'source_available', True) is False:
                 break
-            if not isinstance(url, str) or auction_ad(url, None):
-                continue
-            if source in PORTALS:
-                url = detail_link(source, url, absolute=True)
-                if not url:
-                    continue
-            elif not url.startswith(_DETAIL_PREFIXES[source]):
-                continue
-            if url in attempted:
+            url = retry_detail_url(source, url)
+            if not url or url in attempted:
                 continue
             attempted.add(url)
             smart_sleep(1)
@@ -504,15 +486,7 @@ def scrape_genossenschaft(config: Dict, max_pages: int) -> Tuple[List[Listing], 
 
 def normalize_listing_schema(listing: Listing) -> Listing:
     """Ensure the listing has all required fields and unified schema for MongoDB/Telegram/UI."""
-    # Calculate price per m² if both price and area are available
-    if listing.price_total and listing.area_m2 and not listing.price_per_m2:
-        listing.price_per_m2 = listing.price_total / listing.area_m2
-    
-    if not listing.is_genossenschaft and listing.ubahn_walk_source != 'listing':
-        listing.ubahn_walk_minutes = None
-    if listing.bezirk and not listing.school_walk_minutes:
-        _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
-
+    normalize_profile_inputs(vars(listing))
     return listing
 
 def can_reactivate(existing: Dict, listing: Listing) -> bool:
@@ -538,8 +512,8 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
 
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings", *,
-                            raise_on_error: bool = False) -> int:
-    """Return new inserts, or zero on failure for legacy callers. Jobs must stop before delivery."""
+                            raise_on_error: bool = False, deferred_urls: Optional[set[str]] = None) -> int:
+    """Return new inserts. Report deferred ads separately so only published homes can trigger alerts."""
     if not listings:
         return 0
 
@@ -549,7 +523,8 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
         from Integration.mongodb_handler import (
-            MongoDBHandler, handle_fingerprint_match, history_fields, observation_filter, refreshed_listing, start_history,
+            MongoDBHandler, attach_purchase_scores, handle_fingerprint_match, history_fields,
+            normalize_source, observation_filter, refreshed_listing, start_history,
         )
         from types import SimpleNamespace
         mongodb_handler = MongoDBHandler(uri=mongo_uri, db_name=db_name, collection_name=collection_name)
@@ -568,22 +543,13 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             # Store an array, but merge refreshes from the original observation
             # so an omitted list remains distinct from an explicitly empty one.
             listing_dict['special_features'] = listing_dict.get('special_features') or []
-            # `asdict` keeps Enum instances intact. MongoDB cannot encode the
-            # source Enum, and a missing source_enum makes downstream dedup and
-            # dashboard filters disagree about the document's source.
-            for field in ('source', 'source_enum'):
-                value = listing_dict.get(field)
-                if hasattr(value, 'value'):
-                    listing_dict[field] = value.value
-            if not listing_dict.get('source_enum'):
-                listing_dict['source_enum'] = listing_dict.get('source')
+            normalize_source(listing_dict)
             if not listing_dict.get('is_genossenschaft'):
                 # Invalid supplied times have already been staged for a retry.
                 supplied = listing_dict.get('processed_at')
                 listing_dict['processed_at'] = time.time() if supplied is None else timestamp_seconds(supplied)
             start_history(listing_dict)
             geocode_listing(listing_dict)
-            listing_dict = derive_profile_fields(listing_dict)
 
             # Co-op listings get their own validation gate + cross-source dedup
             # (mongodb_handler.insert_listing() isn't used by this save path, so
@@ -611,10 +577,10 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                         else:
                             logging.info("Skipping cross-source co-op duplicate: %s", xfp)
                         continue
-            else:
-                # Persist the scores with their observation. A separate write by ID can
-                # race a refresh and leave an older price's scores on the new ad.
-                listing_dict.update(profile_score_fields(listing_dict))
+            elif not attach_purchase_scores(listing_dict, mongodb_handler):
+                if deferred_urls is not None:
+                    deferred_urls.add(listing.url)
+                continue
 
             fingerprint = compute_content_fingerprint_v2(listing_dict)
             listing_dict['content_fingerprint'] = fingerprint
@@ -717,7 +683,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
         return saved_count
-        
+
     except Exception as exc:
         logging.error("Error saving to MongoDB (%s)", type(exc).__name__)
         if raise_on_error:
@@ -728,14 +694,14 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             mongodb_handler.close()
 
 
-def check_purchase_coverage(mongo, results, started):
+def check_purchase_coverage(mongo, results, started, deferred_urls=()):
     """Warn about each failed publisher. Fail for Willhaben without inventory or a third failure in a row."""
     failed, fatal = [], []
     for source, result in results.items():
         if source not in PURCHASE_SOURCES:
             continue
         urls = [ad.url for ad in result['listings'] if not ad.is_genossenschaft
-                and not auction_ad(ad.url, ad.title)
+                and ad.url not in deferred_urls and not auction_ad(ad.url, ad.title)
                 and is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]]
         # A warm page can contain only cached homes and one ineligible ad.
         healthy = result['source_available'] and mongo.has_purchase_observation(
@@ -954,6 +920,7 @@ def main(args=None):
     else:
         logging.info("📱 Telegram notifications disabled (use --send-to-telegram to enable)")
 
+    deferred_urls = set()
     all_listings = [ad for ad in all_listings if ready_for_inventory(ad, mongo)]
     if all_listings:
         # Calculate scores for all listings and save to MongoDB
@@ -998,7 +965,8 @@ def main(args=None):
                     logging.info(f"⏭️  Low score listing ({score:.1f}): {listing.title} - skipping Telegram (threshold: {telegram_bot.min_score_threshold})")
         
         # Save all listings to MongoDB (regardless of score)
-        saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True)
+        saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True, deferred_urls=deferred_urls)
+        high_score_listings = [ad for ad in high_score_listings if ad.url not in deferred_urls]
 
         # Broadcast new co-op units to the dedicated Genossenschaft channel,
         # independent of the main channel's score threshold.
@@ -1060,7 +1028,7 @@ def main(args=None):
     
     if recovery or require_inventory:
         # Record each publisher's outcome before a run-wide check can end the run.
-        check_purchase_coverage(mongo, scraping_results, refresh_started)
+        check_purchase_coverage(mongo, scraping_results, refresh_started, deferred_urls)
         if recovery and not args.quick_scan and not mongo.has_purchase_observation(
                 refresh_started, [ad.url for ad in all_listings]):
             raise RuntimeError("No current purchase observations after refresh")
