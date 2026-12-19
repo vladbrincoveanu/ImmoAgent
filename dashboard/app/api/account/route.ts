@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
-import { error, hash, privateHeaders, sameOrigin } from '@/lib/mcp/access';
+import { error, hash, privateHeaders, profileSeat, sameOrigin, seats } from '@/lib/mcp/access';
+import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
 import { importSearches, savedSearches } from '@/lib/saved-searches';
 import {
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
     marker: account ? profileMarker(req.cookies) : 'guest',
     initial: account ? Array.from(account.name)[0]?.toUpperCase() : null,
     history: Boolean(account?.history_since),
+    profilePro: Boolean(db && await profileMembership(db, account)),
   }, { headers: privateHeaders });
 }
 
@@ -50,6 +52,12 @@ export async function POST(req: NextRequest) {
         const deleted = await accountTransaction(db, async options => {
           const result = await users.deleteOne(owner, options);
           if (!result.deletedCount) return false;
+          // A complimentary key and its alert destinations belong to this
+          // profile alone. Paid reservations keep their independent lifecycle.
+          const grant = await seats(db).findOneAndDelete(profileSeat(_id), { ...options, projection: { reservation: 1 } });
+          if (grant?.reservation) {
+            await db.collection('alert_subscriptions').deleteMany({ pro_reservation: grant.reservation }, options);
+          }
           await db.collection('saved_searches').deleteMany({ user_id: _id }, options);
           return true;
         });

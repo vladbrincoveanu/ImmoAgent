@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
 import { getDb } from './mongodb';
 import { authorize, bearer, error, hash, mcpKeys, nonce, privateHeaders, sameOrigin } from './mcp/access';
-import { activeSeat, memberReservation } from './mcp/alert-access';
+import { activeSeat, membership } from './mcp/alert-access';
 import { limited } from './mcp/demand';
 
 // The page and the API do not share a URL prefix. Scope the same device
@@ -37,7 +37,7 @@ async function marketSession(db: Db, token?: string) {
 }
 
 export async function canReadReport(db: Db, cookies: Cookies) {
-  return !!await memberReservation(db, cookies) || !!await marketSession(db, cookies.get(sessionCookies.page.name)?.value);
+  return !!await membership(db, cookies) || !!await marketSession(db, cookies.get(sessionCookies.page.name)?.value);
 }
 
 function attachSession(request: NextRequest, token: string, expires: Date) {
@@ -109,7 +109,7 @@ export async function marketAccess(request: NextRequest, scope: 'history' | 'rep
   try {
     const db = getDb();
     if (!db) return error(503, 'Database unavailable');
-    if (await memberReservation(db, request.cookies)) return db;
+    if (await membership(db, request.cookies)) return db;
     if (scope === 'report') {
       const session = await marketSession(db, request.cookies.get(sessionCookies.report.name)?.value);
       if (session === 'pass') return db;

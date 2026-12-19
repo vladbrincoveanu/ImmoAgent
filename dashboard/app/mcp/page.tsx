@@ -4,7 +4,7 @@ import { MarketExample } from '@/components/MarketExample';
 import { getDb } from '@/lib/mongodb';
 import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { cookies } from 'next/headers';
-import { memberReservation } from '@/lib/mcp/alert-access';
+import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { contact, pageInfo, proName, site } from '@/lib/site';
 import './mcp.css';
@@ -15,7 +15,8 @@ export const metadata = pageInfo('/mcp', 'Vienna co-op alerts & real estate MCP 
 
 export default async function MCPPage() {
   const db = getDb();
-  const member = db && await memberReservation(db, await cookies()).catch(() => null);
+  const member = db && await membership(db, await cookies()).catch(() => null);
+  const profilePro = Boolean(member?.accountId);
   const availability = !member && await offer(db);
   return <main className="wrap beta" tabIndex={-1} id="top">
     <section className="beta-pitch">
@@ -26,7 +27,7 @@ export default async function MCPPage() {
           <h2>Get new offers by email or Telegram</h2>
           <p>Choose your district, rent and upfront contribution. Set separate alerts for housing providers and private transfers.</p>
           <h2><a className="beta-link" href="/dashboard/taken">Compare Vienna’s property market</a></h2>
-          <p>Track asking prices, price cuts and time online by district and agency each month. Open Market with your MCP key or management key.</p>
+          <p>Track asking prices, price cuts and time online by district and agency each month.{!profilePro && ' Open Market with your MCP key or management key.'}</p>
           <h2>Search with your AI assistant</h2>
           <p>Compare contributions across flats, open the listings and check price drops on homes for sale. Alerts work without AI.</p>
         </div>
@@ -39,7 +40,7 @@ export default async function MCPPage() {
         </> : <>
           <h2>Pro is active</h2>
           <a className="beta-button" href="/alerts">My alerts</a>
-          <p className="member-links"><a href="#connect">Connect MCP</a><a href="/mcp/account">Keys &amp; billing</a></p>
+          <p className="member-links"><a href="#connect">Connect MCP</a><a href="/mcp/account">{profilePro ? 'MCP key' : 'Keys & billing'}</a></p>
         </>}
       </div>
     </section>
@@ -48,11 +49,12 @@ export default async function MCPPage() {
         <h2>Using Pro</h2>
         <details>
           <summary>How do I set up alerts?</summary>
-          <p>Save your management key in the checkout browser. In <a className="beta-link" href="/alerts">My alerts</a>, choose a feed and delivery channel. Confirm your email if you use it. You can keep up to {MAX_SAVED_ALERTS} alerts and sign in on another device with your management key.</p>
+          <p>{!profilePro && 'Save your management key in the checkout browser. '}In <a className="beta-link" href="/alerts">My alerts</a>, choose a feed and delivery channel. Confirm your email if you use it. You can keep up to {MAX_SAVED_ALERTS} alerts and sign in on another device with {profilePro ? 'Google' : 'your management key'}.</p>
         </details>
         <details open={Boolean(member)}>
           <summary>Connect your assistant via MCP</summary>
-          <p id="connect">After payment, your MCP key goes to the email address you entered at Stripe. Store it in a client that supports Streamable HTTP and custom headers. Keep the management key private.</p>
+          <p id="connect">{profilePro ? <><a className="beta-link" href="/mcp/account">Manage your MCP key</a> with your Google account.</>
+            : 'After payment, your MCP key goes to the email address you entered at Stripe. Keep the management key private.'} Store your MCP key in a client that supports Streamable HTTP and custom headers.</p>
           <code>{site}/api/mcp</code>
           <code>Authorization: Bearer YOUR_MCP_KEY</code>
           <p>For market insights, ask “Use market_insights to compare asking prices and time online in 1020 over the last year.”</p>

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { monthlyEuro, proName } from '@/lib/site';
+import { useProfilePro } from './AccountStatus';
 
 export function AlertAccess({ onAccess }: { onAccess: () => void }) {
   return <main className="wrap beta manage" id="top" tabIndex={-1} data-testid="alerts-locked">
@@ -54,6 +55,7 @@ export function MemberSignIn({ onAccess, label, market = false }: { onAccess: ()
 
 export function SignOut() {
   const [failed, setFailed] = useState(false);
+  if (useProfilePro()) return <a className="underline underline-offset-4" href="/account">Manage profile</a>;
   async function signOut() {
     try {
       // A Market cookie is only sent to the report endpoint, never to the account API.

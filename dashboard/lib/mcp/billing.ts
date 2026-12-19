@@ -1,7 +1,7 @@
 import Stripe from 'stripe';
 import type { Db } from 'mongodb';
 import { capacity, monthlyEuro } from '@/lib/site';
-import { hash, seats } from './access';
+import { customerSeats, hash, seats } from './access';
 import { deliverInitialKey, deliveryReady, initialKey } from './key-delivery';
 
 export function stripe() {
@@ -21,7 +21,7 @@ export function correctPrice(price: Stripe.Price) {
 export async function offer(db: Db | null) {
   if (!db || !stripe() || !deliveryReady()) return { checkout: false, remaining: null };
   try {
-    const occupied = await seats(db).countDocuments({}, { timeoutMS: 2000 });
+    const occupied = await seats(db).countDocuments(customerSeats, { timeoutMS: 2000 });
     return { checkout: true, remaining: Math.max(0, capacity - occupied) };
   } catch {
     return { checkout: false, remaining: null };
@@ -34,7 +34,7 @@ export async function syncSubscription(db: Db, client: Stripe, id: string) {
   const sub = await client.subscriptions.retrieve(id, { expand: ['latest_invoice', 'customer'] });
   const reservation = sub.metadata.immo_reservation;
   if (!reservation) return;
-  const filter = { reservation, $or: [{ subscription: id }, { subscription: { $exists: false } }] };
+  const filter = { ...customerSeats, reservation, $or: [{ subscription: id }, { subscription: { $exists: false } }] };
   if (sub.status === 'canceled' || sub.status === 'incomplete_expired') {
     await seats(db).deleteOne(filter);
     return;

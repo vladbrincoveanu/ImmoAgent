@@ -26,6 +26,16 @@ export const accounts = (db: Db) => db.collection<Account>('web_accounts');
 
 export type AccountWriteOptions = { session: ClientSession; maxTimeMS: number };
 
+// A write to the profile in the same transaction serializes dependent writes
+// with sign-out and deletion. Recheck the session on every retry.
+export async function lockProfile(db: Db, cookies: Cookies, id: string,
+  options: { session: ClientSession; maxTimeMS?: number }) {
+  const active = sessionFilter(cookies);
+  if (!active) return false;
+  const owner = await accounts(db).updateOne({ _id: id, ...active }, { $inc: { search_revision: 1 } }, options);
+  return owner.matchedCount === 1;
+}
+
 // This driver ignores withTransaction's timeoutMS. Limit each command and
 // check the same deadline across retries before allowing the driver to commit.
 export function accountTransaction<T>(db: Db, work: (options: AccountWriteOptions) => Promise<T>) {

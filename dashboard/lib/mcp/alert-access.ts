@@ -3,7 +3,8 @@ import type { Db, Document, ObjectId } from 'mongodb';
 import { pendingAlertMail } from '@/lib/alert-mail';
 import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { proName } from '@/lib/site';
-import { error, hash, nonce, sameOrigin, seats } from './access';
+import { currentAccount, lockProfile, type Account } from '@/lib/user';
+import { customerSeats, error, hash, nonce, profileSeat, sameOrigin, seats } from './access';
 
 const cookie = 'immo_alerts';
 const lifetime = 30 * 86400;
@@ -30,25 +31,37 @@ function activeDevice(cookies: Pick<NextRequest['cookies'], 'get'>) {
   // Match digest and expiry on the same device, even if another device is
   // still signed in. Never take a reservation or seat ID from the caller.
   return {
-    ...activeSeat(), alert_sessions: { $elemMatch: { digest: hash(token), expires: { $gt: new Date() } } },
+    ...customerSeats, ...activeSeat(), alert_sessions: { $elemMatch: { digest: hash(token), expires: { $gt: new Date() } } },
   };
 }
 
-export async function memberReservation(db: Db, cookies: Pick<NextRequest['cookies'], 'get'>) {
+export async function profileMembership(db: Db, account: Account | null) {
+  if (!account) return null;
+  const seat = await seats(db).findOne({ ...profileSeat(account._id), ...activeSeat() },
+    { projection: { reservation: 1, key_hash: 1 } });
+  if (typeof seat?.reservation !== 'string' || !seat.reservation) return null;
+  return { reservation: seat.reservation, accountId: account._id, hasKey: !!seat.key_hash };
+}
+
+// Prefer the verified profile to an unrelated device key on a shared browser.
+// Never copy a Google grant into a cookie that survives profile sign-out.
+export async function membership(db: Db, cookies: Pick<NextRequest['cookies'], 'get'>, account?: Account | null) {
+  const profile = await profileMembership(db, account === undefined ? await currentAccount(db, cookies) : account);
+  if (profile) return profile;
   const device = activeDevice(cookies);
   if (!device) return null;
   const seat = await seats(db).findOne(device, { projection: { reservation: 1 } });
   // Reservation is unique across reuse of the same numbered beta spot.
-  return typeof seat?.reservation === 'string' && seat.reservation.length > 0 ? seat.reservation : null;
+  return typeof seat?.reservation === 'string' && seat.reservation ? { reservation: seat.reservation, accountId: null } : null;
 }
 
-/** Resolve the HttpOnly device cookie against an active, paid mcp_seats record.
- * The returned operations are bound to that reservation for this request only.
+/** The returned operations are bound to the active reservation for this request only.
  * An alert ID, MCP key or user-supplied reservation never grants access. */
 export async function paidAlerts(db: Db, req: NextRequest) {
   if (!sameOrigin(req)) return null;
-  const reservation = await memberReservation(db, req.cookies);
-  if (!reservation) return null;
+  const member = await membership(db, req.cookies);
+  if (!member) return null;
+  const { reservation, accountId } = member;
   const scope = { pro_reservation: reservation };
   const alerts = db.collection('alert_subscriptions');
 
@@ -79,13 +92,15 @@ export async function paidAlerts(db: Db, req: NextRequest) {
 
         // No alert or mail job becomes visible until commit. Revocation or a
         // competing create conflicts on this seat and retries the whole check.
-        const device = activeDevice(req.cookies);
-        const seat = device && await seats(db).updateOne(
-          { ...device, reservation },
+        const access = accountId
+          ? await lockProfile(db, req.cookies, accountId, { session }) && { ...profileSeat(accountId), ...activeSeat() }
+          : activeDevice(req.cookies);
+        const seat = access && await seats(db).updateOne(
+          { ...access, reservation },
           { $inc: { alerts_created: 1 } },
           { session },
         );
-        if (!seat?.matchedCount) {
+        if (!seat || !seat.matchedCount) {
           await session.abortTransaction();
           return 'inactive' as const;
         }

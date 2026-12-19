@@ -65,7 +65,7 @@ describe('POST /api/saved-searches/alert kinds', () => {
     const res = await POST(request({ email: 'tenant@example.org', pro_reservation: 'paid-reservation' }));
     expect(res.status).toBe(402);
     expect(mockSeatLookup).toHaveBeenCalledWith({
-      state: 'active', paid_until: { $gt: expect.any(Date) },
+      _id: { $ne: 0 }, state: 'active', paid_until: { $gt: expect.any(Date) },
       alert_sessions: { $elemMatch: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expires: { $gt: expect.any(Date) } } },
     }, { projection: { reservation: 1 } });
     expect(mockInsertOne).not.toHaveBeenCalled();

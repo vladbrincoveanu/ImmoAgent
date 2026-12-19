@@ -8,7 +8,7 @@ import { campaignLink } from '@/lib/campaign';
 import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { COLLECTIONS } from '@/lib/listing-queries';
-import { memberReservation } from '@/lib/mcp/alert-access';
+import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
 import { purchaseStages } from '@/lib/purchase-quality';
@@ -66,7 +66,7 @@ export type LandingProps = {
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
   const db = getDb();
   const [{ confirmed, utm_source }, { total, flats }, member, availability] = await Promise.all([
-    searchParams, inventoryPreview(), db && cookies().then(jar => memberReservation(db, jar)).catch(() => null), offer(db),
+    searchParams, inventoryPreview(), db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
   ]);
   const lang = de ? 'de-AT' : 'en';
   const mcpLink = campaignLink('/mcp', utm_source);

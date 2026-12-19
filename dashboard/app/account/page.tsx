@@ -2,6 +2,7 @@ import { brand, proName } from '@/lib/site';
 import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { getDb, ObjectId } from '@/lib/mongodb';
+import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
 import { currentListing } from '@/lib/purchase-quality';
 import { savedSearches } from '@/lib/saved-searches';
@@ -30,14 +31,15 @@ async function load() {
   const guest = guestId(jar);
   const id = account?._id ?? guest;
   const recent = account?.recent ?? [];
-  const [searches, guestCount, listings] = await Promise.all([
+  const [pro, searches, guestCount, listings] = await Promise.all([
+    profileMembership(db, account),
     id ? savedSearches(db, id) : [],
     account && guest ? db.collection('saved_searches').countDocuments({ user_id: guest }) : 0,
     recent.length ? db.collection('listings').find({
       _id: { $in: recent.map(view => new ObjectId(view.id)) }, ...currentListing(),
     }, { projection: { title: 1, bezirk: 1 } }).toArray() : [],
   ]);
-  return { account, searches, guestCount, listings, form: account && profileMarker(jar) };
+  return { account, pro, searches, guestCount, listings, form: account && profileMarker(jar) };
 }
 
 function GoogleButton() {
@@ -100,8 +102,15 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         </>}
         <section>
           <h2>{proName}</h2>
-          <p>Pro uses a separate management key. Your Google sign-in and sign-out only affect your search profile.</p>
-          <div className={styles.links}><a href="/alerts">My alerts</a><a href="/mcp/account">Keys &amp; billing</a></div>
+          {data?.pro ? <>
+            <p><strong>Pro is active</strong> on this Google account. You have complimentary access on every device where you sign in.</p>
+            <div className={styles.links}>
+              <a href="/alerts">My alerts</a><a href="/dashboard/taken">Market history</a><a href="/mcp/account">MCP key</a>
+            </div>
+          </> : <>
+            <p>Use your management key to access a paid subscription.</p>
+            <div className={styles.links}><a href="/alerts">My alerts</a><a href="/mcp/account">Keys &amp; billing</a></div>
+          </>}
         </section>
       </div>
       <div>
@@ -144,7 +153,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             <Action name="export"><button>Download profile, searches and history</button></Action>
             <details>
               <summary>Delete account</summary>
-              <p>This permanently removes your search profile, saved searches and history from all devices. Pro billing and alerts continue separately.</p>
+              <p>This permanently removes your search profile, saved searches and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Paid subscriptions and their alerts continue separately.</p>
               <Action name="delete">
                 <label>Type DELETE to confirm<input name="confirm" pattern="DELETE" required autoComplete="off" /></label>
                 <button className={styles.danger}>Delete account</button>

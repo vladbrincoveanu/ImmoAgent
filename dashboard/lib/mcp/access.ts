@@ -38,6 +38,7 @@ export function adminAllowed(req: Request) {
 
 export type Seat = {
   _id: number;
+  account_id?: string;
   reservation: string;
   state: 'reserved' | 'active' | 'suspended';
   source: string;
@@ -62,6 +63,11 @@ export type Seat = {
 
 const seatCollection = 'mcp_seats';
 export const seats = (db: Db) => db.collection<Seat>(seatCollection);
+
+// Checkout allocates 1..capacity. Seat zero is provisioned offline for one
+// Google profile, independently of Stripe and the operator's MCP read key.
+export const profileSeat = (account_id: string) => ({ _id: 0, account_id });
+export const customerSeats = { _id: { $ne: 0 } };
 
 export async function reserve(db: Db, source: string, claim: string) {
   // Mongo's unique _id constraint serializes competing checkouts for each spot.

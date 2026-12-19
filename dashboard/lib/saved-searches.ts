@@ -1,7 +1,7 @@
 import type { Db } from 'mongodb';
 import type { NextRequest } from 'next/server';
 import { filtersFromParams, paramsFromFilters } from './filters';
-import { accounts, accountTransaction, type AccountWriteOptions, currentAccount, guestId, profileMarker, sessionFilter } from './user';
+import { accountTransaction, type AccountWriteOptions, currentAccount, guestId, lockProfile, profileMarker } from './user';
 
 export async function searchOwner(db: Db, req: NextRequest) {
   const account = await currentAccount(db, req.cookies);
@@ -45,11 +45,8 @@ export async function savedSearches(db: Db, user_id: string) {
 // Serialize new saves and guest imports with account deletion. A concurrent
 // deletion must not leave orphaned searches for a later signup.
 export async function addToAccount(db: Db, req: NextRequest, id: string, write: (options: AccountWriteOptions) => Promise<unknown>) {
-  const active = sessionFilter(req.cookies);
-  if (!active) return false;
   return accountTransaction(db, async options => {
-    const owner = await accounts(db).updateOne({ _id: id, ...active }, { $inc: { search_revision: 1 } }, options);
-    if (!owner.matchedCount) return false;
+    if (!await lockProfile(db, req.cookies, id, options)) return false;
     await write(options);
     return true;
   });

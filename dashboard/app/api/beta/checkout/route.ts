@@ -3,6 +3,8 @@ import { getDb } from '@/lib/mongodb';
 import { site } from '@/lib/site';
 import { checkoutCookie, error, hash, nonce, privateHeaders, reserve, sameOrigin, seats } from '@/lib/mcp/access';
 import { correctPrice, stripe } from '@/lib/mcp/billing';
+import { profileMembership } from '@/lib/mcp/alert-access';
+import { currentAccount } from '@/lib/user';
 import { deliveryReady } from '@/lib/mcp/key-delivery';
 import { campaign, count, limited } from '@/lib/mcp/demand';
 
@@ -16,6 +18,9 @@ export async function POST(req: NextRequest) {
   const { source } = parsed.data;
   try {
     if (await limited(db, req, 'checkout', 4)) return error(429, 'Please try again later.');
+    if (await profileMembership(db, await currentAccount(db, req.cookies))) {
+      return NextResponse.json({ url: '/mcp/account' }, { headers: privateHeaders });
+    }
     const previous = req.cookies.get(checkoutCookie)?.value;
     if (previous) {
       const existing = await seats(db).findOne({ claim_hash: hash(previous) });

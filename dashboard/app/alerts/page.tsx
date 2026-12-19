@@ -5,6 +5,7 @@ import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { AlertAccess, SignOut } from '@/components/AlertAccess';
+import { useProfilePro } from '@/components/AccountStatus';
 import '../mcp/mcp.css';
 import { normalizeAlertKeywords } from '@/lib/alert-test';
 
@@ -98,6 +99,7 @@ function describeFilters(f: Alert['filters']): string {
 }
 
 export default function AlertsPage() {
+  const profilePro = useProfilePro();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -270,7 +272,7 @@ export default function AlertsPage() {
         <h1 className="text-3xl font-medium tracking-tight">Co-op alerts</h1>
         <SignOut />
       </div>
-      <p className="mt-2 text-sm text-neutral-600">Pro · <a className="underline" href="/mcp/account">MCP keys &amp; billing</a></p>
+      <p className="mt-2 text-sm text-neutral-600">Pro · <a className="underline" href="/mcp/account">{profilePro ? 'MCP key' : 'MCP keys & billing'}</a></p>
 
       <form
         onSubmit={create}

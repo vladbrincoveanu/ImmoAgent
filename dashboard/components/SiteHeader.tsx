@@ -1,7 +1,7 @@
 'use client';
 
 import { brand } from '@/lib/site';
-import { AccountLink } from './AccountStatus';
+import { AccountLink, useProfilePro } from './AccountStatus';
 import Link from 'next/link';
 import { ThemeToggle } from './ThemeToggle';
 import { ShareSearch } from './ShareSearch';
@@ -99,13 +99,16 @@ function CampaignProLink({ close }: { close: () => void }) {
 function ProLink({ href, close }: { href: string; close: () => void }) {
   const pathname = usePathname();
   const de = pathname === '/de';
+  const active = useProfilePro();
   return (
-    <Link className="site-alerts" href={href} aria-label={de ? 'Pro Suchaufträge und MCP' : 'Pro alerts and MCP'} onClick={close}
-      aria-current={pathname === '/mcp' || pathname === '/alerts' ? 'page' : undefined}>
+    <Link className="site-alerts" href={active ? '/alerts' : href}
+      aria-label={active ? (de ? 'Meine Suchaufträge' : 'My alerts') : (de ? 'Pro Suchaufträge und MCP' : 'Pro alerts and MCP')} onClick={close}
+      aria-current={pathname === '/alerts' || (!active && pathname === '/mcp') ? 'page' : undefined}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21h4" />
       </svg>
-      <span>Pro<span className="nav-pro-label"> · {de ? 'Alarm' : 'Alerts'} &amp; MCP</span></span>
+      {active ? <span>{de ? 'Alarme' : 'My alerts'}</span>
+        : <span>Pro<span className="nav-pro-label"> · {de ? 'Alarm' : 'Alerts'} &amp; MCP</span></span>}
     </Link>
   );
 }

@@ -187,6 +187,14 @@ Visit `/mcp/account` in the checkout browser within 24 hours to see the same MCP
 
 ## Private operator access
 
+### Complimentary Google profile
+
+One existing Google profile can use Market history, alerts and a personal MCP key without a Stripe subscription. Look up the verified profile in `web_accounts` and check its immutable `_id`. Set `MONGODB_URI` for the intended installation, then run `node dashboard/scripts/profile-pro.mjs grant <account-id>`. Repeating the grant for the same ID preserves alerts and keys. A different ID cannot take over the grant. Seat zero is excluded from customer capacity and paid demand reports.
+
+Sign in at `/account` to open alerts and Market or create a key at `/mcp/account`. Signing out ends web access for that session. Alerts and connected MCP clients keep running. Use `node dashboard/scripts/profile-pro.mjs suspend <account-id>` to pause the alerts and revoke the profile's key. Granting access again restores the rules and allows a new key. Deleting the profile removes its complimentary seat and rules. The separate operator key and admin password are unaffected.
+
+### Standalone MCP key
+
 The site operator can provision one MCP key without a Stripe subscription. It has the same nine tools, Market report and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.
 
 Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.

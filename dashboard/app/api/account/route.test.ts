@@ -23,6 +23,7 @@ test('a slow account deletion aborts before commit and asks the user to retry', 
     collection: () => ({
       findOne: async () => ({ _id: 'acct_example' }),
       deleteOne: async () => ({ deletedCount: 1 }),
+      findOneAndDelete: async () => null,
       deleteMany: async () => { jest.advanceTimersByTime(8100); },
     }),
   });

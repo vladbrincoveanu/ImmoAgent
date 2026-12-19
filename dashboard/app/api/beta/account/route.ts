@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getDb } from '@/lib/mongodb';
 import { site } from '@/lib/site';
-import { checkoutCookie, error, hash, nonce, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
-import { activeSeat, endAlertSession, newAlertSession } from '@/lib/mcp/alert-access';
+import { checkoutCookie, error, hash, nonce, privateHeaders, profileSeat, sameOrigin, seats } from '@/lib/mcp/access';
+import { activeSeat, endAlertSession, newAlertSession, profileMembership } from '@/lib/mcp/alert-access';
+import { accountRequest, accountTransaction, currentAccount, lockProfile, profileMarker } from '@/lib/user';
 import { stripe } from '@/lib/mcp/billing';
 import { initialKey } from '@/lib/mcp/key-delivery';
 
@@ -11,8 +12,26 @@ export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const db = getDb();
   if (!db) return error(503, 'Unavailable');
-  const action = z.enum(['claim', 'rotate', 'portal', 'alerts', 'signout']).safeParse((await req.json().catch(() => null))?.action);
+  const action = z.enum(['claim', 'rotate', 'portal', 'alerts', 'signout', 'profile-create', 'profile-replace'])
+    .safeParse((await req.json().catch(() => null))?.action);
   if (!action.success) return error(400, 'Invalid request');
+  if (action.data === 'profile-create' || action.data === 'profile-replace') {
+    if (!accountRequest(req)) return error(403, 'Invalid origin');
+    if (req.headers.get('X-Immo-Profile') !== profileMarker(req.cookies)) return error(409, 'Account changed. Reload this page.');
+    const member = await profileMembership(db, await currentAccount(db, req.cookies));
+    if (!member) return error(403, 'Sign in with the linked Pro account.');
+    const key = 'immo_mcp_' + nonce();
+    const updated = await accountTransaction(db, async options => {
+      if (!await lockProfile(db, req.cookies, member.accountId, options)) return false;
+      const result = await seats(db).updateOne({
+        ...profileSeat(member.accountId), ...activeSeat(), reservation: member.reservation,
+        key_hash: { $exists: action.data === 'profile-replace' },
+      }, { $set: { key_hash: hash(key) } }, options);
+      return result.matchedCount === 1;
+    });
+    if (!updated) return error(409, 'Your access or key changed. Reload this page.');
+    return NextResponse.json({ key }, { headers: privateHeaders });
+  }
   // An AI client only gets a read key. It cannot change billing or rotate keys.
   const owner = /^Bearer (immo_owner_[a-zA-Z0-9_-]{43})$/.exec(req.headers.get('authorization') ?? '');
   const owner_hash = owner && hash(owner[1]);

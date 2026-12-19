@@ -1,5 +1,5 @@
 import { getDb } from '@/lib/mongodb';
-import { adminAllowed, error, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
+import { adminAllowed, customerSeats, error, privateHeaders, sameOrigin, seats } from '@/lib/mcp/access';
 import { feedback } from '@/lib/mcp/feedback';
 import { limited } from '@/lib/mcp/demand';
 import { capacity, monthlyEuro } from '@/lib/site';
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const leads = db.collection('upgrade_requests');
   const query = { reason: 'mcp_beta' };
   const [customers, funnel, bySource, recent, messages] = await Promise.all([
-    seats(db).find({}, { projection: { _id: 0, state: 1, source: 1, paid_until: 1, calls: 1, last_used: 1 } }).toArray(),
+    seats(db).find(customerSeats, { projection: { _id: 0, state: 1, source: 1, paid_until: 1, calls: 1, last_used: 1 } }).toArray(),
     db.collection<{ _id: string; views?: number; checkouts?: number }>('mcp_funnel').find().toArray(),
     leads.aggregate<{ _id: string; requests: number }>([
       { $match: query }, { $group: { _id: '$source', requests: { $sum: 1 } } },

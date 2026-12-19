@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { searchOwner } from '@/lib/saved-searches';
-import { paidAlerts } from '@/lib/mcp/alert-access';
+import { membership } from '@/lib/mcp/alert-access';
 import { error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
 
 export const dynamic = 'force-dynamic';
@@ -11,9 +11,9 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   try {
-    const { id: userId } = await searchOwner(db, req);
+    const { id: userId, account } = await searchOwner(db, req);
     const [pro, count] = await Promise.all([
-      paidAlerts(db, req),
+      membership(db, req.cookies, account),
       userId ? db.collection('saved_searches').countDocuments({ user_id: userId }) : 0,
     ]);
     return NextResponse.json({
