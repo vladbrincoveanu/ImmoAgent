@@ -16,10 +16,12 @@ const totals = [
   ['signedIn30d', 'Accounts signed in during the last 30 days'],
   ['searches', 'Saved searches'],
   ['alerts', 'Alert subscriptions'],
+  ['upgrades', 'Upgrade requests'],
+  ['feedback', 'Feedback'],
   ['seats', 'MCP seats'],
   ['seatsPaid', 'MCP seats paid now'],
   ['seatsUsed7d', 'MCP seats used in the last 7 days'],
-  ['calls', 'MCP calls in total'],
+  ['calls', 'MCP calls on current seats'],
   ['previews', 'Shortlist previews (not yet expired)'],
   ['quotes', 'Shortlist quotes (not yet expired)'],
   ['orders', 'Shortlist orders'],
@@ -42,7 +44,7 @@ export function Usage({ marker }: { marker: string }) {
   return <section>
     <h2>Usage</h2>
     {!stats ? <p role="status">{failed ? 'Usage unavailable. Check your sign-in and reload.' : 'Loading usage…'}</p> : <>
-      <p>Days are in UTC. Only counts are shown.</p>
+      <p>Days are in UTC. Only counts are shown. A row that is deleted later no longer counts, on its day or in the totals.</p>
       <div className="report-table"><table className="tabular-nums break-normal">
         <caption>Activity per day, last 14 days</caption>
         <thead><tr>

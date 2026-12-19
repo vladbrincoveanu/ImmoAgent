@@ -31,8 +31,10 @@ export async function GET(req: NextRequest) {
   ]).toArray();
 
   const keys = Object.keys(daily) as (keyof typeof daily)[];
-  const [created, calls, [accounts, signedIn24h, signedIn7d, signedIn30d, searches, alerts, seats, seatsPaid, seatsUsed7d,
-    previews, quotes, orders, saved, passes]] = await Promise.all([
+  // The database deletes expired rows up to a minute late, so do not count them.
+  const live = { $gt: new Date(now) };
+  const [created, calls, [accounts, signedIn24h, signedIn7d, signedIn30d, searches, alerts, upgrades, feedback, seats,
+    seatsPaid, seatsUsed7d, previews, quotes, orders, saved, passes]] = await Promise.all([
     Promise.all(keys.map(key => perDay(daily[key]))),
     db.collection('mcp_seats').aggregate<{ calls: number }>([{ $group: { _id: null, calls: { $sum: '$calls' } } }]).toArray(),
     Promise.all([
@@ -42,15 +44,17 @@ export async function GET(req: NextRequest) {
       count('web_accounts', { last_sign_in: since(30) }),
       count('saved_searches'),
       count('alert_subscriptions'),
+      count('upgrade_requests'),
+      count('mcp_feedback'),
       count('mcp_seats'),
       // Paid as in /api/admin/demand: the free profile seat is not a customer.
       count('mcp_seats', { ...customerSeats, ...activeSeat() }),
       count('mcp_seats', { last_used: since(7) }),
-      count('shortlist_previews'),
-      count('shortlist_quotes'),
+      count('shortlist_previews', { expires: live }),
+      count('shortlist_quotes', { expires: live }),
       count('shortlist_orders'),
       count('shortlist_saved'),
-      count('market_passes'),
+      count('market_passes', { expires_at: live }),
     ]),
   ]);
 
@@ -59,7 +63,7 @@ export async function GET(req: NextRequest) {
       date,
       counts: Object.fromEntries(keys.map((key, i) => [key, created[i].find(row => row._id === date)?.count ?? 0])),
     })),
-    totals: { accounts, signedIn24h, signedIn7d, signedIn30d, searches, alerts, seats, seatsPaid, seatsUsed7d,
+    totals: { accounts, signedIn24h, signedIn7d, signedIn30d, searches, alerts, upgrades, feedback, seats, seatsPaid, seatsUsed7d,
       calls: calls[0]?.calls ?? 0, previews, quotes, orders, saved, passes },
   }, { headers: privateHeaders });
 }

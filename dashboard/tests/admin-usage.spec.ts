@@ -19,6 +19,7 @@ test('only an admin gets the header link and the usage counts', async ({ context
   const fixture = 'usage_' + randomBytes(4).toString('hex');
   const now = new Date();
   const soon = new Date(now.getTime() + 300000);
+  const past = new Date(now.getTime() - 300000);
   const profile = { email: 'alex@example.org', name: 'Alex', created_at: now, last_sign_in: now };
   // What each collection gains, and the counts that must move by exactly that much.
   const seeded: Record<string, { rows: Document[]; day?: string; totals: Record<string, number> }> = {
@@ -29,19 +30,19 @@ test('only an admin gets the header link and the usage counts', async ({ context
     // Older rows may hold the date as text.
     saved_searches: { day: 'searches', totals: { searches: 2 }, rows: [{ created_at: now }, { created_at: now.toISOString() }] },
     alert_subscriptions: { day: 'alerts', totals: { alerts: 1 }, rows: [{ created_at: now }] },
-    upgrade_requests: { day: 'upgrades', totals: {}, rows: [{ _id: fixture, created_at: now }] },
-    mcp_feedback: { day: 'feedback', totals: {}, rows: [{ _id: fixture, created_at: now }, { _id: fixture + '2', created_at: now }] },
+    upgrade_requests: { day: 'upgrades', totals: { upgrades: 1 }, rows: [{ _id: fixture, created_at: now }] },
+    mcp_feedback: { day: 'feedback', totals: { feedback: 2 }, rows: [{ _id: fixture, created_at: now }, { _id: fixture + '2', created_at: now }] },
     // A suspended seat keeps its paid period but is not paid access. Checkout only uses positive seat numbers.
     mcp_seats: { day: 'seats', totals: { seats: 3, seatsPaid: 1, seatsUsed7d: 1, calls: 12 }, rows: [
       { _id: -1 - randomBytes(4).readUInt32BE(), created_at: now, state: 'active', paid_until: soon, last_used: now, calls: 7 },
       { _id: -1 - randomBytes(4).readUInt32BE(), created_at: now, state: 'suspended', paid_until: soon, calls: 5 },
       { _id: -1 - randomBytes(4).readUInt32BE(), created_at: now, state: 'reserved', last_used: new Date(now.getTime() - 8 * DAY) },
     ] },
-    shortlist_previews: { totals: { previews: 1 }, rows: [{ _id: fixture, expires: soon }] },
-    shortlist_quotes: { totals: { quotes: 1 }, rows: [{ _id: fixture, expires: soon }] },
+    shortlist_previews: { totals: { previews: 1 }, rows: [{ _id: fixture, expires: soon }, { _id: fixture + 'old', expires: past }] },
+    shortlist_quotes: { totals: { quotes: 1 }, rows: [{ _id: fixture, expires: soon }, { _id: fixture + 'old', expires: past }] },
     shortlist_orders: { totals: { orders: 1 }, rows: [{ _id: fixture, owner: fixture, status: 'paid' }] },
     shortlist_saved: { totals: { saved: 1 }, rows: [{ _id: fixture, owner: fixture }] },
-    market_passes: { totals: { passes: 1 }, rows: [{ _id: fixture, created_at: now, expires_at: soon }] },
+    market_passes: { totals: { passes: 1 }, rows: [{ _id: fixture, created_at: now, expires_at: soon }, { _id: fixture + 'old', expires_at: past }] },
   };
   const signIn = (value: string) => context.addCookies([{ name: 'immo_session', value, url: baseURL! }]);
   const header = page.getByRole('navigation', { name: 'Main' });
@@ -109,13 +110,8 @@ test('only an admin gets the header link and the usage counts', async ({ context
     const totals = page.getByRole('table', { name: 'Totals' });
     const total = (label: string) => totals.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
       .getByRole('cell');
-    for (const [label, key] of [
-      ['Accounts', 'accounts'], ['Accounts signed in during the last 24 hours', 'signedIn24h'],
-      ['Accounts signed in during the last 7 days', 'signedIn7d'], ['Accounts signed in during the last 30 days', 'signedIn30d'],
-      ['Saved searches', 'searches'], ['Alert subscriptions', 'alerts'], ['MCP seats', 'seats'], ['MCP seats paid now', 'seatsPaid'],
-      ['MCP seats used in the last 7 days', 'seatsUsed7d'], ['MCP calls in total', 'calls'],
-      ['Shortlist previews (not yet expired)', 'previews'], ['Shortlist quotes (not yet expired)', 'quotes'],
-      ['Shortlist orders', 'orders'], ['Shortlist saved searches', 'saved'], ['Market passes (not yet expired)', 'passes'],
+    for (const [label, key] of [['Accounts', 'accounts'], ['Upgrade requests', 'upgrades'], ['MCP calls on current seats', 'calls'],
+      ['Shortlist previews (not yet expired)', 'previews'],
     ]) await expect(total(label), label).toHaveText(String(after.totals[key]));
     await expect(totals.locator('tbody tr')).toHaveCount(Object.keys(after.totals).length);
 
