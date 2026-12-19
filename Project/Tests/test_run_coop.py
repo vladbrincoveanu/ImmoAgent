@@ -663,24 +663,29 @@ class TestWillhabenPrivateCoopWiring(unittest.TestCase):
         os.environ["WILLHABEN_PRIVATE_COOP"] = "0"
 
     @patch("run_coop.validate_url", return_value=True)
-    @patch("run_coop.crawl_newest")
     @patch("run_coop.WillhabenScraper")
-    @patch("run_coop.poll_source")
+    @patch("run_coop.poll_source", return_value=[])
     @patch("run_coop.MongoDBHandler")
-    def test_transfers_are_tagged_and_upserted(self, MH, poll, WS, crawl, vurl):
-        MH.return_value = _mongo_mock(get_listing_ret=None)
-        poll.return_value = []
-        # The scraper is what classifies an ad; the poll only re-affirms the tag.
-        transfer = _l(url="https://www.willhaben.at/iad/immobilien/d/x-1/")
-        transfer.coop_kind = "private_transfer"
-        crawl.return_value = [transfer]
-        with patch.dict(run_coop.coop.SOURCES, {"T": {"url": "u", "parser": "p"}},
-                        clear=True):
-            rc = run_coop.run(no_send=True)
-        self.assertEqual(rc, 0)
-        self.assertIs(WS.call_args.kwargs["mongo"], MH.return_value)
-        self.assertEqual(transfer.coop_kind, "private_transfer")
-        MH.return_value.upsert_coop_listing.assert_called_once()
+    def test_title_edits_do_not_repeat_transfers_across_polls_or_feeds(self, MH, poll, WS, vurl):
+        handler = MH.return_value = _mongo_mock()
+        handler.known_transfer_ids.return_value = {"111"}
+        base = "https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1100-favoriten/"
+        fresh = base + "wohnung-222/"
+        scraper = WS.return_value
+        scraper._fetch_with_retry.return_value = _resp()
+        scraper.extract_listing_urls.side_effect = [
+            [base + "edited-111/", fresh, base + "other-title-222/"],
+            [base + "again-222/", base + "renamed-111/"],
+        ]
+        scraper.scrape_single_listing.side_effect = lambda url: _l(url=url, coop_kind="private_transfer")
+        with patch.dict(run_coop.coop.SOURCES, {"T": {"url": "u", "parser": "p"}}, clear=True), \
+                patch.dict(os.environ, {"WILLHABEN_TRANSFER_SWEEP": "true"}):
+            self.assertEqual(run_coop.run(no_send=True), 0)
+        self.assertIs(WS.call_args.kwargs["mongo"], handler)
+        scraper.scrape_single_listing.assert_called_once_with(fresh)
+        handler.upsert_coop_listing.assert_called_once()
+        saved = handler.upsert_coop_listing.call_args.args[0]
+        self.assertEqual((saved["url"], saved["coop_kind"]), (fresh, "private_transfer"))
 
     @patch("run_coop.validate_url", return_value=True)
     @patch("run_coop.crawl_newest")

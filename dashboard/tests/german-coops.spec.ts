@@ -19,20 +19,24 @@ test('German rental pages share the same eligibility, deduplication and rent rul
     is_genossenschaft: true, buyable: false, price_total: 798.56, own_funds: 2300, ...overrides,
   });
   const transfer = { coop_kind: 'private_transfer', coop_source: 'willhaben', price_total: 55000, monthly_rent_eur: 820.25 };
+  const ad = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1220-donaustadt/';
   const olderDuplicate = new ObjectId();
   const rows = [
     unit({ address: 'Beispielweg 5, 1220 Wien', own_funds: 0, processed_at: null,
       availability_result: 'reachable', availability_checked_at: new Date(),
       builder_url: 'https://www.gesiba.at/wohnungen/detail?objektnummer=' + number }),
-    unit({ ...transfer, image_url: '', url: 'https://www.willhaben.at/iad/erste-' + number + '/', own_funds: null }),
+    unit({ ...transfer, image_url: '', url: ad + 'erste-' + number + '/', own_funds: 0,
+      transfer_status: 'reserved', transfer_checked_at: new Date(Date.now() - 86400000) }),
     unit({ price_total: 945, rooms: 3, image_url: null }),
     unit({ _id: olderDuplicate, image_url: null, builder_url: 'https://gesiba.at/wohnungen/2-zimmer-' + number }),
-    unit({ ...transfer, image_url: null, url: 'https://www.willhaben.at/iad/zweite-' + number }),
+    unit({ ...transfer, image_url: null, url: ad + 'zweite-' + number, transfer_status: 'active', transfer_checked_at: new Date() }),
     unit({ ...transfer, monthly_rent_eur: null }), unit({ ...transfer, transfer_status: 'reserved' }),
     unit({ listing_status: 'taken' }), unit({ buyable: true }), unit({ availability_result: 'removed' }),
     unit({ processed_at: Date.now() - 9 * 86400000 }), unit({ url_is_valid: false }),
     unit({ area_m2: 12 }), unit({ url: 'javascript:alert(1)' }), unit({ bezirk: '1240' }),
     unit({ price_total: 0 }), unit({ coop_source: 'willhaben' }),
+    unit({ ...transfer, url: ad + 'stale-' + number, processed_at: Date.now() - 9 * 86400000,
+      transfer_status: 'reserved', transfer_checked_at: new Date(Date.now() - 86400000) }),
   ];
   const path = (i: number) => '/dashboard/listings/' + rows[i]._id;
   try {
@@ -42,6 +46,9 @@ test('German rental pages share the same eligibility, deduplication and rent rul
       expect(xml).toContain('<loc>' + site + slug + '</loc>');
     }
     for (const row of rows.slice(3)) expect(xml).not.toContain(String(row._id));
+    const reopened = await request.get('/api/listings/' + rows[1]._id);
+    expect(reopened.status()).toBe(200);
+    expect(await reopened.json()).toMatchObject({ transfer_status: 'active', own_funds: 2300 });
     const html = await (await request.get(district)).text();
     expect(html).toContain('href="' + path(0) + '"');
     expect(html).not.toContain(path(3));
@@ -92,6 +99,8 @@ test('German rental pages share the same eligibility, deduplication and rent rul
     await page.goto(zero);
     await expect(page.locator('main')).toContainText('Derzeit nennt kein Inserat ausdrücklich 0 €');
     expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(0));
+    await listings.updateOne({ _id: rows[4]._id }, { $set: { transfer_status: 'reserved', transfer_checked_at: new Date() } });
+    expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(1));
     await listings.updateMany({ run }, { $set: { listing_status: 'taken' } });
     await page.goto(district);
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);

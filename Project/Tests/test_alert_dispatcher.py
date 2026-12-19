@@ -151,7 +151,7 @@ def test_same_coop_unit_under_multiple_urls_is_sent_once():
     listings = []
     for index in range(4):
         listing = _L(
-            url=f"https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1100-favoriten/test-{index}/",
+            url=f"https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1100-favoriten/test-{index}-1234567/",
             area_m2=70,
             rooms=3,
         )

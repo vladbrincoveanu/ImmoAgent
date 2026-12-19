@@ -6,7 +6,7 @@ import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
-import { coopBaseQuery, privateCoopQuery } from '@/lib/coop-query';
+import { coopBaseQuery, coopInventoryStages } from '@/lib/coop-query';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { COLLECTIONS } from '@/lib/listing-queries';
 import { membership } from '@/lib/mcp/alert-access';
@@ -44,8 +44,8 @@ async function inventoryPreview() {
   const [purchases, coops, rows] = await Promise.all([
     listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
       .next().then(row => row?.total ?? 0).catch(() => null),
-    listings.countDocuments({ $or: [coopBaseQuery(), privateCoopQuery()] },
-      { timeoutMS: 2000 }).catch(() => null),
+    listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 2000 })
+      .next().then(row => row?.total ?? 0).catch(() => null),
     listings.find({ ...coopBaseQuery(), price_total: { $gt: 0 },
       own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } }, {
       sort: { processed_at: -1, _id: -1 }, limit: 24, timeoutMS: 2000,

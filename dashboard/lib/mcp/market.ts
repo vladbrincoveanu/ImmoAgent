@@ -10,7 +10,7 @@ import { listingHistory, monthOffset, timestamp } from '@/lib/market-history';
 import { estimateRent } from '@/lib/rent-estimate';
 import { SOURCE_LABELS } from '@/lib/utils';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
-import { coopBaseQuery, privateCoopQuery, privateTransferRent } from '@/lib/coop-query';
+import { coopBaseQuery, privateTransferStages, privateTransferRent } from '@/lib/coop-query';
 import { providerLink } from '@/lib/listing-link';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
@@ -139,7 +139,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
   const transfer = rent && f.source === 'private_transfer';
   const allowUnknownRent = transfer && max == null;
   const base = rent
-    ? (f.source === 'builder' ? coopBaseQuery() : privateCoopQuery())
+    ? (transfer ? {} : coopBaseQuery())
     : { ...ACTIVE_LISTING_QUERY, is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } };
   // Apply any requested commission waiver and energy grade in the Mongo match,
   // before inventory yields even the first candidate for counting or paging.
@@ -168,6 +168,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
   const rows = homes.aggregate<Unit>([
     // Exclude ads before grouping so an allowed copy of the same home can win.
     { $match: sourceFilter },
+    ...(transfer ? privateTransferStages() : []),
     ...(rent ? [{ $match: match }] : purchaseStages(match)),
     { $project: { ...(location && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
       ...(location && photos && !rent && {

@@ -1,7 +1,7 @@
 import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
-import { coopBaseQuery, monthlyRent, privateCoopQuery, privateTransferRent, upfrontContribution } from '@/lib/coop-query';
+import { coopInventoryStages, monthlyRent, privateTransferRent, upfrontContribution } from '@/lib/coop-query';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { checkProviders } from './sources';
 
@@ -76,12 +76,13 @@ export function summarize(query: Query, ads: Ad[], results: Check[], checked: Da
 }
 
 export async function search(db: Db, query: Query): Promise<Result> {
-  const rows = await db.collection('listings').find({ $and: [
-    { $or: [coopBaseQuery(), privateCoopQuery()] }, PHOTO_QUERY,
-    { rooms: { $gte: query.min_rooms }, area_m2: { $gte: 1 },
-      bezirk: query.district === 'all' ? /^1(?:0[1-9]|1\d|2[0-3])0$/ : query.district },
-  ] }, { projection: { bezirk: 1, rooms: 1, area_m2: 1, price_total: 1, own_funds: 1, monthly_rent_eur: 1,
-    coop_kind: 1, builder_url: 1, bautraeger: 1 }, maxTimeMS: 4000 }).toArray();
+  const rows = await db.collection('listings').aggregate([
+    ...coopInventoryStages(),
+    { $match: { $and: [PHOTO_QUERY, { rooms: { $gte: query.min_rooms }, area_m2: { $gte: 1 },
+      bezirk: query.district === 'all' ? /^1(?:0[1-9]|1\d|2[0-3])0$/ : query.district }] } },
+    { $project: { bezirk: 1, rooms: 1, area_m2: 1, price_total: 1, own_funds: 1, monthly_rent_eur: 1,
+      coop_kind: 1, builder_url: 1, bautraeger: 1 } },
+  ], { maxTimeMS: 4000 }).toArray();
   const ads: Ad[] = rows.map(r => {
     const transfer = r.coop_kind === 'private_transfer';
     return { district: r.bezirk, rooms: r.rooms, area: r.area_m2, source: transfer ? 'private_transfer' : 'builder',

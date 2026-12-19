@@ -17,7 +17,7 @@ import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { financing, financingParams, financingQuery } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
-import { currentListing, mapSearchStages } from '@/lib/purchase-quality'
+import { currentListingById, mapSearchStages } from '@/lib/purchase-quality'
 import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
 import { cache } from 'react'
@@ -37,7 +37,7 @@ interface Props {
 const getListing = cache(async (id: string) => {
   const db = getDb()
   if (!db || !ObjectId.isValid(id)) return null
-  return db.collection('listings').findOne({ _id: new ObjectId(id), ...currentListing() })
+  return currentListingById(db, new ObjectId(id))
 })
 
 export async function generateMetadata({ params }: Props) {

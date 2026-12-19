@@ -13,6 +13,7 @@ from typing import Dict, Any, Optional
 from urllib.parse import urlsplit
 from Application.buyer_profiles import GLOBAL_VALIDATION
 from Application.scraping.purchase_quality import removed_redirect
+from Application.scraping.willhaben_private_coop import transfer_ad_id
 
 
 SOFT_404_PATTERNS = [
@@ -125,11 +126,17 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def transfer_fingerprint(kind, url) -> Optional[str]:
+    """Two handovers can share the same address, builder, dimensions and title."""
+    ad_id = transfer_ad_id(url) if kind == 'private_transfer' else None
+    return f'willhaben:{ad_id}' if ad_id else None
+
+
 def compute_xsrc_fingerprint(listing) -> "str | None":
-    """Source-INDEPENDENT fingerprint for co-op units so the same unit on
-    Willhaben and on its Bauträger site collapse to one record.
-    Key = md5(norm(bautraeger)|norm(address)|round(area)|rooms). No source, no price.
-    Returns None when bautraeger or address is missing (weak key → don't collapse)."""
+    """Identify a private ad by ID and a builder unit by provider, address, area and rooms."""
+    transfer = transfer_fingerprint(getattr(listing, 'coop_kind', None), getattr(listing, 'url', None))
+    if transfer:
+        return transfer
     if not getattr(listing, "bautraeger", None) or not getattr(listing, "address", None):
         return None
     area = listing.area_m2
@@ -186,6 +193,9 @@ def compute_content_fingerprint(listing: Dict[str, Any]) -> str:
     Compute a content fingerprint hash for dedup based on key property fields.
     Used to detect duplicate listings that have different URLs (same agent, same property).
     """
+    transfer = transfer_fingerprint(listing.get('coop_kind'), listing.get('url'))
+    if transfer:
+        return transfer
     key_fields = (
         f"{listing.get('title', '')}"
         f"{listing.get('area_m2', '')}"
