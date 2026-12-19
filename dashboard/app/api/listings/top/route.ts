@@ -149,6 +149,7 @@ export async function GET(request: NextRequest) {
         ...purchaseFacts(l),
         area_m2: l.area_m2,
         rooms: l.rooms,
+        year_built: l.year_built ?? null,
         score: (scores?.[profile] ?? l.score ?? null) as number | null,
         scores: scores ?? null,
         profile,

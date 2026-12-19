@@ -23,14 +23,16 @@ interface ListingCardProps {
   destLon?: number;
   destName?: string;
   profile?: string;
+  reason?: string;
 }
 
-export function ListingCard({ listing, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
+export function ListingCard({ listing, reason, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
   return (
     <div
       role="button"
       tabIndex={0}
       aria-label={listing.title || 'View listing'}
+      aria-description={reason}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -40,9 +42,10 @@ export function ListingCard({ listing, onPhotoError, onClick, profile, destLat, 
       onClick={() => onClick(listing._id)}
       className="group listing-card bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200"
     >
-      <div className="aspect-[16/10] overflow-hidden bg-neutral-100">
+      <div className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
         <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError}
           className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
+        {reason && <p className="match-reason">{reason}</p>}
       </div>
       <div className="p-5">
         <div className="flex items-center justify-between gap-2 text-sm text-neutral-600">

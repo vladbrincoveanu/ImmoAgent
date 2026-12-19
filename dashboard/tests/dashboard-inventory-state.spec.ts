@@ -58,3 +58,89 @@ test('a connection drop retries the current search and stops after the second fa
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByTestId('dashboard-empty')).toBeVisible();
 });
+
+test('the shortest extra walks appear until a later page has an exact match', async ({ page }) => {
+  const home = (title: string, lat: number, coordinate_source = 'exact') => ({
+    _id: title, title, coordinates: { lat, lon: 16.37 }, coordinate_source,
+    image_url: '/vienna-small.webp', bezirk: '1020', price_total: 375000, rooms: 2, area_m2: 65,
+  });
+  const first = [
+    home('Farther', 48.24), home('Unknown', 48.201, 'street'),
+    home('Closest', 48.23), home('Farthest', 48.25), home('Second', 48.235),
+  ];
+  await page.route('**/api/listings/top**', route => {
+    const next = new URL(route.request().url()).searchParams.has('offset');
+    return route.fulfill({ json: {
+      listings: next ? [home('Within reach', 48.21)] : first, nextOffset: next ? null : 100, inventoryTotal: 401,
+    } });
+  });
+
+  await page.goto('/dashboard?dest_name=Stephansplatz&dest_lat=48.2&dest_lon=16.37&max_commute=40&max_price=600000&ltv=95');
+  await expect(page.getByRole('heading', { name: 'No exact matches so far' })).toBeVisible();
+  await expect(page.locator('.search-title')).toContainText('0 listings');
+  await expect(page.getByRole('heading', { name: 'Closest matches' })).toBeVisible();
+  const cards = page.locator('.listing-card');
+  await expect(cards).toContainText(['Closest', 'Second', 'Farther']);
+  await expect(cards.first()).toContainText('42 min walk');
+  await expect(cards.first()).toContainText('95% LTV');
+  await page.getByRole('button', { name: 'Market overview' }).click();
+  await expect(page.getByTestId('smart-insights')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Load more listings' }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Within reach');
+  await expect(page.locator('.search-title')).toContainText('1 listing');
+  await expect(page.getByTestId('smart-insights').locator('strong').first()).toHaveText('1');
+  await expect(page.getByRole('heading', { name: 'Closest matches' })).toHaveCount(0);
+  await expect(page).toHaveURL(/max_commute=40/);
+});
+
+test('a budget with no results shows the smallest extra cost without changing the search', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const search = '/dashboard?district=1020&max_price=300000&min_rooms=3';
+  const home = { image_url: '/vienna-small.webp', rooms: 3, bezirk: '1020', area_m2: 75 };
+  await page.route('**/api/listings/top**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('max_price')) return route.fulfill({ json: { listings: [] } });
+    expect(params.get('district')).toBe('1020');
+    expect(params.get('min_rooms')).toBe('3');
+    expect(params.get('sort')).toBe('price_asc');
+    return route.fulfill({ json: { listings: [
+      { ...home, _id: '2', title: 'Over budget', price_total: 320000 },
+      { ...home, _id: '3', title: 'Nearest price', price_total: 305000 },
+    ], nextOffset: 100, inventoryTotal: 125 } });
+  });
+  await page.goto(search);
+  await expect(page.getByRole('heading', { name: 'Closest matches' })).toBeVisible();
+  await expect(page.locator('.search-title')).toContainText('0 listings');
+  await expect(page.locator('.listing-card')).toContainText(['€5,000 over budget', '€20,000 over budget']);
+  await expect(page.getByLabel('Max price (€)')).toHaveValue('300000');
+  await expect(page).toHaveURL(search);
+  await expect(page.getByRole('button', { name: 'Load more listings' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Adjust filters' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('loading more keeps delayed alternatives alongside homes above the down payment limit', async ({ page }) => {
+  const ad = { image_url: '/vienna-small.webp', bezirk: '1020', price_total: 375000, area_m2: 65 };
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/listings/top**', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has('min_score')) {
+      await delayed;
+      return route.fulfill({ json: { listings: [{ ...ad, _id: '1', title: 'Lower score', score: 79 }] } });
+    }
+    const next = params.has('offset');
+    return route.fulfill({ json: {
+      listings: next ? [{ ...ad, _id: '2', title: 'More cash', score: 85, estimated_down_pct: 40 }] : [],
+      nextOffset: next ? null : 100, inventoryTotal: 104,
+    } });
+  });
+  await page.goto('/dashboard?district=1020&min_score=80');
+  await page.getByRole('button', { name: 'Load more listings' }).click();
+  await expect(page.getByRole('heading', { name: 'No exact matches', exact: true })).toBeVisible();
+  release();
+  await expect(page.locator('.listing-card')).toContainText(['Score 79 instead of 80', '40% down']);
+  await expect(page.locator('.search-title')).toContainText('0 listings');
+});
