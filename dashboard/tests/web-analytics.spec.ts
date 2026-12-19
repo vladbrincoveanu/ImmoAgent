@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test';
+import type { BeforeSend } from '@vercel/analytics/next';
+import { site } from '../lib/site';
+
+test('local visits leave analytics off', async ({ page }) => {
+  const ready = page.waitForResponse(r => r.url().endsWith('/api/account'));
+  await page.goto('/legal');
+  await ready;
+  await expect(page.getByRole('link', { name: 'Vercel Web Analytics' })).toBeVisible();
+  await expect(page.locator('script[data-sdkn]')).toHaveCount(0);
+});
+
+test('public page views keep only the campaign source and group listing IDs', async ({ page, baseURL }) => {
+  // Serve the production origin entirely from local fixtures. Never send test visits.
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== site) return route.abort();
+    if (!['document', 'script', 'stylesheet'].includes(route.request().resourceType())) {
+      return route.fulfill({ status: 204 });
+    }
+    if (url.pathname === '/_vercel/insights/script.js') {
+      return route.fulfill({ contentType: 'application/javascript', body: '' });
+    }
+    const response = await route.fetch({ url: baseURL + url.pathname + url.search, maxRedirects: 0 });
+    await route.fulfill({ response });
+  });
+  await page.goto(site + '/de?utm_source=Wien&dest_name=private#compare');
+  await expect(page.locator('script[data-sdkn="@vercel/analytics/next"]')).toHaveCount(1);
+  await expect(page.locator('meta[name=referrer]')).toHaveAttribute('content', 'strict-origin');
+  const views = await page.evaluate(() => {
+    const filter = window.vaq?.find(([name]) => name === 'beforeSend')?.[1] as BeforeSend;
+    return [location.href, '/dashboard?max_equity=50000&dest_lat=48.2', '/dashboard/listings/0123456789abcdef01234567',
+      '/account', '/mcp/account', '/admin/demand', '/unknown'].map(path =>
+      filter({ type: 'pageview', url: new URL(path, location.origin).href })?.url ?? null);
+  });
+  expect(views).toEqual([site + '/de?utm_source=wien', site + '/dashboard',
+    site + '/dashboard/listings/[id]', null, null, null, null]);
+});
