@@ -35,6 +35,18 @@ def fetch(district):
     return response.content.decode("utf-8-sig")
 
 
+def district_centres(index):
+    """Keep fallback pins near the middle of the district's addressed properties."""
+    by_code = defaultdict(set)
+    for street, houses in index.items():
+        by_code[street[:4]].update(tuple(point) for number, point in houses.items() if number)
+    centres = {}
+    for code, points in sorted(by_code.items()):
+        lat, lon = (round(median(axis), 4) for axis in zip(*points))
+        centres[code] = {"lat": lat, "lon": lon}
+    return centres
+
+
 def build(load=fetch):
     # Access points (ZUG) identify the property entrance, even for complexes
     # with multiple building points (SHAPE). Austria GK East -> WGS84.
@@ -80,6 +92,7 @@ def build(load=fetch):
             "west": (math.floor(min(longitudes) * 100) - 6) / 100,
             "east": (math.ceil(max(longitudes) * 100) + 6) / 100,
         },
+        "districtCentres": district_centres(index),
     }
     TARGET.write_bytes(gzip.compress(payload, mtime=0))
     TARGET.with_name("vienna-index.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

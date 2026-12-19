@@ -565,10 +565,11 @@ def geocode_listing(listing: Dict) -> Dict:
     An entrance is not a GPS fix for the flat. No radius is guaranteed.
     Legacy 'exact' values may be street/district centroids. Recheck the text.
     """
-    match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'))
     source = listing.get('coordinate_source')
     coords = listing.get('coordinates')
     valid_pin = source in ('publisher', 'landmark') and _valid_vienna_pin(coords)
+    match = match_address(listing.get('address'), listing.get('bezirk'), listing.get('title'),
+                          publisher=coords if source == 'publisher' and valid_pin else None)
     # Mirror listingLocation on the dashboard. A street midpoint should only
     # replace a missing or unusable publisher pin, or a nearby landmark.
     if match and (match[0] == 'exact' or source != 'publisher' or not valid_pin):

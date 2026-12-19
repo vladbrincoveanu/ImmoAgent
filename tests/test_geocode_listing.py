@@ -140,3 +140,14 @@ def test_rejected_publisher_pin_is_reported_without_disclosing_coordinates(caplo
     assert row['coordinate_source'] == 'none'
     assert 'publisher' in caplog.text
     assert '48.44444' not in caplog.text and '16.45454' not in caplog.text
+
+
+def test_publisher_pin_can_veto_but_never_supply_an_entrance():
+    ad = dict(address='Wien, 17. Bezirk, Hernals', bezirk='1170', coordinate_source='publisher')
+    for title, coords in [
+        ('Altbau || Sandleitengasse 68', {'lat': 48.21, 'lon': 16.371}),
+        ('Sandleitengasse', {'lat': 48.223746, 'lon': 16.306636}),
+    ]:
+        result = geocode_listing(dict(ad, title=title, coordinates=coords))
+        assert result['coordinate_source'] == 'publisher'
+        assert result['coordinates'] == coords
