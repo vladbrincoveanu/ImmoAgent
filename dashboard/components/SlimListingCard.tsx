@@ -9,7 +9,7 @@ import { formatPrice, SOURCE_LABELS } from '@/lib/utils';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 
 interface SlimListingCardProps {
-  listing: MapListing & { image_url: string };
+  listing: MapListing;
   selected: boolean;
   onClick: () => void;
   onPhotoError: PhotoErrorHandler;
@@ -34,9 +34,11 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
   return (
     <button ref={button} type="button" aria-pressed={selected} data-testid="slim-listing-card"
       data-id={listing._id} onClick={onClick} className="map-result">
-      <span className="map-thumb">
-        <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError} />
-      </span>
+      {listing.image_url && (
+        <span className="map-thumb">
+          <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError} />
+        </span>
+      )}
       <span className="map-info">
         <span className="map-line">
           <strong data-testid="price">

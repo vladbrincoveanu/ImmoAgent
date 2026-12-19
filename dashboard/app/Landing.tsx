@@ -44,9 +44,9 @@ async function inventoryPreview() {
   const [purchases, coops, rows] = await Promise.all([
     listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
       .next().then(row => row?.total ?? 0).catch(() => null),
-    listings.countDocuments({ $and: [PHOTO_QUERY, { $or: [coopBaseQuery(), privateCoopQuery()] }] },
+    listings.countDocuments({ $or: [coopBaseQuery(), privateCoopQuery()] },
       { timeoutMS: 2000 }).catch(() => null),
-    listings.find({ $and: [coopBaseQuery(), PHOTO_QUERY], price_total: { $gt: 0 },
+    listings.find({ ...coopBaseQuery(), price_total: { $gt: 0 },
       own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } }, {
       sort: { processed_at: -1, _id: -1 }, limit: 24, timeoutMS: 2000,
       projection: { bezirk: 1, price_total: 1, own_funds: 1, rooms: 1, area_m2: 1 },

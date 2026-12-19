@@ -45,8 +45,9 @@ test.beforeAll(async () => {
   await listings.deleteMany({ url: { $regex: '^' + FIXTURE_PREFIX } });
   await listings.insertMany([
     coopDoc('with-photo', { image_url: IMAGE_URL }),
-    coopDoc('no-photo', { image_url: null }),
-    coopDoc('broken-photo', { image_url: BROKEN_IMAGE_URL }),
+    coopDoc('no-photo', { image_url: null, coordinate_source: 'publisher' }),
+    coopDoc('broken-photo', { image_url: BROKEN_IMAGE_URL,
+      coordinate_source: 'publisher', coordinates: { lat: 48.21, lon: 16.42 } }),
     coopDoc('high-price', { image_url: IMAGE_URL, price_total: 350000 }),
   ]);
 });
@@ -71,31 +72,28 @@ test('/coop renders a photo for a unit that has one', async ({ page }) => {
   expect(box!.height).toBeGreaterThan(50);
 });
 
-test('/coop removes missing and broken images and updates the count', async ({ page }) => {
+test('/coop keeps offers and district totals when photos are missing or fail', async ({ page }) => {
   await page.route(BROKEN_IMAGE_URL, route => route.fulfill({ status: 404, body: '' }));
   await page.goto('/coop?q=FixtureBau');
-  await expect(page.getByTestId('coop-item')).toHaveCount(2);
-  await expect(page.getByTestId('coop-count')).toHaveText('2 matches');
-  await expect(page.getByTestId('coop-list')).not.toContainText('broken-photo');
-  await expect(page.getByTestId('coop-list')).not.toContainText('no-photo');
   await expect(page.getByTestId('coop-thumb')).toHaveCount(2);
-});
-
-test('the last failing photo leaves a useful empty state', async ({ page }) => {
-  await page.route(BROKEN_IMAGE_URL, route => route.fulfill({ status: 404, body: '' }));
-  await page.goto('/coop?q=broken-photo');
-  await expect(page.getByTestId('coop-empty')).toBeVisible();
-  await expect(page.getByTestId('coop-count')).toHaveText('0 matches');
+  for (const suffix of ['broken-photo', 'no-photo']) {
+    const offer = page.getByTestId('coop-item').filter({ hasText: suffix });
+    await expect(offer.locator('.coop-photo')).toHaveCount(0);
+    await expect(offer.getByTestId('coop-rent')).toContainText('€945');
+    await expect(offer.getByRole('link').first()).toHaveAttribute('href', FIXTURE_PREFIX + suffix);
+  }
+  await expect(page.getByTestId('coop-count')).toHaveText('4 matches');
+  await expect(page.getByRole('button', { name: '1220 Donaustadt 4' })).toBeVisible();
 });
 
 for (const endpoint of ['top', 'map']) {
-  test(`${endpoint} includes co-op rents with photos and excludes missing photos`, async ({ request }) => {
+  test(`${endpoint} includes co-op rents with and without photos`, async ({ request }) => {
     const res = await request.get(`/api/listings/${endpoint}?genossenschaft=true&sort=score_desc&district=1220&max_price=1000`);
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
     const urls = (body.listings as Array<{ url: string }>).map(l => l.url);
     expect(urls).toContain(FIXTURE_PREFIX + 'with-photo');
-    expect(urls).not.toContain(FIXTURE_PREFIX + 'no-photo');
+    expect(urls).toContain(FIXTURE_PREFIX + 'no-photo');
     expect(urls).not.toContain(FIXTURE_PREFIX + 'high-price');
   });
 }
@@ -116,10 +114,9 @@ test('purchase top endpoint excludes co-op rows even when their price looks like
   expect(urls).not.toContain(FIXTURE_PREFIX + 'high-price');
 });
 
-test('co-op pins label the rent as monthly', async ({ page }) => {
-  // The map sidebar also renders the broken-photo fixture, whose host is
-  // deliberately unresolvable. That one failed request is expected; it is
-  // matched by ORIGIN, so any other console error still fails the test.
+test('co-op map keeps monthly pins and selectable cards without a working photo', async ({ page }) => {
+  await page.route(BROKEN_IMAGE_URL, route => route.fulfill({ status: 404, body: '' }));
+  // Only the deliberately failed fixture image may emit a console error.
   const errors: string[] = [];
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
@@ -137,8 +134,16 @@ test('co-op pins label the rent as monthly', async ({ page }) => {
 
   // €945 on a co-op pin is a monthly rent; without the suffix it reads as a
   // €945 apartment sitting next to €450k ones.
-  await expect(page.locator('.leaflet-marker-icon', { hasText: '€945/mo' }).first())
-    .toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.leaflet-marker-icon[title="Fixture co-op no-photo"]')).toContainText('€945/mo');
+  for (const suffix of ['no-photo', 'broken-photo']) {
+    const card = page.getByTestId('slim-listing-card').filter({ hasText: 'Fixture co-op ' + suffix });
+    await expect(card).toBeVisible();
+    await expect(card.locator('.map-thumb')).toHaveCount(0);
+  }
+  await page.getByTestId('slim-listing-card').filter({ hasText: 'Fixture co-op no-photo' }).click();
+  const selected = page.getByTestId('selected-card');
+  await expect(selected).toContainText('Fixture co-op no-photo');
+  await expect(selected.locator('img')).toHaveCount(0);
   expect(errors).toHaveLength(0);
 });
 

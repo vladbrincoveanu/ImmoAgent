@@ -57,7 +57,6 @@ export async function GET(request: NextRequest) {
     const filter: Record<string, unknown> = genossenschaft
       ? {
           $and: [
-            PHOTO_QUERY,
             coopBaseQuery(),
             { listing_status: { $ne: 'taken' } },
             { price_total: { $gt: 0 } },

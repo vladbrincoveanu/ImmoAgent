@@ -265,7 +265,7 @@ Check `yield_basis` for each district. When there are stored estimates, `estimat
 
 `price_cuts` compares the latest asking price with the previous recorded price. Check `listings_with_previous_price` before interpreting the count. Both prices must pass the same price per m² checks. `district_history` returns the requested UTC months in order. A zero count means no matching removals were recorded. Gaps in tracking can also produce zeros or clusters of removals. The current month is marked `partial`. Each recorded ad removal counts in its own month, even if the ad later returns. Two portals can withdraw ads for the same home on different days. Missing or implausible closing prices reduce the price sample alone. Time online starts again with each return. Durations exclude unknown and estimated start dates. The `reported_sold` count includes only publisher labels for those removals.
 
-Results use advertised figures. A removed ad does not establish a completed sale. Check the sample sizes before interpreting comparisons. The public preview is cached for 15 minutes and uses photographed listings. MCP analysis includes eligible market observations even when a photo is missing.
+Results use advertised figures. A removed ad does not establish a completed sale. Check the sample sizes before interpreting comparisons. Co-op search and comparison include eligible offers even when a photo is missing. Individual purchase searches still require a photo. Purchase market analysis also includes offers without photos.
 
 ### Feedback
 

@@ -151,6 +151,7 @@
 }
 .map-cover { width: 100%; height: clamp(72px, 10vh, 130px); object-fit: cover; }
 .map-selection-info { padding: 12px; }
+.map-close + .map-selection-info > .map-line { min-height: 42px; padding-right: 50px; }
 .map-selection .map-title { margin-block: 4px; }
 .map-selection .map-specs { display: flex; gap: 12px; }
 .map-cta { width: 100%; margin-top: 10px; color: white; background: var(--p-button); border: 0; }

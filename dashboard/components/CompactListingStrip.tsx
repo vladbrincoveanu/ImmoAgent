@@ -5,7 +5,7 @@ import { SlimListingCard } from './SlimListingCard';
 import type { PhotoErrorHandler } from './ListingPhoto';
 
 interface CompactListingStripProps {
-  listings: (MapListing & { image_url: string })[];
+  listings: MapListing[];
   highlightedId: string | null;
   onClick: (listing: MapListing) => void;
   onPhotoError: PhotoErrorHandler;

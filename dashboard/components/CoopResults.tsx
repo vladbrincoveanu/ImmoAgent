@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { FEATURE_OPTIONS } from '@/lib/coop-rent';
 import { AerialView } from './AerialView';
 import { CoopDistricts } from './CoopDistricts';
@@ -9,7 +9,7 @@ import { TransitCredit, TransitDistances } from './TransitDistances';
 import { CoopNeighbourhood, PlaceCredit } from './Neighbourhood';
 import type { Coordinates, Places, Transit } from '@/lib/types';
 import type { CoopSort } from '@/lib/coop-sort';
-import { ListingPhoto, usePhotographedListings } from './ListingPhoto';
+import { ListingPhoto, useListingPhotos } from './ListingPhoto';
 
 export interface CoopRow {
   transit: Transit | null;
@@ -22,7 +22,6 @@ export interface CoopRow {
   area_m2: number | null;
   price_total: number | null;
   image_url: string | null;
-  providerArtwork?: boolean;
   entrance?: Coordinates | null;
   own_funds?: number | null;
   bautraeger?: string | null;
@@ -44,7 +43,7 @@ function changeSearch(key: 'sort' | 'bezirk', value: string) {
 }
 
 const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhotoError }: {
-  row: CoopRow & { image_url: string };
+  row: CoopRow;
   transfers: boolean;
   priority: boolean;
   highlight: (district: string) => void;
@@ -56,7 +55,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
   const address = row.address?.replace(/,?\s+1\d{3}\s+Wien$/i, '');
   const title = transfers ? row.title || address : address || row.title;
   const rooms = row.rooms == null ? null : Math.round(row.rooms);
-  const aerial = row.providerArtwork && !unavailable && row.entrance;
+  const aerial = !unavailable && row.entrance;
   const district = row.bezirk ?? '';
   return (
     <li className="coop-row" data-testid={prefix + '-item'}
@@ -68,7 +67,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
             <AerialView entrance={aerial} thumbnail onError={onAerialError} />
             <span>Aerial view · Stadt Wien</span>
           </div>
-        ) : !row.providerArtwork && (
+        ) : row.image_url && (
           <div className="coop-photo">
             <ListingPhoto src={row.image_url} testId="coop-thumb" loading={priority ? 'eager' : 'lazy'} onPhotoError={onPhotoError} />
           </div>
@@ -114,24 +113,11 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
   sort: CoopSort;
   district: string;
 }) {
-  const { listings, onPhotoError } = usePhotographedListings(rows);
+  const { listings, onPhotoError } = useListingPhotos(rows);
   const [highlighted, highlight] = useState('');
   const [mapOpen, setMapOpen] = useState(false);
-  const counts = useMemo(() => {
-    if (rows.length === listings.length) return districtCounts;
-    // A publisher image can fail after hydration. Only remove those offers
-    // from the totals, leaving unseen matches beyond the first page intact.
-    const visible = new Set<CoopRow>(listings);
-    const result = { ...districtCounts };
-    for (const row of rows) {
-      const id = row.bezirk;
-      if (!id || visible.has(row) || !result[id]) continue;
-      if (--result[id] === 0) delete result[id];
-    }
-    return result;
-  }, [districtCounts, rows, listings]);
   const prefix = transfers ? 'private' : 'coop';
-  const count = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const count = Object.values(districtCounts).reduce((sum, n) => sum + n, 0);
   const reset = transfers ? '/coop/private' : '/coop';
 
   if (!dbUp) return <p role="alert" className="coop-empty" data-testid={prefix + '-db-error'}>
@@ -161,7 +147,7 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
           </select>
         </label>
       </div>
-      <CoopDistricts counts={counts} district={district} highlighted={highlighted}
+      <CoopDistricts counts={districtCounts} district={district} highlighted={highlighted}
         choose={id => changeSearch('bezirk', id)} />
       <div className="coop-listings">
         {!listings.length && (

@@ -5,16 +5,26 @@ import { isPhotoUrl } from '@/lib/listing-photo';
 
 export type PhotoErrorHandler = (src: string) => void;
 
-export function usePhotographedListings<T extends { image_url: string | null }>(rows: T[]) {
+// Hide unusable thumbnails without dropping co-op offers or changing their counts.
+export function useListingPhotos<T extends { image_url: string | null }>(rows: T[]) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const onPhotoError = useCallback((src: string) => {
     setFailed(previous => previous.has(src) ? previous : new Set(previous).add(src));
   }, []);
-  const listings = useMemo(() => rows.filter((row): row is T & { image_url: string } =>
-    isPhotoUrl(row.image_url) && !failed.has(row.image_url)
+  const listings = useMemo(() => rows.map(row =>
+    row.image_url == null || (isPhotoUrl(row.image_url) && !failed.has(row.image_url))
+      ? row : { ...row, image_url: null }
   ), [rows, failed]);
 
   return { listings, onPhotoError };
+}
+
+export function usePhotographedListings<T extends { image_url: string | null }>(rows: T[]) {
+  const { listings, onPhotoError } = useListingPhotos(rows);
+  const photographed = useMemo(() => listings.filter((row): row is T & { image_url: string } =>
+    row.image_url != null
+  ), [listings]);
+  return { listings: photographed, onPhotoError };
 }
 
 // Some providers only supply a small floor plan. Keep those legible and uncropped.

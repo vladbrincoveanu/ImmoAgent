@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       { title: { $nin: [null, ''] } },
       ...(genossenschaft
         ? [coopBaseQuery(), { price_total: { $gt: 0 } }]
-        : purchasePreferences(searchParams)),
+        : [...purchasePreferences(searchParams), PHOTO_QUERY]),
     ];
 
     // Apply the dashboard's default down payment rule before counting and paging.
@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
 
     // Co-ops filter once before $facet. Purchases filter rows and count inside
     // $facet so district averages can still include sales without photos.
-    const buyerFilter = { $match: { $and: [...andConditions, PHOTO_QUERY] } };
+    const buyerFilter = { $match: { $and: andConditions } };
     const websites = sourceStages(searchParams);
     const inventory = genossenschaft ? [buyerFilter] : purchaseSearchStages(searchParams);
     const selection = genossenschaft ? [] : [buyerFilter];

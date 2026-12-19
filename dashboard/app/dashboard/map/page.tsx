@@ -1,6 +1,6 @@
 'use client';
 
-import { usePhotographedListings } from '@/components/ListingPhoto';
+import { useListingPhotos } from '@/components/ListingPhoto';
 
 import React, { useState, useCallback, useEffect, useMemo, Suspense } from 'react';
 import dynamic from 'next/dynamic';
@@ -50,7 +50,7 @@ function MapPage() {
   } = filters;
 
   const [rows, setListings] = useState<MapListing[]>([]);
-  const { listings, onPhotoError } = usePhotographedListings(rows);
+  const { listings, onPhotoError } = useListingPhotos(rows);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
@@ -149,6 +149,7 @@ function MapPage() {
     return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total ? l : {
       ...l, financing: financing(l.price_total, scenario.ltv, scenario.fees, scenario.rate),
     }).filter((l) => {
+      if (!l.is_genossenschaft && !l.image_url) return false;
       if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && l.price_total > maxPriceNum) return false;
       const cash = l.is_genossenschaft ? null : ltv ? l.financing?.cash_needed_eur : l.estimated_equity_eur;
       if (maxEquityNum != null && Number.isFinite(maxEquityNum) && cash != null && cash > maxEquityNum) return false;

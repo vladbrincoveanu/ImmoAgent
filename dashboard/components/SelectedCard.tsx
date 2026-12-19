@@ -8,7 +8,7 @@ import { formatPrice } from '@/lib/utils';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 
 interface SelectedCardProps {
-  listing: MapListing & { image_url: string };
+  listing: MapListing;
   onClose: () => void;
   onViewDetails: (id: string) => void;
   onPhotoError: PhotoErrorHandler;
@@ -23,7 +23,7 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
           <path d="M4 4l12 12M4 16 16 4" />
         </svg>
       </button>
-      <ListingPhoto className="map-cover" src={listing.image_url} onPhotoError={onPhotoError} />
+      {listing.image_url && <ListingPhoto className="map-cover" src={listing.image_url} onPhotoError={onPhotoError} />}
       <div className="map-selection-info">
         <div className="map-line">
           <strong data-testid="price">

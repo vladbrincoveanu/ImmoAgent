@@ -98,17 +98,19 @@ test('benchmark includes both decimal area boundaries and excludes their neighbo
 });
 
 for (const source of ['builder', 'private_transfer']) {
-  test(`co-op pages reach every ${source} offer, including ties and undisclosed rents`, async ({ market: { add, call } }) => {
+  test(`co-op pages reach every ${source} offer, including ties, missing photos and undisclosed rents`, async ({ market: { add, call } }) => {
     const transfer = source === 'private_transfer';
     const ad = { is_genossenschaft: true, buyable: false, own_funds: 0, rooms: 12, price_total: 888,
       ...(transfer && { coop_kind: source, monthly_rent_eur: 888 }) };
     const ids = await add([
-      ...Array.from({ length: 26 }, () => ad),
+      ...Array.from({ length: 26 }, (_, i) => i % 2 ? ad : { ...ad, image_url: null }),
       ...(transfer ? [{ ...ad, price_total: 19000, monthly_rent_eur: null }] : []),
-      { ...ad, image_url: null }, { ...ad, own_funds: null }, { ...ad, listing_status: 'taken' },
+      { ...ad, listing_status: 'taken' },
     ]);
-    const args = { source, districts: ['1010'], min_rooms: 12, max_contribution_eur: 0, limit: 25 };
+    const filters = { source, districts: ['1010'], min_rooms: 12 };
+    const args = { ...filters, limit: 25 };
     const total = transfer ? 27 : 26;
+    expect((await call('compare_coops', filters)).listings).toBe(total);
     const first = await call('search_coops', args);
     expect(first).toMatchObject({ matched_listings: total, offset: 0, next_offset: 25 });
     const last = await call('search_coops', { ...args, offset: first.next_offset });
@@ -117,7 +119,8 @@ for (const source of ['builder', 'private_transfer']) {
     const expected = [...ids.slice(0, 26).reverse(), ...ids.slice(26, total)];
     expect(all.map(item => item.listing.split('/').pop())).toEqual(expected.map(String));
     expect(all.at(-1).monthly_rent_eur).toBe(transfer ? null : 888);
-    expect(await call('search_coops', { ...args, offset: total, max_monthly_rent_eur: 888 }))
+    await add([{ ...ad, own_funds: null }]); // An undisclosed contribution must still fail the zero cap.
+    expect(await call('search_coops', { ...args, offset: total, max_monthly_rent_eur: 888, max_contribution_eur: 0 }))
       .toMatchObject({ matched_listings: 26, next_offset: null, listings: [] });
   });
 }

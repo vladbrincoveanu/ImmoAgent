@@ -211,7 +211,7 @@ describe('GET /api/listings/top', () => {
     const pipeline = mockAggregate.mock.calls[0][0] as unknown[];
     expect(pipeline[0]).toEqual({ $match: { bezirk: '1020' } });
     expect(conditions).toEqual(expect.arrayContaining([
-      coopBaseQuery(), PHOTO_QUERY, { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
+      coopBaseQuery(), { price_total: { $gt: 0 } }, { price_total: { $lte: 1200 } },
     ]));
   });
 
@@ -237,7 +237,6 @@ describe('GET /api/listings/top', () => {
     const pipeline = mockAggregate.mock.calls[0][0] as Array<{ $facet?: Record<string, unknown> }>;
     const facet = pipeline.at(-1)?.$facet;
     expect(facet).not.toHaveProperty('zones');
-    expect(conditions).toContainEqual(PHOTO_QUERY);
     expect(facet?.count).toEqual([{ $count: 'n' }]);
     expect(facet?.rows).not.toContainEqual({ $match: { $and: conditions } });
     expect(conditions).toContainEqual(coopBaseQuery());
@@ -251,6 +250,7 @@ describe('GET /api/listings/top', () => {
     const conditions = await conditionsFor(
       'http://localhost/api/listings?genossenschaft=true', handler);
 
+    expect(conditions).not.toContainEqual(PHOTO_QUERY);
     expect(conditions).toEqual(expect.arrayContaining([
       expect.objectContaining({ is_genossenschaft: true }),
     ]));

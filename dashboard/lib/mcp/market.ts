@@ -225,7 +225,7 @@ function pageInfo(offset: number, returned: number, matched: number) {
 
 export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSearchFilters>) {
   const hits = [];
-  for await (const row of inventory(market, f, { photos: true, location: true })) {
+  for await (const row of inventory(market, f, { location: true })) {
     const id = String(row._id);
     const contribution = present(row.own_funds) ? row.own_funds : null;
     if (!/^[a-f0-9]{24}$/.test(id) || (f.max_contribution_eur != null &&

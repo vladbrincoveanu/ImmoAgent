@@ -19,16 +19,17 @@ test('German rental pages share the same eligibility, deduplication and rent rul
     is_genossenschaft: true, buyable: false, price_total: 798.56, own_funds: 2300, ...overrides,
   });
   const transfer = { coop_kind: 'private_transfer', coop_source: 'willhaben', price_total: 55000, monthly_rent_eur: 820.25 };
+  const olderDuplicate = new ObjectId();
   const rows = [
     unit({ address: 'Beispielweg 5, 1220 Wien', own_funds: 0, processed_at: null,
       availability_result: 'reachable', availability_checked_at: new Date(),
       builder_url: 'https://www.gesiba.at/wohnungen/detail?objektnummer=' + number }),
-    unit({ ...transfer, url: 'https://www.willhaben.at/iad/erste-' + number + '/', own_funds: null }),
-    unit({ price_total: 945, rooms: 3 }),
-    unit({ builder_url: 'https://gesiba.at/wohnungen/2-zimmer-' + number }),
-    unit({ ...transfer, url: 'https://www.willhaben.at/iad/zweite-' + number }),
+    unit({ ...transfer, image_url: '', url: 'https://www.willhaben.at/iad/erste-' + number + '/', own_funds: null }),
+    unit({ price_total: 945, rooms: 3, image_url: null }),
+    unit({ _id: olderDuplicate, image_url: null, builder_url: 'https://gesiba.at/wohnungen/2-zimmer-' + number }),
+    unit({ ...transfer, image_url: null, url: 'https://www.willhaben.at/iad/zweite-' + number }),
     unit({ ...transfer, monthly_rent_eur: null }), unit({ ...transfer, transfer_status: 'reserved' }),
-    unit({ listing_status: 'taken' }), unit({ buyable: true }), unit({ image_url: null }),
+    unit({ listing_status: 'taken' }), unit({ buyable: true }), unit({ availability_result: 'removed' }),
     unit({ processed_at: Date.now() - 9 * 86400000 }), unit({ url_is_valid: false }),
     unit({ area_m2: 12 }), unit({ url: 'javascript:alert(1)' }), unit({ bezirk: '1240' }),
     unit({ price_total: 0 }), unit({ coop_source: 'willhaben' }),
