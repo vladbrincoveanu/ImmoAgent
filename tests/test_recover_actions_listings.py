@@ -73,6 +73,14 @@ def test_no_cross_job_or_ambiguous_match(tmp_path):
     assert run(tmp_path, der + MATCH[:5], MATCH[5:] + MATCH[3:]) == []
 
 
+def test_derstandard_details_pending_before_dibeo_score(tmp_path):
+    der = ["✅ MATCHES CRITERIA: Other", "📊 Score: 14.0/100 - below threshold"]
+    details = ["💰 Price: €350,000", *MATCH[5:]]
+    overlap = MATCH[:1] + der + MATCH[1:4] + details + MATCH[4:]
+    [row] = run(tmp_path, overlap + MATCH)
+    assert row["price_eur"] == 210000 and row["url_line"] == len(overlap) + 1
+
+
 def test_truncated_summary_search_page_and_wrong_host_are_unlinked(tmp_path):
     rows = run(
         tmp_path,

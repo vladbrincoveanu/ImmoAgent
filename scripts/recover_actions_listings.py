@@ -147,6 +147,11 @@ def summaries(lines):
     return rows
 
 
+# Bound stale matches while allowing other portals to log between fields.
+# The longest verified spans to the district were 71 lines from the page
+# and 51 from the match title.
+MAX_PAGE_SPAN = 200
+MAX_MATCH_SPAN = 100
 DETAILS = [
     re.compile(r"💰 Price: (N/A|€\d+(?:,\d{3})*)"),
     re.compile(r"📐 Area: (N/A|\d+(?:\.\d+)?m²)"),
@@ -161,16 +166,24 @@ def matches(lines):
     # *inside* the detail block, so never associate that block with Dibeo.
     page = start = None
     scored = False
+    derstandard_pending = False
     for line in lines:
         text = line.text
-        if page_match := re.fullmatch(
+        if re.match(r"📊 Score: [\d.]+/100 - ", text):
+            # Its title can precede even the Dibeo page or score. Both
+            # publishers use the same field labels through the district.
+            derstandard_pending = True
+            start = None
+        elif derstandard_pending and text.startswith("📍 District:"):
+            derstandard_pending = False
+        elif page_match := re.fullmatch(
             r"🔍 Scraping listing \d+/\d+: (https://www\.dibeo\.at/.*)", text
         ):
             page = line
             url = listing_url(page_match[1], "immo_kurier")
             start, scored = None, False
         elif page and (
-            line.number - page.number > 200
+            line.number - page.number > MAX_PAGE_SPAN
             or text.startswith(
                 ("❌ Failed to scrape listing", "❌ Does not meet criteria:")
             )
@@ -182,7 +195,7 @@ def matches(lines):
             candidate = text.removeprefix("✅ MATCHES CRITERIA: ")
             if not candidate.startswith(("http://", "https://")):
                 # Two overlapping titles cannot both own the next price.
-                if start:
+                if start or derstandard_pending:
                     page = start = None
                 else:
                     title, start, fields = candidate, line, []
@@ -190,8 +203,7 @@ def matches(lines):
             ("💰 Price:", "📐 Area:", "🏠 Rooms:", "📍 District:", "📊 Score:")
         ):
             field = DETAILS[len(fields)].fullmatch(text)
-            # Parallel Willhaben output can interrupt a single block for 48 lines.
-            if not field or line.number - start.number > 100:
+            if not field or line.number - start.number > MAX_MATCH_SPAN:
                 start = None
                 continue
             fields.append(field[1].removesuffix("m²"))
@@ -214,8 +226,8 @@ def matches(lines):
                 page = start = None
 
 
-def observations(lines):
-    rows = summaries(lines)
+def observations(stream):
+    rows = summaries(messages(stream))
     by_key = defaultdict(deque)
 
     def key(row):
@@ -226,8 +238,10 @@ def observations(lines):
     for row in rows:
         if row["source"] == "immo_kurier":
             by_key[key(row)].append(row)
-    for detail in matches(lines):
-        candidates = by_key[key(detail)]
+    # Replay the ZIP entry for the second pass without retaining every log line.
+    stream.seek(0)
+    for detail in matches(messages(stream)):
+        candidates = by_key.get(key(detail))
         if (
             candidates
             and candidates[0].get("title", detail["title"]) == detail["title"]
@@ -289,11 +303,10 @@ def recover(directory, output, *, references_only=False):
                         archive.open(job) as raw,
                         TextIOWrapper(raw, "utf-8-sig", errors="replace") as stream,
                     ):
-                        lines = messages(stream)
                         records = (
-                            references(lines)
+                            references(messages(stream))
                             if references_only
-                            else observations(list(lines))
+                            else observations(stream)
                         )
                         for row in records:
                             record = dict(run_id=run_id, job=job, **row)
