@@ -1,6 +1,9 @@
 [
   { "bezirk": "1210", "address": "Johannes-de-la-Salle-Gasse 12, Top 11, Stiege 2, 1210 Wien", "label": "Johannes-de-la-Salle-Gasse 12, 1210 Wien", "point": [48.299814, 16.389026] },
   { "bezirk": "1210", "address": "Brünner Straße 91 / 16, 1210 Wien", "label": "Brünner Straße 91, 1210 Wien", "point": [48.272562, 16.406217] },
+  { "bezirk": "1020", "address": "Stuwerstraße 60/K6, 1020 Wien", "label": "Stuwerstraße 60, 1020 Wien", "point": [48.218691, 16.406675] },
+  { "bezirk": "1020", "address": "Stuwerstraße 60/K4, 1020 Wien", "title": "Stuwerstraße 62, 1020 Wien", "street": "Stuwerstraße, 1020 Wien" },
+  { "bezirk": "1020", "address": "Stuwerstraße 60/Karmelitergasse 4, 1020 Wien" },
   { "bezirk": "1220", "address": "Tokiostraße 5 A Apartment 1, 1220 Wien", "label": "Tokiostraße 5A, 1220 Wien", "point": [48.248599, 16.429567] },
   { "bezirk": "1110", "address": "Rinnboeckstrasse 20/47, 1110 Wien", "label": "Rinnboeckstrasse 20, 1110 Wien", "point": [48.182877, 16.407569] },
   { "bezirk": "1110", "address": "Mautner-Markhof-G. 9/2, 1110 Wien", "label": "Mautner-Markhof-G. 9, 1110 Wien", "point": [48.178658, 16.421032] },

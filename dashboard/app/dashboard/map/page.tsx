@@ -2,7 +2,7 @@
 
 import { useListingPhotos } from '@/components/ListingPhoto';
 
-import React, { useState, useCallback, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { type ViewportBounds, type LayerState, type StationFeature, type SchoolFeature } from '@/components/MapView';
@@ -57,6 +57,8 @@ function MapPage() {
   const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState(focus);
   useEffect(() => { setSelectedListingId(focus); }, [focus]);
+  const selection = useRef(selectedListingId);
+  useEffect(() => { selection.current = selectedListingId; }, [selectedListingId]);
   const [bounds, setBounds] = useState<ViewportBounds | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -74,7 +76,7 @@ function MapPage() {
   const [stationData, setStationData] = useState<StationFeature[]>([]);
   const [schoolData, setSchoolData] = useState<SchoolFeature[]>([]);
 
-  const { newListings } = useListingsSSE();
+  const { updatesPending } = useListingsSSE();
 
   useEffect(() => {
     let cancelled = false;
@@ -107,9 +109,15 @@ function MapPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    async function fetchListings() {
-      setFailed(false);
-      setLoading(true);
+    let fetching = false;
+    let attemptsLeft = 0;
+    async function fetchListings(background = false) {
+      fetching = true;
+      updatesPending.current = false;
+      if (!background) {
+        setFailed(false);
+        setLoading(true);
+      }
       try {
         const params = new URLSearchParams();
         if (focus) params.set('focus', focus);
@@ -125,24 +133,50 @@ function MapPage() {
         if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
         if (genossenschaft) params.set('genossenschaft', 'true');
 
+        // Prioritize a clicked pin before the result limit without making
+        // the map treat a background update as a change of search.
+        const query = params.toString();
+        const selected = selection.current;
+        if (background && selected) params.set('focus', selected);
         const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal });
         if (!res.ok) throw new Error('Map unavailable');
         const data = await res.json();
-        if (!controller.signal.aborted) setResults({ rows: data.listings ?? [], query: params.toString() });
-      } catch {
         if (controller.signal.aborted) return;
+        attemptsLeft = 0;
+        if (background && selection.current && selection.current !== selected) {
+          updatesPending.current = true;
+          return;
+        }
+        setResults({ rows: data.listings ?? [], query });
+        setFailed(false);
+      } catch {
+        if (controller.signal.aborted || background) return;
         setResults({ rows: [], query: '' });
         setFailed(true);
       } finally {
+        fetching = false;
         if (!controller.signal.aborted) setLoading(false);
       }
     }
 
-    // Requery when a listing arrives so the server applies the current search and sort order.
+    // Imports can deliver multiple ads per second. Finish the current search
+    // and keep its selected card visible while fetching the next batch.
     fetchListings();
-    return () => controller.abort();
+    const timer = setInterval(() => {
+      if (fetching) return;
+      // Each new batch gets a first attempt and up to two retries.
+      if (updatesPending.current) attemptsLeft = 3;
+      if (attemptsLeft > 0) {
+        attemptsLeft--;
+        void fetchListings(true);
+      }
+    }, 15_000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
   }, [focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, rate, showUnfinanceable,
-      belowAvgPct, genossenschaft, newListings, retry]);
+      belowAvgPct, genossenschaft, updatesPending, retry]);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
@@ -292,7 +326,7 @@ function MapPage() {
             counts={layerCounts}
             verifiedCount={verified.length}
             verifiedOnly={verifiedOnly}
-            onVerifiedChange={(checked) => { handleCloseDetail(); setVerifiedOnly(checked); }}
+            onVerifiedChange={setVerifiedOnly}
           />
         }
         filterPopover={

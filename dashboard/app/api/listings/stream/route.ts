@@ -97,8 +97,11 @@ export async function GET(request: NextRequest) {
         return;
       }
 
+      // Reconnect cleanly before Vercel terminates the function at 300 seconds.
+      const reconnectAt = Date.now() + 270_000;
       heartbeat = setInterval(() => {
         if (closed) return;
+        if (Date.now() >= reconnectAt) return cleanup();
         try {
           controller.enqueue(encoder.encode(`: heartbeat\n\n`));
         } catch {
