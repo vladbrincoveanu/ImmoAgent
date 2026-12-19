@@ -13,6 +13,7 @@ from Application.helpers.listing_validator import validated_detail_url
 from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
+from Application.scraping.willhaben_private_coop import MAX_DETAIL_FETCHES_PER_POLL
 from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
 from Domain.location import Coordinates
 from Domain.sources import Source
@@ -277,6 +278,8 @@ class WillhabenScraper(PurchaseScraper):
 
     def _fetch_with_retry(self, url: str, max_retries: int = 3, base_delay: float = 2.0) -> Optional[requests.Response]:
         """Retry transient errors only. A block stops this pass immediately."""
+        if getattr(self, 'quick_scan', False) is True:
+            max_retries = 1  # Retries would break the hourly visit's request cap and 10-minute limit.
         for attempt in range(max_retries):
             try:
                 response = self.session.get(url, headers=self.headers, timeout=30)
@@ -1494,6 +1497,9 @@ class WillhabenScraper(PurchaseScraper):
             parsed = urlparse(alert_url)
             query = parse_qs(parsed.query, keep_blank_values=True)
             query['page'] = [str(page)]
+            if getattr(self, 'rotate_pages', False) is True:
+                # Scheduled passes ask for the newest ads, 90 per request instead of 30.
+                query.update(rows=['90'], sort=['1'])
             url = urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
             response = self._fetch_with_retry(url)
             if response is None:
@@ -1503,18 +1509,38 @@ class WillhabenScraper(PurchaseScraper):
             return [link for link in self.extract_listing_urls(soup)
                     if '/d/eigentumswohnung/wien/' in link or '/d/neubauprojekt/wien/' in link]
 
+        hourly = getattr(self, 'quick_scan', False) is True
         for page, links in search_pages(self, 'willhaben', max_pages, fetch):
-            units = []
+            units, expansions, left = [], 0, 0
             for link in links:
+                found = [link]
                 if self.is_project_url(link):
+                    if hourly and expansions + len(units) >= MAX_DETAIL_FETCHES_PER_POLL:
+                        left += 1
+                        continue
+                    expansions += 1
                     try:
-                        units.extend(self.expand_project_to_units(link))
+                        found = self.expand_project_to_units(link)
                     except WillhabenPaused as exc:
                         logger.warning("Stopping project expansion: %s", exc)
                         return
-                else:
-                    units.append(link)
-            yield page, [url for url in units if '/d/eigentumswohnung/wien/' in url]
+                found = [url for url in found if '/d/eigentumswohnung/wien/' in url and url not in units]
+                if hourly:
+                    # shortcut: unsaved ads are fetched again each visit, record seen URLs if they crowd out new ads
+                    unseen = [url for url in found if not self.mongo.listing_exists(url)]
+                    # Ads we already hold prove the search works even when nothing is new.
+                    self.detail_checks.cached += len(found) - len(unseen)
+                    found = unseen
+                units.extend(found)
+            if hourly:
+                # shortcut: 25 requests per visit after the search, raise it if ads are left over every hour
+                room = MAX_DETAIL_FETCHES_PER_POLL - expansions
+                left += len(units[room:])
+                units = units[:room]
+                if left:
+                    logger.info("Willhaben hourly visit: %d listings left for a later visit (limit %d requests)",
+                                left, MAX_DETAIL_FETCHES_PER_POLL)
+            yield page, units
 
     def _ensure_serializable(self, data):
         """Ensure all data is JSON serializable for MongoDB"""

@@ -904,6 +904,15 @@ class MongoDBHandler:
         self.source_meta_collection.update_one(
             {'_id': 'purchase-pages:' + source}, {'$set': {'next_page': next_page}}, upsert=True)
 
+    def add_purchase_failure(self, source: str) -> int:
+        return self.source_meta_collection.find_one_and_update(
+            {'_id': 'purchase-failures:' + source}, {'$inc': {'failures': 1}},
+            upsert=True, return_document=pymongo.ReturnDocument.AFTER)['failures']
+
+    def clear_purchase_failures(self, source: str) -> None:
+        self.source_meta_collection.update_one(
+            {'_id': 'purchase-failures:' + source}, {'$set': {'failures': 0}}, upsert=True)
+
     def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
         """Revisit older ads before the seven-day cutoff. Attempts never renew a price."""
         now = datetime.now(timezone.utc)

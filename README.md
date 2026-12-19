@@ -90,7 +90,7 @@ To recheck just those two publishers, run [Vienna purchase discovery](.github/wo
 
 The [availability workflow](.github/workflows/daily-revalidation.yml) starts every four hours UTC. It checks recent ads on each run and older or hidden ads about once a day. Minimum intervals of three and 23 hours allow for changes in queue order. Checks record when a withdrawal was detected. The [Pro Market dashboard](docs/market-history.md) compares these histories across districts, websites and agencies, and counts a sale only when the publisher marks it sold.
 
-Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. The hourly job requires all seven publishers. Full jobs use `--allow-blocked derstandard` to warn only when derStandard explicitly blocks access, returns no eligible ads and at least two other sites have current inventory. Any other missing site, empty search, failed write or stale inventory fails the check. A warm first page can pass without new writes. A full recovery needs a fresh write.
+Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. A publisher that is missing, returns an empty search or saves nothing in a run logs a warning. The check fails only when Willhaben fails with no valid listing saved in the last 24 hours, or when another publisher fails in three consecutive runs that read it. A warm first page can pass without new writes. A full recovery needs a fresh write.
 
 ## 🏠 Buyer Profiles
 

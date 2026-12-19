@@ -23,7 +23,7 @@ def test_purchase_discovery_full_scan_only_runs_selected_publishers():
     assert run("true", sources).stdout.splitlines() == base + ["--sources", sources]
     assert run("true", "").returncode != 0
     assert run("false", sources).stdout.splitlines() == base + ["--quick-scan", "--sources", sources]
-    hourly = "immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler"
+    hourly = "willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler"
     assert run("", "").stdout.splitlines() == base + ["--quick-scan", "--sources", hourly]
 
 

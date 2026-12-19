@@ -421,7 +421,9 @@ def scrape_willhaben(config: Dict, max_pages: int, *, mongo=None) -> Tuple[List[
     scraper.quick_scan = config.get('quick_scan', False)
     settings = config.get('willhaben', {})
     url = settings.get('search_url', 'https://www.willhaben.at/iad/immobilien/eigentumswohnung/wien')
-    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', min(max_pages, 8)))
+    # Scheduled passes read the two newest pages. Two pages never touch the page cursor.
+    pages = 2 if scraper.rotate_pages is True else min(max_pages, 8)
+    listings = scraper.scrape_search_agent_page(url, max_pages=settings.get('max_pages', pages))
     return _finish_search(scraper, 'willhaben', listings)
 
 
@@ -724,10 +726,9 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             mongodb_handler.close()
 
 
-def check_purchase_coverage(mongo, results, started, *, allow_blocked=None):
-    """Report partial outages even when another portal saved fresh homes."""
-    missing = {}
-    healthy_count = 0
+def check_purchase_coverage(mongo, results, started):
+    """Warn about each failed publisher. Fail for Willhaben without inventory or a third failure in a row."""
+    failed, fatal = [], []
     for source, result in results.items():
         if source not in PURCHASE_SOURCES:
             continue
@@ -739,25 +740,27 @@ def check_purchase_coverage(mongo, results, started, *, allow_blocked=None):
             started if urls else started - 86400, urls or None, source=source)
         logging.info("Purchase coverage %s: %d observations, healthy=%s", source, len(urls), healthy)
         if healthy:
-            healthy_count += 1
-        else:
-            missing[source] = result.get('blocked', False) and not urls
-    if missing:
-        problem = "Incomplete purchase coverage: " + ", ".join(sorted(missing))
-        # A failed save must still fail the run, even if other publishers succeeded.
-        if len(missing) != 1 or not missing.get(allow_blocked) or healthy_count < 2:
-            raise RuntimeError(problem)
+            mongo.clear_purchase_failures(source)
+            continue
+        failed.append(source)
+        if source == 'willhaben':
+            if not mongo.has_purchase_observation(started - 86400, None, source=source):
+                fatal.append(source)
+        elif mongo.add_purchase_failure(source) >= 3:
+            fatal.append(source)
+    if failed:
+        problem = "Incomplete purchase coverage: " + ", ".join(sorted(failed))
         logging.warning(problem)
         if os.getenv('GITHUB_ACTIONS'):
             print('::warning::' + problem)
+    if fatal:
+        raise RuntimeError("Incomplete purchase coverage: " + ", ".join(sorted(fatal)))
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Vienna real estate scraper")
     parser.add_argument("--require-fresh-purchases", action="store_true", help="Check persisted inventory per publisher")
     parser.add_argument("--purchase-refresh", action="store_true", help="Refresh purchases without cleanup or reports")
-    parser.add_argument("--allow-blocked", choices=PURCHASE_SOURCES,
-                        help="Warn on a block for this publisher only if two others have current inventory")
     parser.add_argument("--skip-images", action="store_true")
     parser.add_argument("--download-only", action="store_true")
     parser.add_argument("--optimize-only", action="store_true")
@@ -898,7 +901,6 @@ def main(args=None):
                     'listings': listings,
                     'count': len(listings),
                     'source_available': source_available,
-                    'blocked': len(result) > 3 and result[3],
                 }
                 all_listings.extend(listings)
                 if source_available:
@@ -1055,12 +1057,13 @@ def main(args=None):
         logging.info("💡 Consider adjusting your criteria in config.json")
     
     if recovery or require_inventory:
+        # Record each publisher's outcome before a run-wide check can end the run.
+        check_purchase_coverage(mongo, scraping_results, refresh_started)
         if recovery and not args.quick_scan and not mongo.has_purchase_observation(
                 refresh_started, [ad.url for ad in all_listings]):
             raise RuntimeError("No current purchase observations after refresh")
         if not mongo.has_purchase_observation(refresh_started - 86400):
             raise RuntimeError("No current purchase observations in the last day")
-        check_purchase_coverage(mongo, scraping_results, refresh_started, allow_blocked=args.allow_blocked)
 
     logging.info("\n✅ Integrated Immo-Wien Main Job Completed")
     logging.info("=" * 60)

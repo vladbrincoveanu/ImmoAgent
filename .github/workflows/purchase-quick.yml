@@ -47,5 +47,5 @@ jobs:
             python Project/run.py --purchase-refresh --sources "${SOURCES:?Choose publishers for a full scan}"
           else
             python Project/run.py --purchase-refresh --quick-scan \
-              --sources "${SOURCES:-immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler}"
+              --sources "${SOURCES:-willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler}"
           fi
