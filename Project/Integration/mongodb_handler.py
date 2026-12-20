@@ -748,7 +748,9 @@ class MongoDBHandler:
         """Correct only the snapshot rechecked against the publisher, without renewing it."""
         query = observation_filter(row)
         query.update({key: row.get(key) for key in ('url', 'parent_project_id', 'price_total',
-                                                  'price_at_scrape', 'price_history', 'price_on_request')})
+                                                  'price_at_scrape', 'price_history', 'price_on_request',
+                                                  'bezirk', 'area_m2', 'rooms', 'unit_number', 'price_per_m2',
+                                                  'estimated_equity_eur', 'estimated_down_pct')})
         return bool(self.collection.update_one(query, {'$set': fields}).matched_count)
 
     def sale_snapshots(self, source=None):
@@ -761,6 +763,8 @@ class MongoDBHandler:
             query.update(source_enum=source, listing_status={'$ne': 'taken'}, url_is_valid={'$ne': False})
         fields = ('source_enum url title address floor unit_number rooms bezirk area_m2 price_total price_on_request '
                   'parent_project_id processed_at price_checked_at property_id listing_status url_is_valid')
+        if source:
+            fields += ' price_per_m2 estimated_equity_eur estimated_down_pct'
         return list(self.collection.find(query, {k: 1 for k in fields.split()}))
 
     def group_purchases(self, *, apply=False):

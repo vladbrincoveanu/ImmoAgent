@@ -3,6 +3,7 @@ name: Daily sale prices
 on:
   schedule:
     - cron: '17 22 * * *'  # 23:17 Vienna in winter, 00:17 in summer
+    - cron: '37 8 * * *'   # Recheck overnight imports and refresh their property groups.
   workflow_dispatch:
     inputs:
       apply:
@@ -37,7 +38,8 @@ jobs:
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
-        run: python -u daily_prices.py $MODE
+          RECENT: ${{ github.event.schedule == '37 8 * * *' && '--recent' || '' }}
+        run: python -u daily_prices.py $MODE $RECENT
       - name: Link syndicated ads and their price histories
         if: ${{ !cancelled() && steps.prices.outcome != 'skipped' }}
         env:

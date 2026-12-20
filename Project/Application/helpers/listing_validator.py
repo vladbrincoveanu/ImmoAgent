@@ -46,7 +46,8 @@ def validated_detail_url(url: str, soup, *, final_url: Optional[str] = None, sta
     headings = ' '.join(tag.get_text(' ', strip=True) for tag in soup.select('title, h1')).lower()
     if not headings or any(marker in headings for marker in SOFT_404_PATTERNS if marker != '404'):
         return None
-    if re.search(r'\b404\b', headings):
+    # Dibeo includes the asking price (e.g. 404.000,€) in the page title.
+    if re.search(r'\b404\b(?!\.\d{3},?\s*€)', headings):
         return None
     # A withdrawn ad can keep its original title above a removal notice.
     text = ' '.join(soup.stripped_strings).lower()
