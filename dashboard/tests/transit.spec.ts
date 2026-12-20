@@ -14,7 +14,7 @@ async function checkModes(scope: Locator) {
 test('show all three distances on cards, map and details and flag approximate or unavailable locations', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
   const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const homes = db.db().collection('listings');
+  const homes = db.db('immo').collection('listings');
   const run = randomUUID();
   const home = (suffix: string, extra = {}) => ({
     run, url: 'https://fixture.invalid/' + run + '/' + suffix, title: run + ' ' + suffix,

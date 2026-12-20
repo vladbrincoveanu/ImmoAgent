@@ -8,7 +8,7 @@ test.beforeEach(async ({ context, baseURL }, info) => {
   const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const token = randomBytes(32).toString('hex');
   const expires = new Date(Date.now() + 120000);
-  await db.db().collection('mcp_seats').insertOne({
+  await db.db('immo').collection('mcp_seats').insertOne({
     reservation: info.testId, state: 'active', paid_until: expires,
     alert_sessions: [{ digest: createHash('sha256').update(token).digest('hex'), expires }],
   });
@@ -19,8 +19,8 @@ test.beforeEach(async ({ context, baseURL }, info) => {
 test.afterEach(async ({ baseURL }, info) => {
   if (!baseURL?.includes('localhost')) return;
   const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  await db.db().collection('mcp_seats').deleteMany({ reservation: info.testId });
-  await db.db().collection('alert_subscriptions').deleteMany({ pro_reservation: info.testId });
+  await db.db('immo').collection('mcp_seats').deleteMany({ reservation: info.testId });
+  await db.db('immo').collection('alert_subscriptions').deleteMany({ pro_reservation: info.testId });
   await db.close();
 });
 
@@ -28,7 +28,7 @@ const ALERT_API = '**/api/saved-searches/alert';
 
 test('only one concurrent create can take the last slot and deleting a rule frees it', async ({ page }, info) => {
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const alerts = client.db().collection('alert_subscriptions');
+  const alerts = client.db('immo').collection('alert_subscriptions');
   const scope = { pro_reservation: info.testId };
   const url = '/api/saved-searches/alert';
   const create = () => page.request.post(url, { data: { telegram_chat_id: '-100123456' } });
@@ -46,7 +46,7 @@ test('only one concurrent create can take the last slot and deleting a rule free
 test('pages only this member’s alerts and reports confirmation progress without exposing mail secrets', async ({ page }, info) => {
   const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   try {
-    await db.db().collection('alert_subscriptions').insertMany(Array.from({ length: 21 }, (_, i) => ({
+    await db.db('immo').collection('alert_subscriptions').insertMany(Array.from({ length: 21 }, (_, i) => ({
       pro_reservation: info.testId, kind: 'mygewo', email: 'tenant@example.org', confirmed: false,
       keywords: ['Unit ' + i], confirm_token: 'hidden-token', created_at: new Date(1700000000000 + i),
       mail: { confirmation: { status: i === 0 ? 'failed' : 'retrying', lease: 'hidden-lease' } },

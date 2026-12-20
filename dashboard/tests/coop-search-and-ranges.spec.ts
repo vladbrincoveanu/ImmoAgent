@@ -164,7 +164,7 @@ test.describe('/coop rooms range matches the displayed rounded value', () => {
   test.beforeAll(async () => {
     client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/immo');
     await client.connect();
-    await client.db().collection('listings').insertOne({
+    await client.db('immo').collection('listings').insertOne({
       url: URL_MARKER,
       image_url: '/vienna-small.webp',
       title: 'Rundungsgasse 1, 1100 Wien – 2,5 Zimmer',
@@ -184,7 +184,7 @@ test.describe('/coop rooms range matches the displayed rounded value', () => {
 
   test.afterAll(async () => {
     // Must run even on failure: the sibling specs assert an exact count of 2.
-    await client?.db().collection('listings').deleteOne({ url: URL_MARKER });
+    await client?.db('immo').collection('listings').deleteOne({ url: URL_MARKER });
     await client?.close();
   });
 

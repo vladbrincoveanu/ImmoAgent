@@ -36,7 +36,7 @@ test('pricing and contact are discoverable from free search, with public canonic
 test('waitlist records first-touch interest once, protected report and closed checkout', async ({ page, request, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'local waitlist mode');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const db = client.db();
+  const db = client.db('immo');
   const email = unique() + '@example.org';
   try {
     expect((await request.post('/api/upgrade', { data: { email: { $ne: null } } })).status()).toBe(400);
@@ -75,8 +75,8 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
   test.skip(!baseURL?.includes('localhost'), 'isolated local owner key only');
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
   const client = await MongoClient.connect(uri);
-  const owners = client.db().collection<{ _id: string; key_hash: string; window?: number; requests?: number }>('mcp_owner_keys');
-  const seats = client.db().collection('mcp_seats');
+  const owners = client.db('immo').collection<{ _id: string; key_hash: string; window?: number; requests?: number }>('mcp_owner_keys');
+  const seats = client.db('immo').collection('mcp_seats');
   const command = (...args: string[]) => spawnSync(process.execPath, [
     resolve(__dirname, '../scripts/mcp-owner-key.mjs'), ...args,
   ], { encoding: 'utf8', env: { ...process.env, MONGODB_URI: uri } });
@@ -147,7 +147,7 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
 test('a queued MCP key works before browser claim and rotation cancels outstanding mail', async ({ page, context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'local test seat only');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const seats = client.db().collection('mcp_seats');
+  const seats = client.db('immo').collection('mcp_seats');
   const claim = unique();
   const reservation = unique();
   const key = initialKey(reservation);
@@ -183,7 +183,7 @@ test('a queued MCP key works before browser claim and rotation cancels outstandi
 test('Customer MCP requires paid activation and supports one-time claim, read tools, rotation and expiry', async ({ request, context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'local test seat only');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const seats = client.db().collection('mcp_seats');
+  const seats = client.db('immo').collection('mcp_seats');
   const claim = unique();
   const email = unique() + '@example.org';
   const reservation = unique();
@@ -237,7 +237,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
       expect(result.structuredContent.basis).toMatch(/advertised|transcribed/i);
       expect(JSON.stringify(result)).not.toMatch(/email|address|key_hash|user_id|phone/);
     }
-    const flats = client.db().collection('listings');
+    const flats = client.db('immo').collection('listings');
     const sample = { title: 'Co-op example', bezirk: '1010', image_url: '/vienna-small.webp',
       price_total: 888, area_m2: 65, rooms: 3, is_genossenschaft: true, buyable: false, test: reservation };
     const transfer = { ...sample, address: 'Wien', own_funds: 7000, monthly_rent_eur: 888,
@@ -285,7 +285,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     const note = { message: 'Please add floor plans ' + reservation, email, category: 'feature' };
     expect((await submit(note)).structuredContent).toEqual({ received: true });
     expect((await submit(note)).structuredContent).toEqual({ received: true });
-    const inbox = client.db().collection('mcp_feedback');
+    const inbox = client.db('immo').collection('mcp_feedback');
     const saved = await inbox.find({ email }).toArray();
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject(note);
@@ -310,8 +310,8 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect((await call(replacement, 'tools/list')).status()).toBe(401);
     expect((await context.request.get(alerts)).status()).toBe(402);
   } finally {
-    await client.db().collection('listings').deleteMany({ test: reservation });
-    await client.db().collection('mcp_feedback').deleteMany({ email });
+    await client.db('immo').collection('listings').deleteMany({ test: reservation });
+    await client.db('immo').collection('mcp_feedback').deleteMany({ email });
     await seats.deleteOne({ reservation });
     await client.close();
   }
@@ -320,7 +320,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
 test('the homepage accepts a campaign signup and previews an actual co-op when available', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'local waitlist mode');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const db = client.db();
+  const db = client.db('immo');
   const email = unique() + '@example.org';
   const source = 'launch-' + unique();
   const url = 'https://fixture.invalid/landing/' + unique();

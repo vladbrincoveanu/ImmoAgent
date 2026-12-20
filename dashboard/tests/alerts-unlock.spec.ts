@@ -31,7 +31,7 @@ test('entitlement failure shows retry without exposing the create form', async (
 test('one live device cannot extend another device’s expired session', async ({ context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local seats');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const seats = client.db().collection('mcp_seats');
+  const seats = client.db('immo').collection('mcp_seats');
   const reservation = randomBytes(32).toString('base64url');
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + 120000);
@@ -55,8 +55,8 @@ test('one live device cannot extend another device’s expired session', async (
 test('paid members restore access, see only their own alerts and lose access on suspension', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local seats');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const seats = client.db().collection('mcp_seats');
-  const subs = client.db().collection('alert_subscriptions');
+  const seats = client.db('immo').collection('mcp_seats');
+  const subs = client.db('immo').collection('alert_subscriptions');
   const reservation = randomBytes(16).toString('hex');
   const key = 'immo_owner_' + randomBytes(32).toString('base64url');
   const other = reservation + '-other';
@@ -112,8 +112,8 @@ test('paid members restore access, see only their own alerts and lose access on 
 test('email confirmation from another device requires the original active reservation', async ({ request, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local seats');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const seats = client.db().collection('mcp_seats');
-  const subs = client.db().collection('alert_subscriptions');
+  const seats = client.db('immo').collection('mcp_seats');
+  const subs = client.db('immo').collection('alert_subscriptions');
   const reservation = randomBytes(16).toString('hex');
   const token = randomBytes(24).toString('hex');
   const confirm = async () => {

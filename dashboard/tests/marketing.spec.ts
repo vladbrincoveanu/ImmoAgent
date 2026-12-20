@@ -60,7 +60,7 @@ test('German campaign links keep the language, canonical URLs and source distinc
 test('a German waitlist signup requests the localized confirmation and reports the campaign once', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'isolated waitlist only');
   const dbClient = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const db = dbClient.db();
+  const db = dbClient.db('immo');
   const email = unique() + '@example.org';
   const source = 'de-' + unique();
   try {
@@ -94,7 +94,7 @@ test('a German waitlist signup requests the localized confirmation and reports t
 test('the comparison links to priced co-ops, rotates pairs and excludes transfers and unavailable ads', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated fixtures only');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-  const listings = client.db().collection('listings');
+  const listings = client.db('immo').collection('listings');
   const fixture = unique();
   const flat = { fixture, is_genossenschaft: true, buyable: false, coop_source: 'bautraeger_direct', bezirk: '1100',
     image_url: '/vienna-small.webp', processed_at: Date.now() / 1000, area_m2: 66.5, rooms: 2, price_total: 878.03, own_funds: 9569.12 };

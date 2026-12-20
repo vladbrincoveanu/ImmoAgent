@@ -6,7 +6,7 @@ const test = base.extend<{ data: { homes: Collection; run: string; url: string }
   data: async ({ baseURL }, use) => {
     test.skip(!baseURL?.includes('localhost'), 'isolated fixtures only');
     const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
-    const homes = db.db().collection('listings');
+    const homes = db.db('immo').collection('listings');
     const run = randomUUID();
     try {
       await use({ homes, run, url: 'https://fixture.invalid/' + run });
