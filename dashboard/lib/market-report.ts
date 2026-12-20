@@ -1,6 +1,8 @@
 import type { Db, Document } from 'mongodb';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { after } from 'next/server';
 import { purchaseTabs } from './default-tab-cache';
-import { buildMarketReport, marketProjection } from './market-history';
+import { buildMarketReport, dayOf, marketProjection } from './market-history';
 import { marketSaleAd } from './purchase-quality';
 import { purchasePricePerSqmConditions } from './purchase-listing-query';
 import { DISTRICT_CENTROIDS } from './district-centroids';
@@ -9,19 +11,55 @@ export const areas = {
   all: { $gt: 0 }, small: { $gt: 0, $lt: 50 }, medium: { $gte: 50, $lt: 80 }, large: { $gte: 80 },
 };
 
-export async function defaultMarketReport(db: Db) {
-  return (await purchaseTabs.read('market', () => loadMarketReport(db, null, 'all'))).page;
+const refreshSeconds = 60;
+const maxAgeSeconds = 4 * 3600;
+
+function marketSnapshot(db: Db, district: string | null, size: keyof typeof areas, seconds: number) {
+  const key = `market:${dayOf(Date.now())}:${district ?? 'city'}:${size}`;
+  return purchaseTabs.read(key, async () => {
+    const report = await loadMarketReport(db, district, size);
+    // Agency-month rows can exceed Next's 2 MB per-entry limit. Compress only
+    // the server-side value, keeping the full JSON response for paid readers.
+    return gzipSync(JSON.stringify(report), { level: 1 }).toString('base64');
+  }, { revalidate: seconds, maxAgeMs: seconds * 1000 });
+}
+
+// The scheduled job should wait for a refresh so it can retry a failed rebuild.
+export async function warmMarketReport(db: Db) {
+  await marketSnapshot(db, null, 'all', refreshSeconds);
+}
+
+export async function dashboardMarketJson(db: Db, district: string | null, size: keyof typeof areas) {
+  // The city report is warmed every two hours. Readers can use today's
+  // snapshot for one availability-check cycle while Next refreshes it.
+  const { page, loadedAt } = await marketSnapshot(db, district, size, maxAgeSeconds);
+  // Next can send headers immediately but hold the body open during revalidation.
+  // Read the same key with the shorter lifetime only after the response closes.
+  if (Date.now() - loadedAt > refreshSeconds * 1000) {
+    after(async () => { await marketSnapshot(db, district, size, refreshSeconds); });
+  }
+  return gunzipSync(Buffer.from(page, 'base64')).toString();
 }
 
 export async function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas, summary?: { sourceFilter: Document }) {
+  // Aborting a cursor can leave a getMore request waiting on the socket.
+  // Bound the caller's wait too, so no partial result can enter the cache.
+  const signal = AbortSignal.timeout(15_000);
+  const expired = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([readMarketReport(db, district, size, signal, summary?.sourceFilter), expired]);
+}
+
+async function readMarketReport(db: Db, district: string | null, size: keyof typeof areas, signal: AbortSignal, sourceFilter?: Document) {
   // Catch-up days are judged on a portal's ads across Vienna, so a district report reads all 23 districts too.
   const bezirk = { $in: Object.keys(DISTRICT_CENTROIDS) };
-  const options = { maxTimeMS: 12000, ...(summary && { signal: AbortSignal.timeout(15000) }) };
+  const options = { maxTimeMS: 12000, signal };
   const scans = await db.collection('scan_runs').find({}, { ...options, projection: { _id: 0, started_at: 1 } }).toArray();
   const rows = db.collection('listings').aggregate([
     { $match: { ...marketSaleAd, bezirk,
       price_total: { $gt: 0 }, area_m2: areas.all } },
-    { $match: { $and: [...purchasePricePerSqmConditions(), ...(summary ? [summary.sourceFilter] : [])] } },
+    { $match: { $and: [...purchasePricePerSqmConditions(), ...(sourceFilter ? [sourceFilter] : [])] } },
     { $project: marketProjection },
   ], options);
   // Catch-up is also judged on every floor area, so the size selection is applied to the rows afterwards.

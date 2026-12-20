@@ -3,7 +3,7 @@ import { MAX_PURCHASE_AGE_MS, type DashboardSnapshot } from './dashboard-snapsho
 
 class PageInvalidated extends Error {}
 
-// Only use fixed keys for default results. Filters and access checks run outside this cache.
+// Only use bounded, shared keys. Validate filters and check access before reading.
 function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
   const pending = new Map<string, Promise<unknown>>();
   let revision = 0;
@@ -14,7 +14,8 @@ function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
     revalidateTag(tag);
   }
 
-  async function read<T>(key: string, load: () => Promise<T>): Promise<DashboardSnapshot<T>> {
+  async function read<T>(key: string, load: () => Promise<T>,
+    { revalidate = seconds, maxAgeMs = maxAge } = {}): Promise<DashboardSnapshot<T>> {
     // Next shares completed results. Also share simultaneous misses on this server.
     function readOnce(): Promise<T> {
       const active = pending.get(key);
@@ -36,11 +37,11 @@ function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
       throw new PageInvalidated();
     }
 
-    const cached = unstable_cache(fill, [tag, key], { revalidate: seconds, tags: [tag] });
+    const cached = unstable_cache(fill, [tag, key], { revalidate, tags: [tag] });
     try {
       const snapshot = await cached();
       // After a quiet period, join the background refresh instead of serving old data.
-      return Date.now() - snapshot.loadedAt > maxAge ? await fill() : snapshot;
+      return Date.now() - snapshot.loadedAt > maxAgeMs ? await fill() : snapshot;
     } catch (error) {
       if (!(error instanceof PageInvalidated)) throw error;
       // Do not repopulate a cleared cache with the live fallback.

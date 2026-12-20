@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { defaultMarketReport } from '@/lib/market-report';
+import { warmMarketReport } from '@/lib/market-report';
 import { getDb } from '@/lib/mongodb';
 
 const issuer = 'https://token.actions.githubusercontent.com';
@@ -21,6 +21,6 @@ export async function POST(request: Request) {
 
   const db = getDb();
   if (!db) return new Response(null, { status: 503 });
-  await defaultMarketReport(db);
+  await warmMarketReport(db);
   return new Response(null, { status: 204 });
 }
