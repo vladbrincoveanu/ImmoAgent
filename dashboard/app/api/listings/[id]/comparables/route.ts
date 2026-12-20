@@ -1,7 +1,7 @@
 import { DEFAULT_PROFILE, profileScore } from '@/lib/profile';
 import { profileScoreExpression } from '@/lib/purchase-listing-query';
 import { listingWithTransit } from '@/lib/transit';
-import { currentListing, purchaseStages } from '@/lib/purchase-quality';
+import { currentListing, livingAreaStages, purchaseStages } from '@/lib/purchase-quality';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
@@ -20,7 +20,9 @@ export async function GET(
   try { oid = new ObjectId(id); }
   catch { return NextResponse.json({ error: 'Invalid listing ID' }, { status: 400 }); }
 
-  const listing = await db.collection('listings').findOne({ _id: oid, ...currentListing() });
+  const listing = await db.collection('listings').aggregate([
+    { $match: { _id: oid, ...currentListing() } }, ...livingAreaStages,
+  ]).next();
   if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const score = profileScore(listing);

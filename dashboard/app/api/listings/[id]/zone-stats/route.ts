@@ -1,4 +1,4 @@
-import { currentListing, purchaseStages, sourcedWalk } from '@/lib/purchase-quality';
+import { currentListing, livingAreaStages, purchaseStages, sourcedWalk } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -14,7 +14,9 @@ export async function GET(
   try { oid = new ObjectId(id); }
   catch { return NextResponse.json({ error: 'Invalid listing ID' }, { status: 400 }); }
 
-  const listing = await db.collection('listings').findOne({ _id: oid, ...currentListing() });
+  const listing = await db.collection('listings').aggregate([
+    { $match: { _id: oid, ...currentListing() } }, ...livingAreaStages,
+  ]).next();
   if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!listing.bezirk) return NextResponse.json({ error: 'No district' }, { status: 422 });
 

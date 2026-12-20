@@ -79,6 +79,33 @@ def xy(lat, lon):
     return (lon - 16.37) * 74300, (lat - 48.21) * 111200
 
 
+def subway_stations(metro):
+    """Join entrances to a scheduled U-Bahn line via its stop or platform."""
+    # Vienna's underground tram stops also have railway=subway_entrance.
+    # Match OSM member identities, never a nearby station name or position.
+    lines = {line for *_, refs in metro for line in refs.split(', ')}
+    stops = defaultdict(set)
+    areas = []
+    for relation in osmium.FileProcessor(cache / 'Wien.osm.pbf', osmium.osm.RELATION):
+        tags = relation.tags
+        if tags.get('route') == 'subway' and tags.get('ref') in lines:
+            for member in relation.members:
+                if member.role.startswith(('stop', 'platform')):
+                    stops[member.type, member.ref].add(tags['ref'])
+        elif tags.get('public_transport') == 'stop_area':
+            areas.append((tags.get('name', ''), [(m.type, m.ref) for m in relation.members]))
+
+    stations = defaultdict(set)
+    for name, members in areas:
+        labels = {f"{line} {name.removesuffix(' ' + line)}".strip()
+                  for key in members for line in stops.get(key, ())}
+        if labels:
+            for kind, ref in members:
+                if kind == 'n':
+                    stations[ref].update(labels)
+    return {node: ' / '.join(sorted(names)) for node, names in stations.items()}
+
+
 def network():
     # Keep nodes by OSM identity. Grade-separated ways must never join at
     # their geometric intersection. Traverse reverse edges from public access.
@@ -86,6 +113,7 @@ def network():
     doors, blocked, signals = set(), set(), set()
     sites = {kind: defaultdict(set) for kind in KINDS}
     transit = json.loads((DATA / 'vienna-transit.json').read_bytes())
+    stations = subway_stations(transit['metro'])
     scheduled = {name for mode in ('bus', 'tram') for _, _, name, _ in transit[mode]}
     for obj in osmium.FileProcessor(cache / 'Wien.osm.pbf').with_locations():
         t = obj.tags
@@ -112,8 +140,10 @@ def network():
                 signals.add(obj.id)
             if t.get('entrance') in ('yes', 'main', 'shop') or t.get('barrier') == 'gate':
                 doors.add(obj.id)
-            if t.get('railway') == 'subway_entrance' and t.get('entrance') != 'exit':
-                sites['metro'][obj.id, name or 'U-Bahn entrance'].add((x, y))
+            if t.get('railway') == 'subway_entrance' and t.get('entrance') != 'exit' and obj.id in stations:
+                station = stations[obj.id]
+                label = f'{station} · {name}' if name and name not in station else station
+                sites['metro'][obj.id, label].add((x, y))
             elif name in scheduled and (t.get('highway') == 'bus_stop' or t.get('public_transport') == 'platform'):
                 sites['transit'][obj.id, name].add((x, y))
             elif obj.id in doors and name and not shop_match:
