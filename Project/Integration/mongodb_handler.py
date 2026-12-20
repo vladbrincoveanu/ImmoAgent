@@ -1965,11 +1965,14 @@ class MongoDBHandler:
                 "$and": [{"$or": [{"price_total": {"$gt": 0}}, {"price_total": None, "price_on_request": True}]}],
             }
             if profile is None:  # Bound outreach only after its existing selection filters.
-                aliases = []
-                for number in range(1, 24):
-                    postcode = 1000 + number * 10
-                    if str(postcode) in excluded:
-                        aliases.extend((number, postcode, re.compile(rf"^\s*({number}|{number:02d}|{postcode})\s*$")))
+                aliases = list(excluded)
+                for code in excluded:
+                    if code.isdigit():
+                        aliases.append(int(code))
+                    aliases.append(re.compile(rf"^\s*{re.escape(code)}\s*$"))
+                    if re.fullmatch(r"1(0[1-9]|1\d|2[0-3])0", code):
+                        number = int(code[1:3])
+                        aliases.extend((number, re.compile(rf"^\s*({number}|{number:02d})\s*$")))
                 query.update(score={"$gte": min_score}, url={"$nin": list(recent)}, bezirk={"$nin": aliases})
                 if min_rooms:
                     query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})

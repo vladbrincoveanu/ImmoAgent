@@ -7,15 +7,14 @@ import { listingLocation } from './listing-location';
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
 
-// Database fixture supplies the current distinct homes and filtered candidate IDs.
+// Database fixture supplies the current distinct homes and filtered observations.
 // Only the route data is synthetic. Resolve actual Vienna entrances and run the
 // purchase search, including comparison, preference, minimum and paging.
-function search(homes: Document[], sample: Document[] = [], prefs: RankingPreferences = {}, extra = '') {
-  const market = [...homes, ...sample];
+function search(homes: Document[], sample: Document[] = [], prefs: RankingPreferences = {}, extra = '',
+  market = [...homes, ...sample]) {
   const collection = {
-    aggregate: (stages: Document[]) => ({ toArray: async () => stages.at(-1)?.$facet
-      ? [{ candidates: homes.map(({ _id }) => ({ _id })) }] : market }),
-    find: ({ _id }: Document) => ({ toArray: async () => market.filter(h => _id.$in.includes(h._id)) }),
+    aggregate: (stages: Document[]) => ({ toArray: async () =>
+      stages.some(stage => stage.$project?.image_url) ? homes : market }),
   };
   return topListings({ collection: () => collection } as unknown as Db,
     new URLSearchParams('ranking=location&sort=score_desc&' + extra), prefs).then(x => x.page);
@@ -133,6 +132,14 @@ describe('location-led purchase search', () => {
     expect((await run(21)).inventoryTotal).toBe(0);
     other.price_total = 490000;
     expect((await run(20)).revision).not.toEqual(first.revision);
+  });
+
+  it('displays and scores the same price that satisfied the budget during a concurrent reprice', async () => {
+    const current = { ...home(9), price_total: 320000 };
+    const previous = { ...current, price_total: 440000 };
+    const inventory = [previous, ...sample(15)];
+    const page = await search([current], [], {}, 'max_price=400000', inventory);
+    expect(page.listings[0]).toMatchObject({ price_total: 320000, ranking: { value: { rate: 4000, points: 30 } } });
   });
 
   it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {

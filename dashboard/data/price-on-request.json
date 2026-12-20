@@ -1,5 +1,5 @@
 [
-  "(?:kaufpreis|preis|price)\\s*[:=–-]?\\s*(?:auf anfrage|on request|nach vereinbarung|by arrangement|wird bekanntgegeben|to be announced)",
+  "(?:kaufpreis|verkaufspreis|gesamtpreis|preis|price)\\s*[:=–-]?\\s*(?:(?:wird|ist|nur|erst|gerne|ausschließlich|ausschliesslich|is|only) )*(?:auf anfrage|on request|nach vereinbarung|by arrangement|wird bekanntgegeben|to be announced)",
   "^\\s*(?:auf anfrage|on request|nach vereinbarung|by arrangement|wird bekanntgegeben|to be announced)[.!]?\\s*$",
   "n\\.v\\.|n/a|na|tba"
 ]

@@ -14,7 +14,12 @@ const fields = ('unit_number url description purchase_description special_featur
   'rooms property_type floor floor_level year_built condition building_condition balcony_terrace free_area_m2 garden lift_present ' +
   'availability_status ownership leasehold required_work_eur work_required parking_included compulsory_parking_eur ' +
   'sonderumlage_risk unresolved_costs environmental_evidence coordinates coordinate_source processed_at _unpriced').split(' ');
-const projection = Object.fromEntries(fields.map(field => [field, 1]));
+const projection = { ...Object.fromEntries(fields.map(field => [field, 1])), project: priceProject };
+const resultFields = ('package_eur parking_eur parking_treatment stated_package_eur ' +
+  'image_url minio_image_path price_history first_scraped_at url_is_valid scores scores_version ' +
+  'estimated_down_pct estimated_down_pct_kimv estimated_equity_eur bank_score_confidence ubahn_walk_source ' +
+  'ubahn_walk_minutes energy_class hwb_value hwb_class_verified maklerprovision_pct is_provisionsfrei').split(' ');
+const resultProjection = { ...projection, ...Object.fromEntries(resultFields.map(field => [field, 1])) };
 
 // Use the report's complete terms. Short codes like NA also occur within Donaustadt.
 const requestMarker = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:` +
@@ -35,7 +40,7 @@ export function rankingInput(ad: Document, address?: string): Document {
 
 async function marketRows(db: Db, districtMatch: Document[], signal: AbortSignal) {
   return db.collection('listings').aggregate([...districtMatch,
-    ...purchaseSearchStages(new URLSearchParams('sort=date_desc')), { $project: { ...projection, project: priceProject } }], { signal }).toArray();
+    ...purchaseSearchStages(new URLSearchParams('sort=date_desc')), { $project: projection }], { signal }).toArray();
 }
 
 // Use the very same observations for the ranking, discount filter and project
@@ -80,56 +85,38 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   const order = listingOrder(params);
   const minimum = validateMinScore(params.get('min_score'));
   const below = Math.min(100, Number(params.get('below_avg_pct')));
-  // Mongo's facet result has a 16 MB limit. Stream the compact market rows
-  // separately and use only candidate ids inside the buyer facet.
-  const [inventory, [page]] = await Promise.all([
+  // Keep the observation that passed the buyer's filters and sort. A scraper
+  // may reprice the same ID between the market read and the candidate read.
+  const [inventory, observations] = await Promise.all([
     marketRows(db, districtMatch, signal),
-    listings.aggregate<{ candidates: Document[] }>([
-      ...districtMatch, ...sources, ...purchaseSearchStages(params),
-      { $facet: {
-        candidates: [...selection,
-          ...(order.score ? [] : [{ $sort: { ...order, _id: 1 } }]),
-          { $project: { _id: 1 } }],
-      } },
-    ], { signal }).toArray(),
+    listings.aggregate<WithId<Document>>([
+      ...districtMatch, ...sources, ...purchaseSearchStages(params), ...selection,
+      { $project: resultProjection },
+      ...(order.score ? [] : [{ $sort: { ...order, _id: 1 } }]),
+    ], { signal, allowDiskUse: true }).toArray(),
   ]);
-  const market = inventory.map(row => rankingInput(row));
-  const byId = new Map(market.map(row => [String(row._id), row]));
+  const byId = new Map(observations.map(row => [String(row._id), rankingInput(row)]));
+  const market = inventory.map(row => byId.get(String(row._id)) ?? rankingInput(row));
   const score = purchaseScorer(market, preferences);
   const context = marketPrices(market);
   const check = priceCheck(context);
-  const missing = (page?.candidates ?? []).filter(row => !byId.has(String(row._id)));
-  // A selected publisher can represent a different observation of the home.
-  // Enquiry-only ads have no price and therefore never enter the reference set.
-  if (missing.length) {
-    for (const row of await listings.find({ _id: { $in: missing.map(x => x._id) } }, { projection, signal }).toArray()) {
-      byId.set(String(row._id), rankingInput(row));
-    }
-  }
-  const candidates = (page?.candidates ?? []).flatMap(row => {
+  const candidates = observations.flatMap(row => {
     const id = String(row._id);
-    const ad = byId.get(id);
-    if (!ad || (ad.price_on_request && ad.price_total != null)) return [];
+    const ad = byId.get(id)!;
+    if (ad.price_on_request && ad.price_total != null) return [];
     if (below > 0 && (check(ad).price_vs_avg_pct ?? Infinity) > -below) return [];
     const address = preferences.addresses?.[id];
     const ranking = score(address ? rankingInput(ad, address) : ad);
-    return ranking.score < minimum ? [] : [{ id, _id: row._id, ranking, date: ad.processed_at }];
+    return ranking.score < minimum ? [] : [{ id, row, ranking }];
   });
   if (order.score) candidates.sort((a, b) => b.ranking.score - a.ranking.score ||
-    Number(b.date) - Number(a.date) || a.id.localeCompare(b.id));
+    Number(b.row.processed_at) - Number(a.row.processed_at) || a.id.localeCompare(b.id));
   // A cached first page must never be extended with a different ranking.
   const revision = createHash('sha256');
   for (const { id, ranking } of candidates) {
     const ad = byId.get(id)!;
-    revision.update(id).update(JSON.stringify([ranking, ad.price_total, check(ad)]));
+    revision.update(id).update(JSON.stringify([ranking, ad.price_total, ad.package_eur, ad.parking_treatment, check(ad)]));
   }
-  const selected = candidates.slice(offset, offset + limit);
-  const docs = await listings.find({ _id: { $in: selected.map(x => x._id) } }, { signal }).toArray();
-  const full = new Map(docs.map(row => [String(row._id), row]));
-  const rows: WithId<Document>[] = selected.flatMap(({ id, ranking }) => {
-    const row = full.get(id);
-    // A reprice during the final photo lookup belongs to the next revision.
-    return row ? [{ ...row, ...byId.get(id), ranking }] : [];
-  });
+  const rows: WithId<Document>[] = candidates.slice(offset, offset + limit).map(({ row, ranking }) => ({ ...row, ranking }));
   return { ...context, rows, revision: revision.digest('hex'), count: [{ n: candidates.length }] };
 }

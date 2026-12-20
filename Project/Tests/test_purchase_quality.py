@@ -46,6 +46,8 @@ def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
     ({"description": "Altbau mit Balkon"}, True),
     ({"description": "Grundriss auf Anfrage. Besichtigung nach Vereinbarung."}, True),
     ({"description": "Kaufpreis nach Vereinbarung"}, False),
+    ({"description": "Kaufpreis wird auf Anfrage mitgeteilt"}, False),
+    ({"title": "Kaufpreis nur auf Anfrage"}, False),
     ({"special_features": ["U-Bahn-nah", "Blick auf den Donaukanal"]}, True),
     ({"title": "Donaustadt – Preis auf Anfrage"}, False),
     ({"description": "Preis: NA."}, False),
