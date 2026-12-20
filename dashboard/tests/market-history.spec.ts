@@ -168,6 +168,8 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     const fixtures = [...removals, ad, { ...ad, purchase_reserved: true }, { ...ad, is_genossenschaft: true },
       { ...ad, area_m2: 0 }, { ...ad, area_m2: 'bad' }, { ...ad, title: 'Bieterverfahren' }, { ...ad, bezirk: '1230' }];
     await listings.insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
+    // The city-wide report is cached for a minute. Clear it so it includes these ads.
+    await page.request.get('/api/listings/top?refresh=1');
     await page.goto(pageUrl);
     await page.getByLabel('Management key').fill(key);
     await page.getByRole('button', { name: 'Open market dashboard' }).click();
@@ -260,6 +262,8 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
       owner_hash: createHash('sha256').update(key).digest('hex') });
     await db.collection('scan_runs').insertMany(scans);
     await db.collection('listings').insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
+    // The city-wide report is cached for a minute. Clear it so it includes these ads.
+    await page.request.get('/api/listings/top?refresh=1');
     await page.goto('/dashboard/taken');
     await page.getByLabel('Management key').fill(key);
     await page.getByRole('button', { name: 'Open market dashboard' }).click();
