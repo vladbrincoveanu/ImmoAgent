@@ -186,8 +186,9 @@ def _clean(text):
 # "7 Busminuten" or "300 m" is not a house number, and "68 + 70" is not one door.
 _DESCRIBED = re.compile(
     r'(?<![\w.-])(?=((?:[a-zäöüßáéèë.]+[ -]){0,3}[a-zäöüßáéèë.]+) ([0-9]{1,3}[a-z]?(?:-[0-9]{1,3}[a-z]?)?)'
-    r'(?![\w%€²+-])(?! ?(?:[+&|-] ?[0-9]|[0-9%€]|(?:m²|m2|m|km|zi|og)\b'
-    r'|\w*(?:min|stat|halt|stopp|bahn|zimmer|jahr|uhr|stock|tage|woche|monat|wohn|einheit|person|pl[aä]tz|meter))))', re.I)
+    r'(?![\w%€²+-])(?! ?(?:[+&|-] ?[0-9]|/ [0-9]|[a-z] ?- ?[a-z]\b|[0-9%€]|(?:m²|m2|m|km|zi|og)\b'
+    r'|\w*(?:min|stat|halt|stopp|bahn|zimmer|jahr|uhr|stock|tage|woche|monat|wohnungen|einheiten|person|pl[aä]tz|meter))))',
+    re.I)
 _COMPANY = re.compile(r'gmbh|rechtsanw|kanzlei|notar|treuh[aä]nd', re.I)
 
 
@@ -211,7 +212,8 @@ def description_address(text, code):
         houses = _houses(code, key)
         # A door elsewhere in Vienna, or one introduced as an office, school or stop, leaves no single home.
         if (not houses or (postcode and postcode[1] != code)
-                or _OTHER_LOCATION.search(before) or _NEARBY.search(before)):
+                or _OTHER_LOCATION.search(before) or _NEARBY.search(before)
+                or re.match(r'[^.!?|]*\bunser\w* (?:büro|kanzlei|office|standort)', text[mention.end(2):], re.I)):
             return None
         doors[mention.end(1)] = id(houses), mention[2].lower(), mention[1]
     if len({door[:2] for door in doors.values()}) != 1:
@@ -233,7 +235,9 @@ def described_address(address, code, title, text, publisher=None):
     # Read it as a headline: it may refine a district, never replace an advertised
     # street, and beside a publisher pin it must be a registered door within 250 m.
     line = f'{found}, {code} Wien'
-    return line if found and match_address(address, code, line, publisher=publisher) else None
+    door = found and match_address(address, code, line, publisher=publisher)
+    # The real headline must not contradict it once it is stored as the address.
+    return line if door and match_address(line, code, title, publisher=publisher) == door else None
 
 
 # Strip only known unit and floor suffixes, never an arbitrary second address.

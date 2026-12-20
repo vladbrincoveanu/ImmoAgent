@@ -205,7 +205,6 @@ def test_willhaben_reads_the_door_from_the_ad_body_not_from_the_agent(monkeypatc
     # The stored description is only the headline. The body is a separate attribute.
     fields = {'LOCATION/ADDRESS_2': 'Wien, 09. Bezirk, Alsergrund', 'LOCATION/POSTCODE': '1090',
               'DESCRIPTION': 'Mitten im 9. Bezirk entsteht in der <b>Augasse 17</b> ein Neubau.<br>Ruhig und hell.',
-              'GENERAL_TEXT_ADVERT/Lage': '<ul><li>Region: Alsergrund</li></ul>',
               'CONTACT/ADDRESS_STREET': 'Nußdorfer Straße 33', 'COORDINATES': pin}
     advert = {'description': 'Wohnen im Herzen von Alsergrund', 'attributes': {'attribute': [
         {'name': name, 'values': [value]} for name, value in fields.items() if value]}}
