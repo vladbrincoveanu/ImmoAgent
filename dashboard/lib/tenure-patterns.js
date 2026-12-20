@@ -7,8 +7,8 @@ function disclosure(phrases) {
 
 // "Vermietet" alone can mean a fixed-term let. "Vermietbar" is an option.
 const indefinitelyRented = disclosure([
-  // "vermiete" is a common typo. The gap may hold a period inside a word: "zum Kat.A Mietzins".
-  String.raw`unbefristet\s+(?:(?:an|zum)\s+(?:[^.!?;]|\.(?=\S)){1,60}\s+)?vermiet(?:et(?:e[mnrs]?)?|e)`,
+  // "vermiete" is a common typo. The gap may hold the rent category: "zum Kat.A Mietzins".
+  String.raw`unbefristet\s+(?:(?:an|zum)\s+(?:[^.!?;]|(?<=kat)\.){1,60}\s+)?vermiet(?:et(?:e[mnrs]?)?|e)`,
   String.raw`unbefristete[mnrs]?\s+(?:(?:haupt)?miet(?:vertrag|verh(?:ä|ae)ltnis|er|e)|vermietung)`,
   // A sale ad calling the home itself open-ended means its tenancy: "unbefristete 2 Zimmer Wohnung".
   String.raw`unbefristete[mnrs]?\s+(?:\d[\d,.]*[\s-]*zimmer[\s-]*)?(?:altbau)?(?:wohnung(?:en)?|altbau)`,
