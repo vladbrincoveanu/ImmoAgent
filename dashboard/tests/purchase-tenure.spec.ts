@@ -24,7 +24,7 @@ test('purchase filters exclude indefinite tenancies and leased land independentl
   try {
     await homes.insertMany([
       home('Altbau', { processed_at: new Date(Date.now() - 60000) }),
-      home('Altbau', { description: 'Die Wohnung ist unbefristet vermietet.' }),
+      home('Altbau', { available_from: 'unbefristet' }),
       home('Baurechtswohnung'),
       home('Beides', { purchase_description: 'Unbefristeter Mietvertrag. Haus auf Pachtgrund.' }),
       home('Frei', { score: 50 }),

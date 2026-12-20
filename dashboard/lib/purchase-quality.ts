@@ -18,6 +18,8 @@ export function currentPurchase(now = Date.now()) {
     ...ACTIVE_LISTING_QUERY,
     ...ordinarySale,
     purchase_reserved: { $ne: true },
+    // Agents also mark a reserved home only in the headline.
+    title: { $not: /^\W*reserviert\b/i },
     $or: [
       { processed_at: { $gte: cutoff / 1000, $lte: now / 1000 + 300 } },
       { processed_at: { $gte: cutoff, $lte: now + 300000 } },
@@ -32,6 +34,7 @@ export const ordinarySale = {
   $nor: [
     { url: /\/expose\/(123zwangsversteigerung|asyndrom)\//i },
     { title: /\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b/i },
+    { description: /\bgeringstes gebot\b/i }, { purchase_description: /\bgeringstes gebot\b/i },
   ],
 };
 

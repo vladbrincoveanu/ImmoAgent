@@ -7,8 +7,13 @@ function disclosure(phrases) {
 
 // "Vermietet" alone can mean a fixed-term let. "Vermietbar" is an option.
 const indefinitelyRented = disclosure([
-  String.raw`unbefristet\s+(?:(?:an|zum mietzins)\s+[^.!?;]{1,60}\s+)?vermietet(?:e[mnrs]?)?`,
-  String.raw`unbefristete[mnrs]?\s+(?:haupt)?miet(?:vertrag|verh(?:ä|ae)ltnis|er|e)`,
+  // "vermiete" is a common typo. The gap may hold the rent category: "zum Kat.A Mietzins".
+  String.raw`unbefristet\s+(?:(?:an|zum)\s+(?:[^.!?;]|(?<=kat)\.){1,60}\s+)?vermiet(?:et(?:e[mnrs]?)?|e)`,
+  String.raw`unbefristete[mnrs]?\s+(?:(?:haupt)?miet(?:vertrag|verh(?:ä|ae)ltnis|er|e)|vermietung)`,
+  // A sale ad calling the home itself open-ended means its tenancy: "unbefristete 2 Zimmer Wohnung".
+  String.raw`unbefristete[mnrs]?\s+(?:\d[\d,.]*[\s-]*zimmer[\s-]*)?(?:altbau)?(?:wohnung(?:en)?|altbau)`,
+  // Willhaben's attribute table states the tenancy term with this one word.
+  String.raw`^unbefristet$`,
   String.raw`(?:vermietet|vermietung|(?:haupt)?mietvertrag|mietverhältnis)[\s:(,–-]+(?:ist\s+)?(?:unbefristet|auf unbestimmte zeit)`,
   String.raw`auf unbestimmte zeit vermietet`,
   String.raw`(?:rented|let) indefinitely|indefinitely (?:rented|let)|(?:open-ended|indefinite) tenancy`,
@@ -16,7 +21,7 @@ const indefinitelyRented = disclosure([
 
 // List actual Baurecht compounds to avoid "baurechtliche Bewilligung".
 const leasedLand = disclosure([
-  String.raw`(?<!noch\s)(?:erb)?baurecht(?:s(?:wohnung(?:seigentum)?|eigentum|grund(?:stück)?|liegenschaft|objekt|vertrag|zins(?:en)?|modell|basis))?`,
+  String.raw`(?<!noch\s)(?:erb)?baurecht(?:s(?:wohnung(?:seigentum)?|eigentum(?:swohnung)?|grund(?:stück)?|liegenschaft|objekt|vertrag|zins(?:en)?|modell|basis))?`,
   String.raw`(?<!noch\s)(?:erb)?pacht(?:grund(?:stück)?|land)|erbpacht(?:recht)?|grund(?:stücks)?pacht|fremdgrund`,
   String.raw`super(?:ä|ae)difikat|(?:gepachtete[mnrs]?|fremde[mnrs]?)\s+grund(?:stück)?`,
   String.raw`grund(?:stück)?\s+(?:ist|wird)\s+(?:gepachtet|nicht mitverkauft|nicht im eigentum)`,
