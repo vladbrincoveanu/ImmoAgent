@@ -11,7 +11,7 @@ import smtplib
 from email.headerregistry import Address
 from email.message import EmailMessage
 
-from Application.coop_format import estimated_contribution
+from Application.coop_format import contribution_note
 from Domain.brand import BRAND
 
 logger = logging.getLogger(__name__)
@@ -46,8 +46,8 @@ def _body(listing, unverified: bool = False) -> str:
     contribution = _format_number(getattr(listing, "own_funds", None), "€")
     if contribution:
         bits.append(f"Finanzierungsbeitrag: {contribution}")
-    elif estimate := estimated_contribution(listing):
-        bits.append(estimate)
+    elif note := contribution_note(listing):
+        bits.append(note)
     bits.append(str(getattr(listing, "builder_url", None) or getattr(listing, "url", "") or ""))
     bits.append("")
     bits.append("Passende Wohnungsanzeige — Angaben bitte vor Ort prüfen.")

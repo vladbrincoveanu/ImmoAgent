@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Any, Tuple
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
 
-from Domain.listing import ContributionEstimate, Listing
+from Domain.listing import ContributionEstimate, Listing, OriginalContribution
 from Application.helpers.listing_validator import validated_detail_url
 from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
@@ -41,6 +41,8 @@ _EURO_AMOUNT = r'[0-9](?:[0-9., ]{0,18}[0-9])?(?:\s*k\b)?(?=euro?\b|(?!\w|[.,][0
 _EURO_SUFFIX = r' *(?:,[-–])? *(?:€|euro?\b)?'
 _ESTIMATE = r'(?:ca\.?|circa|rund|etwa|voraussichtlich|ungefähr|geschätzt)'
 _HISTORICAL = r'\b(?:ursprünglich\w*|damals|damalig\w*|ehemalig\w*|bei (?:meinem|unserem) einzug)\b'
+_ORIGINAL_SHARE = re.compile(
+    rf'^ *(?:genossenschaftsanteil|finanzierungsbeitrag) *: *ursprünglich +({_EURO_AMOUNT}) *(?:€|euro?) *$', re.M)
 _TRANSFER_CONTRIBUTION = re.compile(
     rf'(?P<period>\b{_RECURRING}(?:e[mnrs]?)? +)?'
     rf'(?P<prefix>\b{_ESTIMATE}(?:e[mnrs]?)? +)?'
@@ -492,6 +494,8 @@ class WillhabenScraper(PurchaseScraper):
                 contribution = self.extract_transfer_contribution(advert)
                 if isinstance(contribution, ContributionEstimate):
                     listing.contribution_estimate_eur = contribution
+                elif isinstance(contribution, OriginalContribution):
+                    listing.original_contribution_eur = contribution.amount
                 else:
                     listing.own_funds = contribution
             elif not rental:
@@ -784,9 +788,10 @@ class WillhabenScraper(PurchaseScraper):
         return price if price > (0 if rental else 1000) else None
 
     @classmethod
-    def extract_transfer_contribution(cls, advert: Dict) -> Optional[float | ContributionEstimate]:
+    def extract_transfer_contribution(cls, advert: Dict) -> Optional[float | ContributionEstimate | OriginalContribution]:
         """Only labelled one-off contributions in this ad. Keep estimates out of price caps."""
-        texts = [(advert.get('description'), False)]
+        headline = advert.get('description')
+        texts = [(headline, False)]
         for field in advert.get('attributes', {}).get('attribute', []):
             deposit = field.get('name') == 'ADDITIONAL_COST/DEPOSIT'
             if field.get('name') in {
@@ -797,6 +802,9 @@ class WillhabenScraper(PurchaseScraper):
                 texts.extend((value, deposit) for value in field['values'])
 
         amounts = set()
+        fallbacks = set()
+        separate_share = isinstance(headline, str) and re.search(
+            r'\bmit\s+abl(?:ö|oe)se\s*\+\s*firmenanteil\b', headline, re.I)
         estimated = False
         for raw, deposit in texts:
             if not isinstance(raw, str):
@@ -807,6 +815,17 @@ class WillhabenScraper(PurchaseScraper):
             text = BeautifulSoup(raw, 'html.parser').get_text(' ').lower()
             text = re.sub(r'[^\S\n]+', ' ', text).strip()
             text = re.sub(r'\n\s*(?=\()', ' ', text)
+            # Only use a complete, explicitly historical line if there is no current quote.
+            if not deposit:
+                for original in _ORIGINAL_SHARE.finditer(text):
+                    if amount := cls._advertised_amount(original[1], rental=True):
+                        fallbacks.add(OriginalContribution(amount))
+            elif separate_share:
+                # The headline names a share separately from the Ablöse. A bare
+                # number or a Kaution in this field is still just a deposit.
+                share = re.fullmatch(rf'genossenschaft *[-–] *({_EURO_AMOUNT}) *(?:€|euro?)', text)
+                if share and (amount := cls._advertised_amount(share[1], rental=True)):
+                    fallbacks.add(ContributionEstimate(amount, amount))
             # A tenant may put "Genossenschaft Anteil ca.8000" in the free-text
             # deposit box. Require the entire field to name a contribution.
             if deposit and (not text.startswith(('genossenschaft', 'finanzierungsbeitrag'))
@@ -835,6 +854,8 @@ class WillhabenScraper(PurchaseScraper):
                 amounts.add((amount, upper))
                 # Identical disclosures agree on the amount. Keep the less certain label.
                 estimated |= deposit or any(match[k] for k in ('prefix', 'estimate', 'suffix', 'upper'))
+        if not amounts and len(fallbacks) == 1:
+            return fallbacks.pop()
         if len(amounts) != 1:
             return None
         low, high = amounts.pop()
