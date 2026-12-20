@@ -28,7 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]);
   return [
     ...pages,
-    ...populatedDistricts(rentals).map(d => ({ url: site + d.path })),
+    ...populatedDistricts(rentals).flatMap(d => Object.values(d.paths).map(path => ({ url: site + path }))),
     ...rentals.map(home => ({ url: site + rentalPath(home) })),
     ...listings.filter(row => /^[a-f0-9]{24}$/.test(String(row._id)))
       .map(row => ({ url: site + '/dashboard/listings/' + row._id })),

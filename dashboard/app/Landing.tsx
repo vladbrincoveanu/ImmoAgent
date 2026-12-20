@@ -131,8 +131,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
           <div className="wrap">
             <CostComparison flats={flats} german={de} />
             <div className="compare-links">
-              <a href={directory} hrefLang="de-AT">{de ? 'Genossenschaftswohnungen nach Bezirk' : 'Co-ops by district (DE)'} <span aria-hidden="true">↗</span></a>
-              {de && <a href={withoutFunds}>Wohnungen ohne Eigenmittel <span aria-hidden="true">↗</span></a>}
+              <a href={de ? directory.de : directory.en}>{de ? 'Genossenschaftswohnungen nach Bezirk' : 'Co-ops by district'} <span aria-hidden="true">↗</span></a>
+              <a href={de ? withoutFunds.de : withoutFunds.en}>{de ? 'Wohnungen ohne Eigenmittel' : 'Co-ops with no upfront contribution'} <span aria-hidden="true">↗</span></a>
               <a href="/coop">{de ? 'Angebote vom Bauträger' : 'Browse co-ops free'} <span aria-hidden="true">↗</span></a>
               <a href="/coop/private">{de ? 'Private Weitergaben' : 'Private transfers'} <span aria-hidden="true">↗</span></a>
             </div>

@@ -23,7 +23,7 @@ function PageLinks({ pathname, close, query = '' }: { pathname: string; close: (
   const de = pathname === '/de' || pathname.startsWith('/de/');
   const district = new URLSearchParams(query).get('district');
   function destination(href: string) {
-    if (de && href === '/coop') return directory;
+    if (de && href === '/coop') return directory.de;
     if (district && href === '/dashboard/taken') return href + '?district=' + encodeURIComponent(district);
     if (query && (href === '/dashboard' || href === '/dashboard/map')) return href + '?' + query;
     return href;
@@ -31,7 +31,7 @@ function PageLinks({ pathname, close, query = '' }: { pathname: string; close: (
   return pages.map(({ href, label, german, icon }) => (
     <Link key={href} prefetch={href === '/dashboard/location' ? false : undefined}
       href={destination(href)} onClick={close}
-      aria-current={pathname === href || (href === '/coop' && (pathname.startsWith('/coop/') || pathname.startsWith(directory))) ? 'page' : undefined}>
+      aria-current={pathname === href || (href === '/coop' && (pathname.startsWith('/coop/') || pathname.startsWith(directory.de))) ? 'page' : undefined}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
         <path d={icon} />

@@ -99,7 +99,7 @@ export function privateTransferKey() {
 
 // A title edit changes the Willhaben slug, but the terminal rental ad ID stays
 // the same. Rechecks follow redirects and update only status and costs. Apply
-// those facts to the latest scrape before filtering. The German directory
+// those facts to the latest scrape before filtering. The rental directory
 // keeps the aliases long enough to preserve its already indexed detail URL.
 export function privateTransferStages(keepAliases = false): Document[] {
   return [

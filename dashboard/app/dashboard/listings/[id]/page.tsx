@@ -293,9 +293,14 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           )}
         </div>
       </div>
-      {coop && <a className={styles.related} lang="de-AT" href={districtPage?.path ?? directory}>
-        Genossenschaftswohnungen in {districtPage ? districtPage.postcode + ' Wien' : 'Wien'} vergleichen ↗
-      </a>}
+      {coop && <>
+        <a className={styles.related} href={districtPage?.paths.en ?? directory.en}>
+          Compare co-ops in {districtPage?.name ?? 'Vienna'} ↗
+        </a>
+        <a className={styles.related} lang="de-AT" href={districtPage?.paths.de ?? directory.de}>
+          Genossenschaftswohnungen in {districtPage ? districtPage.postcode + ' Wien' : 'Wien'} vergleichen ↗
+        </a>
+      </>}
     </main>
   )
 }

@@ -2,6 +2,8 @@
 
 A comprehensive real estate scraping and analysis system for Vienna, Austria.
 
+The [organic search policy](docs/seo-policy.md) covers German and English search pages, listing eligibility and how to measure whether people find a useful offer.
+
 ## 🚀 Quick Start
 
 ### Prerequisites

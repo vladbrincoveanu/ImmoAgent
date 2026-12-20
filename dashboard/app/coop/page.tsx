@@ -345,9 +345,9 @@ export default async function CoopPage({
         </CoopFilters>
       </CoopSearch>
       <CoopResults rows={filtered} districtCounts={counts} dbUp={dbUp} sort={sort} district={bezirk} />
-      <nav lang="de-AT" aria-label="Wohnungssuche auf Deutsch" className="flex flex-wrap gap-x-6 mt-8 underline underline-offset-4">
-        <a href={directory}>Genossenschaftswohnungen nach Bezirk</a>
-        <a href={withoutFunds}>Wohnungen ohne Eigenmittel</a>
+      <nav aria-label="More co-op searches" className="flex flex-wrap gap-x-6 mt-8 underline underline-offset-4">
+        <a href={directory.en}>Co-ops by district</a>
+        <a href={withoutFunds.en}>Co-ops with no upfront contribution</a>
       </nav>
     </main>
   );

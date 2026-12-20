@@ -1,10 +1,15 @@
 import { districts } from './district-names';
 
-export const directory = '/de/genossenschaftswohnungen';
-export const withoutFunds = directory + '/ohne-eigenmittel';
+export const directory = { de: '/de/genossenschaftswohnungen', en: '/coop/vienna' };
+export type Language = keyof typeof directory;
+export const withoutFunds = {
+  de: directory.de + '/ohne-eigenmittel',
+  en: directory.en + '/no-upfront-contribution',
+};
 export const districtPages = districts.map((name, i) => {
   const postcode = String(1010 + i * 10);
-  return { name, postcode, path: directory + '/' + postcode + '-wien' };
+  const paths = { de: directory.de + '/' + postcode + '-wien', en: directory.en + '/' + postcode };
+  return { name, postcode, paths };
 });
 
 export type Rental = {
@@ -29,8 +34,13 @@ export function populatedDistricts(homes: Rental[]) {
     .filter(d => d.count >= 3);
 }
 
-const format = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 2 });
-const euro = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
-export const quantity = (n: number) => format.format(n);
-export const euros = (n: number) => euro.format(n);
+function formats(locale: string) {
+  return {
+    quantity: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
+    euros: new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }),
+  };
+}
+const numbers = { de: formats('de-AT'), en: formats('en-GB') };
+export const quantity = (n: number, language: Language = 'de') => numbers[language].quantity.format(n);
+export const euros = (n: number, language: Language = 'de') => numbers[language].euros.format(n);
 export const rentalPath = (home: Rental) => '/dashboard/listings/' + home.id;
