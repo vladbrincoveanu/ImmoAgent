@@ -3,23 +3,26 @@ import argparse
 import logging
 import math
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from urllib.parse import urljoin
+from decimal import Decimal, ROUND_HALF_UP
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
 
 from Application.bank_scoring import compute_bank_score
 from Application.helpers.listing_validator import validated_detail_url
+from Application.helpers.utils import estimate_betriebskosten
 from Application.profile_scoring import profile_score_fields
 from Application.scraping.derstandard_scraper import DerStandardScraper
-from Application.scraping.immo_kurier_scraper import ImmoKurierScraper, on_request, purchase_label
-from Application.scraping.portal_scraper import number, parse_ad
+from Application.scraping.immo_kurier_scraper import ImmoKurierScraper, dibeo_price, summary_area, summary_fields
+from Application.scraping.portal_scraper import number, parse_ad, text
 from Application.scraping.purchase_identity import advert_id
-from Application.scraping.purchase_quality import PORTALS, timestamp_seconds
+from Application.scraping.purchase_quality import PORTALS, detail_link, timestamp_seconds
 from Application.scraping.willhaben_rate import WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Domain.brand import AGENT, SITE
@@ -74,34 +77,81 @@ def willhaben_price(scraper, row, url):
     return price, enquiry
 
 
-def dibeo_price(soup, url):
-    # A detail page also carries prices of recommended apartments. Require this
-    # ad's labelled Kaufpreis and its own EUR offer to agree.
-    label = purchase_label(soup)
-    if on_request(label):
-        return None, True
-    price = number(label)
-    if not price:
+def dibeo_correction(soup, row, ask):
+    """Match each stored URL against the advertised unit, including legacy area parsing errors."""
+    address = ImmoKurierScraper._structured_address(soup)
+    if not address or address['city'].lower() != 'wien' or address['postal_code'] != row.get('bezirk'):
         return None
-    for data in ImmoKurierScraper._json_ld_objects(soup):
-        offer = data.get('offers')
-        if not isinstance(offer, dict) or offer.get('priceCurrency') != 'EUR':
-            continue
-        if (offer.get('url') and advert_id('immo_kurier', urljoin(url, offer['url'])) == advert_id('immo_kurier', url)
-                and price == ImmoKurierScraper._parse_amount(offer.get('price'))):
-            return price, False
+    summary = summary_fields(soup)
+    rooms = next((number(v.removesuffix(' Zimmer')) for v in summary if v.endswith(' Zimmer')), None)
+    if rooms and row.get('rooms') and rooms != row['rooms']:
+        return None
+
+    area = summary_area(soup)
+    stored = row.get('area_m2')
+    same_title = text(soup.h1) == row.get('title')
+    if not area:
+        # A development may disclose only an enquiry, with no individual floor plan.
+        if current(row) != ask and not (same_title and ask[1]):
+            return None
+    elif area != stored:
+        # The old whole-page regex joined e.g. street number 64 to 45,58 m².
+        sizes = [text(label.find_next_sibling(class_='attribute-value')).split(' (')[0]
+                 for label in soup.select('.attribute-title') if text(label) == 'Wohnfläche']
+        if len(sizes) != 1 or number(sizes[0]) != area or not stored:
+            return None
+        street = (row.get('address') or '').split(',')[0]
+        same_street = street and street != row['bezirk'] + ' Wien' and street in text(soup)
+        rounded = Decimal(str(area)).quantize(Decimal(1) if stored % 1 == 0 else Decimal('0.1'), ROUND_HALF_UP)
+        previous = soup.select_one('.article-params.stylized').find_previous(string=re.compile(r'\S'))
+        prefix = re.search(r'(\d+)\s*$', previous or '')
+        joined = same_title and prefix and float(prefix[1] + str(area)) == stored
+        rounding = (rooms and rooms == row.get('rooms') and rounded == Decimal(str(stored))
+                    and (same_title or same_street))
+        disclosure_only = same_title and ask[1] and not row.get('price_total') and rooms == row.get('rooms')
+        if not joined:
+            if not (rounding or disclosure_only):
+                return None
+            if current(row) == ask or disclosure_only:
+                area = stored
+    return {'area': area, 'misread': current(row) != ask and misread_amount(soup, row, ask)}
 
 
-def portal_price(session, row, url):
-    source = row['source_enum']
+def misread_amount(soup, row, ask):
+    """Require the old number in a specific non-asking-price field before excluding it."""
+    old = row.get('price_total')
+    verified = timestamp_seconds(row.get('price_checked_at'))
+    if not old or (verified and verified >= (timestamp_seconds(row.get('processed_at')) or 0)):
+        return False
+    label = (r'Nebenkosten|Reparaturfonds|Sonstige Preisangaben ab|Preis der Wohnungen von|'
+             r'Kaufpreise starten ab|Garagenparkplatz: ab|Garagenparkplatz erworben werden\. Kaufpreis Eigennutzer:'
+             if ask[1] else r'Kaufpreis \(netto\)')
+    for node in soup.select('.attribute-value, .article-description-text'):
+        value = ' '.join(re.sub('<[^>]*>', ' ', text(node)).split())
+        for amount in re.findall(rf'(?:{label})\s*(?:EUR|€)\s*([\d.]+(?:,\d+)?)', value):
+            if number(amount.rstrip('.')) == old:
+                return True
+    return False
+
+
+def portal_page(session, source, url):
     response = session.get(url, timeout=15, allow_redirects=False)
+    if response.status_code in (301, 302, 307, 308) and source in PORTALS:
+        target = detail_link(source, urljoin(url, response.headers.get('Location', '')), absolute=True)
+        if target and target != url and advert_id(source, target) == advert_id(source, url):
+            time.sleep(1)
+            url = target
+            response = session.get(url, timeout=15, allow_redirects=False)
     if response.status_code in (202, 403, 429):
         raise SourcePaused
-    if response.status_code != 200:
-        return None
-    soup = BeautifulSoup(response.content, 'html.parser')
-    if not validated_detail_url(url, soup, final_url=response.url):
-        return None
+    if response.status_code == 200:
+        soup = BeautifulSoup(response.content, 'html.parser')
+        if validated_detail_url(url, soup, final_url=response.url):
+            return soup
+
+
+def portal_price(soup, row, url):
+    source = row['source_enum']
     if source == 'immo_kurier':
         return dibeo_price(soup, url)
     if source == 'derstandard':
@@ -109,23 +159,77 @@ def portal_price(session, row, url):
     else:
         listing = parse_ad(source, url, soup)
         details = vars(listing) if listing else None
-    if details and details.get('bezirk') == row.get('bezirk') and details.get('area_m2') == row.get('area_m2'):
-        return details.get('price_total'), bool(details.get('price_on_request'))
+    if not details or details.get('bezirk') != row.get('bezirk'):
+        return None
+    if details.get('area_m2') == row.get('area_m2'):
+        return current(details)
+    # FindMyHome sometimes revises an area without changing the sale terms.
+    if (source == 'findmyhome' and current(details) == current(row) and row.get('rooms')
+            and details.get('rooms') == row['rooms'] and details['title'] == row.get('title')):
+        link = soup.select_one('link[rel=canonical][href]')
+        canonical = urlsplit(link['href']) if link else None
+        if (canonical and canonical.hostname in ('www.findmyhome.at', 'findmyhome.at')
+                and canonical.path == urlsplit(url).path and details['title'].endswith('Objektnr. ' + canonical.path[1:])):
+            return current(row)
+
+
+def read_portal(session, copies):
+    row = copies[0]
+    source, url = row['source_enum'], row['url']
+    if source == 'immo_kurier':
+        url = 'https://www.dibeo.at/expose/' + advert_id(source, url).split(':')[1]
+    time.sleep(1)
+    soup = portal_page(session, source, url)
+    ask = portal_price(soup, row, url) if soup else None
+    if source != 'immo_kurier' or not ask:
+        return ask, soup
+    # Confirm a changed ask or area twice before correcting any of the ad's URLs.
+    area = summary_area(soup)
+    if any(current(r) != ask or (area and area != r.get('area_m2')) for r in copies):
+        time.sleep(1)
+        confirmation = portal_page(session, source, url)
+        if (not confirmation or dibeo_price(confirmation, url) != ask
+                or summary_fields(confirmation) != summary_fields(soup)):
+            return None, None
+        soup = confirmation
+    return ask, soup
 
 
 class SourcePaused(Exception):
     """Do not retry a publisher challenge in this run."""
 
 
-def price_fields(row, ask, checked):
-    price, enquiry = ask
-    incoming = dict(price_total=price, price_on_request=enquiry, processed_at=checked)
-    if not is_valid_listing_data({**row, **incoming}, require_purchase_fields=True)[0]:
-        return None
-    incoming['price_per_m2'] = price / row['area_m2'] if price else None
+def bank_fields(row):
     listing = Listing(url=row['url'], source=Source(row['source_enum']))
-    vars(listing).update(row, **incoming)
-    bank = vars(compute_bank_score(listing))
+    vars(listing).update(row)
+    return vars(compute_bank_score(listing))
+
+
+def stale_calculations(row):
+    price, area, rate = row.get('price_total'), row.get('area_m2'), row.get('price_per_m2')
+    if price and area:
+        if rate is None or abs(rate * area - price) > max(1, area * .01):
+            return True
+    elif rate is not None and not price:
+        return True
+    if area and row.get('betriebskosten_estimated'):
+        costs = estimate_betriebskosten(area)
+        if row.get('betriebskosten') != costs['total_incl_vat'] or row.get('betriebskosten_breakdown') != costs:
+            return True
+    bank = bank_fields(row)
+    return any(row.get(k) != bank[k] for k in ('estimated_down_pct', 'estimated_down_pct_kimv', 'estimated_equity_eur'))
+
+
+def price_fields(row, ask, checked, *, area=None, misread=False):
+    price, enquiry = ask
+    area = area or row.get('area_m2')
+    incoming = dict(price_total=price, price_on_request=enquiry, processed_at=checked, area_m2=area)
+    # Existing verified prices can have stale calculations even outside the import band.
+    if current(row) != ask or area != row.get('area_m2'):
+        if not is_valid_listing_data({**row, **incoming}, require_purchase_fields=True)[0]:
+            return None
+    incoming['price_per_m2'] = price / area if price and area else None
+    bank = bank_fields({**row, **incoming})
     fields = handle_fingerprint_match(row, {**incoming, **bank})
     # Older fingerprint-only writes sometimes copied another unit's ask and
     # rate without a full scrape. Restoring the verified ask isn't a new sale event.
@@ -135,8 +239,18 @@ def price_fields(row, ask, checked):
             and abs(row['price_per_m2'] * row['area_m2'] - row['price_total']) > 1
             and (timestamp_seconds(history[-1].get('recorded_at')) or 0) > (timestamp_seconds(row.get('processed_at')) or 0)):
         fields.pop('price_history', None)
-    fields.update(bank, price_checked_at=checked)
-    fields.update(history_fields(row, incoming))
+    fields.update(bank, price_checked_at=checked, price_per_m2=incoming['price_per_m2'])
+    if area != row.get('area_m2'):
+        fields['area_m2'] = area
+    if area and row.get('betriebskosten_estimated'):
+        costs = estimate_betriebskosten(area)
+        fields.update(betriebskosten=costs['total_incl_vat'], betriebskosten_breakdown=costs)
+    if current(row) != ask:
+        fields.update(history_fields(row, incoming))
+        if misread:
+            fields.pop('price_history', None)
+            if not history and row.get('price_at_scrape') in (None, row.get('price_total')):
+                fields['price_at_scrape'] = price
     fields.update(profile_score_fields({**row, **fields}))
     fields['score'] = fields['scores']['default']
     return fields
@@ -146,10 +260,12 @@ def current(row):
     return row.get('price_total'), bool(row.get('price_on_request'))
 
 
-def record(mongo, row, ask, checked, apply, confirmed):
+def record(mongo, row, ask, checked, apply, confirmed, *, area=None, misread=False):
     if not ask or ask == (None, False):
         return 'unverified'
-    if current(row) == ask:
+    if (timestamp_seconds(row.get('price_checked_at')) or 0) > checked.timestamp():
+        return 'raced'
+    if current(row) == ask and area in (None, row.get('area_m2')) and not stale_calculations(row):
         confirmed.append((row, checked))
         return 'unchanged'
     # Fetch the full scoring inputs only for real changes. Recheck the snapshot
@@ -160,20 +276,27 @@ def record(mongo, row, ask, checked, apply, confirmed):
             or full.get('is_genossenschaft') or full.get('coop_kind') == 'private_transfer'
             or (timestamp_seconds(full.get('processed_at')) or 0) > checked.timestamp()):
         return 'raced'
-    fields = price_fields(full, ask, checked)
+    fields = price_fields(full, ask, checked, area=area, misread=misread)
     if not fields:
         return 'unverified'
     if apply and not mongo.correct_purchase_price(full, fields):
         return 'raced'
-    return 'changed'
+    return 'changed' if current(row) != ask else 'recalculated'
 
 
-def check_source(mongo, source, *, apply=False, deadline=math.inf):
-    rows = mongo.sale_snapshots(source)
-    stats = Counter(total=len(rows))
+def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False):
+    stats = Counter(total=0)
     ads = defaultdict(list)
-    for row in rows:
+    identities = defaultdict(set)
+    since = time.time() - 86400
+    for row in mongo.sale_snapshots(source):
         key = advert_id(source, row.get('url'))
+        # Even an already checked URL can contradict a new copy's unit or project.
+        identities[key].add(tuple(row.get(k) for k in ('bezirk', 'unit_number', 'parent_project_id')))
+        if recent and (timestamp_seconds(row.get('processed_at')) or 0) <= max(
+                since, timestamp_seconds(row.get('price_checked_at')) or 0):
+            continue
+        stats['total'] += 1
         if key:
             ads[key].append(row)
         else:
@@ -185,8 +308,8 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf):
             stats['checkpoint_conflict'] += len(confirmed) - mongo.confirm_prices(confirmed)
         confirmed.clear()
 
-    def save(row, ask, checked):
-        stats[record(mongo, row, ask, checked, apply, confirmed)] += 1
+    def save(row, ask, checked, **changes):
+        stats[record(mongo, row, ask, checked, apply, confirmed, **changes)] += 1
         if len(confirmed) >= 250:
             flush()
 
@@ -207,6 +330,9 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf):
                     stats['timeout'] = 1
                     break
                 copies = sorted(ads[key], key=lambda r: timestamp_seconds(r.get('processed_at')) or 0, reverse=True)
+                if len(identities[key]) > 1:
+                    stats['unverified'] += len(copies)
+                    continue
                 row = copies[0]
                 url = row['url']
                 if key in index:
@@ -219,18 +345,21 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf):
                     if source == 'willhaben':
                         ask = willhaben_price(scraper, row, url)
                     else:
-                        time.sleep(1)
-                        if source == 'immo_kurier':
-                            url = 'https://www.dibeo.at/expose/' + key.split(':')[1]
-                        ask = portal_price(session, row, url)
+                        ask, soup = read_portal(session, copies)
                 except WillhabenPaused:
                     raise
                 except (requests.RequestException, RuntimeError, ValueError, TypeError, KeyError, AttributeError):
                     ask = None
                 checked = datetime.now(timezone.utc)
                 for copy in copies:
-                    same = all(copy.get(k) == row.get(k) for k in ('bezirk', 'area_m2', 'unit_number', 'parent_project_id'))
-                    save(copy, ask if same else None, checked)
+                    if source == 'immo_kurier' and ask:
+                        changes = dibeo_correction(soup, copy, ask)
+                        if changes is None:
+                            stats['unverified'] += 1
+                        else:
+                            save(copy, ask, checked, **changes)
+                    else:
+                        save(copy, ask if copy.get('area_m2') == row.get('area_m2') else None, checked)
     except (WillhabenPaused, SourcePaused):
         stats['blocked'] = 1
     finally:
@@ -238,12 +367,13 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf):
     return stats
 
 
-def run(mongo, sources, apply):
+def run(mongo, sources, apply, *, recent=False):
     deadline = time.monotonic() + 290 * 60
     verified = total = 0
     failed = []
     with ThreadPoolExecutor(max_workers=len(sources)) as pool:
-        jobs = {pool.submit(check_source, mongo, source, apply=apply, deadline=deadline): source for source in sources}
+        jobs = {pool.submit(check_source, mongo, source, apply=apply, deadline=deadline, recent=recent): source
+                for source in sources}
         for job in as_completed(jobs):
             source = jobs[job]
             try:
@@ -252,7 +382,7 @@ def run(mongo, sources, apply):
                 logging.exception('Price check failed for %s', source)
                 failed.append(source)
                 continue
-            count = stats['changed'] + stats['unchanged'] - stats['checkpoint_conflict']
+            count = stats['changed'] + stats['recalculated'] + stats['unchanged'] - stats['checkpoint_conflict']
             verified += count
             total += stats['total']
             print(('::warning::' if count < stats['total'] else '') + f'{source} {dict(stats)}')
@@ -264,6 +394,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', help='Save verified results (default is dry run)')
     parser.add_argument('--source', choices=SOURCES)
+    parser.add_argument('--recent', action='store_true', help='Only check new or refreshed ads from the past day')
     parser.add_argument('--group', action='store_true', help='Only reconcile property identities')
     args = parser.parse_args()
     db = MongoDBHandler(uri=os.environ['MONGODB_URI'], maintain_indexes=False)
@@ -271,6 +402,6 @@ if __name__ == '__main__':
         if args.group:
             print(db.group_purchases(apply=args.apply))
         else:
-            run(db, [args.source] if args.source else SOURCES, args.apply)
+            run(db, [args.source] if args.source else SOURCES, args.apply, recent=args.recent)
     finally:
         db.close()

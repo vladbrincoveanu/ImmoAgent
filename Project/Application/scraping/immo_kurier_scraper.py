@@ -5,10 +5,13 @@ import re
 from typing import Dict, List, Optional, Any
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
 from urllib.parse import urljoin
 
 from Domain.listing import Listing
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.portal_scraper import number, text
+from Application.scraping.purchase_identity import advert_id
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.purchase_quality import advertised_agency, set_advertised_details, auction_ad, removed_redirect
 from Domain.sources import Source
@@ -31,6 +34,46 @@ def purchase_label(soup):
 
 def on_request(label):
     return bool(re.fullmatch(r'(?:Preis )?auf Anfrage', label, re.I))
+
+
+def summary_fields(soup):
+    return [text(node) for node in soup.select('.article-params.stylized span.param')]
+
+
+def dibeo_price(soup, url):
+    """Match the unit's own EUR offer, never a project, fee or recommended ad."""
+    key = advert_id('immo_kurier', url)
+    if not key:
+        return None
+    label = purchase_label(soup)
+    summary = summary_fields(soup)
+    headline = summary[-1] if summary else ''
+    if on_request(label):
+        return (None, True) if not number(headline) else None
+
+    amounts = set()
+    for data in ImmoKurierScraper._json_ld_objects(soup):
+        offer = data.get('offers')
+        if not isinstance(offer, dict) or offer.get('priceCurrency') != 'EUR' or not offer.get('url'):
+            continue
+        if advert_id('immo_kurier', urljoin(url, offer['url'])) == key:
+            amounts.add(number(str(offer.get('price'))))
+    if len(amounts) != 1:
+        return None
+    amount = amounts.pop()
+    if on_request(headline):
+        # The cost section can contain only Nebenkosten and no Kaufpreis row.
+        return (None, True) if not label and amount == 0 else None
+    shown = number(label)
+    if not shown or not amount or (headline.startswith('€') and number(headline) != shown):
+        return None
+    # Dibeo prints whole euros in both visible fields, but keeps cents in JSON-LD.
+    if amount == shown or (headline == label and Decimal(str(amount)).quantize(1, ROUND_HALF_UP) == shown):
+        return amount, False
+
+
+def summary_area(soup):
+    return next((number(field) for field in summary_fields(soup) if re.search(r'm\s*[²2]$', field)), None)
 
 
 @dataclass
@@ -145,8 +188,9 @@ class ImmoKurierScraper(PurchaseScraper):
         except ValueError:
             return None
 
-    def _structured_address(self, soup: BeautifulSoup) -> Optional[Dict[str, str]]:
-        for data in self._json_ld_objects(soup):
+    @classmethod
+    def _structured_address(cls, soup: BeautifulSoup) -> Optional[Dict[str, str]]:
+        for data in cls._json_ld_objects(soup):
             if data.get('@type') not in ('PostalAddress', 'Apartment', 'Residence', 'Place', 'Product', 'RealEstateListing'):
                 continue
             address = data if data.get('@type') == 'PostalAddress' else data.get('address')
@@ -183,14 +227,18 @@ class ImmoKurierScraper(PurchaseScraper):
 
             # Create a Listing object
             certificate = advertised_energy(soup)
-            enquiry = on_request(purchase_label(soup))
+            if url.startswith(DIBEO_BASE_URL + '/expose/'):
+                price, enquiry = dibeo_price(soup, url) or (None, False)
+            else:
+                enquiry = on_request(purchase_label(soup))
+                price = None if enquiry else self.extract_price(soup)
             listing = Listing(
                 url=url,
                 source=Source.IMMO_KURIER,
                 title=self.extract_title(soup),
                 bezirk=self.extract_bezirk(soup),
                 address=self.extract_address(soup),
-                price_total=None if enquiry else self.extract_price(soup),
+                price_total=price,
                 price_on_request=enquiry,
                 area_m2=self.extract_area(soup),
                 rooms=self.extract_rooms(soup),
@@ -283,7 +331,9 @@ class ImmoKurierScraper(PurchaseScraper):
         return None
 
     def extract_price(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract price from listing page"""
+        """Legacy Kurier pages without an individual Dibeo URL."""
+        if on_request(purchase_label(soup)) or any(map(on_request, summary_fields(soup))):
+            return None
         for data in self._json_ld_objects(soup):
             offers = data.get('offers')
             if isinstance(offers, list):
@@ -343,7 +393,9 @@ class ImmoKurierScraper(PurchaseScraper):
         return None
 
     def extract_area(self, soup: BeautifulSoup) -> Optional[float]:
-        """Extract area from listing page"""
+        """Read the isolated field before any free text or related ads."""
+        if soup.select_one('.article-params.stylized'):
+            return summary_area(soup)
         selectors = [
             '.eps-item-area',
             '.property-area',
@@ -387,6 +439,9 @@ class ImmoKurierScraper(PurchaseScraper):
 
     def extract_rooms(self, soup: BeautifulSoup) -> Optional[float]:
         """Extract room count from listing page"""
+        for field in summary_fields(soup):
+            if field.endswith(' Zimmer'):
+                return number(field.removesuffix(' Zimmer'))
         selectors = [
             '.eps-item-rooms',
             '.property-rooms',

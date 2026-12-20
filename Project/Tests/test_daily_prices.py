@@ -14,9 +14,11 @@ from pymongo import MongoClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from Application.helpers.utils import estimate_betriebskosten
+from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import distinct_purchases
-from daily_prices import check_source, dibeo_price, price_fields
+from daily_prices import check_source, dibeo_price, misread_amount, price_fields
 from Integration.mongodb_handler import MongoDBHandler, observation_filter, refreshed_listing
 
 URL = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1070-neubau/wohnung-123/'
@@ -70,11 +72,50 @@ def test_dibeo_requires_a_label_and_the_same_offers_id_and_currency():
     assert price_fields(HOME, (300, False), datetime.now(timezone.utc)) is None
 
 
+def dibeo_page(headline='Preis auf Anfrage', price=0, cost='Nebenkosten', value='€ 559.000'):
+    offer = dict(price=price, priceCurrency='EUR', url='/expose/123')
+    data = [{'@type': 'Product', 'offers': offer},
+            {'@type': 'PostalAddress', 'addressLocality': 'Wien', 'postalCode': '1070'}]
+    return f"""<meta charset="utf-8"><h1>{HOME['title']}</h1>
+        <script type="application/ld+json">{json.dumps(data)}</script>
+        <h2>Neubaugasse 64</h2><h3 class="article-params stylized">
+        <span class="param">45,58 m²</span><span class="param">3 Zimmer</span>
+        <span class="param">{headline}</span></h3>
+        <div class="attribute-title">Wohnfläche</div><div class="attribute-value">45,58 m<sup>2</sup></div>
+        <div class="attribute-value"><span>{cost}</span><span>{value}</span></div>
+        <div class="price">€ 300.000</div>"""
+
+
+def test_discovery_and_daily_check_read_the_same_offer_instead_of_related_costs():
+    scraper = object.__new__(ImmoKurierScraper)
+    scraper.headers = {}
+    scraper.session = Mock()
+    for html, ask in [(dibeo_page(), (None, True)),
+                      (dibeo_page('€ 232.432', 232432.43, 'Kaufpreis', '€ 232.432'), (232432.43, False))]:
+        scraper.session.get.return_value = Mock(status_code=200, url=DIBEO, content=html.encode())
+        listing = scraper.scrape_single_listing(DIBEO)
+        assert (listing.price_total, listing.price_on_request) == ask
+        assert listing.area_m2 == 45.58
+        assert dibeo_price(BeautifulSoup(html, 'html.parser'), DIBEO) == ask
+    for html in [dibeo_page(price=500000), dibeo_page(headline='€ 0'),
+                 dibeo_page('€ 232.432', 232432.50, 'Kaufpreis', '€ 232.432')]:
+        assert dibeo_price(BeautifulSoup(html, 'html.parser'), DIBEO) is None
+
+
 def test_restoring_a_cross_unit_write_is_not_a_price_change():
     row = dict(HOME, price_per_m2=4500, price_history=[{'price_total': 395000, 'recorded_at': 1700000100}])
     assert 'price_history' not in price_fields(row, (395000, False), datetime.now(timezone.utc))
     row['price_per_m2'] = row['price_total'] / row['area_m2']
     assert len(price_fields(row, (395000, False), datetime.now(timezone.utc))['price_history']) == 2
+
+    # A full scrape can misread a fee after an earlier successful check.
+    page = BeautifulSoup(dibeo_page(), 'html.parser')
+    row.update(price_total=559000, price_checked_at=1699999999, price_at_scrape=395000)
+    assert misread_amount(page, row, (None, True))
+    fields = price_fields(row, (None, True), datetime.now(timezone.utc), misread=True)
+    assert 'price_history' not in fields and fields['price_at_scrape'] == 395000
+    row['price_checked_at'] = 1700000001
+    assert not misread_amount(page, row, (None, True))
 
 
 def test_source_challenge_never_changes_prices_or_marks_them_checked():
@@ -153,5 +194,58 @@ def test_daily_check_verifies_slug_changes_records_once_and_keeps_each_source(mo
             assert final['price_total'] == 360000 and not final['price_on_request']
             assert [item['price_total'] for item in final['price_history']] == [390000, 375000, None]
             assert homes.count_documents({}) == 4
+        finally:
+            homes.drop()
+
+@pytest.mark.integration
+def test_daily_corrections_preserve_verified_history_and_only_recheck_new_imports(monkeypatch):
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    monkeypatch.setattr('daily_prices.time.sleep', lambda _: None)
+    fetch = Mock(return_value=Mock(status_code=200, url=DIBEO, content=dibeo_page().encode()))
+    monkeypatch.setattr('daily_prices.requests.Session.get', fetch)
+    with MongoClient(uri) as client:
+        db = object.__new__(MongoDBHandler)
+        homes = db.collection = client.immo_ci['prices_' + uuid4().hex]
+        try:
+            row = dict(HOME, source_enum='immo_kurier', url=DIBEO, price_total=559000, price_at_scrape=559000,
+                       area_m2=6445.58, processed_at=time.time() - 10, betriebskosten_estimated=True)
+            other = dict(row, url=DIBEO + '/old', rooms=4, area_m2=77)
+            homes.insert_many([row, other])
+            homes.update_one({'url': other['url']}, {'$set': {'unit_number': '7', 'price_checked_at': time.time()}})
+            assert check_source(db, 'immo_kurier', apply=True, recent=True)['unverified'] == 1
+            assert db.get_listing(DIBEO) == row
+            homes.replace_one({'url': other['url']}, other)
+            stats = check_source(db, 'immo_kurier', apply=True, recent=True)
+            assert stats['changed'] == stats['unverified'] == 1
+            ad = db.get_listing(DIBEO)
+            assert ad['price_on_request'] and ad['price_total'] is ad['price_at_scrape'] is None
+            assert ad['area_m2'] == 45.58 and not ad.get('price_history')
+            assert ad['betriebskosten_breakdown'] == estimate_betriebskosten(45.58)
+            assert ad['betriebskosten'] == ad['betriebskosten_breakdown']['total_incl_vat']
+            assert ad['processed_at'] == row['processed_at'] and db.get_listing(other['url']) == other
+            homes.update_one({'url': other['url']}, {'$set': {'listing_status': 'taken'}})
+            assert check_source(db, 'immo_kurier', apply=True, recent=True)['total'] == 0
+            fetch.return_value.content = dibeo_page('€ 559.000', 559000, 'Kaufpreis', '€ 559.000').encode()
+            assert check_source(db, 'immo_kurier', apply=True)['changed'] == 1
+            priced = db.get_listing(DIBEO)
+            homes.update_one({'url': DIBEO}, {'$set': {'price_per_m2': 123, 'estimated_equity_eur': 1}})
+            assert check_source(db, 'immo_kurier', apply=True)['recalculated'] == 1
+            fixed = db.get_listing(DIBEO)
+            assert fixed['price_history'] == priced['price_history']
+            assert fixed['price_per_m2'] == 559000 / 45.58
+            assert fixed['estimated_equity_eur'] == priced['estimated_equity_eur'] > 1
+            homes.update_one({'url': DIBEO}, {'$set': {'estimated_down_pct': 10, 'estimated_equity_eur': 55900,
+                                                       'estimated_down_pct_kimv': 1}})
+            assert check_source(db, 'immo_kurier', apply=True)['recalculated'] == 1
+            assert db.get_listing(DIBEO)['estimated_down_pct_kimv'] == priced['estimated_down_pct_kimv']
+            homes.update_one({'url': DIBEO}, {'$set': {'betriebskosten_breakdown': estimate_betriebskosten(6445.58)}})
+            assert check_source(db, 'immo_kurier', apply=True)['recalculated'] == 1
+            assert db.get_listing(DIBEO)['betriebskosten_breakdown'] == priced['betriebskosten_breakdown']
+            assert check_source(db, 'immo_kurier', apply=True)['unchanged'] == 1
+            fetch.return_value.content = dibeo_page().encode()
+            assert check_source(db, 'immo_kurier', apply=True)['changed'] == 1
+            assert [x['price_total'] for x in db.get_listing(DIBEO)['price_history']] == [None, 559000]
         finally:
             homes.drop()
