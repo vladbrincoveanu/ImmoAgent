@@ -213,10 +213,13 @@ def description_address(text, code):
                     or re.search(r'\b([0-9]{4}) Wien[ ,|]+$', before, re.I))
         houses = _houses(code, key)
         after = text[mention.end(2):]
+        # A separator starts a new phrase: "U-Bahn-Nähe | Erstbezug | Augasse 17" introduces no nearby place.
+        intro = before.rsplit('|', 1)[-1]
         # A door elsewhere in Vienna, several doors, or one introduced as an office, school or stop, leaves no single home.
         if (not houses or (postcode and postcode[1] != code) or _SEVERAL.match(after)
-                or _OTHER_LOCATION.search(before) or _NEARBY.search(before)
-                or re.match(r' (?:ist|liegt|befindet sich)\b[^.!?|,]*\bunser\w* (?:büro|kanzlei|office|standort)', after, re.I)):
+                or _OTHER_LOCATION.search(intro) or _NEARBY.search(intro)
+                or re.match(r'(?:,? [0-9]{4} Wien,?)? (?:ist|liegt|befindet sich)\b[^.!?|,]*'
+                            r'\bunser\w* (?:büro|kanzlei|office|standort)', after, re.I)):
             return None
         doors[mention.end(1)] = id(houses), mention[2].lower(), mention[1]
     if len({door[:2] for door in doors.values()}) != 1:

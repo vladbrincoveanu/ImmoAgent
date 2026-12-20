@@ -199,6 +199,7 @@ def test_the_ad_body_names_the_door_when_the_location_gives_only_the_district():
     'Neubau in der Augasse 17 A-C.',
     BODY + ' Musterwohnung: Liechtensteinstraße 23 Wohnung 5.',
     'In der Augasse 17 befindet sich unser Büro.',
+    'In der Augasse 17, 1090 Wien, befindet sich unser Büro.',
     'Die Augasse liegt im 9. Bezirk.',
 ])
 def test_the_ad_body_never_supplies_a_nearby_place_an_office_or_one_of_several_doors(body):
@@ -221,6 +222,9 @@ def test_the_ad_body_never_replaces_an_advertised_street_or_contradicts_the_publ
             assert row['address'] == address and row['coordinate_source'] != 'exact'
     contact = BODY[:-1] + ', für nähere Informationen kontaktieren Sie unser Büro.'
     assert geocode_listing(dict(DISTRICT_ONLY, description=contact))['address'] == 'Augasse 17, 1090 Wien'
+    # A headline about transit does not introduce the body's door as a nearby place.
+    assert geocode_listing(dict(DISTRICT_ONLY, title='U-Bahn-Nähe | Erstbezug', description=BODY)) \
+        ['address'] == 'Augasse 17, 1090 Wien'
     pinned = dict(DISTRICT_ONLY, description=BODY, coordinate_source='publisher')
     near = geocode_listing(dict(pinned, coordinates={'lat': 48.232469, 'lon': 16.356845}))
     assert (near['address'], near['coordinate_source']) == ('Augasse 17, 1090 Wien', 'exact')
