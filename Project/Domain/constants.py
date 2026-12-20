@@ -19,6 +19,6 @@ RENTAL_KEYWORDS = [
 ]
 
 # Search and report comparisons must reject the same enquiry markers.
-PRICE_ON_REQUEST_KEYWORDS = json.loads(
+PRICE_ON_REQUEST_PATTERNS = json.loads(
     (Path(__file__).resolve().parents[2] / 'dashboard/data/price-on-request.json').read_text(encoding='utf-8')
 )

@@ -15,13 +15,13 @@ from Application.buyer_profiles import GLOBAL_VALIDATION
 from Application.coop_units import provider_key
 from Application.scraping.purchase_quality import removed_redirect
 from Application.scraping.willhaben_private_coop import transfer_ad_id
-from Domain.constants import PRICE_ON_REQUEST_KEYWORDS, RENTAL_KEYWORDS
+from Domain.constants import PRICE_ON_REQUEST_PATTERNS, RENTAL_KEYWORDS
 
 
 # Short markers such as "NA" and "TBA" also occur inside Donaustadt and Altbau.
 # Use word lookarounds so markers with trailing punctuation (e.g. "n.v.") work too.
 _PRICE_ON_REQUEST = re.compile(
-    r"(?<!\w)(?:" + "|".join(re.escape(term) for term in PRICE_ON_REQUEST_KEYWORDS) + r")(?!\w)",
+    r"(?<!\w)(?:" + "|".join(PRICE_ON_REQUEST_PATTERNS) + r")(?!\w)",
     re.IGNORECASE,
 )
 

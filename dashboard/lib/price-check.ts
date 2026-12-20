@@ -13,7 +13,7 @@ const text = (field: string) => ({ $trim: { input: { $convert: {
 // Without a project ID require a numbered street address. Unrelated ads
 // often share a headline such as "PROVISIONSFREI | …" and the same price.
 const projectId = { $convert: { input: '$parent_project_id', to: 'long', onNull: 0, onError: 0 } };
-const project = { $switch: {
+export const priceProject = { $switch: {
   branches: [
     { case: { $gt: [projectId, 0] }, then: {
       source: { $ifNull: ['$source_enum', '$source'] }, id: projectId,
@@ -36,7 +36,7 @@ export const priceFacets = {
   ],
   projects: [
     { $match: { price_total: { $gt: 0 } } },
-    { $project: { bezirk: 1, price_total: 1, area_m2: 1, project } },
+    { $project: { bezirk: 1, price_total: 1, area_m2: 1, project: priceProject } },
     { $match: { project: { $nin: [null, ''] } } },
     { $group: {
       _id: { district: '$bezirk', project: '$project', price: '$price_total' },

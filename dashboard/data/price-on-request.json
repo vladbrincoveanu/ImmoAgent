@@ -1,7 +1,5 @@
 [
-  "preis auf anfrage", "price on request", "auf anfrage", "on request",
-  "preis nach vereinbarung", "price by arrangement", "nach vereinbarung", "preis n.v.",
-  "price n.v.", "n.v.", "n/a", "na",
-  "tba", "to be announced", "preis wird bekanntgegeben", "price to be announced",
-  "wird bekanntgegeben"
+  "(?:kaufpreis|preis|price)\\s*[:=–-]?\\s*(?:auf anfrage|on request|nach vereinbarung|by arrangement|wird bekanntgegeben|to be announced)",
+  "^\\s*(?:auf anfrage|on request|nach vereinbarung|by arrangement|wird bekanntgegeben|to be announced)[.!]?\\s*$",
+  "n\\.v\\.|n/a|na|tba"
 ]

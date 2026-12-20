@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -1964,10 +1965,11 @@ class MongoDBHandler:
                 "$and": [{"$or": [{"price_total": {"$gt": 0}}, {"price_total": None, "price_on_request": True}]}],
             }
             if profile is None:  # Bound outreach only after its existing selection filters.
-                aliases = list(excluded)
-                for district in range(1, 24):
-                    if district_code(district) in excluded:
-                        aliases.extend((district, str(district), f"{district:02d}", int(district_code(district))))
+                aliases = []
+                for number in range(1, 24):
+                    postcode = 1000 + number * 10
+                    if str(postcode) in excluded:
+                        aliases.extend((number, postcode, re.compile(rf"^\s*({number}|{number:02d}|{postcode})\s*$")))
                 query.update(score={"$gte": min_score}, url={"$nin": list(recent)}, bezirk={"$nin": aliases})
                 if min_rooms:
                     query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})

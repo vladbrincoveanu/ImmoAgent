@@ -123,6 +123,18 @@ describe('location-led purchase search', () => {
     expect(await value(skew)).toMatchObject({ median: 5000, lower: 5000, count: 10 });
   });
 
+  it('keeps the discount filter and ranking on the same priced inventory across revisions', async () => {
+    const flat = { ...home(1), price_total: 320000, description: 'Grundriss auf Anfrage' };
+    const enquiry = { ...home(2), title: 'Preis auf Anfrage', price_total: 900000 };
+    const other = { ...home(3), price_total: 480000, description: 'Besichtigung nach Vereinbarung' };
+    const run = (pct: number) => search([flat, enquiry, other], [], {}, 'below_avg_pct=' + pct);
+    const first = await run(20);
+    expect(first).toMatchObject({ inventoryTotal: 1, listings: [{ _id: '1', price_vs_avg_pct: -20 }] });
+    expect((await run(21)).inventoryTotal).toBe(0);
+    other.price_total = 490000;
+    expect((await run(20)).revision).not.toEqual(first.revision);
+  });
+
   it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {
     const h = home(9);
     place(h);
