@@ -8,6 +8,7 @@ import {
   airRange, assess, cityMean, dates, groupKeys, groups, layers, profileKeys, profiles, total,
   type Assessment, type Kind, type Profile, type Zone,
 } from '@/lib/location-score';
+import type { SearchHit } from '@/lib/location-search';
 import type { Coordinates } from '@/lib/types';
 import { lookup } from './lookup';
 import styles from './location.module.css';
@@ -16,18 +17,18 @@ const LocationMap = dynamic(() => import('./LocationMap'), { ssr: false,
   loading: () => <div className={styles.loading} role="status">Loading Vienna map…</div>,
 });
 
-export type Pin = Coordinates & { code: string; label?: string };
-type Entrance = Awaited<ReturnType<typeof lookup>>[number];
+export type Pin = Coordinates & { code: string; label?: string; precision?: SearchHit['precision'] };
+const precisionLabels = { entrance: 'Registered entrance', street: 'Street estimate', district: 'District estimate' };
 
 function district(code: string) {
   return districts[Number(code.slice(1, 3)) - 1];
 }
 
-export function LocationExplorer({ zones, example }: { zones: Zone[]; example: Entrance }) {
+export function LocationExplorer({ zones, example }: { zones: Zone[]; example: SearchHit }) {
   const [profile, setProfile] = useState<Profile>('Everyday');
   const [pin, setPin] = useState<Pin>(example);
   const [query, setQuery] = useState('');
-  const [choices, setChoices] = useState<Entrance[]>([]);
+  const [choices, setChoices] = useState<SearchHit[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState<{ kind: Kind }>();
@@ -36,6 +37,7 @@ export function LocationExplorer({ zones, example }: { zones: Zone[]; example: E
   const map = useRef<HTMLElement>(null);
   const result = useMemo(() => assess(pin), [pin]);
   const score = total(result.scores, profile);
+  const exact = pin.precision === 'entrance';
 
   const clearSearch = useCallback(() => {
     request.current++;
@@ -58,11 +60,14 @@ export function LocationExplorer({ zones, example }: { zones: Zone[]; example: E
     const id = request.current;
     setPending(true);
     try {
-      const matches = await lookup(query);
+      const { matches, message } = await lookup(query);
       if (id !== request.current) return;
-      if (matches.length === 1) select(matches[0]);
-      else if (matches.length) setChoices(matches);
-      else setError('No registered entrance found. Check the street, house number and Vienna postcode.');
+      if (!matches.length) setError('No registered entrance found. Try the street or Vienna postcode alone, or select a zone on the map.');
+      else if (matches.length === 1 && !message) select(matches[0]);
+      else {
+        setError(message ?? '');
+        setChoices(matches);
+      }
     } catch {
       if (id === request.current) setError('Address lookup is unavailable. Try again or select a zone on the map.');
     } finally {
@@ -74,7 +79,7 @@ export function LocationExplorer({ zones, example }: { zones: Zone[]; example: E
     <section className={styles.search}>
       <h1>Location score</h1>
       <form onSubmit={search} role="search">
-        <input aria-label="Vienna address" placeholder="Vienna street & number" autoComplete="off"
+        <input aria-label="Vienna address" placeholder="Vienna address or district" autoComplete="off"
           required maxLength={200} value={query} onChange={event => {
             clearSearch();
             setQuery(event.target.value);
@@ -83,8 +88,10 @@ export function LocationExplorer({ zones, example }: { zones: Zone[]; example: E
       </form>
       {error && <p role="alert">{error}</p>}
       {choices.length > 0 && <div className={styles.choices}>
-        <p role="status">Which entrance?</p>
-        {choices.map(place => <button key={place.code} onClick={() => select(place)}>{place.label}</button>)}
+        {!error && <p role="status">Which location?</p>}
+        {choices.map(place => <button key={place.label} onClick={() => select(place)}>
+          {place.label}{place.precision !== 'entrance' && <span> · {precisionLabels[place.precision]}</span>}
+        </button>)}
       </div>}
       <div role="group" aria-label="Location profile" className={styles.profiles}>
         {profileKeys.map(name => <button key={name} aria-pressed={profile === name}
@@ -98,12 +105,14 @@ export function LocationExplorer({ zones, example }: { zones: Zone[]; example: E
     <section ref={report} className={styles.report} aria-label="Location report">
       <div className={styles.summary} role="status">
         <div>
-          <p>{pin === example ? 'Example address' : pin.label ? 'Registered entrance' : 'Zone centre'} · {district(pin.code)}</p>
+          <p>{pin === example ? 'Example address' : pin.precision ? precisionLabels[pin.precision] : 'Zone centre'} · {district(pin.code)}</p>
           <h2>{pin.label ?? pin.code + ' Wien'}</h2>
           <span>{profile} fit</span>
         </div>
         <div className={styles.value}><strong data-testid="location-score">{score}</strong> / 100</div>
       </div>
+      {(pin.precision === 'street' || pin.precision === 'district') &&
+        <p className={styles.note}>This score uses a central point in the {pin.precision === 'street' ? 'street or area' : 'district'}. Enter a house number for a more precise score.</p>}
       <div className={styles.key}><span>Score breakdown</span><span>Weight</span></div>
       {groupKeys.map(key => <details key={key} className={styles.factor}>
         <summary>
@@ -119,13 +128,13 @@ export function LocationExplorer({ zones, example }: { zones: Zone[]; example: E
               map.current?.scrollIntoView({ block: 'nearest' });
             }}>
             <span><strong>{layers[k].label}</strong>{result.nearby[k].point.name}</span>
-            <span>{displayDistance(result.nearby[k].distance_m, !pin.label)} ↗</span>
+            <span>{displayDistance(result.nearby[k].distance_m, !exact)} ↗</span>
           </button>)}
           <p>Approximate straight-line distances. Select a place to locate it on the map.</p>
         </>}
       </details>)}
       <p className={styles.note}>Distances are straight lines. Walking routes, admission and service availability can differ.</p>
-      {pin.label && <a className={styles.uber} target="_blank" rel="noopener noreferrer"
+      {exact && <a className={styles.uber} target="_blank" rel="noopener noreferrer"
         href={'https://m.uber.com/?' + new URLSearchParams({
           pickup: JSON.stringify({ latitude: pin.lat, longitude: pin.lon }),
         })}>Check pickup in Uber ↗</a>}
@@ -153,7 +162,7 @@ function Method({ zones }: { zones: number }) {
   return <details className={styles.method}>
     <summary>How the score works & sources</summary>
     <p>Each of the {zones.toLocaleString('en-GB')} coloured zones has a registered entrance. We rate the centre of each
-      hexagon on a 300 m grid. A search rates the actual entrance, so the two scores may differ.</p>
+      hexagon on a 300 m grid. An exact search rates the registered entrance. Street and district estimates use a central point and can differ from a specific address.</p>
     <p>The profile sets the weights above. We average each group’s place scores, round to whole points,
       then take the weighted average out of 100. A 0% group is for reference only.</p>
     <p>A place scores 100 at zero distance and 50 at the distance below.

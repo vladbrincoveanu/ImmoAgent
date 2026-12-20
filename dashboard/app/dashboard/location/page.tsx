@@ -1,12 +1,12 @@
 import { pageInfo } from '@/lib/site';
 import { buildZones } from '@/lib/location-zones';
-import { findEntrances } from '@/lib/listing-location';
+import { searchLocations } from '@/lib/location-search';
 import { LocationExplorer } from './LocationExplorer';
 
 export const metadata = pageInfo('/dashboard/location', 'Vienna location score',
   'Rate a Vienna address for everyday life, family, study or commuting. Explore nearby services and air quality on a city heat map.');
 
 export default function LocationPage() {
-  const [example] = findEntrances('Karlsplatz 13, 1040 Wien');
+  const [example] = searchLocations('Karlsplatz 13, 1040 Wien').matches;
   return <LocationExplorer zones={buildZones()} example={example} />;
 }

@@ -47,29 +47,35 @@ def district_centres(index):
     return centres
 
 
-def build(load=fetch):
+def sites(load=fetch, *, numbered_only=True):
     # Access points (ZUG) identify the property entrance, even for complexes
     # with multiple building points (SHAPE). Austria GK East -> WGS84.
     transform = Transformer.from_crs(31256, 4326, always_xy=True)
-    streets = defaultdict(lambda: defaultdict(set))
-    codes = {str(1000 + n * 10) for n in range(1, 24)}
     for district in range(1, 24):
         rows = list(csv.DictReader(io.StringIO(load(district))))
         if not 1000 < len(rows) < 150000:
             raise ValueError(f"Incomplete WFS response for district {district}")
         for row in rows:
             # Existing and under-construction buildings, excluding planned or expired entries.
-            if row["GEB_STATUS"] not in ("d", "i") or row["ABLAUFDATUM"] or row["PLZ"] not in codes:
+            if row["GEB_STATUS"] not in ("d", "i") or row["ABLAUFDATUM"]:
                 continue
             street = re.sub(r"[\s.\-]", "", row["NAME_STR"].casefold())
             number = row["NAME_ONR"].strip().lower()
-            if not street or not number or not row["ZUG_X"] or not row["ZUG_Y"]:
+            if not street or (numbered_only and not number) or not row["ZUG_X"] or not row["ZUG_Y"]:
                 continue
             lon, lat = transform.transform(float(row["ZUG_X"]), float(row["ZUG_Y"]))
             # Catch broken projections without cropping new city boundary addresses.
             if not (48 < lat < 48.5 and 16 < lon < 17):
                 raise ValueError(f"Unexpected access point in district {district}")
-            streets[row["PLZ"] + street][number].add((round(lat, 6), round(lon, 6)))
+            yield row["PLZ"], street, row["NAME_STR"], number, (round(lat, 6), round(lon, 6))
+
+
+def build(load=fetch):
+    streets = defaultdict(lambda: defaultdict(set))
+    codes = {str(1000 + n * 10) for n in range(1, 24)}
+    for code, street, _, number, point in sites(load):
+        if code in codes:
+            streets[code + street][number].add(point)
 
     index = {}
     for street, houses in streets.items():

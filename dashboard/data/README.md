@@ -54,7 +54,13 @@ The default daily view checks park, pharmacy and access to at least one transit 
 
 ## Location score
 
-Open **Location** at `/dashboard/location` to compare Vienna zones, independent of listings, prices, saved searches and buyer scores. The example is a real registered entrance at Karlsplatz 13. Search with a street and house number, optionally including the Vienna postcode. A server action checks the bundled register. The address stays out of the URL and no third-party geocoder receives the query. If multiple postcodes match, choose an entrance. An unmatched number never falls back to a street or district score.
+Open **Location** at `/dashboard/location` to compare Vienna zones, independent of listings, prices, saved searches and buyer scores. The example is a real registered entrance at Karlsplatz 13.
+
+Enter a street and house number in either order. The search accepts Vienna postcodes, German and English city names, short street names, apartment details and the city's special identifiers such as `Burgring vor 3`. It checks the complete registered number before removing unit suffixes. A server action searches locally and keeps the address out of URLs. No third-party geocoder receives the query.
+
+Choose among matching postcodes or confirm a suggested spelling, house range or other district. Only a selected registered entrance enables Uber pickup. Searching for a street, named area, district or postcode alone gives a labelled estimate at its median point. An unrecognised address never silently changes the selected location.
+
+Run `uv run scripts/build_vienna_search.py` after refreshing the address index. The 2026-12-20 supplement in `vienna-search.json.gz` uses the same Stadt Wien source and licence as the entrance register above. It adds the official spelling of each street, points for additional unambiguous addresses and median coordinates for named sites without numbers. The Location search covers 147,632 numbered or otherwise identified entries and 7,950 street and area records by postcode. The supplement is separate from listing verification.
 
 Next builds a 300 m hexagonal grid from registered entrances. A coloured cell contains at least one such entrance. Its label uses the postcode of the entrance closest to its centre. It has no administrative significance. The heat map rates the centre and the address report rates the entrance itself, using the same functions in [location-score.ts](../lib/location-score.ts). Uncoloured areas are unrated. The neighbourhood measurements use straight-line distances, including across railways or water. They give no walking times.
 

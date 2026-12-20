@@ -1,8 +1,8 @@
 'use server';
 
-import { findEntrances } from '@/lib/listing-location';
+import { searchLocations } from '@/lib/location-search';
 
 // Submit by POST. Keep the residential address out of URLs and analytics.
 export async function lookup(address: string) {
-  return findEntrances(address);
+  return searchLocations(address);
 }
