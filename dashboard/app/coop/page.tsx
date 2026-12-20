@@ -11,6 +11,7 @@ import { Document } from 'mongodb';
 import { AREA_BUCKETS, CAPITAL_BUCKETS, FEATURE_OPTIONS, RENT_BUCKETS, ROOM_BUCKETS, numParam, type Bucket } from '@/lib/coop-rent';
 import { coopOffers, coopSort, type CoopSort } from '@/lib/coop-sort';
 import { coopBaseQuery, monthlyRent, upfrontContribution } from '@/lib/coop-query';
+import { comparableLabel } from '@/lib/contribution';
 import { detailPhotos } from '@/lib/listing-photo';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { CoopSearch } from '@/components/CoopSearch';
@@ -151,6 +152,7 @@ async function getCoopListings(
         area_m2: typeof d.area_m2 === 'number' ? d.area_m2 : null,
         price_total: monthlyRent(d.price_total),
         own_funds: upfrontContribution(d.own_funds),
+        comparableFunds: comparableLabel(d),
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: providerLink(d.builder_url, d.url),
         image_url: photo ?? null,

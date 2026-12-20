@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -9,14 +10,15 @@ from bs4 import BeautifulSoup
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from Application.scraping.willhaben_scraper import WillhabenScraper
-from Domain.listing import ContributionEstimate, OriginalContribution
+from Domain.listing import ComparableContribution, ContributionEstimate, OriginalContribution
 
 URL = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1110-simmering/wohnung-12345/'
 
 
-def detail(status='active', advert_id='12345', rent='873', display='€ 873', fields=None, headline=''):
+def detail(status='active', advert_id='12345', rent='873', display='€ 873', fields=None, headline='', postcode=None):
     advert = {
         'description': headline,
+        'advertAddressDetails': {'postCode': postcode},
         'id': advert_id, 'advertStatus': {'id': status}, 'disposed': 5 if status == 'reserved' else 0,
         'attributes': {'attribute': [
             *({'name': key, 'values': [value]} for key, value in (fields or {}).items()),
@@ -153,6 +155,7 @@ def test_non_transfers_rejected_on_entry_and_recheck(text):
 
 
 @pytest.mark.parametrize('fields, label', [
+    ({'comparable_contribution': ComparableContribution(4500, 2)}, '2 Vergleichsangeboten (unsicher): ca. 4.500 €'),
     ({'contribution_estimate_eur': ContributionEstimate(18000, 20000)}, 'ca. 18.000–20.000 €'),
     ({'original_contribution_eur': 19000}, 'Ursprünglicher Finanzierungsbeitrag: 19.000 €'),
 ])
@@ -165,6 +168,91 @@ def test_non_current_transfer_amount_in_uncapped_alerts_only(fields, label):
     assert gate_result({'filters': {'max_contribution': 25000}}, listing)[0] is False
     for msg in (build_message(listing, False), build_alert_email(listing)[1]):
         assert label in msg
+
+
+def test_missing_transfer_uses_comparable_buildings_on_entry_and_recheck(monkeypatch):
+    from Application import coop_contributions
+    from Integration.mongodb_handler import MongoDBHandler
+    from refresh_transfer_rents import inspect_transfer, refresh
+
+    clock = Mock()
+    clock.today.return_value = date(2026, 12, 20)
+    monkeypatch.setattr(coop_contributions, 'date', clock)
+    fields = {'DESCRIPTION': 'Nur für Sozialbau-Mitglieder!<br>Ablöse: 25.000 €',
+              'ESTATE_SIZE/LIVING_AREA': '83', 'NO_OF_ROOMS': '3', 'ADDITIONAL_COST/DEPOSIT': '3000'}
+
+    def ad(**changes):
+        return session_for(detail(postcode='1210', rent='960', display='€ 960', fields={**fields, **changes}))
+
+    scraper = object.__new__(WillhabenScraper)
+    scraper._fetch_with_retry = ad().get
+    listing = scraper.scrape_single_listing(URL)
+    assert listing.own_funds is None and listing.contribution_estimate_eur is None
+    assert listing.comparable_contribution == ComparableContribution(4500, 2)
+    assert inspect_transfer(ad(), URL) == ('active', 960, listing.comparable_contribution)
+    for unknown in ('Finanzierungsbeitrag auf Anfrage', 'Finanzierungsbeitrag noch nicht bekannt', 'Eigenmittel werden noch bekanntgegeben'):
+        assert inspect_transfer(ad(DESCRIPTION='Sozialbau. ' + unknown), URL)[2] == listing.comparable_contribution
+    assert inspect_transfer(ad(**{'LOCATION/ADDRESS_2': '1210 Wien, Thayagasse 1a/2'}), URL)[2] is None
+    for title in ('1210 Wien, Thayagasse 1a', '1210 Wien, Thayagasse 1a | 3 Zimmer'):
+        same = detail(postcode='1210', rent='960', display='€ 960', headline=title, fields=fields)
+        assert inspect_transfer(session_for(same), URL)[2] is None
+    for postcode in (None, 'Wien'):
+        missing = session_for(detail(postcode=postcode, headline='Thayagasse 1a | 21. Bezirk', fields=fields))
+        assert inspect_transfer(missing, URL) == ('active', 873, None)
+        scraper._fetch_with_retry = missing.get
+        retained = scraper.scrape_single_listing(URL)
+        assert retained.monthly_rent_eur == 873 and retained.comparable_contribution is None
+    terrace = detail(postcode='1210', rent='960', display='€ 960', fields={**fields, 'ESTATE_SIZE/LIVING_AREA': ''})
+    assert inspect_transfer(session_for(terrace + '<p>83 m² Terrasse</p>'), URL)[2] is None
+    assert inspect_transfer(ad(DESCRIPTION='Sozialbau. Finanzierungsbeitrag noch nicht bekannt (laut Vormieter ca. 8.000 €)'), URL)[2] is None
+    assert inspect_transfer(ad(DESCRIPTION='Keine Sozialbau-Wohnung'), URL)[2] is None
+    for text, expected in [('Finanzierungsbeitrag 0 €', 0), ('Genossenschaftsanteil ca. 8000 €', ContributionEstimate(8000, 8000)),
+                           ('Genossenschaftsanteil: ursprünglich 19.000 €', OriginalContribution(19000)),
+                           ('Eigenmittel 5000 € oder Eigenmittel 8000 €', None), ('GESIBA', None)]:
+        assert inspect_transfer(ad(DESCRIPTION=fields['DESCRIPTION'] + '<br>' + text), URL)[2] == expected
+
+    handler = MongoDBHandler.__new__(MongoDBHandler)
+    handler.collection = Mock()
+    handler.collection.find.return_value = []
+    row = {'_id': 42, 'url': URL, 'own_funds': 25000}
+    handler.transfer_snapshots = lambda: [row]
+    stats = refresh(handler, ad(), apply=True)
+    assert stats['active_with_comparable'] == 1 and 'active_with_contribution' not in stats
+    row.update(handler.collection.update_one.call_args.args[1]['$set'])
+    assert row['comparable_contribution'] == {'amount_eur': 4500, 'sample_size': 2} and row['own_funds'] is None
+    refresh(handler, session_for(code=503), apply=True)
+    handler.collection.update_one.assert_called_once()
+    refresh(handler, ad(DESCRIPTION='Sozialbau. Finanzierungsbeitrag 7100 €'), apply=True)
+    query, change = handler.collection.update_one.call_args.args
+    assert query['comparable_contribution'] == row['comparable_contribution']
+    assert change['$set']['comparable_contribution'] is None and change['$set']['own_funds'] == 7100
+    clock.today.return_value = date(2027, 7, 15)
+    refresh(handler, ad(), apply=True)
+    assert handler.collection.update_one.call_args.args[1]['$set']['comparable_contribution'] is None
+
+
+def test_future_transfers_need_agreeing_direct_rentals_in_two_similar_buildings():
+    from Application.coop_contributions import provider_references
+    from refresh_transfer_rents import inspect_transfer
+
+    session = session_for(detail(headline='GESIBA', fields={
+        'ESTATE_SIZE/USEABLE_AREA': '72,5', 'NUMBER_OF_ROOMS': '2', 'LOCATION/POSTCODE': '1110'}))
+    first = dict(bautraeger='Gesiba', bezirk='1110', area_m2=70, rooms=2, price_total=900, own_funds=10300,
+                 address='Allee 2/1/10, 1110 Wien', coop_kind='mygewo', coop_source='bautraeger_direct', buyable=False)
+    second = dict(first, address='Hauptstraße 15, 1110 Wien', own_funds=10800)
+
+    def result(**change):
+        refs = provider_references([first, dict(first), dict(second, **change)])
+        return inspect_transfer(session, URL, references=refs)[2]
+
+    assert result() == ComparableContribution(10500, 2)
+    for change in (dict(address='Allee 2/3'), dict(address='1110 Wien'), dict(bezirk='1120'), dict(rooms=3),
+                   dict(bautraeger='Sozialbau'), dict(area_m2=120), dict(price_total=1700), dict(own_funds=30000),
+                   dict(own_funds=None), dict(own_funds=0), dict(availability_result='reserved'), dict(buyable=True),
+                   dict(listing_status='taken'), dict(url_is_valid=False), dict(coop_kind='private_transfer'),
+                   dict(comparable_contribution={'amount_eur': 10500}), dict(contribution_estimate_eur={'min': 10800}),
+                   dict(original_contribution_eur=10800)):
+        assert result(**change) is None, change
 
 
 def test_purchase_ad_with_transfer_words_cannot_supply_a_transfer_contribution():
@@ -183,6 +271,7 @@ def test_recheck_writes_disclosed_contribution_using_the_observed_version():
     from Integration.mongodb_handler import MongoDBHandler
     handler = MongoDBHandler.__new__(MongoDBHandler)
     handler.collection = Mock()
+    handler.collection.find.return_value = []
     row = {'_id': 42, 'url': URL, 'own_funds': None}
     handler.transfer_snapshots = lambda: [row]
     handler.collection.update_one.return_value.modified_count = 1

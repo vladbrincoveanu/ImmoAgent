@@ -31,6 +31,7 @@ export interface CoopRow {
   own_funds?: number | null;
   estimatedFunds?: string | null;
   originalFunds?: string | null;
+  comparableFunds?: import('@/lib/contribution').ComparableLabel | null;
   bautraeger?: string | null;
   builder_url?: string | null;
   special_features?: string[];
@@ -90,7 +91,10 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
           </div>
           {row.own_funds != null ? <span data-testid="coop-capital">€{euros.format(row.own_funds)} upfront</span>
             : row.estimatedFunds ? <span data-testid="coop-capital-estimate">{row.estimatedFunds} upfront</span>
-            : row.originalFunds && <span>{row.originalFunds}</span>}
+            : row.originalFunds ? <span>{row.originalFunds}</span>
+            : row.comparableFunds && <span className="coop-comparable">
+              {row.comparableFunds.amount} upfront<br />{row.comparableFunds.basis}
+            </span>}
         </div>
         <div className="coop-facts" data-testid={prefix + '-specs'}>
           <h2 data-testid={transfers ? 'private-title' : 'coop-address'}>{title || 'Co-op flat'}</h2>

@@ -171,6 +171,7 @@ export interface ListingDetail extends PurchaseFacts {
   own_funds: number | null;
   contribution_estimate_eur?: import('./contribution').ContributionEstimate | null;
   original_contribution_eur?: number | null;
+  comparable_contribution?: import('./contribution').ComparableContribution | null;
   profile?: string;
   score: number | null;
   image_url: string | null;

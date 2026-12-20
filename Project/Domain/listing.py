@@ -11,6 +11,13 @@ class ContributionEstimate:
 
 
 @dataclass(frozen=True)
+class ComparableContribution:
+    """Low-confidence estimate from other buildings. Never a quoted price."""
+    amount_eur: int
+    sample_size: int
+
+
+@dataclass(frozen=True)
 class OriginalContribution:
     """A previous tenant's share, never a quote for a new contract."""
     amount: float
@@ -46,6 +53,7 @@ class Listing:
     own_funds: Optional[float] = None
     contribution_estimate_eur: Optional[ContributionEstimate] = None
     original_contribution_eur: Optional[float] = None
+    comparable_contribution: Optional[ComparableContribution] = None
     price_per_m2: Optional[float] = None
     ubahn_walk_minutes: Optional[int] = None
     school_walk_minutes: Optional[int] = None

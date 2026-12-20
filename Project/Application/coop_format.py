@@ -13,6 +13,9 @@ def contribution_note(listing) -> str:
     elif (original := getattr(listing, 'original_contribution_eur', None)) is not None:
         bounds = (original,)
         label = 'Ursprünglicher Finanzierungsbeitrag:'
+    elif (comparable := getattr(listing, 'comparable_contribution', None)) is not None:
+        bounds = (comparable.amount_eur,)
+        label = f'Finanzierungsbeitrag aus {comparable.sample_size} Vergleichsangeboten (unsicher): ca.'
     else:
         return ''
     amount = '–'.join(f'{v:,.2f}'.rstrip('0').rstrip('.').translate(str.maketrans(',.', '.,')) for v in bounds)

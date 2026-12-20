@@ -3,7 +3,7 @@ import type { Db } from 'mongodb';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coopInventoryStages, MIN_LIVABLE_AREA_M2, monthlyRent, privateTransferRent, upfrontContribution } from './coop-query';
 import type { Language, Rental } from './coop-directory';
-import { estimateLabel, originalShareLabel } from './contribution';
+import { comparableLabel, estimateLabel, originalShareLabel } from './contribution';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import { listingPhoto, PHOTO_QUERY } from './listing-photo';
 
@@ -55,7 +55,7 @@ export async function indexableRentals(db: Db, postcode?: string, language: Lang
   }).sort({ _id: 1 }).project({
     bezirk: 1, url: 1, builder_url: 1, address: 1, bautraeger: 1, coop_kind: 1,
     area_m2: 1, rooms: 1, price_total: 1, monthly_rent_eur: 1, own_funds: 1,
-    contribution_estimate_eur: 1, original_contribution_eur: 1,
+    contribution_estimate_eur: 1, original_contribution_eur: 1, comparable_contribution: 1,
     image_url: 1, minio_image_path: 1,
     first_scraped_at: 1, processed_at: 1, transfer_checked_at: 1, transfer_status: 1,
     availability_result: 1, availability_checked_at: 1,
@@ -87,6 +87,7 @@ export async function indexableRentals(db: Db, postcode?: string, language: Lang
       rent, funds: upfrontContribution(row.own_funds), rooms: row.rooms, area: row.area_m2,
       estimatedFunds: transfer ? estimateLabel(row.contribution_estimate_eur, language) : null,
       originalFunds: transfer ? originalShareLabel(row.original_contribution_eur, language) : null,
+      comparableFunds: comparableLabel(row, language),
     });
   }
   return Array.from(units.values()).sort((a, b) => a.rent - b.rent);

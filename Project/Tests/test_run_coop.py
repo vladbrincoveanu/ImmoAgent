@@ -667,6 +667,25 @@ class TestWillhabenPrivateCoopWiring(unittest.TestCase):
     def tearDown(self):
         os.environ["WILLHABEN_PRIVATE_COOP"] = "0"
 
+    def test_new_provider_offers_and_transfers_share_the_current_poll(self):
+        def home(number, funds):
+            return _l(url=f'https://mygewo.at/angebot/{number}', builder_url='https://example.invalid/', image_url='',
+                      address=f'Allee {number}, 1100 Wien',
+                      bautraeger='GESIBA', coop_source='bautraeger_direct', buyable=False, price_total=800, own_funds=funds)
+        offers = [home(1, 12000), home(2, 13000), home(3, None)]
+        handler = _mongo_mock()
+        with patch.dict(run_coop.coop.SOURCES, {'T': {}}, clear=True), \
+                patch('run_coop.poll_source', return_value=offers), patch('run_coop.MongoDBHandler', return_value=handler), \
+                patch('run_coop.WillhabenScraper') as scraper, patch('run_coop.crawl_newest', return_value=[]), \
+                patch('run_coop.validate_url', return_value=True):
+            self.assertEqual(run_coop.run(no_send=True), 0)
+        self.assertEqual(len(scraper.return_value.contribution_references), 2)
+        saved = {c.args[0]['url']: c.args[0] for c in handler.upsert_coop_listing.call_args_list}
+        self.assertIsNone(saved[offers[0].url]['comparable_contribution'])
+        self.assertGreater(saved[offers[0].url]['provider_terms_checked_at'], 0)
+        self.assertIsNone(saved[offers[2].url]['own_funds'])
+        self.assertEqual(saved[offers[2].url]['comparable_contribution'], {'amount_eur': 12500, 'sample_size': 2})
+
     @patch("run_coop.validate_url", return_value=True)
     @patch("run_coop.WillhabenScraper")
     @patch("run_coop.poll_source", return_value=[])

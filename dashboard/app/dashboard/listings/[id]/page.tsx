@@ -25,7 +25,7 @@ import { listingWithArea } from '@/lib/nearby-places'
 import { currentListingById, mapSearchStages } from '@/lib/purchase-quality'
 import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
-import { estimateLabel, originalShareLabel } from '@/lib/contribution'
+import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
 import { indexableListing, indexableRentals } from '@/lib/indexable-listings'
@@ -59,7 +59,8 @@ export async function generateMetadata({ params }: Props) {
     const place = home.street ? ' · ' + home.street : ' · ' + quantity(home.area) + ' m²'
     const title = `${quantity(home.rooms)}-Zimmer-Genossenschaftswohnung in ${home.postcode} Wien${place}`
     const contribution = home.funds === null ? home.estimatedFunds ?? home.originalFunds : euros(home.funds)
-    const funds = contribution ? contribution + ' Finanzierungsbeitrag' : 'Finanzierungsbeitrag auf Anfrage'
+    const funds = contribution ? contribution + ' Finanzierungsbeitrag' : home.comparableFunds
+      ? home.comparableFunds.amount + ' Finanzierungsbeitrag (' + home.comparableFunds.basis + ')' : 'Finanzierungsbeitrag auf Anfrage'
     return pageInfo(rentalPath(home), title,
       `${home.provider} · ${quantity(home.area)} m² · ${euros(home.rent)} Miete pro Monat · ${funds}. Details, Lage und Link zum Inserat.`)
   }
@@ -102,6 +103,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ? originalShareLabel(listing.original_contribution_eur) : null
   const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
+  const comparable = coop && comparableLabel(listing)
   const pin = listingWithArea(listing, { map: true })
   const facts = purchaseFacts(listing)
   const query = await searchParams
@@ -231,7 +233,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                 <dt>Upfront contribution</dt>
                 <dd>{Number.isFinite(listing.own_funds) && listing.own_funds >= 0
                   ? money(listing.own_funds) : estimateLabel(listing.contribution_estimate_eur)
-                    ?? originalShare ?? <span>Not disclosed</span>}</dd>
+                    ?? originalShare ?? comparable?.amount ?? <span>Not disclosed</span>}</dd>
+                {comparable && <dd className={styles.note}>{comparable.basis}</dd>}
                 {originalShare && <dd className={styles.note}>Current amount unknown</dd>}
                 {builder && typeof listing.buyable === 'boolean' &&
                   <dd className={styles.note}>{listing.buyable ? 'Purchase option' : 'No purchase option'}</dd>}

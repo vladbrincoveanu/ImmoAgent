@@ -86,6 +86,8 @@ function Summary({ rows, de, zero, unavailable }: {
       ? <>Die geschätzten Eigenmittel dafür betragen <strong>{cheapest.estimatedFunds}</strong>.</>
       : cheapest.originalFunds && cheapest.funds === null
       ? <><strong>{cheapest.originalFunds}</strong> waren als Eigenmittel angegeben. Der aktuelle Beitrag ist unbekannt.</>
+      : cheapest.comparableFunds
+      ? <>Geschätzte Eigenmittel <strong>{cheapest.comparableFunds.amount}</strong> ({cheapest.comparableFunds.basis}).</>
       : cheapest.funds === null ? 'Beim günstigsten Angebot fehlt die Angabe zum Finanzierungsbeitrag.'
       : <>Für diese Wohnung sind <strong>{euros(cheapest.funds)} Eigenmittel</strong> angegeben.</>}
   </>;
@@ -95,6 +97,8 @@ function Summary({ rows, de, zero, unavailable }: {
       ? <>Upfront contribution for this listing (<strong>{cheapest.estimatedFunds}</strong>).</>
       : cheapest.originalFunds && cheapest.funds === null
       ? <><strong>{cheapest.originalFunds}</strong>. The current contribution is unknown.</>
+      : cheapest.comparableFunds
+      ? <>Upfront contribution <strong>{cheapest.comparableFunds.amount}</strong>. {cheapest.comparableFunds.basis}.</>
       : cheapest.funds === null ? 'The lowest-rent listing omits the upfront contribution.'
       : <>That listing shows an upfront contribution of <strong>{euros(cheapest.funds, 'en')}</strong>.</>}
   </>;

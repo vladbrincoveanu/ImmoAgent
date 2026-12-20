@@ -36,7 +36,8 @@ from Application.telegram_delivery import preserve_delivery_state
 from Application.coop_units import gesiba_url, has_street
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
-from Domain.listing import ContributionEstimate, OriginalContribution
+from Domain.listing import ComparableContribution, ContributionEstimate, OriginalContribution
+from Application.coop_contributions import provider_references
 from Application.purchase_ranking import district_code, rank_purchases, with_verified_living_area
 
 logger = logging.getLogger(__name__)
@@ -869,17 +870,30 @@ class MongoDBHandler:
         rows = self.collection.find({"coop_kind": "private_transfer"}, {"url": 1, "_id": 0})
         return {key for row in rows if (key := transfer_ad_id(row.get("url")))}
 
+    def contribution_references(self):
+        """One batch per recheck. Only recently observed, confirmed rentals."""
+        now = datetime.now(timezone.utc)
+        since = now - timedelta(days=7)
+        recent = {"$gte": since.timestamp(), "$lte": now.timestamp()}
+        return provider_references(self.collection.find({
+            "coop_source": "bautraeger_direct", "coop_kind": "mygewo", "buyable": False,
+            "own_funds": {"$gte": 0},
+            "$or": [{"provider_terms_checked_at": recent}, {"first_scraped_at": recent}, {"processed_at": recent}],
+        }, {k: 1 for k in ("bautraeger", "address", "bezirk", "rooms", "area_m2", "price_total", "own_funds",
+                          "coop_source", "coop_kind", "buyable", "listing_status", "url_is_valid", "availability_result",
+                          "contribution_estimate_eur", "original_contribution_eur", "comparable_contribution")}))
+
     def transfer_snapshots(self) -> List[Dict]:
         """Oldest checks first. A reservation can lapse, so revisit it too."""
         return list(self.collection.find({
             "coop_kind": "private_transfer", "listing_status": {"$ne": "taken"},
             "url_is_valid": {"$ne": False}, "url": {"$regex": rf"\A{TRANSFER_DETAIL}\z"},
         }, {"url": 1, "processed_at": 1, "transfer_checked_at": 1, "monthly_rent_eur": 1, "own_funds": 1,
-            "contribution_estimate_eur": 1, "original_contribution_eur": 1})
+            "contribution_estimate_eur": 1, "original_contribution_eur": 1, "comparable_contribution": 1})
             .sort([("transfer_checked_at", 1), ("_id", 1)]).limit(250))
 
     def record_transfer_check(self, row: Dict, status: str, rent: Optional[float],
-                              contribution: Optional[float | ContributionEstimate | OriginalContribution] = None) -> bool:
+                              contribution: Optional[float | ContributionEstimate | OriginalContribution | ComparableContribution] = None) -> bool:
         """Only change the observed version. Never replace a listing or its delivery ledger."""
         if status not in ("active", "sold", "expired", "reserved", "not_transfer"):
             raise ValueError("Unconfirmed transfer status")
@@ -891,7 +905,9 @@ class MongoDBHandler:
             if isinstance(rent, bool) or not math.isfinite(rent) or rent <= 0:
                 raise ValueError("Invalid monthly rent")
             fields.update(monthly_rent_eur=rent, rent_verified_at=now)
-        if isinstance(contribution, ContributionEstimate):
+        if isinstance(contribution, ComparableContribution):
+            fields.update(own_funds=None, comparable_contribution=asdict(contribution))
+        elif isinstance(contribution, ContributionEstimate):
             fields.update(own_funds=None, contribution_estimate_eur=asdict(contribution))
         elif isinstance(contribution, OriginalContribution):
             fields.update(own_funds=None, original_contribution_eur=contribution.amount)
@@ -901,7 +917,7 @@ class MongoDBHandler:
             fields["own_funds"] = contribution
         if status in ("active", "not_transfer") or contribution is not None:
             # Replace the previous disclosure as a unit, including a withdrawn quote.
-            for key in ("own_funds", "contribution_estimate_eur", "original_contribution_eur"):
+            for key in ("own_funds", "contribution_estimate_eur", "original_contribution_eur", "comparable_contribution"):
                 if row.get(key) is not None:
                     fields.setdefault(key, None)
         return self.collection.update_one({
@@ -911,6 +927,7 @@ class MongoDBHandler:
             "monthly_rent_eur": row.get("monthly_rent_eur"), "own_funds": row.get("own_funds"),
             "contribution_estimate_eur": row.get("contribution_estimate_eur"),
             "original_contribution_eur": row.get("original_contribution_eur"),
+            "comparable_contribution": row.get("comparable_contribution"),
         }, {"$set": fields}).modified_count == 1
 
     def hide_invalid(self, criteria: Dict) -> int:

@@ -7,7 +7,7 @@ import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { coopOffers, coopSort } from '@/lib/coop-sort';
 import { privateTransferRent, upfrontContribution } from '@/lib/coop-query';
-import { estimateLabel, originalShareLabel } from '@/lib/contribution';
+import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution';
 import { detailPhotos } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
@@ -75,6 +75,7 @@ export default async function PrivateCoopPage({
           own_funds: upfrontContribution(d.own_funds),
           estimatedFunds: estimateLabel(d.contribution_estimate_eur),
           originalFunds: originalShareLabel(d.original_contribution_eur),
+          comparableFunds: comparableLabel(d),
           image_url: detailPhotos(d)[0] ?? null,
           ...surroundings(listingLocation(d)),
         }));
