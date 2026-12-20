@@ -1,3 +1,4 @@
+import { packageStages, purchaseBudget } from '@/lib/purchase-package';
 import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
   if (maxPrice) (match as { price_total: unknown }).price_total = { $gt: 0, $lte: maxPrice };
 
   try {
-    const inventory = [...sourceStages(searchParams), ...purchaseStages(match)];
+    const budget = purchaseBudget(searchParams);
+    const inventory = [...sourceStages(searchParams), ...purchaseStages(match),
+      ...(budget.length ? [...packageStages(), ...budget] : [])];
     const [agg] = await db.collection('listings').aggregate<{
       _id: null;
       count: number;

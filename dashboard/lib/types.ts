@@ -1,3 +1,5 @@
+import type { Package } from './purchase-package';
+import type { tenureFacts } from './purchase-tenure';
 import type { Financing } from './financing';
 export type CoordinateSource = 'exact' | 'street' | 'publisher' | 'landmark' | 'district' | 'none';
 
@@ -28,7 +30,7 @@ export interface Transit {
   tram: TransitStop;
 }
 
-interface PurchaseFacts {
+export interface PurchaseFacts extends Partial<Package>, Partial<ReturnType<typeof tenureFacts>> {
   price_warning?: 'project' | 'low';
   commission_free?: boolean | null;
   hwb_grade?: string | null;

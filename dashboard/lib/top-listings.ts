@@ -1,5 +1,6 @@
 import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
+import { packageStages, purchaseBudget } from '@/lib/purchase-package';
 import { loadListingById } from '@/lib/listing-queries';
 import { firstPurchasePage, isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
@@ -63,7 +64,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     const buyerFilter = { $match: { $and: andConditions } };
     const websites = sourceStages(searchParams);
     const inventory = genossenschaft ? [...builderOfferStages(), buyerFilter] : purchaseSearchStages(searchParams);
-    const selection = genossenschaft ? [] : [buyerFilter];
+    const selection = genossenschaft ? [] : [buyerFilter, ...purchaseBudget(searchParams)];
     const signal = AbortSignal.timeout(10_000);
     const [page] = await db.collection('listings').aggregate<PriceContext & {
       rows: WithId<Document>[]; count: { n: number }[];
@@ -79,6 +80,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
           { $project: Object.fromEntries(Object.keys(sortBy).map(field => [field, 1])) },
           { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit },
           ...loadListingById('_id'),
+          ...(genossenschaft ? [] : packageStages()),
         ],
         count: [...selection, { $count: 'n' }],
         ...(!genossenschaft && !websites.length && priceFacets),

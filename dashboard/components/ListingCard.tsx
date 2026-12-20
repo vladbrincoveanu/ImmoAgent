@@ -1,5 +1,6 @@
 'use client';
 
+import { purchaseWarning } from './BuyerSummary';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { AreaSummary } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
@@ -28,11 +29,12 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ listing, reason, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
-  const warning = listing.price_warning === 'project'
+  const priceWarning = listing.price_warning === 'project'
     ? 'Possible project price. Check the price for this flat.'
     : listing.price_warning === 'low'
       ? 'Price per m² is below half the district median. Check with the seller.'
       : undefined;
+  const warning = [priceWarning, purchaseWarning(listing, listing.price_total)].filter(Boolean).join(' ');
   return (
     <div
       role="button"
@@ -75,7 +77,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
             {warning}
           </p>
         )}
-        {!listing.customLtv && listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
+        {!listing.customLtv && (listing.package_eur === undefined || listing.package_eur === listing.price_total) && listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
           Equity {' '}<EquityBadge
             downPct={listing.estimated_down_pct}
             downPctKimv={listing.estimated_down_pct_kimv}
@@ -147,7 +149,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> District
             </span>
           )}
-          {!listing.price_warning && listing.price_vs_avg_pct != null && (
+          {!warning && listing.price_vs_avg_pct != null && (
             <ZoneVsAvgBadge pct={listing.price_vs_avg_pct} />
           )}
           {listing.ubahn_walk_minutes != null && (
@@ -163,7 +165,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
             </span>
           )}
           <DealScoreBadge listing={listing} />
-          {!listing.price_warning && <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />}
+          {!warning && <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />}
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           {!warning && <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />}
           {destLat != null && destLon != null && destName && (

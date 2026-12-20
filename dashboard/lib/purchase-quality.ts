@@ -1,4 +1,5 @@
 import { type Db, type Document, ObjectId } from 'mongodb';
+import { packageStages, purchaseBudget } from './purchase-package';
 import { priceFacets } from './price-check';
 import { coerceDateExpr } from './mongo-date';
 import { buyerProfile } from './profile';
@@ -72,7 +73,12 @@ export async function currentListingById(db: Db, _id: ObjectId) {
   const homes = db.collection('listings');
   // A sibling may have confirmed a reservation's release. Check the URL here
   // and resolve the ad's availability across all its slugs below.
-  const row = await homes.findOne({ _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] });
+  const row = await homes.aggregate([
+    { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } }, ...packageStages(),
+  ]).next();
+  if (row?.is_genossenschaft || row?.coop_kind === 'private_transfer') {
+    for (const field of ['package_eur', 'parking_eur', 'parking_treatment', 'stated_package_eur']) delete row[field];
+  }
   if (row?.coop_kind !== 'private_transfer') return row;
   const terms = await homes.aggregate(privateTransferStages(true)).match({ _id })
     .project({ monthly_rent_eur: 1, own_funds: 1, contribution_estimate_eur: 1, transfer_status: 1, transfer_checked_at: 1 }).next();
@@ -139,12 +145,13 @@ export function purchaseSearchStages(params: URLSearchParams, filter: Document =
     && !Number(params.get('max_price')) && !params.get('max_equity') && !Number(params.get('below_avg_pct'));
   const price = include ? [{ $or: [{ $and: priced }, onRequest] }] : priced;
   const stages = groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true });
+  stages.push(...packageStages());
   if (validateSort(params.get('sort')) === 'score_desc') {
     stages.push({ $set: { score: profileScoreExpression(buyerProfile(params.get('profile')).key) } });
   }
   // Missing numeric prices sort first in Mongo. Keep them last and treat legacy and new priced ads alike.
-  if (include && params.get('sort') === 'price_asc') {
-    stages.push({ $set: { _unpriced: { $ifNull: ['$price_on_request', false] } } });
+  if (params.get('sort') === 'price_asc') {
+    stages.push({ $set: { _unpriced: { $eq: ['$package_eur', null] } } });
   }
   return stages;
 }
@@ -161,7 +168,7 @@ export function mapSearchStages(params: URLSearchParams): Document[] {
   if (district) filter.bezirk = district;
   const maxPrice = Number(params.get('max_price'));
   if (Number.isFinite(maxPrice) && maxPrice > 0) filter.price_total = { $lte: maxPrice };
-  return coop ? [...builderOfferStages(), { $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter)];
+  return coop ? [...builderOfferStages(), { $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter), ...purchaseBudget(params)];
 }
 
 function groupedPurchases(match: Document, { historical, excludeId, search }: {

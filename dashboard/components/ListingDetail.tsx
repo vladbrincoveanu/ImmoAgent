@@ -10,6 +10,7 @@ import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property } from '@/lib/types';
 import { ListingVisit } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
+import { BuyerSummary } from './BuyerSummary';
 import { AskMuse } from './AskMuse';
 import { BankFinancingPanel } from './BankFinancingPanel';
 import { CommuteAndRentPanel } from './CommuteAndRentPanel';
@@ -76,8 +77,9 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
 
   const rental = !!listing?.is_genossenschaft || listing?.coop_kind === 'private_transfer';
   const scenario = financingParams(params);
-  const plan = listing?.price_total && listing.price_total > 0 && !rental
-    ? financing(listing.price_total, scenario.ltv ?? (100 - (listing.estimated_down_pct ?? 20)), scenario.fees, scenario.rate)
+  const price = listing?.package_eur === undefined ? listing?.price_total : listing.package_eur;
+  const plan = listing && price && price > 0 && !rental
+    ? financing(price, scenario.ltv ?? (100 - (listing.estimated_down_pct ?? 20)), scenario.fees, scenario.rate)
     : undefined;
   const builder = rental && listing?.coop_kind !== 'private_transfer';
   const source = builder ? providerLink(listing?.builder_url, listing?.url) : sourceLink(listing?.url);
@@ -128,6 +130,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
               Details: <>
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
                 {builder && !source && <p>Provider link unavailable</p>}
+                {!rental && <BuyerSummary facts={listing} id={id} price={listing.price_total} plan={plan} />}
                 {!rental && <PriceHistory sources={listing.price_sources} />}
                 <PropertyFacts listing={listing} rental={rental} />
               </>,
@@ -142,10 +145,10 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
               </>,
               Financing: plan && <>
                 <FinancingEstimate plan={plan} />
-                {plan.loan_eur > 0 && <BankFinancingPanel priceTotal={listing.price_total}
+                {plan.loan_eur > 0 && <BankFinancingPanel priceTotal={price ?? null}
                   downPaymentPct={Number((100 - plan.ltv_pct).toFixed(2))} years={plan.years} />}
-                {scenario.ltv == null && <EquityDetails listing={listing} />}
-                <InvestmentMetricsPanel priceTotal={listing.price_total} areaM2={listing.area_m2}
+                {scenario.ltv == null && price === listing.price_total && <EquityDetails listing={listing} />}
+                <InvestmentMetricsPanel priceTotal={price ?? null} areaM2={listing.area_m2}
                   bezirk={listing.bezirk} plan={plan} />
               </>,
               Market: !rental && <ListingMarket listing={listing} />,

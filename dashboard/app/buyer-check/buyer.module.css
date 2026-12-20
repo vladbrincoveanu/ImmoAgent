@@ -1,0 +1,40 @@
+.page { max-width: 1080px; padding-block: clamp(32px, 6vw, 72px); font-size: 1.05rem; }
+.page header { max-width: 49rem; margin-bottom: 36px; }
+.page h1 { margin-top: 20px; font-size: clamp(2.5rem, 5vw, 4.6rem); font-weight: 500; line-height: 1; letter-spacing: -.05em; }
+.page h2 { font-size: clamp(1.45rem, 3vw, 1.9rem); font-weight: 500; letter-spacing: -.025em; line-height: 1.16; }
+.page h3, .page legend { margin-top: 22px; font-size: 1.2rem; font-weight: 500; }
+.page p, .page blockquote { margin-top: 12px; }
+.page header p { font-size: 1.25rem; max-width: 36rem; color: var(--p-muted); }
+.page a { display: inline-flex; align-items: center; text-decoration: underline; text-underline-offset: .22em; }
+.page a:hover { color: var(--p-action); }
+.page section { border-top: 1px solid var(--rule); padding-block: clamp(28px, 4vw, 48px); }
+.row, .pair { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); align-items: start; gap: clamp(28px, 6vw, 80px); }
+.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 24px; }
+.page fieldset { min-width: 0; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.pair label:last-child { grid-column: 1 / -1; }
+.page label { display: block; font-size: .96rem; font-weight: 500; }
+.page input, .page select { display: block; color: var(--p-ink); background-color: var(--p-bg); width: 100%; min-width: 0;
+  border: 1px solid var(--p-muted); border-radius: 6px; margin-top: 5px; padding: 10px; height: 46px; font-size: 1rem; font-weight: 400; }
+.page select { padding-right: 28px; text-overflow: ellipsis; }
+.page .tick { display: flex; align-items: start; gap: 12px; font-weight: 400; padding-block: 10px; cursor: pointer; }
+.tick input { width: 20px; flex: none; height: 20px; margin-top: 2px; }
+.receipt { background: var(--p-ink); color: var(--p-bg); padding: clamp(22px, 3vw, 36px); border-radius: 14px; }
+.receipt h2 { font-size: 1.15rem; }
+.receipt strong { font-size: clamp(2.2rem, 5vw, 3.8rem); font-weight: 500; letter-spacing: -.035em; line-height: 1.25; }
+.receipt dl { margin-block: 24px; }
+.receipt dl div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--p-muted); padding-block: 10px; }
+.receipt dd { font-variant-numeric: tabular-nums; font-weight: 500; }
+.receipt p { font-size: .98rem; }
+.page button { background: var(--p-button); color: white; font-weight: 500; padding: 11px 20px; border-radius: 7px; margin: 10px 12px 0 0; }
+.page button:disabled { opacity: .7; }
+.page code { display: block; font-size: .92rem; background: var(--p-surface); padding: 12px; margin-top: 14px; }
+.page blockquote { border-left: 2px solid var(--p-action); padding-left: 18px; }
+.page :is(code, [role=status], strong) { overflow-wrap: anywhere; }
+@media (max-width: 780px) {
+  .row, .pair { grid-template-columns: minmax(0, 1fr); }
+  .fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); }
+}
+.watch { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rule); display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.watch p { margin: 0; }
+.watch button { margin: 0; background: var(--p-surface); color: var(--p-ink); }

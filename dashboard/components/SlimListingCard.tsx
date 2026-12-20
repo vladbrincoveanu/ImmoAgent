@@ -1,5 +1,6 @@
 'use client';
 
+import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
 import { useEffect, useRef } from 'react';
 import { eur } from '@/lib/financing';
@@ -23,6 +24,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
   }, [selected]);
 
   const { price_total, area_m2, rooms, bezirk, score, is_genossenschaft } = listing;
+  const warning = purchaseWarning(listing, price_total);
   const address = listing.entrance_label ?? listing.street_label;
   const facts = [
     area_m2 != null && `${area_m2.toLocaleString('en-GB', { maximumFractionDigits: 1 })} m²`,
@@ -51,6 +53,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
         <span data-testid="title" className="map-title">{listing.title}</span>
         {address && <span className="map-address">{address}</span>}
         <span data-testid="sub" className="map-specs">{facts.join(' · ')}</span>
+        {warning && <span className="text-sm">{warning}</span>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
         </span>}

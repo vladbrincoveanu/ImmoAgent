@@ -57,8 +57,10 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
       miss(`~${down}% down payment`, (down - 30) / 30);
     }
     const cash = ltv ? listing.financing?.cash_needed_eur : listing.estimated_equity_eur;
-    if (listing.price_total != null && listing.price_total > price) {
-      const extra = listing.price_total - price;
+    const total = listing.package_eur === undefined ? listing.price_total : listing.package_eur;
+    if (total == null && (Number.isFinite(price) || Number.isFinite(equity))) miss('Full price unknown');
+    if (total != null && total > price) {
+      const extra = total - price;
       miss(`${formatPrice(extra)} over budget`, extra / Math.max(1, price));
     }
     if (cash != null && cash > equity) {

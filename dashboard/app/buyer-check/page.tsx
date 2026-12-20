@@ -1,0 +1,60 @@
+import { ObjectId, getDb } from '@/lib/mongodb';
+import { currentListingById } from '@/lib/purchase-quality';
+import { purchaseFacts } from '@/lib/purchase-listing-query';
+import { financingParams } from '@/lib/financing';
+import { documentRequest, reviewPrice } from '@/lib/buyer-check';
+import { pageInfo, site } from '@/lib/site';
+import { Watchlist } from './Watchlist';
+import { Calculator, Comparison, Pilot } from './Checks';
+import styles from './buyer.module.css';
+
+export const metadata = pageInfo('/buyer-check', 'Vienna apartment buyer check',
+  'Check the full purchase price, upfront cash, tenancy and monthly costs of a Vienna apartment before you make an offer.');
+
+export default async function BuyerCheck({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const scenario = financingParams({ get: key => typeof params[key] === 'string' ? params[key] : null });
+  const id = typeof params.listing === 'string' && /^[a-f0-9]{24}$/.test(params.listing) ? params.listing : null;
+  const db = getDb();
+  const ad = id && db ? await currentListingById(db, new ObjectId(id)) : null;
+  const listing = ad && !ad.is_genossenschaft && ad.coop_kind !== 'private_transfer'
+    ? { id: String(ad._id), label: [ad.bezirk, ad.area_m2 && ad.area_m2 + ' m²', 'Ad ' + String(ad._id).slice(-6)].filter(Boolean).join(' · '), price: ad.price_total as number | null, ...purchaseFacts(ad) } : null;
+  return <main className={'wrap ' + styles.page} id="top" tabIndex={-1}>
+    <header>
+      <a href="/dashboard">← Vienna apartments</a>
+      <h1>Before you make an offer</h1>
+      <p>Check what you’ll pay, when you could move in and which building costs still need an answer.</p>
+    </header>
+    {params.listing && !listing && <p role="alert">This sale listing is unavailable. Use figures from your own copy of the ad.</p>}
+    <Calculator key={listing?.id} listing={listing} scenario={scenario} />
+    <Watchlist current={listing} />
+    <Comparison />
+    <section className={styles.row}>
+      <div>
+        <h2>Ask for the missing records</h2>
+        <p>Use this request with the seller or agent. Check the building’s reserve balance separately from this flat’s monthly contribution.</p>
+        <blockquote lang="de">{documentRequest}</blockquote>
+      </div>
+      <div id="assistant">
+        <h2>Use your assistant</h2>
+        <p>Add this free MCP URL with no sign-in where your plan and workspace allow custom connections.</p>
+        <code>{site}/api/mcp/buyer</code>
+        <p><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude setup</a>
+          {' · '}<a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">ChatGPT setup</a></p>
+        <blockquote>“Find flats in 1220 under €300,000 including compulsory parking. Flag unclear handover terms.”</blockquote>
+        <p>Use anonymous references. Your assistant may retain messages. Keep original documents private.</p>
+      </div>
+    </section>
+    <section className={styles.row} id="pilot">
+      <div>
+        <h2>Want a human review?</h2>
+        <p>We’re looking for ten buyers who have viewed a Vienna flat. The proposed review costs <strong>€{reviewPrice} once per apartment</strong>, including 30 days of follow-up questions.</p>
+        <p>A reviewer would check the full price, monthly bill, reserve, planned works and special payments against your documents. You’d get a one-page summary with page references, open questions and a review of the agent’s reply.</p>
+        <p>We’ll confirm document coverage first. There’s no order or payment here. Please don’t send documents.</p>
+      </div>
+      <Pilot />
+    </section>
+  </main>;
+}

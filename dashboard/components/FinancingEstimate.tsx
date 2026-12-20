@@ -20,7 +20,7 @@ export function FinancingEstimate({ plan }: { plan: Financing }) {
         ))}
       </dl>
       <p className="text-xs text-neutral-600">
-        Assumes {plan.annual_rate_pct}% interest for {plan.years} years and a valuation equal to the asking price.
+        Assumes {plan.annual_rate_pct}% interest for {plan.years} years and a valuation equal to the purchase package before fees.
         {' '}Fees are paid upfront. Actual costs and lending terms vary.
       </p>
     </section>

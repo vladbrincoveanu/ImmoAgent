@@ -1,5 +1,7 @@
 # Immo-Wien Pro
 
+For free apartment search, price and document checks in Claude or ChatGPT, see the [buyer check](buyer-check.md).
+
 ## First customers in Vienna
 
 Start with people actively looking for a Genossenschaftswohnung who have a ceiling on both monthly rent and the Finanzierungsbeitrag. Offer to check one search for free. Someone who wants to keep checking those two limits can subscribe to alerts for €19 a month. MCP access comes with the same subscription.
@@ -217,7 +219,7 @@ The exception follows that profile's personal key when it is replaced. MCP check
 
 ### Standalone MCP key
 
-The site operator can provision one MCP key without a Stripe subscription. It has the same nine tools, Market report and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.
+The site operator can provision one MCP key without a Stripe subscription. It has the same eleven tools, Market report and request limit as a subscriber key. It lives in a separate collection and leaves all 50 customer spots available. It cannot unlock alerts, manage a subscription or open the private demand report.
 
 Run the following command from the repository root with `MONGODB_URI` set for the intended installation. Replace `your-secret-store-command` with a command that accepts a secret on standard input. For production on Vercel, prefix the Node command with `vercel env run -e production --`.
 
@@ -234,6 +236,8 @@ Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`.
 | Tool | Example |
 | --- | --- |
 | `search_listings` | Find photographed apartments for sale under €500,000 with a verified entrance. Set `verified_only` to true. To check one ad, pass its `listing_id` alone. |
+| `screen_purchase` | Compare an itemised purchase package with a budget before fees. |
+| `compare_monthly_charges` | Compare two cited gross bills for one flat and accounting month. |
 | `compare_districts` | Compare the median price per m², estimated equity and yield in 1020 and 1030 under €500,000. Omit `districts` for all Vienna. |
 | `benchmark_apartment` | Compare €390,000 for 65 m² in 1020 with similarly sized homes. |
 | `price_cuts` | Find the largest asking-price reductions and check how many listings have a recorded previous price. |
@@ -253,7 +257,9 @@ The default `precision` order groups entrances, streets and other locations, che
 
 Use `max_ubahn_distance_m` for straight-line distance from a matched entrance, street or publisher pin. Only `max_ubahn_walk_minutes` requires walking times from the ad. Each filter excludes homes missing the corresponding measurement. In results, `commission_free` is true for an explicit buyer waiver and null otherwise. An explicit zero fee qualifies unless the ad contradicts it. A positive percentage alone can refer to the seller. Set the search filter to true to require a waiver.
 
-Purchase searches, comparisons and price cuts accept inclusive `min_price_eur` and `max_price_eur` bounds. The optional `financing` object accepts `ltv_pct` (0–100), `fees_pct` (default 11), `annual_rate_pct` (default 3.8) and `max_cash_eur`. The scenario assumes a 30-year loan and valuation equal to the advertised price. Upfront cash includes the down payment and all estimated purchase costs. Loan approval and actual fees depend on the buyer and lender.
+Purchase searches, comparisons, benchmarks and price cuts exclude disclosed open-ended tenancies and leased land by default. Set `include_indefinitely_rented` or `include_leasehold` to include them. Check the occupancy evidence even when using the defaults.
+
+Purchase searches, district comparisons and price cuts use the package before fees for budgets and financing. Headline prices remain the basis for €/m² and price changes. These tools accept inclusive `min_price_eur` and `max_price_eur` bounds. The optional `financing` object accepts `ltv_pct` (0–100), `fees_pct` (default 11), `annual_rate_pct` (default 3.8) and `max_cash_eur`. The scenario assumes a 30-year loan and valuation equal to the package price. Upfront cash includes the down payment and all estimated purchase costs. Loan approval and actual fees depend on the buyer and lender.
 
 For example, to find photographed homes with a matched entrance, 100% financing and at most €45,000 available for fees, call `search_listings` with `{"verified_only":true,"financing":{"ltv_pct":100,"max_cash_eur":45000}}`.
 

@@ -174,9 +174,10 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
 
   const scenario = financingParams(searchParams);
   const enrichedListings = useMemo(() => listings.map(l => {
-    if (!l.price_total) return l;
+    const price = l.package_eur === undefined ? l.price_total : l.package_eur;
+    if (!price) return l;
     const percent = scenario.ltv ?? 100 - (l.estimated_down_pct ?? 20);
-    return { ...l, customLtv: scenario.ltv != null, financing: financing(l.price_total, percent, scenario.fees, scenario.rate) };
+    return { ...l, customLtv: scenario.ltv != null, financing: financing(price, percent, scenario.fees, scenario.rate) };
   }), [listings, scenario.ltv, scenario.fees, scenario.rate]);
 
   const { matches: filteredListings, closest } = purchaseMatches(enrichedListings, filters, walk);

@@ -1,6 +1,6 @@
 import { DEFAULT_PROFILE, isValidProfile } from './profile';
 
-// Buyer scenarios use the asking price as the collateral value. Fees are
+// Buyer scenarios use the purchase package as the collateral value. Fees are
 // an editable, all-in allowance paid in cash, never part of the loan.
 export const defaultFees = 11;
 export const defaultRate = 3.8;

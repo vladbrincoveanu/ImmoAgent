@@ -1,3 +1,4 @@
+import { registerBuyerTools, report } from '@/lib/mcp/buyer-tools';
 import { brand } from '@/lib/site';
 import { McpServer, createMcpHandler, isJSONRPCNotification, isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
@@ -5,7 +6,7 @@ import { insightFilters, marketInsights } from '@/lib/mcp/market-insights';
 import { feedbackInput, submitFeedback } from '@/lib/mcp/feedback';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { maxRequestBodySize, mcpAccess, retrySeconds } from '@/lib/mcp/request';
-import { benchmark, comparable, compare, historyFilter, marketHistory, mcpMarket, reductions, coopSearchFilters, searchCoops, rentFilters, saleFilters, searchFilters, searchListings } from '@/lib/mcp/market';
+import { benchmark, comparable, compare, historyFilter, marketHistory, mcpMarket, reductions, coopSearchFilters, searchCoops, rentFilters, saleFilters, searchListings } from '@/lib/mcp/market';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,25 +33,13 @@ async function rateLimited(req: Request, retryAt: number) {
   } }, init);
 }
 
-async function report(result: Promise<object>) {
-  try {
-    const data = { basis: 'Vienna advertised prices. Estimates are indicative. Check sample sizes.', ...await result };
-    return { structuredContent: data, content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
-  } catch {
-    return { isError: true, content: [{ type: 'text' as const, text: 'Data temporarily unavailable.' }] };
-  }
-}
-
 function createServer(db: Db, keyHash: string, includeDerStandard: boolean) {
   const market = mcpMarket(db, includeDerStandard);
   const server = new McpServer({ name: 'immo-scouter-vienna', title: brand, version: '1.0.0' });
   const areaInfo = ' Where a location is available, compare nearby transit, parks, pharmacies, public primary schools and playgrounds. Distances are straight-line estimates.';
-  server.registerTool('search_listings', {
-    description: 'Find photographed Vienna apartments for sale or check a listing_id without a district. Pass next_offset back as offset with the same filters and sort until null. By default verified entrances come first, then streets, then other approximations. Use max_ubahn_distance_m for proximity when advertised walks are missing. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates.' + areaInfo,
-    inputSchema: searchFilters, annotations,
-  }, input => report(searchListings(market, input)));
+  registerBuyerTools(server, input => searchListings(market, input));
   server.registerTool('compare_districts', {
-    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and advertised U-Bahn walks by postcode. Omit districts for all Vienna. Check sample sizes and rent assumptions. Optional financing assumes the asking price as value and cash-paid charges.',
+    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and advertised U-Bahn walks by postcode. Omit districts for all Vienna. Check sample sizes and rent assumptions. Default exclusions cover open-ended tenancies and leased land. Optional financing assumes the purchase package as value and cash-paid charges.',
     inputSchema: saleFilters, annotations,
   }, input => report(compare(market, input)));
   server.registerTool('benchmark_apartment', {
