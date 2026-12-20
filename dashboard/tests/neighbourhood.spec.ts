@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 test('area advice follows the buyer profile and keeps unclear locations honest', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated fixtures only');
-  const db = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const homes = db.db().collection('listings');
   const run = randomUUID();
   const home = (title: string, extra = {}) => ({

@@ -162,7 +162,7 @@ test.describe('/coop rooms range matches the displayed rounded value', () => {
   let client: MongoClient | undefined;
 
   test.beforeAll(async () => {
-    client = new MongoClient('mongodb://localhost:27017/immo');
+    client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/immo');
     await client.connect();
     await client.db().collection('listings').insertOne({
       url: URL_MARKER,

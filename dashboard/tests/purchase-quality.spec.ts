@@ -5,7 +5,7 @@ import { purchaseStages } from '../lib/purchase-quality';
 
 test('citywide purchase deduplication fits in memory without disk spill', async ({ baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const homes = client.db().collection('listings');
   const run = randomBytes(10).toString('hex');
   try {
@@ -30,7 +30,7 @@ test('citywide purchase deduplication fits in memory without disk spill', async 
 
 test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks', async ({ request, baseURL, page }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const homes = client.db().collection('listings');
   const seats = client.db().collection('mcp_seats');
   const run = randomBytes(10).toString('hex');

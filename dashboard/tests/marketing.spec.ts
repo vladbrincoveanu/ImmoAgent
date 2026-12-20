@@ -59,7 +59,7 @@ test('German campaign links keep the language, canonical URLs and source distinc
 
 test('a German waitlist signup requests the localized confirmation and reports the campaign once', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'isolated waitlist only');
-  const dbClient = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const dbClient = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const db = dbClient.db();
   const email = unique() + '@example.org';
   const source = 'de-' + unique();
@@ -93,7 +93,7 @@ test('a German waitlist signup requests the localized confirmation and reports t
 
 test('the comparison links to priced co-ops, rotates pairs and excludes transfers and unavailable ads', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated fixtures only');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const listings = client.db().collection('listings');
   const fixture = unique();
   const flat = { fixture, is_genossenschaft: true, buyable: false, coop_source: 'bautraeger_direct', bezirk: '1100',

@@ -12,7 +12,7 @@ let client: MongoClient;
 
 test.beforeAll(async ({ baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local listings only');
-  client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const ads: Document[] = [
     { ...rent, builder_url: geo + 'detail?objektnummer=010001418110016', address: 'Praterstraße 1, 1020 Wien' },
     { ...rent, builder_url: geo + 'wien/wohnung-010001418110016', address: '1020 Wien' },

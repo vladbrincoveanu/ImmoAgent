@@ -35,7 +35,7 @@ test('pricing and contact are discoverable from free search, with public canonic
 
 test('waitlist records first-touch interest once, protected report and closed checkout', async ({ page, request, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'local waitlist mode');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const db = client.db();
   const email = unique() + '@example.org';
   try {
@@ -73,7 +73,7 @@ test('waitlist records first-touch interest once, protected report and closed ch
 
 test('Owner provisioning keeps read access separate from beta seats and billing', async ({ request, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local owner key only');
-  const uri = 'mongodb://127.0.0.1:27017/immo';
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
   const client = await MongoClient.connect(uri);
   const owners = client.db().collection<{ _id: string; key_hash: string; window?: number; requests?: number }>('mcp_owner_keys');
   const seats = client.db().collection('mcp_seats');
@@ -146,7 +146,7 @@ test('Owner provisioning keeps read access separate from beta seats and billing'
 
 test('a queued MCP key works before browser claim and rotation cancels outstanding mail', async ({ page, context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'local test seat only');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const seats = client.db().collection('mcp_seats');
   const claim = unique();
   const reservation = unique();
@@ -182,7 +182,7 @@ test('a queued MCP key works before browser claim and rotation cancels outstandi
 
 test('Customer MCP requires paid activation and supports one-time claim, read tools, rotation and expiry', async ({ request, context, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'local test seat only');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const seats = client.db().collection('mcp_seats');
   const claim = unique();
   const email = unique() + '@example.org';
@@ -319,7 +319,7 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
 
 test('the homepage accepts a campaign signup and previews an actual co-op when available', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'local waitlist mode');
-  const client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const db = client.db();
   const email = unique() + '@example.org';
   const source = 'launch-' + unique();
