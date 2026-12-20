@@ -157,3 +157,77 @@ def test_publisher_pin_can_veto_but_never_supply_an_entrance():
         result = geocode_listing(dict(ad, title=title, coordinates=coords))
         assert result['coordinate_source'] == 'publisher'
         assert result['coordinates'] == coords
+
+
+BODY = 'Mitten im begehrten 9. Wiener Gemeindebezirk entsteht in der Augasse 17 ein modernes Neubauprojekt.'
+DISTRICT_ONLY = dict(address='1090 Wien, Alsergrund', bezirk='1090', title='Wohnen im Herzen von Alsergrund')
+
+
+def test_the_ad_body_names_the_door_when_the_location_gives_only_the_district():
+    for field in ('description', 'purchase_description'):
+        row = geocode_listing(dict(DISTRICT_ONLY, **{field: BODY}))
+        assert row['address'] == 'Augasse 17, 1090 Wien'
+        assert (row['coordinate_source'], row['coordinates']) == ('exact', {'lat': 48.231469, 'lon': 16.356845})
+        assert geocode_listing(dict(row)) == row
+    # Willhaben stores its text in lower case, and project names shout.
+    for text in ('traumhaft wohnen in der augasse 17.', '1090 Wien | AUGASSE 17 | TOP 5'):
+        assert geocode_listing(dict(DISTRICT_ONLY, description=text))['address'] == 'Augasse 17, 1090 Wien'
+    assert geocode_listing(dict(DISTRICT_ONLY, description='In der Liechtensteinstraße 21-23 entsteht ein Neubau.')) \
+        ['address'] == 'Liechtensteinstraße 21-23, 1090 Wien'
+    # New-build ads close with the trustee's own address, in any district.
+    for office in ('Schottenring 19, 1010 Wien', 'Nußdorfer Straße 33'):
+        trustee = f'{BODY} Die Treuhandabwicklung ist gebunden an Muster Rechtsanwälte GmbH, {office}.'
+        assert geocode_listing(dict(DISTRICT_ONLY, description=trustee))['address'] == 'Augasse 17, 1090 Wien'
+
+
+@pytest.mark.parametrize('body', [
+    'Die Volksschule, Augasse 17, ist gleich ums Eck.',
+    'Besichtigung nach Vereinbarung, Treffpunkt Augasse 17.',
+    'Ruhige Lage nahe Augasse 17 und Liechtenwerder Platz.',
+    BODY + ' Unser Büro: Nußdorfer Straße 33.',
+    BODY + ' Weitere Wohnungen finden Sie in der Liechtensteinstraße 23.',
+    'Zur Nußdorfer Straße 5 Gehminuten, U6 Nußdorfer Straße 2 Stationen, Augasse 300 m.',
+    'Bus 24A 1 Gehminute U1 Kagraner Platz 7 Busminuten',
+    'In der Schottengasse 1 entsteht ein Neubau.',
+    'In der Augasse 17, 1020 Wien entsteht ein Neubau.',
+    '1020 Wien, Augasse 17: Neubau.',
+    'Neubau in der Augasse 17 + 19.',
+    'Neubau in der Augasse 17 - 19.',
+    'Neubau in der Augasse 17 / 19.',
+    'Neubau in der Augasse 17 /19.',
+    'Neubau in der Augasse 17+19.',
+    'Neubau in der Augasse 17 A-C.',
+    BODY + ' Musterwohnung: Liechtensteinstraße 23 Wohnung 5.',
+    'In der Augasse 17 befindet sich unser Büro.',
+    'In der Augasse 17, 1090 Wien, befindet sich unser Büro.',
+    'Die Augasse liegt im 9. Bezirk.',
+])
+def test_the_ad_body_never_supplies_a_nearby_place_an_office_or_one_of_several_doors(body):
+    for code in ('1090', '1220'):
+        row = geocode_listing(dict(DISTRICT_ONLY, bezirk=code, address=f'{code} Wien', description=body))
+        assert (row['address'], row['coordinate_source']) == (f'{code} Wien', 'none')
+
+
+def test_the_ad_body_never_replaces_an_advertised_street_or_contradicts_the_publisher_pin():
+    for address in ('Liechtensteinstraße, 1090 Wien', 'Musterweg 5, 1090 Wien'):
+        assert geocode_listing(dict(DISTRICT_ONLY, address=address, description=BODY))['address'] == address
+    # A headline the stricter headline rules refuse stays refused where a portal repeats it in the body.
+    for title in ('Augasse 17 - Balkon', 'Altbau in der Liechtensteinstraße | Augasse 17'):
+        row = geocode_listing(dict(DISTRICT_ONLY, address='1090 Wien', title=title, description=title.lower() + ', 1090 wien'))
+        assert row['address'] == '1090 Wien' and row['coordinate_source'] != 'exact'
+    # A headline naming another door is not overruled by the body.
+    for title in ('Augasse 19', 'Augasse 19 – 3 Zimmer', 'Augasse 999 - Neubau'):
+        for address in ('1090 Wien', '1090 Wien, Alsergrund'):
+            row = geocode_listing(dict(DISTRICT_ONLY, address=address, title=title, description=BODY))
+            assert row['address'] == address and row['coordinate_source'] != 'exact'
+    contact = BODY[:-1] + ', für nähere Informationen kontaktieren Sie unser Büro.'
+    assert geocode_listing(dict(DISTRICT_ONLY, description=contact))['address'] == 'Augasse 17, 1090 Wien'
+    # A headline about transit does not introduce the body's door as a nearby place.
+    assert geocode_listing(dict(DISTRICT_ONLY, title='U-Bahn-Nähe | Erstbezug', description=BODY)) \
+        ['address'] == 'Augasse 17, 1090 Wien'
+    pinned = dict(DISTRICT_ONLY, description=BODY, coordinate_source='publisher')
+    near = geocode_listing(dict(pinned, coordinates={'lat': 48.232469, 'lon': 16.356845}))
+    assert (near['address'], near['coordinate_source']) == ('Augasse 17, 1090 Wien', 'exact')
+    far = {'lat': 48.227469, 'lon': 16.356845}
+    row = geocode_listing(dict(pinned, coordinates=far))
+    assert (row['address'], row['coordinate_source'], row['coordinates']) == ('1090 Wien, Alsergrund', 'publisher', far)

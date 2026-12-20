@@ -182,6 +182,74 @@ def _clean(text):
     return re.sub(r'\s+', ' ', re.sub(r'[–—‑]|--', '-', text)).strip()
 
 
+# Up to four words directly before a house number. A count such as "3 Zimmer",
+# "7 Busminuten" or "300 m" is not a house number.
+_DESCRIBED = re.compile(
+    r'(?<![\w.-])(?=((?:[a-zäöüßáéèë.]+[ -]){0,3}[a-zäöüßáéèë.]+) ([0-9]{1,3}[a-z]?(?:-[0-9]{1,3}[a-z]?)?)'
+    r'(?![\w%€²]|-[a-z]{2})(?! ?(?:[0-9%€]|(?:m²|m2|m|km|zi|og)\b'
+    r'|\w*(?:min|stat|halt|stopp|bahn|zimmer|jahr|uhr|stock|tage|woche|monat|wohnungen|einheiten|person|pl[aä]tz|meter))))',
+    re.I)
+# "68 + 70", "68 - 70", "68 / 70" and "17 A-C" name several doors. A compact "5/12" is door 5, flat 12.
+_SEVERAL = re.compile(r' ?[+&|] ?[0-9]| ?- ?[0-9]| ?/ [0-9]| /[0-9]|(?: [a-z])? ?- ?[a-z]\b', re.I)
+_COMPANY = re.compile(r'gmbh|rechtsanw|kanzlei|notar|treuh[aä]nd', re.I)
+
+
+def description_address(text, code):
+    """The one numbered street named in the ad body, if it lies in the advertised postcode."""
+    if not isinstance(text, str):
+        return None
+    text = _clean(text)
+    doors = {}
+    for mention in _DESCRIBED.finditer(text):
+        key = _street_key(mention[1])
+        # The longest name wins: "Wiedner Hauptstraße 70" is not "Hauptstraße 70".
+        if mention.end(1) in doors or not _known_street(key):
+            continue
+        before = text[max(0, mention.start() - 80):mention.start()]
+        # New-build ads close with the trustee's own address: "... Rechtsanwälte GmbH, Schottenring 19".
+        if _COMPANY.search(before[-40:]):
+            continue
+        postcode = (re.match(r',? ([0-9]{4}) Wien\b', text[mention.end(2):], re.I)
+                    or re.search(r'\b([0-9]{4}) Wien[ ,|]+$', before, re.I))
+        houses = _houses(code, key)
+        after = text[mention.end(2):]
+        # A separator starts a new phrase: "U-Bahn-Nähe | Erstbezug | Augasse 17" introduces no nearby place.
+        intro = before.rsplit('|', 1)[-1]
+        # A door elsewhere in Vienna, several doors, or one introduced as an office, school or stop, leaves no single home.
+        if (not houses or (postcode and postcode[1] != code) or _SEVERAL.match(after)
+                or _OTHER_LOCATION.search(intro) or _NEARBY.search(intro)
+                or re.match(r'(?:,? [0-9]{4} Wien,?)? (?:ist|liegt|befindet sich)\b[^.!?|,]*'
+                            r'\bunser\w* (?:büro|kanzlei|office|standort)', after, re.I)):
+            return None
+        doors[mention.end(1)] = id(houses), mention[2].lower(), mention[1]
+    if len({door[:2] for door in doors.values()}) != 1:
+        return None
+    _, number, name = next(iter(doors.values()))
+    # Willhaben text is stored in lower case, and project names are often set in capitals.
+    return f'{name.title() if name.isupper() or name.islower() else name} {number}'
+
+
+def described_address(address, code, title, text, publisher=None):
+    """A full address from the ad body, only when the advertised location and headline name no street."""
+    code = str(code or '')
+    if (not isinstance(text, str) or not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', code)
+            or match_address(address, code, title, publisher=publisher)):
+        return None
+    # The headline keeps its own stricter rules, also where a portal repeats it in the body.
+    heading = _clean(title) if isinstance(title, str) else ''
+    body = re.sub(re.escape(heading), '|', _clean(text), flags=re.I) if heading else text
+    found = description_address(body, code)
+    # A headline naming another door, several doors or a nearby place contradicts it.
+    if not found or (description_address(f'{heading} | {body}', code) or '').lower() != found.lower():
+        return None
+    # Read it as a headline: it may refine a district, never replace an advertised
+    # street, and beside a publisher pin it must be a registered door within 250 m.
+    line = f'{found}, {code} Wien'
+    door = match_address(address, code, line, publisher=publisher)
+    # The real headline must not change the pin once this is stored as the address.
+    return line if door and match_address(line, code, title, publisher=publisher) == door else None
+
+
 # Strip only known unit and floor suffixes, never an arbitrary second address.
 _UNIT = re.compile(
     r'(?:(?: | ?[,/] ?)(?:Stg\.? ?[0-9]+ ?\| ?|Top|Stiege|Stg\.?|Haus|Apartment|Wohnung|Whg\.?|Tür|Tuer) ?[0-9]+[a-z]?'

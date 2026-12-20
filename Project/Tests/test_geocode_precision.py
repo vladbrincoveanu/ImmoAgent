@@ -193,6 +193,32 @@ def test_willhaben_structured_address_without_html_postcode(monkeypatch):
     assert (listing.bezirk, listing.address) == ('1220', 'Lobaugasse 25')
 
 
+@pytest.mark.parametrize('pin, address', [
+    (None, 'Augasse 17, 1090 Wien'),
+    ('48.232469,16.356845', 'Augasse 17, 1090 Wien'),
+    ('48.227469,16.356845', 'Wien, 09. Bezirk, Alsergrund'),
+])
+def test_willhaben_reads_the_door_from_the_ad_body_not_from_the_agent(monkeypatch, pin, address):
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    from types import SimpleNamespace
+
+    # The stored description is only the headline. The body is a separate attribute.
+    fields = {'LOCATION/ADDRESS_2': 'Wien, 09. Bezirk, Alsergrund', 'LOCATION/POSTCODE': '1090',
+              'DESCRIPTION': 'Mitten im 9. Bezirk entsteht in der <b>Augasse 17</b> ein Neubau.<br>Ruhig und hell.',
+              'CONTACT/ADDRESS_STREET': 'Nußdorfer Straße 33', 'COORDINATES': pin}
+    advert = {'description': 'Wohnen im Herzen von Alsergrund', 'attributes': {'attribute': [
+        {'name': name, 'values': [value]} for name, value in fields.items() if value]}}
+    page = ('<script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps({'props': {'pageProps': {'advertDetails': advert}}})
+            + '</script><h1>Wohnen im Herzen von Alsergrund</h1><div class="price-box">€ 300.000</div>')
+    url = 'https://www.willhaben.at/iad/immobilien/d/flat'
+    scraper = object.__new__(WillhabenScraper)
+    monkeypatch.setattr(scraper, '_fetch_with_retry',
+                        lambda _: SimpleNamespace(status_code=200, url=url, content=page.encode()))
+    listing = scraper.scrape_single_listing(url)
+    assert (listing.bezirk, listing.address) == ('1090', address)
+
+
 # Both import and dashboard reads must resolve the same public entrance.
 _cases = Path(__file__).resolve().parents[2] / 'dashboard/tests/vienna-addresses.json'
 

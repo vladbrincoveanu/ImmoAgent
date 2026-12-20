@@ -11,7 +11,7 @@ from Domain.brand import AGENT
 from Domain.location import Coordinates, Amenity
 from .utils import get_project_root, DataLoader, smart_sleep
 from .landmark_extractor import extract_landmark_hint
-from .vienna_addresses import address_postcode, load_address_index, match_address, publisher_in_district
+from .vienna_addresses import address_postcode, described_address, load_address_index, match_address, publisher_in_district
 
 _nominatim_lock = threading.Semaphore(1)
 
@@ -570,8 +570,14 @@ def geocode_listing(listing: Dict) -> Dict:
     valid_pin = source in ('publisher', 'landmark') and _valid_vienna_pin(coords)
     if valid_pin and source == 'publisher' and postcode:
         valid_pin = publisher_in_district(coords, postcode)
-    match = match_address(listing.get('address'), postcode, listing.get('title'),
-                          publisher=coords if source == 'publisher' and valid_pin else None)
+    publisher = coords if source == 'publisher' and valid_pin else None
+    # The location block often gives only the district while the ad text names the door.
+    # Store it as the address: the dashboard resolves the same fields again on every read.
+    text = ' | '.join(part for key in ('purchase_description', 'description')
+                      if isinstance(part := listing.get(key), str))
+    if described := described_address(listing.get('address'), postcode, listing.get('title'), text, publisher):
+        listing['address'] = described
+    match = match_address(listing.get('address'), postcode, listing.get('title'), publisher=publisher)
     # Mirror listingLocation on the dashboard. A street midpoint should only
     # replace a missing or unusable publisher pin, or a nearby landmark.
     if match and (match[0] == 'exact' or source != 'publisher' or not valid_pin):
