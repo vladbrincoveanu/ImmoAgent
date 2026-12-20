@@ -59,6 +59,8 @@ test('purchase surfaces use fresh, distinct, non-auction homes and sourced walks
       row('different', { energy_class: 'B', maklerprovision_pct: 0, year_built: 2020, rooms: 4, area_m2: 80, address: '1010 Wien, Schottengasse 1/5', price_total: 320000, ubahn_walk_minutes: 4, ubahn_walk_source: 'listing' }),
       row('auction', { url: 'https://www.dibeo.at/expose/123zwangsversteigerung/' + run, price_total: 185000 }),
       row('bid', { title: 'Zwangsversteigerung Wohnung', price_total: 110000 }),
+      row('estimate', { description: 'Schätzwert: 343.000 EUR Geringstes Gebot: 171.500 EUR', price_total: 170000 }),
+      row('reserved', { title: 'RESERVIERT - Altbau in Wien', price_total: 200000 }),
       row('stale', { processed_at: now - 25 * 86400, price_total: 165000 }),
       row('removed', { listing_status: 'taken', taken_at: new Date(), price_total: 180000 }),
       row('removed-auction', { listing_status: 'taken', taken_at: new Date(), title: 'Versteigerung in Wien' }),
