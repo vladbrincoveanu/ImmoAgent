@@ -14,6 +14,7 @@ import { filtersFromParams, paramsFromFilters } from '@/lib/filters';
 const pages = [
   { href: '/dashboard', label: 'Listings', german: 'Kaufen', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
   { href: '/dashboard/map', label: 'Map', german: 'Karte', icon: 'M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15' },
+  { href: '/dashboard/location', label: 'Location', german: 'Lage', icon: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z' },
   { href: '/dashboard/taken', label: 'Market', german: 'Markt', icon: 'M3 19h18M5 15v-4m7 4V5m7 10V8' },
   { href: '/coop', label: 'Co-op', german: 'Mieten', icon: 'M3 21V5l10-2v18M13 9l8 2v10M2 21h20M7 8h2M7 12h2M7 16h2M17 14h1M17 17h1' },
 ];
@@ -21,9 +22,15 @@ const pages = [
 function PageLinks({ pathname, close, query = '' }: { pathname: string; close: () => void; query?: string }) {
   const de = pathname === '/de' || pathname.startsWith('/de/');
   const district = new URLSearchParams(query).get('district');
-  const market = district ? '/dashboard/taken?district=' + encodeURIComponent(district) : '/dashboard/taken';
+  function destination(href: string) {
+    if (de && href === '/coop') return directory;
+    if (district && href === '/dashboard/taken') return href + '?district=' + encodeURIComponent(district);
+    if (query && (href === '/dashboard' || href === '/dashboard/map')) return href + '?' + query;
+    return href;
+  }
   return pages.map(({ href, label, german, icon }) => (
-    <Link key={href} href={de && href === '/coop' ? directory : href === '/dashboard/taken' ? market : query && href.startsWith('/dashboard') ? `${href}?${query}` : href} onClick={close}
+    <Link key={href} prefetch={href === '/dashboard/location' ? false : undefined}
+      href={destination(href)} onClick={close}
       aria-current={pathname === href || (href === '/coop' && (pathname.startsWith('/coop/') || pathname.startsWith(directory))) ? 'page' : undefined}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
