@@ -13,6 +13,7 @@ import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
 import { builderOfferStages, privateTransferStages, privateTransferRent } from '@/lib/coop-query';
 import { providerLink } from '@/lib/listing-link';
 import { coopSearchFilters, district, filters, pagination, rentFilters } from './search-input';
+import { contributionEstimate, type ContributionEstimate } from '@/lib/contribution';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
 import { listingWithTransit, metroDistance } from '@/lib/transit';
@@ -58,6 +59,7 @@ type Unit = {
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
   source_enum?: string; source?: string; score?: number; scores?: { default?: number }; first_scraped_at?: unknown; first_seen_estimated?: boolean;
   monthly_rent_eur?: number | null; builder_url?: string; url?: string;
+  contribution_estimate_eur?: ContributionEstimate | null;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   previous_price?: number | null; estimated_rental_yield_pct?: number;
 };
@@ -157,6 +159,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
         first_scraped_at: 1, first_seen_estimated: 1, score: 1, 'scores.default': 1,
       }),
       ...(rent && { own_funds: 1, monthly_rent_eur: 1 }),
+      ...(transfer && location && { contribution_estimate_eur: 1 }),
       ...(rent && location && !transfer && { builder_url: 1, url: 1 }),
       ...(!location && { processed_at: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1 }),
       ...(!rent && !(location && photos) && { previous_price: { $cond: [
@@ -246,12 +249,16 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
     listing: site + '/dashboard/listings/' + id, district: row.bezirk,
     ...(f.source === 'builder' && { provider_url: publicProvider(row) }),
     monthly_rent_eur: rent, contribution_eur: contribution,
+    ...(f.source === 'private_transfer' && contribution === null &&
+      { contribution_estimate_eur: contributionEstimate(row.contribution_estimate_eur) }),
     area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
     ubahn_walk_minutes: walkMinutes(row),
   }));
   return { source: f.source, ...pageInfo(f.offset, listings.length, hits.length), listings,
     ...(listings.some(item => item.transit) && areaNotes),
-    note: 'A null rent or contribution means the amount is unknown. Confirm costs and availability with the provider.' };
+    note: 'A null rent or contribution means the amount is unknown. ' +
+      (f.source === 'private_transfer' ? 'Estimated min and max are equal for a single approximate quote. Contribution caps exclude estimates and ranges. ' : '') +
+      'Confirm costs and availability with the provider.' };
 }
 
 // Use the public inventory gates, including photos, and return a strict allowlist.

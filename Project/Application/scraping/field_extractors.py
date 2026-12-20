@@ -158,7 +158,8 @@ def extract_doppelmakler(text: str) -> Optional[bool]:
 
 
 _TRANSFER_MARKERS = [
-    r'ablöse', r'abloese',
+    # Willhaben also renders a furniture fee of €0 for ordinary rent-to-own offers.
+    r'abl(?:ö|oe)se(?!\s*:?\s*(?:eur(?:o)?|€)?\s*0+(?:[,.]0+)?(?!\d|[.,]\d))',
     r'weitergabe', r'weiterzugeben', r'weiter\s?zu\s?geben',
     r'nachmieter(?:in)?',
     r'abzugeben',
@@ -172,9 +173,9 @@ _TRANSFER_MARKERS = [
 # vocabulary as extract_is_genossenschaft so the two agree on what "co-op" means.
 _COOP_CONTEXT_MARKERS = [
     r'genossenschaft', r'gemeinnützig', r'gemeinnutzig',
-    r'gefördert', r'geforderte?r?', r'\bwgg\b',
+    r'gef(?:ö|oe)rdert', r'\bwgg\b',
     r'finanzierungsbeitrag', r'eigenmittelanteil', r'wohnbauförderung',
-    r'baurechtszins', r'mietkauf',
+    r'baurechtszins',
 ]
 
 
@@ -196,19 +197,14 @@ def extract_is_private_coop_transfer(text: str) -> Optional[bool]:
     return None
 
 
-def extract_is_genossenschaft(text: str) -> Optional[bool]:
+def extract_is_genossenschaft(text: str, *, rental: bool = False) -> Optional[bool]:
     """True if co-op/subsidized markers present, False if explicitly free-financed,
     None if no signal. Input is pre-lowercased full page text."""
     negative = [r'freifinanziert', r'frei\s+finanziert']
-    positive = [
-        r'genossenschaft', r'gemeinnützig', r'gemeinnutzig',
-        r'gefördert', r'geforderte?r?', r'\bwgg\b',
-        r'mietkauf', r'baurechtszins', r'finanzierungsbeitrag',
-        r'eigenmittelanteil', r'wohnbauförderung',
-    ]
     if _any_match(text, negative):
         return False
-    if _any_match(text, positive):
+    # A rental with a purchase plan can be an ordinary sale by instalments.
+    if _any_match(text, _COOP_CONTEXT_MARKERS) or (not rental and 'mietkauf' in text):
         return True
     return None
 

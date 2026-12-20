@@ -96,7 +96,8 @@ export default async function GermanRentals({ params, searchParams }: Props) {
           {' '}Fehlt die Angabe, zählt die Wohnung hier nicht als Treffer.
         </> : cheapest ? <>
           {rows.length === 1 ? '1 Angebot' : `${rows.length} Angebote`} ab <strong>{euros(cheapest.rent)} Miete im Monat</strong>.
-          {' '}{cheapest.funds === null ? 'Beim günstigsten Angebot fehlt die Angabe zum Finanzierungsbeitrag.'
+          {' '}{cheapest.estimatedFunds ? <>Die geschätzten Eigenmittel dafür betragen <strong>{cheapest.estimatedFunds}</strong>.</>
+            : cheapest.funds === null ? 'Beim günstigsten Angebot fehlt die Angabe zum Finanzierungsbeitrag.'
             : <>Für diese Wohnung sind <strong>{euros(cheapest.funds)} Eigenmittel</strong> angegeben.</>}
         </> : 'Derzeit gibt es hier keine passenden Inserate. Schau auch in den anderen Bezirken nach.'}
     </p>
@@ -116,7 +117,7 @@ export default async function GermanRentals({ params, searchParams }: Props) {
     {rows.length > 0 && <>
       <h2 id="angebote">{zero ? 'Angebote mit 0 € Finanzierungsbeitrag' : 'Was passt in dein Budget?'}</h2>
       {!zero && <p>Eigenmittel bei {known} von {rows.length} {rows.length === 1 ? 'Angebot' : 'Angeboten'} bekannt.
-        {' '}Ein Limit für Eigenmittel blendet Angebote ohne Angabe aus.</p>}
+        {' '}Ein Limit für Eigenmittel blendet Angebote mit Schätzungen, Spannen oder ohne Angabe aus.</p>}
       <RentalResults homes={rows} fixed={zero} />
     </>}
     {alternatives.length > 0 && <section>

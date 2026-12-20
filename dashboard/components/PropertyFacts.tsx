@@ -7,6 +7,7 @@ import { detailPhotos } from '@/lib/listing-photo';
 import { locationLabel } from '@/lib/location-label';
 import type { ListingDetail as Property } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
+import { estimateLabel } from '@/lib/contribution';
 import { ListingPhoto } from './ListingPhoto';
 import { PriceDropBadge, TimeOnMarketBadge } from './MarketBadges';
 import styles from './ListingDetail.module.css';
@@ -90,7 +91,7 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
         </dl>}
         {rental && <dl className={styles.estimate}>
           <div><dt>Upfront contribution</dt><dd>{listing.own_funds != null && listing.own_funds >= 0
-            ? formatPrice(listing.own_funds) : 'Not disclosed'}</dd></div>
+            ? formatPrice(listing.own_funds) : estimateLabel(listing.contribution_estimate_eur) ?? 'Not disclosed'}</dd></div>
           {listing.available_from && <div><dt>Available from</dt><dd>{listing.available_from}</dd></div>}
         </dl>}
       </div>

@@ -306,6 +306,39 @@ test('history counts separate portal withdrawals even when no closing price is u
   ]);
 });
 
+test('private transfers show estimates separately and exclude them from contribution caps', async ({ market: { add, call }, page }) => {
+  const ad = { title: 'TransferEstimateTest', coop_kind: 'private_transfer', rooms: 12, monthly_rent_eur: 600 };
+  const source = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1010-innere-stadt/';
+  const range = { min: 18000, max: 20000 };
+  const [id, , hidden] = await add([
+    { ...ad, url: source + 'current-87650001/', own_funds: 13000, transfer_checked_at: new Date(1) },
+    { ...ad, url: source + 'old-87650001/', processed_at: new Date(0), transfer_checked_at: new Date(),
+      own_funds: null, contribution_estimate_eur: range },
+    { ...ad, url: source + 'rent-to-own-87650002/', transfer_status: 'not_transfer' },
+    { ...ad, url: source + 'single-87650003/', monthly_rent_eur: 629, contribution_estimate_eur: { min: 8000, max: 8000 } },
+  ]);
+  const filters = { source: 'private_transfer', districts: ['1010'], min_rooms: 12 };
+  const result = await call('search_coops', filters);
+  expect(result.listings).toMatchObject([
+    { contribution_eur: null, contribution_estimate_eur: range },
+    { contribution_eur: null, contribution_estimate_eur: { min: 8000, max: 8000 } },
+  ]);
+  expect((await call('search_coops', { ...filters, max_contribution_eur: 25000 })).matched_listings).toBe(0);
+  expect((await call('compare_coops', filters)).districts[0].upfront_funds_eur.n).toBe(0);
+  expect((await page.request.get('/api/listings/' + hidden)).status()).toBe(404);
+  await page.goto('/dashboard/listings/' + id);
+  await expect(page.getByText('Est. €18,000–€20,000', { exact: true })).toBeVisible();
+  await page.goto('/coop/private?q=TransferEstimateTest');
+  await expect(page.getByTestId('private-item')).toHaveCount(2);
+  await expect(page.getByText('Est. €8,000 upfront')).toBeVisible();
+  await expect(page.getByText('Est. €18,000–€20,000 upfront')).toBeVisible();
+  await page.goto('/de/genossenschaftswohnungen');
+  const german = page.locator('a[href="/dashboard/listings/' + id + '"]');
+  await expect(german).toContainText('ca. 18 000–20 000 €');
+  await page.getByLabel('Eigenmittel bis (€)').fill('25000');
+  await expect(german).toHaveCount(0);
+});
+
 test('renamed Willhaben transfers count once before filtering, sorting and pagination', async ({ market: { add, call }, page }) => {
   const base = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1010-innere-stadt/';
   const ad = { title: 'TransferSlugTest', coop_kind: 'private_transfer', rooms: 12, image_url: null,

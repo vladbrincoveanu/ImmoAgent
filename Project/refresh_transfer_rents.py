@@ -10,6 +10,8 @@ from bs4 import BeautifulSoup
 import requests
 
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.field_extractors import extract_is_private_coop_transfer
+from Domain.listing import ContributionEstimate
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
@@ -60,6 +62,9 @@ def inspect_transfer(session, url, *, retry_after=None):
     if status == 'active' and (advert.get('disposed') or not validated_detail_url(
             url, soup, final_url=response.url)):
         return 'unrecognized', None, None
+    if status == 'active' and not extract_is_private_coop_transfer(soup.get_text().lower()):
+        # Re-evaluate old matches without expiring an otherwise live rental.
+        return 'not_transfer', None, None
     return status, WillhabenScraper.extract_monthly_rent(soup, advert), WillhabenScraper.extract_transfer_contribution(advert)
 
 
@@ -89,7 +94,7 @@ def refresh(handler, session, *, apply=False):
             status, rent, contribution = 'unavailable', None, None
         stats['checked'] += 1
         stats[status] += 1
-        if status not in ('active', 'reserved', 'sold', 'expired'):
+        if status not in ('active', 'reserved', 'sold', 'expired', 'not_transfer'):
             stats['failed'] += 1
             consecutive_failures += 1
             if status == 'blocked' or consecutive_failures >= 5:
@@ -99,7 +104,9 @@ def refresh(handler, session, *, apply=False):
         consecutive_failures = 0
         if rent is not None:
             stats[f'{status}_with_rent'] += 1
-        if contribution is not None:
+        if isinstance(contribution, ContributionEstimate):
+            stats[f'{status}_with_estimate'] += 1
+        elif contribution is not None:
             stats[f'{status}_with_contribution'] += 1
         if apply:
             updated = handler.record_transfer_check(row, status, rent, contribution)
