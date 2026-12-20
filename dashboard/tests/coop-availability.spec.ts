@@ -147,3 +147,24 @@ test('taken co-op rows remain included in Pro availability statistics', async ({
     await seats.deleteOne({ reservation: FIXTURE_LABEL });
   }
 });
+
+test('default co-op feeds reuse results until a withdrawal is confirmed', async ({ request }) => {
+  const rows = client!.db('immo').collection('listings');
+  for (const [path, kind] of [['/coop', 'developer'], ['/coop/private', 'private']]) {
+    const active = await rows.findOne({ url: FIXTURE_PREFIX + kind + '-active' });
+    const taken = await rows.findOne({ url: FIXTURE_PREFIX + kind + '-taken' });
+    const marker = FIXTURE_LABEL + ' ' + kind + '-active';
+    const feed = async (url: string) => {
+      const response = await request.get(url);
+      expect(response.ok()).toBe(true);
+      return response.text();
+    };
+    expect((await request.post('/api/listings/' + taken!._id + '/check')).status()).toBe(404);
+    expect(await feed(path)).toContain(marker);
+    await rows.updateOne({ _id: active!._id }, { $set: { listing_status: 'taken' } });
+    expect(await feed(path)).toContain(marker);
+    expect(await feed(path + '?q=' + encodeURIComponent(FIXTURE_LABEL))).not.toContain(marker);
+    expect((await request.post('/api/listings/' + active!._id + '/check')).status()).toBe(404);
+    expect(await feed(path)).not.toContain(marker);
+  }
+});

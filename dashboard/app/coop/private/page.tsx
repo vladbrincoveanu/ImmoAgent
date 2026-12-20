@@ -1,3 +1,4 @@
+import { privateTransfers } from '@/lib/default-tab-cache';
 import { listingLocation } from '@/lib/listing-location';
 import { surroundings } from '@/lib/nearby-places';
 import { validateDistrict } from '@/lib/validators';
@@ -11,10 +12,7 @@ import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
 import '../coop.css';
 
-// Always fresh: these are first-come-first-served ads polled by an external
-// minutely trigger, and a cached page here is worse than no page. End-to-end
-// notification latency is typically 2–3 minutes because GitHub runner startup
-// and delivery are on the critical path.
+// Render searches per request. Only the default feed shares a short-lived result.
 export const dynamic = 'force-dynamic';
 
 export const metadata = pageInfo('/coop/private', 'Private co-op transfers in Vienna', 'Explore Vienna co-op handovers from outgoing tenants by district, monthly rent and upfront costs.');
@@ -63,21 +61,25 @@ export default async function PrivateCoopPage({
   } else {
     try {
       const collection = db.collection('listings');
-      const query = buildQuery(q, bezirk);
-      const offers = await coopOffers(collection, query, sort, true);
-      counts = offers.counts;
-      rows = offers.docs.map((d) => ({
-        url: d.url as string,
-        title: (d.title as string) ?? null,
-        address: (d.address as string) ?? null,
-        bezirk: (d.bezirk as string) ?? null,
-        rooms: (d.rooms as number) ?? null,
-        area_m2: (d.area_m2 as number) ?? null,
-        price_total: privateTransferRent(d),
-        own_funds: upfrontContribution(d.own_funds),
-        image_url: detailPhotos(d)[0] ?? null,
-        ...surroundings(listingLocation(d)),
-      }));
+      const load = async () => {
+        const offers = await coopOffers(collection, buildQuery(q, bezirk), sort, true);
+        const rows = offers.docs.map((d): CoopRow => ({
+          url: d.url as string,
+          title: (d.title as string) ?? null,
+          address: (d.address as string) ?? null,
+          bezirk: (d.bezirk as string) ?? null,
+          rooms: (d.rooms as number) ?? null,
+          area_m2: (d.area_m2 as number) ?? null,
+          price_total: privateTransferRent(d),
+          own_funds: upfrontContribution(d.own_funds),
+          image_url: detailPhotos(d)[0] ?? null,
+          ...surroundings(listingLocation(d)),
+        }));
+        return { rows, counts: offers.counts };
+      };
+      const result = Object.keys(sp).length ? await load() : (await privateTransfers.read('newest', load)).page;
+      rows = result.rows;
+      counts = result.counts;
     } catch (err) {
       console.error('[/coop/private]', err);
       dbDown = true;

@@ -1,0 +1,57 @@
+import { revalidateTag, unstable_cache } from 'next/cache';
+import { MAX_PURCHASE_AGE_MS, type DashboardSnapshot } from './dashboard-snapshot';
+
+class PageInvalidated extends Error {}
+
+// Only use fixed keys for default results. Filters and access checks run outside this cache.
+function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
+  const pending = new Map<string, Promise<unknown>>();
+  let revision = 0;
+
+  function invalidate() {
+    revision++;
+    pending.clear();
+    revalidateTag(tag);
+  }
+
+  async function read<T>(key: string, load: () => Promise<T>): Promise<DashboardSnapshot<T>> {
+    // Next shares completed results. Also share simultaneous misses on this server.
+    function readOnce(): Promise<T> {
+      const active = pending.get(key);
+      if (active) return active as Promise<T>;
+      const query = load().finally(() => {
+        if (pending.get(key) === query) pending.delete(key);
+      });
+      pending.set(key, query);
+      return query;
+    }
+
+    async function fill() {
+      // Retry once if a withdrawal or Refresh invalidated the in-flight read.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const start = revision;
+        const page = await readOnce();
+        if (start === revision) return { page, loadedAt: Date.now() };
+      }
+      throw new PageInvalidated();
+    }
+
+    const cached = unstable_cache(fill, [tag, key], { revalidate: seconds, tags: [tag] });
+    try {
+      const snapshot = await cached();
+      // After a quiet period, join the background refresh instead of serving old data.
+      return Date.now() - snapshot.loadedAt > maxAge ? await fill() : snapshot;
+    } catch (error) {
+      if (!(error instanceof PageInvalidated)) throw error;
+      // Do not repopulate a cleared cache with the live fallback.
+      return { page: await readOnce(), loadedAt: Date.now() };
+    }
+  }
+
+  return { read, invalidate };
+}
+
+export const purchaseTabs = tabCache('first-purchase-page');
+export const developerOffers = tabCache('coop-offers');
+// Tenant handovers are first come, first served. Keep the oldest usable result under 30 seconds.
+export const privateTransfers = tabCache('coop-transfers', 15, 30_000);

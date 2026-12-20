@@ -1,3 +1,4 @@
+import { developerOffers } from '@/lib/default-tab-cache';
 import { providerLink } from '@/lib/listing-link';
 import { listingMapUrl } from '@/lib/location-label';
 import { listingLocation } from '@/lib/listing-location';
@@ -116,7 +117,7 @@ function buildQuery(f: Filters): Document {
 }
 
 async function getCoopListings(
-  filters: Filters, sort: CoopSort,
+  filters: Filters, sort: CoopSort, useCache: boolean,
 ): Promise<{
   rows: CoopRow[];
   builders: string[];
@@ -125,8 +126,8 @@ async function getCoopListings(
 }> {
   const db = getDb();
   if (!db) return { rows: [], builders: [], counts: {}, dbUp: false };
-  try {
-    const coll = db.collection<Document>('listings');
+  const coll = db.collection<Document>('listings');
+  const load = async () => {
     const query = buildQuery(filters);
     const [{ docs, counts }, allBuilders] = await Promise.all([
       coopOffers(coll, query, sort),
@@ -160,6 +161,9 @@ async function getCoopListings(
       };
     });
     return { rows, builders, counts, dbUp: true };
+  };
+  try {
+    return useCache ? (await developerOffers.read('newest', load)).page : await load();
   } catch {
     return { rows: [], builders: [], counts: {}, dbUp: false };
   }
@@ -257,7 +261,7 @@ export default async function CoopPage({
     rent,
     capital,
     feature,
-  }, sort);
+  }, sort, Object.keys(sp).length === 0);
 
   // Old shared searches used exact builders and repeatable room/size buckets.
   // Keep them as removable controls so the next GET doesn't widen the search.

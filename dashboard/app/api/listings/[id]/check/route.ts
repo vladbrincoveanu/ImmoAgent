@@ -1,7 +1,14 @@
+import { developerOffers, privateTransfers } from '@/lib/default-tab-cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { currentListing, ordinarySale, sourceAvailable } from '@/lib/purchase-quality';
 import { getDb, ObjectId } from '@/lib/mongodb';
+
+function invalidateListing(listing: Record<string, unknown>) {
+  if (listing.coop_kind === 'private_transfer') privateTransfers.invalidate();
+  else if (listing.is_genossenschaft) developerOffers.invalidate();
+  else return invalidatePurchasePages();
+}
 
 async function checkUrl(url: string): Promise<boolean | null> {
   try {
@@ -26,12 +33,18 @@ export async function POST(
     const listing = await db.collection('listings').findOne({ _id, ...currentListing() });
 
     if (!listing) {
-      // The scraper may have withdrawn this purchase since the card was opened.
+      // The scraper may have withdrawn or reserved this listing since the card was opened.
       // An unknown ID or a rental must not evict the public purchase feed.
       const withdrawn = await db.collection('listings').findOne({
-        _id, ...ordinarySale, $or: [{ listing_status: 'taken' }, { url_is_valid: false }],
-      }, { projection: { _id: 1 } });
-      const headers = withdrawn ? invalidatePurchasePages() : undefined;
+        _id, $and: [
+          { $or: [ordinarySale, { is_genossenschaft: true }, { coop_kind: 'private_transfer' }] },
+          { $or: [
+            { listing_status: 'taken' }, { url_is_valid: false },
+            { coop_kind: 'private_transfer', transfer_status: 'reserved' },
+          ] },
+        ],
+      }, { projection: { is_genossenschaft: 1, coop_kind: 1 } });
+      const headers = withdrawn ? invalidateListing(withdrawn) : undefined;
       return NextResponse.json({ error: 'Not found' }, { status: 404, headers });
     }
 
@@ -48,7 +61,7 @@ export async function POST(
       if (!result.modifiedCount) return NextResponse.json({ url_is_valid: null });
     }
 
-    const headers = isValid === false && !listing.is_genossenschaft ? invalidatePurchasePages() : undefined;
+    const headers = isValid === false ? invalidateListing(listing) : undefined;
     return NextResponse.json({ url_is_valid: isValid }, { headers });
   } catch (err) {
     console.error('[/api/listings/[id]/check]', err);

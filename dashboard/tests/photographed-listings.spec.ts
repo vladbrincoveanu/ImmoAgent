@@ -33,7 +33,7 @@ test('missing and failed photos leave no card or gap in purchase counts and aver
 for (const width of [1280, 390]) {
   test(`failed photos remove the matching map pins and results at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto('/dashboard/map');
+    await page.goto('/dashboard/map?sort=score_desc');
     const cards = page.getByTestId('slim-listing-card');
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('Flat 3');

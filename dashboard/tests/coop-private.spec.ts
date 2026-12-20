@@ -29,12 +29,12 @@ function doc(suffix: string, extra: Record<string, unknown>) {
 
 let client: MongoClient;
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ request }) => {
   client = new MongoClient(URI);
   await client.connect();
   const listings = client.db('immo').collection('listings');
   await listings.deleteMany({ url: { $regex: '^' + FIXTURE_PREFIX } });
-  await listings.insertMany([
+  const { insertedIds } = await listings.insertMany([
     doc('transfer-a', {
       coop_kind: 'private_transfer',
       monthly_rent_eur: 890,
@@ -66,6 +66,8 @@ test.beforeAll(async () => {
       description: 'Freifinanzierte Wohnung, Küche gegen Ablöse zu übernehmen.',
     }),
   ]);
+  // A confirmed reservation clears any earlier default feed, including an empty one.
+  expect((await request.post('/api/listings/' + insertedIds[2] + '/check')).status()).toBe(404);
 });
 
 test.afterAll(async () => {

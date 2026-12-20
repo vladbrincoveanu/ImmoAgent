@@ -19,7 +19,7 @@ test('map distinguishes approximate pins and can show verified entrances alone',
     address: '1220 Wien', coordinates: { lat: 48.225, lon: 16.55 }, coordinate_source: 'publisher',
   };
   await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, street, edge] } }));
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
   const markers = page.locator('.price-marker');
   await expect(markers).toHaveCount(3);
   // The border pin is outside the initial viewport, so it has no sidebar card yet.
@@ -64,7 +64,7 @@ test('live updates keep a clicked home selected through a failed refresh and ret
       'data: ' + JSON.stringify({ type: 'new_listing', data: { _id: String(id) } }) + '\n\n'
     ).join('') + 'data: {"type":"unsupported"}\n\n',
   }));
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
   await stream;
   await page.locator('.entrance-marker').click();
   const selected = page.getByTestId('selected-card');
@@ -101,7 +101,7 @@ test('coincident listings use one marker and stay individually reachable', async
   const other = { ...home, _id: street._id, title: 'Second flat' };
   await page.route('**/api/listings/map**', route => route.fulfill({ json: { listings: [home, other] } }));
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
   const pin = page.locator('.price-marker');
   await expect(pin).toHaveCount(1);
   await expect(pin).toContainText('2 listings');

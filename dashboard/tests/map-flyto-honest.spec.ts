@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
 
 test('un-geocoded listing has no marker on the desktop map', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
 
   const markers = page.locator('.map-desktop .leaflet-marker-icon');
   await expect(markers.first()).toBeVisible({ timeout: 10000 });
@@ -67,7 +67,7 @@ test('un-geocoded listing has no marker on the desktop map', async ({ page }) =>
 
 test('clicking a rail card flies the map to that listing', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
 
   await expect(page.locator('.map-desktop .leaflet-marker-icon').first()).toBeVisible({ timeout: 10000 });
 
