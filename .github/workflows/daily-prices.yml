@@ -3,7 +3,7 @@ name: Daily sale prices
 on:
   schedule:
     - cron: '17 22 * * *'  # 23:17 Vienna in winter, 00:17 in summer
-    - cron: '37 8 * * *'   # Recheck overnight imports and refresh their property groups.
+    - cron: '37 8 * * *'   # Retry missed prices and verify newer imports.
   workflow_dispatch:
     inputs:
       apply:
@@ -46,3 +46,10 @@ jobs:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
         run: python -u daily_prices.py --group $MODE
+
+      - name: Save daily coverage and district price statistics
+        if: ${{ !cancelled() && steps.prices.outcome != 'skipped' }}
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
+        run: python -u daily_prices.py --stats $MODE
