@@ -10,6 +10,12 @@ class ContributionEstimate:
     max: float
 
 
+@dataclass(frozen=True)
+class OriginalContribution:
+    """A previous tenant's share, never a quote for a new contract."""
+    amount: float
+
+
 @dataclass
 class Listing:
     """Represents a single real estate listing."""
@@ -39,6 +45,7 @@ class Listing:
     monatsrate: Optional[float] = None
     own_funds: Optional[float] = None
     contribution_estimate_eur: Optional[ContributionEstimate] = None
+    original_contribution_eur: Optional[float] = None
     price_per_m2: Optional[float] = None
     ubahn_walk_minutes: Optional[int] = None
     school_walk_minutes: Optional[int] = None

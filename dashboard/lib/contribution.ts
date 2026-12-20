@@ -11,6 +11,11 @@ export function contributionEstimate(value: unknown): ContributionEstimate | nul
 const en = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
 const de = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 2 });
 
+export function originalShareLabel(value: unknown, language: 'en' | 'de' = 'en'): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+  return language === 'de' ? 'Ursprünglich ' + de.format(value) + ' €' : 'Original share €' + en.format(value);
+}
+
 export function estimateLabel(value: unknown, language: 'en' | 'de' = 'en'): string | null {
   const estimate = contributionEstimate(value);
   if (!estimate) return null;

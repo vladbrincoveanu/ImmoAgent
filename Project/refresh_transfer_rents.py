@@ -11,7 +11,7 @@ import requests
 
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.field_extractors import extract_is_private_coop_transfer
-from Domain.listing import ContributionEstimate
+from Domain.listing import ContributionEstimate, OriginalContribution
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
@@ -106,6 +106,8 @@ def refresh(handler, session, *, apply=False):
             stats[f'{status}_with_rent'] += 1
         if isinstance(contribution, ContributionEstimate):
             stats[f'{status}_with_estimate'] += 1
+        elif isinstance(contribution, OriginalContribution):
+            stats[f'{status}_with_original_contribution'] += 1
         elif contribution is not None:
             stats[f'{status}_with_contribution'] += 1
         if apply:

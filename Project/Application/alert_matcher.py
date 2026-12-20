@@ -152,8 +152,9 @@ def gate_result(alert: Dict, listing) -> Tuple[bool, bool]:
         limit = filters.get(key)
         if limit is None:
             continue
-        # A quoted estimate or range cannot establish that the cap is met.
-        if key == 'max_contribution' and getattr(listing, 'contribution_estimate_eur', None) is not None:
+        # Neither an estimate nor a previous tenant's share establishes today's price.
+        if key == 'max_contribution' and (getattr(listing, 'contribution_estimate_eur', None) is not None
+                                          or getattr(listing, 'original_contribution_eur', None) is not None):
             return False, False
         value = getattr(listing, attr, None)
         if filters.get("strict_budget") and attr in ("price_total", "own_funds"):

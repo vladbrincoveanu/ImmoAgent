@@ -70,11 +70,11 @@ function Summary({ rows, de, zero, unavailable }: {
     if (de) return <>
       {rows.length ? (rows.length === 1 ? 'Ein Inserat nennt' : `${rows.length} Inserate nennen`) + ' ausdrücklich 0 € Finanzierungsbeitrag.'
         : 'Derzeit nennt kein Inserat ausdrücklich 0 € Finanzierungsbeitrag.'}
-      {' '}Schätzungen, Spannen und fehlende Angaben zählen hier nicht als Treffer.
+      {' '}Schätzungen, Spannen, frühere Beiträge und fehlende Angaben zählen hier nicht als Treffer.
     </>;
     return <>
       {rows.length ? (rows.length === 1 ? 'One listing states' : `${rows.length} listings state`) : 'No listing currently states'}
-      {' '}a €0 upfront contribution (<span lang="de-AT">Finanzierungsbeitrag</span>). We exclude estimates, ranges and missing amounts.
+      {' '}a €0 upfront contribution (<span lang="de-AT">Finanzierungsbeitrag</span>). We exclude estimates, ranges, past payments and missing amounts.
     </>;
   }
   const cheapest = rows[0];
@@ -84,6 +84,8 @@ function Summary({ rows, de, zero, unavailable }: {
     {rows.length === 1 ? '1 Angebot' : `${rows.length} Angebote`} ab <strong>{euros(cheapest.rent)} Miete im Monat</strong>.
     {' '}{cheapest.estimatedFunds && cheapest.funds === null
       ? <>Die geschätzten Eigenmittel dafür betragen <strong>{cheapest.estimatedFunds}</strong>.</>
+      : cheapest.originalFunds && cheapest.funds === null
+      ? <><strong>{cheapest.originalFunds}</strong> waren als Eigenmittel angegeben. Der aktuelle Beitrag ist unbekannt.</>
       : cheapest.funds === null ? 'Beim günstigsten Angebot fehlt die Angabe zum Finanzierungsbeitrag.'
       : <>Für diese Wohnung sind <strong>{euros(cheapest.funds)} Eigenmittel</strong> angegeben.</>}
   </>;
@@ -91,6 +93,8 @@ function Summary({ rows, de, zero, unavailable }: {
     {rows.length === 1 ? '1 listing' : `${rows.length} listings`} from <strong>{euros(cheapest.rent, 'en')} a month</strong>.
     {' '}{cheapest.estimatedFunds && cheapest.funds === null
       ? <>Upfront contribution for this listing (<strong>{cheapest.estimatedFunds}</strong>).</>
+      : cheapest.originalFunds && cheapest.funds === null
+      ? <><strong>{cheapest.originalFunds}</strong>. The current contribution is unknown.</>
       : cheapest.funds === null ? 'The lowest-rent listing omits the upfront contribution.'
       : <>That listing shows an upfront contribution of <strong>{euros(cheapest.funds, 'en')}</strong>.</>}
   </>;
@@ -154,9 +158,9 @@ export async function Directory({ params, searchParams, language }: DirectoryPro
       <h2 id="angebote">{zero ? (de ? 'Angebote mit 0 € Finanzierungsbeitrag' : 'Listings with a €0 contribution')
         : (de ? 'Was passt in dein Budget?' : 'What fits your budget?')}</h2>
       {!zero && <p>{de ? <>Eigenmittel bei {known} von {rows.length} {rows.length === 1 ? 'Angebot' : 'Angeboten'} bekannt.
-        {' '}Ein Limit für Eigenmittel blendet Angebote mit Schätzungen, Spannen oder ohne Angabe aus.</>
+        {' '}Mit einem Limit siehst du nur Angebote mit einem genauen aktuellen Betrag.</>
         : <>{known} of {rows.length} {rows.length === 1 ? 'listing gives' : 'listings give'} the upfront contribution
-          {' '}(<span lang="de-AT">Finanzierungsbeitrag</span>). Setting a limit excludes estimates, ranges and missing amounts.</>}</p>}
+          {' '}(<span lang="de-AT">Finanzierungsbeitrag</span>). Setting a limit shows only listings with an exact current amount.</>}</p>}
       <RentalResults homes={rows} fixed={zero} language={language} />
     </>}
     {alternatives.length > 0 && <section>

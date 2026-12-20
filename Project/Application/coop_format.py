@@ -5,13 +5,18 @@ import html
 from Domain.listing import ContributionEstimate, Listing
 
 
-def estimated_contribution(listing) -> str:
+def contribution_note(listing) -> str:
     estimate = getattr(listing, 'contribution_estimate_eur', None)
-    if not isinstance(estimate, ContributionEstimate):
+    if isinstance(estimate, ContributionEstimate):
+        bounds = (estimate.min,) if estimate.min == estimate.max else (estimate.min, estimate.max)
+        label = 'Finanzierungsbeitrag: ca.'
+    elif (original := getattr(listing, 'original_contribution_eur', None)) is not None:
+        bounds = (original,)
+        label = 'Ursprünglicher Finanzierungsbeitrag:'
+    else:
         return ''
-    bounds = (estimate.min,) if estimate.min == estimate.max else (estimate.min, estimate.max)
     amount = '–'.join(f'{v:,.2f}'.rstrip('0').rstrip('.').translate(str.maketrans(',.', '.,')) for v in bounds)
-    return f'Finanzierungsbeitrag: ca. {amount} €'
+    return f'{label} {amount} €'
 
 
 def format_coop_message(l: Listing) -> str:
@@ -28,8 +33,8 @@ def format_coop_message(l: Listing) -> str:
     ppm2 = f"{l.price_total / l.area_m2:.1f}€/m²" if (l.price_total and l.area_m2) else "–"
     tags = " ".join(t for t in [f"#{bezirk}" if bezirk else None,
                                 f"#{bautraeger}" if bautraeger else None] if t)
-    estimate = estimated_contribution(l)
+    note = contribution_note(l)
     return (f"🏢 <b>{bautraeger or 'Genossenschaft'}</b> — {bezirk or ''}\n"
             f"{l.rooms or '?'} Zi · {l.area_m2 or '?'} m² · {ppm2}\n"
             f"Vergabe: {l.allocation_model or 'first_come'}\n"
-            + (estimate + "\n" if estimate else "") + f"{url}\n{tags}")
+            + (note + "\n" if note else "") + f"{url}\n{tags}")

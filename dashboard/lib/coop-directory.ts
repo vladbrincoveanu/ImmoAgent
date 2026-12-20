@@ -23,6 +23,7 @@ export type Rental = {
   rent: number;
   funds: number | null;
   estimatedFunds?: string | null;
+  originalFunds?: string | null;
 };
 
 // Keep sparse searches available to people following a saved link. Only

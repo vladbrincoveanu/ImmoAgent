@@ -60,6 +60,7 @@ type Unit = {
   source_enum?: string; source?: string; score?: number; scores?: { default?: number }; first_scraped_at?: unknown; first_seen_estimated?: boolean;
   monthly_rent_eur?: number | null; builder_url?: string; url?: string;
   contribution_estimate_eur?: ContributionEstimate | null;
+  original_contribution_eur?: number | null;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   previous_price?: number | null; estimated_rental_yield_pct?: number;
 };
@@ -159,7 +160,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
         first_scraped_at: 1, first_seen_estimated: 1, score: 1, 'scores.default': 1,
       }),
       ...(rent && { own_funds: 1, monthly_rent_eur: 1 }),
-      ...(transfer && location && { contribution_estimate_eur: 1 }),
+      ...(transfer && location && { contribution_estimate_eur: 1, original_contribution_eur: 1 }),
       ...(rent && location && !transfer && { builder_url: 1, url: 1 }),
       ...(!location && { processed_at: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1 }),
       ...(!rent && !(location && photos) && { previous_price: { $cond: [
@@ -250,14 +251,16 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
     ...(f.source === 'builder' && { provider_url: publicProvider(row) }),
     monthly_rent_eur: rent, contribution_eur: contribution,
     ...(f.source === 'private_transfer' && contribution === null &&
-      { contribution_estimate_eur: contributionEstimate(row.contribution_estimate_eur) }),
+      { contribution_estimate_eur: contributionEstimate(row.contribution_estimate_eur),
+        ...(positive(row.original_contribution_eur) && { original_contribution_eur: row.original_contribution_eur }) }),
     area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
     ubahn_walk_minutes: walkMinutes(row),
   }));
   return { source: f.source, ...pageInfo(f.offset, listings.length, hits.length), listings,
     ...(listings.some(item => item.transit) && areaNotes),
     note: 'A null rent or contribution means the amount is unknown. ' +
-      (f.source === 'private_transfer' ? 'Estimated min and max are equal for a single approximate quote. Contribution caps exclude estimates and ranges. ' : '') +
+      (f.source === 'private_transfer' ? 'Estimated min and max are equal for a single approximate quote. ' +
+        'original_contribution_eur is a past payment. Contribution caps exclude estimates, ranges and past payments. ' : '') +
       'Confirm costs and availability with the provider.' };
 }
 
