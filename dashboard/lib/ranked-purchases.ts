@@ -1,3 +1,4 @@
+import requestTerms from '../data/price-on-request.json';
 import { createHash } from 'node:crypto';
 import type { Db, Document, WithId } from 'mongodb';
 import { listingLocation } from './listing-location';
@@ -15,6 +16,10 @@ const fields = ('unit_number url description purchase_description special_featur
   'sonderumlage_risk unresolved_costs environmental_evidence coordinates coordinate_source processed_at _unpriced').split(' ');
 const projection = Object.fromEntries(fields.map(field => [field, 1]));
 
+// Use the report's complete terms. Short codes like NA also occur within Donaustadt.
+const requestMarker = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:` +
+  requestTerms.map(term => term.replaceAll('.', '\\.')).join('|') + String.raw`)(?![\p{L}\p{N}_])`, 'iu');
+
 export function rankingInput(ad: Document, address?: string): Document {
   const bezirk = validateDistrict(String(ad.bezirk ?? ''));
   // A headline may contradict an address but cannot supply a missing house number.
@@ -23,7 +28,9 @@ export function rankingInput(ad: Document, address?: string): Document {
   const pin = !address && property.coordinate_source === 'exact' && ad.title
     ? listingLocation({ ...ad, bezirk }) : property;
   const point = pin.coordinate_source === 'exact' && pin.coordinates;
-  return { ...ad, bezirk, entrance: point ? [point.lat, point.lon].map(n => n.toFixed(6)).join(',') : null };
+  const price_on_request = ad.price_on_request === true || [ad.title, ad.description, ad.special_features]
+    .flat().some(text => typeof text === 'string' && requestMarker.test(text.replace(/\s+/g, ' ')));
+  return { ...ad, bezirk, price_on_request, entrance: point ? [point.lat, point.lon].map(n => n.toFixed(6)).join(',') : null };
 }
 
 async function marketRows(db: Db, districtMatch: Document[], signal: AbortSignal) {
@@ -79,7 +86,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   const candidates = (page?.candidates ?? []).flatMap(row => {
     const id = String(row._id);
     const ad = byId.get(id);
-    if (!ad) return [];
+    if (!ad || (ad.price_on_request && ad.price_total != null)) return [];
     if (below > 0 && (check(ad).price_vs_avg_pct ?? Infinity) > -below) return [];
     const address = preferences.addresses?.[id];
     const ranking = score(address ? rankingInput(ad, address) : ad);

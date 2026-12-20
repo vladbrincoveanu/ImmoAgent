@@ -115,7 +115,7 @@ describe('location-led purchase search', () => {
     expect(await value(sample(8))).toMatchObject({ scope: 'Grätzl', points: 15 });
     const seven = sample(7);
     for (const other of [{ ...h, _id: 'another-publisher' }, { ...home(20, 9), description: 'Auf Pachtgrund' },
-      { ...home(20, 9), available_from: 'unbefristet vermietet' }]) {
+      { ...home(20, 9), available_from: 'unbefristet vermietet' }, { ...home(20, 9), title: 'Preis auf Anfrage' }]) {
       expect((await value([...seven, other])).points).toBeNull();
     }
     const skew = sample(10).map((x, i) => ({ ...x, parent_project_id: Math.min(i + 1, 4),
@@ -140,6 +140,10 @@ describe('location-led purchase search', () => {
     expect((await check(adjustments)).value).toMatchObject({ adjustment: 60000, rate: 5125, points: 12.75 });
     expect((await check(adjustments, mixed)).value).toMatchObject({ adjustment: 60000, count: 8 });
     expect((await check(adjustments, mixed.slice(0, 8))).value.points).toBeNull();
+    const repairs = sample(8).map(x => ({ ...x, work_required: true, required_work_eur: 10000 }));
+    const work = (cost: number) => check({ work_required: true, required_work_eur: cost }, repairs);
+    expect((await work(100000)).value).toMatchObject({ adjustment: 100000, rate: 6250, median: 5125 });
+    expect((await work(10000)).value).toMatchObject({ adjustment: 0, rate: 5000, median: 5000 });
     const neutral = await check({ hwb_value: 500, energy_class: 'G', renovation_needed_rating: 100, street_view: 1 });
     expect(neutral).toEqual(await check({}));
   });

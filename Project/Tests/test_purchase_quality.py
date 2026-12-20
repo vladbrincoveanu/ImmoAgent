@@ -2049,3 +2049,4 @@ def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     assert '🔴 Traffic · 10 point impact' in messages[1]
     assert 'Address needs verification' in messages[2]
     assert 'Score: 75' in messages[3] and '🔴 Traffic · 10 point impact' in messages[3]
+    assert 'Location ranking only · bank score unchanged' in messages[3]

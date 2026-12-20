@@ -148,9 +148,9 @@ function comparison(home, candidates) {
   if (!(area > 0 && price > 0 && ad.rooms > 0) || ad.price_on_request) return none;
   // Compare on equal terms before counting homes or testing project independence.
   const similar = candidates.filter(other => comparable(home, other));
-  const work = ad.required_work_eur > 0 && ad.work_required !== false && !similar.every(x => x.traits.work === true);
+  const needsWork = ad.required_work_eur > 0 && ad.work_required !== false;
   const parking = ad.compulsory_parking_eur > 0 && !ad.parking_included;
-  const matches = similar.filter(x => (!work || x.traits.work === false || x.ad.required_work_eur > 0) &&
+  const matches = similar.filter(x => (!needsWork || x.traits.work === false || x.ad.required_work_eur > 0) &&
     (!parking || x.ad.parking_included === true || x.ad.compulsory_parking_eur > 0));
   const local = place.id ? matches.filter(other => other.place.id === place.id && other.development) : [];
   const projects = new Map();
@@ -158,6 +158,8 @@ function comparison(home, candidates) {
   const strong = local.length >= 8 && projects.size >= 4;
   if (!strong && matches.length < 15) return { ...none, count: matches.length };
   const rows = strong ? local : matches;
+  // Only equal documented work on the selected homes cancels out.
+  const work = needsWork && !rows.every(x => x.traits.work !== false && x.ad.required_work_eur === ad.required_work_eur);
   function extras(row) {
     return (work && row.work_required !== false && Number.isFinite(row.required_work_eur) && row.required_work_eur > 0 ? row.required_work_eur : 0)
       + ((parking || ad.parking_included) && !row.parking_included && Number.isFinite(row.compulsory_parking_eur) && row.compulsory_parking_eur > 0 ? row.compulsory_parking_eur : 0);
@@ -172,7 +174,7 @@ function comparison(home, candidates) {
   const rate = (price + adjustment) / area;
   const delta = 100 * (rate - median) / median;
   const unresolved = !!ad.unresolved_costs || !!ad.sonderumlage_risk ||
-    (ad.work_required && !ad.required_work_eur && rows.some(x => x.traits.work !== true));
+    (ad.work_required && !ad.required_work_eur);
   return { points: interpolate(delta, [-20, -10, 0, 10, 20], [30, 24, 15, 6, 0]),
     scope: strong ? 'Grätzl' : 'District', count: rows.length, projects: strong ? projects.size : null,
     adjustment, rate, median, lower, delta, unknown, unresolved: !!unresolved,

@@ -18,6 +18,7 @@ from Application.helpers.utils import load_config
 from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import (
     is_valid_listing,
+    has_price_on_request,
     compute_content_fingerprint,
     compute_xsrc_fingerprint,
 )
@@ -1963,7 +1964,11 @@ class MongoDBHandler:
                 "$and": [{"$or": [{"price_total": {"$gt": 0}}, {"price_total": None, "price_on_request": True}]}],
             }
             if profile is None:  # Bound outreach only after its existing selection filters.
-                query.update(score={"$gte": min_score}, url={"$nin": list(recent)}, bezirk={"$nin": list(excluded)})
+                aliases = list(excluded)
+                for district in range(1, 24):
+                    if district_code(district) in excluded:
+                        aliases.extend((district, str(district), f"{district:02d}", int(district_code(district))))
+                query.update(score={"$gte": min_score}, url={"$nin": list(recent)}, bezirk={"$nin": aliases})
                 if min_rooms:
                     query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})
                 cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
@@ -1971,7 +1976,7 @@ class MongoDBHandler:
                 # distinct_purchases sorts by normalised observation time, preserving this tie order.
                 cursor = self.db.listings.find(query).sort([("source_enum", 1), ("price_checked_at", -1), ("_id", -1)])
             listings = [row for row in distinct_purchases(cursor)
-                        if not row.get("price_on_request") and is_valid_listing_data(row, require_purchase_fields=True)[0]]
+                        if not has_price_on_request(row) and is_valid_listing_data(row, require_purchase_fields=True)[0]]
             if profile == 'default':
                 rank_purchases(listings, location_preferences or {})
             filtered = []

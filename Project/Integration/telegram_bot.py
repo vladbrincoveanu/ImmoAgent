@@ -374,6 +374,8 @@ class TelegramBot:
         if evidence:
             if evidence['verification']:
                 message_parts.append('⚠️ ' + evidence['verification'])
+            if not ranking and evidence['surroundings']['lost']:
+                message_parts.append('Location ranking only · bank score unchanged')
             for warning in evidence['surroundings']['warnings']:
                 if warning.get('loss'):
                     message_parts.append(f"🔴 {warning['kind'].title()} · {warning['loss']:g} point impact")
