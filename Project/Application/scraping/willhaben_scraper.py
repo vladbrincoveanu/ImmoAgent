@@ -404,8 +404,9 @@ class WillhabenScraper(PurchaseScraper):
 
             # The location block often gives only the district while the body names the door.
             # The stored description is the headline, so the body has to be read here.
-            body = ' '.join(BeautifulSoup(value, 'html.parser').get_text(' ', strip=True)
-                            for value in self.extract_attributes_dict(soup).get('DESCRIPTION') or [])
+            # Same field and value as extract_listing_description, so the importer cannot disagree.
+            body = BeautifulSoup((self.extract_attributes_dict(soup).get('DESCRIPTION') or [''])[0],
+                                 'html.parser').get_text(' ', strip=True)
             listing.address = described_address(
                 listing.address, listing.bezirk, listing.title, body,
                 {'lat': wh_coords.lat, 'lon': wh_coords.lon} if wh_coords else None) or listing.address
