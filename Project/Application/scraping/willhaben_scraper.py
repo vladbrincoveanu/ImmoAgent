@@ -896,6 +896,8 @@ class WillhabenScraper(PurchaseScraper):
             if postcode and code and postcode != str(code):
                 return None
             postcode = postcode or str(code or '')
+            if not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', postcode):
+                return None  # The headline parser needs a valid Vienna district.
             address = cls.extract_address(soup)
             heading = soup.find('h1')
             title = heading.get_text(' ', strip=True) if heading else headline

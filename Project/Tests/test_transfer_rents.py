@@ -196,6 +196,12 @@ def test_missing_transfer_uses_comparable_buildings_on_entry_and_recheck(monkeyp
     for title in ('1210 Wien, Thayagasse 1a', '1210 Wien, Thayagasse 1a | 3 Zimmer'):
         same = detail(postcode='1210', rent='960', display='€ 960', headline=title, fields=fields)
         assert inspect_transfer(session_for(same), URL)[2] is None
+    for postcode in (None, 'Wien'):
+        missing = session_for(detail(postcode=postcode, headline='Thayagasse 1a | 21. Bezirk', fields=fields))
+        assert inspect_transfer(missing, URL) == ('active', 873, None)
+        scraper._fetch_with_retry = missing.get
+        retained = scraper.scrape_single_listing(URL)
+        assert retained.monthly_rent_eur == 873 and retained.comparable_contribution is None
     terrace = detail(postcode='1210', rent='960', display='€ 960', fields={**fields, 'ESTATE_SIZE/LIVING_AREA': ''})
     assert inspect_transfer(session_for(terrace + '<p>83 m² Terrasse</p>'), URL)[2] is None
     assert inspect_transfer(ad(DESCRIPTION='Sozialbau. Finanzierungsbeitrag noch nicht bekannt (laut Vormieter ca. 8.000 €)'), URL)[2] is None
