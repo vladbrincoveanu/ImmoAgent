@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
@@ -70,10 +69,12 @@ async function consent() {
 }
 
 async function connect() {
+  const generate = jest.spyOn(OAuth2Client.prototype, 'generateCodeVerifierAsync');
   const { finish, google } = await consent();
+  const { codeChallenge, codeVerifier } = await generate.mock.results[0].value;
+  expect(google.searchParams.get('code_challenge')).toBe(codeChallenge);
   const res = await finish();
-  const { codeVerifier } = (OAuth2Client.prototype.getToken as jest.Mock).mock.calls[0][0];
-  expect(createHash('sha256').update(codeVerifier).digest('base64url')).toBe(google.searchParams.get('code_challenge'));
+  expect(OAuth2Client.prototype.getToken).toHaveBeenCalledWith({ code: 'one-use-code', codeVerifier });
   expect(res.headers.get('location')).toBe(origin + '/admin/demand?' + filters + '&console=connected#google-queries');
   expect(res.cookies.has('immo_session')).toBe(false);
   expect(res.cookies.get('immo_gsc_flow')?.maxAge).toBe(0);
