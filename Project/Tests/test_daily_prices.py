@@ -14,10 +14,11 @@ from pymongo import MongoClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from Application.helpers.utils import estimate_betriebskosten
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import distinct_purchases
-from daily_prices import check_source, dibeo_price, price_fields
+from daily_prices import check_source, dibeo_price, misread_amount, price_fields
 from Integration.mongodb_handler import MongoDBHandler, observation_filter, refreshed_listing
 
 URL = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1070-neubau/wohnung-123/'
@@ -106,6 +107,15 @@ def test_restoring_a_cross_unit_write_is_not_a_price_change():
     assert 'price_history' not in price_fields(row, (395000, False), datetime.now(timezone.utc))
     row['price_per_m2'] = row['price_total'] / row['area_m2']
     assert len(price_fields(row, (395000, False), datetime.now(timezone.utc))['price_history']) == 2
+
+    # A full scrape can misread a fee after an earlier successful check.
+    page = BeautifulSoup(dibeo_page(), 'html.parser')
+    row.update(price_total=559000, price_checked_at=1699999999, price_at_scrape=395000)
+    assert misread_amount(page, row, (None, True))
+    fields = price_fields(row, (None, True), datetime.now(timezone.utc), misread=True)
+    assert 'price_history' not in fields and fields['price_at_scrape'] == 395000
+    row['price_checked_at'] = 1700000001
+    assert not misread_amount(page, row, (None, True))
 
 
 def test_source_challenge_never_changes_prices_or_marks_them_checked():
@@ -200,14 +210,20 @@ def test_daily_corrections_preserve_verified_history_and_only_recheck_new_import
         homes = db.collection = client.immo_ci['prices_' + uuid4().hex]
         try:
             row = dict(HOME, source_enum='immo_kurier', url=DIBEO, price_total=559000, price_at_scrape=559000,
-                       area_m2=6445.58, processed_at=time.time() - 10)
+                       area_m2=6445.58, processed_at=time.time() - 10, betriebskosten_estimated=True)
             other = dict(row, url=DIBEO + '/old', rooms=4, area_m2=77)
             homes.insert_many([row, other])
+            homes.update_one({'url': other['url']}, {'$set': {'unit_number': '7', 'price_checked_at': time.time()}})
+            assert check_source(db, 'immo_kurier', apply=True, recent=True)['unverified'] == 1
+            assert db.get_listing(DIBEO) == row
+            homes.replace_one({'url': other['url']}, other)
             stats = check_source(db, 'immo_kurier', apply=True, recent=True)
             assert stats['changed'] == stats['unverified'] == 1
             ad = db.get_listing(DIBEO)
             assert ad['price_on_request'] and ad['price_total'] is ad['price_at_scrape'] is None
             assert ad['area_m2'] == 45.58 and not ad.get('price_history')
+            assert ad['betriebskosten_breakdown'] == estimate_betriebskosten(45.58)
+            assert ad['betriebskosten'] == ad['betriebskosten_breakdown']['total_incl_vat']
             assert ad['processed_at'] == row['processed_at'] and db.get_listing(other['url']) == other
             homes.update_one({'url': other['url']}, {'$set': {'listing_status': 'taken'}})
             assert check_source(db, 'immo_kurier', apply=True, recent=True)['total'] == 0
@@ -220,6 +236,10 @@ def test_daily_corrections_preserve_verified_history_and_only_recheck_new_import
             assert fixed['price_history'] == priced['price_history']
             assert fixed['price_per_m2'] == 559000 / 45.58
             assert fixed['estimated_equity_eur'] == priced['estimated_equity_eur'] > 1
+            homes.update_one({'url': DIBEO}, {'$set': {'estimated_down_pct': 10, 'estimated_equity_eur': 55900,
+                                                       'estimated_down_pct_kimv': 1}})
+            assert check_source(db, 'immo_kurier', apply=True)['recalculated'] == 1
+            assert db.get_listing(DIBEO)['estimated_down_pct_kimv'] == priced['estimated_down_pct_kimv']
             assert check_source(db, 'immo_kurier', apply=True)['unchanged'] == 1
             fetch.return_value.content = dibeo_page().encode()
             assert check_source(db, 'immo_kurier', apply=True)['changed'] == 1

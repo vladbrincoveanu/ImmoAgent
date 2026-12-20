@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 
 from Application.bank_scoring import compute_bank_score
 from Application.helpers.listing_validator import validated_detail_url
+from Application.helpers.utils import estimate_betriebskosten
 from Application.profile_scoring import profile_score_fields
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper, dibeo_price, summary_area, summary_fields
@@ -119,7 +120,8 @@ def dibeo_correction(soup, row, ask):
 def misread_amount(soup, row, ask):
     """Require the old number in a specific non-asking-price field before excluding it."""
     old = row.get('price_total')
-    if not old or row.get('price_checked_at'):
+    verified = timestamp_seconds(row.get('price_checked_at'))
+    if not old or (verified and verified >= (timestamp_seconds(row.get('processed_at')) or 0)):
         return False
     label = (r'Nebenkosten|Reparaturfonds|Sonstige Preisangaben ab|Preis der Wohnungen von|'
              r'Kaufpreise starten ab|Garagenparkplatz: ab|Garagenparkplatz erworben werden\. Kaufpreis Eigennutzer:'
@@ -197,16 +199,23 @@ class SourcePaused(Exception):
     """Do not retry a publisher challenge in this run."""
 
 
+def bank_fields(row):
+    listing = Listing(url=row['url'], source=Source(row['source_enum']))
+    vars(listing).update(row)
+    return vars(compute_bank_score(listing))
+
+
 def stale_calculations(row):
-    price, enquiry = current(row)
-    rate, equity = row.get('price_per_m2'), row.get('estimated_equity_eur')
-    if enquiry:
-        return rate is not None or equity is not None
-    area, down = row.get('area_m2'), row.get('estimated_down_pct')
-    if not price or not area:
-        return False
-    return (rate is None or abs(rate * area - price) > max(1, area * .01)
-            or not down or equity is None or abs(equity - price * down / 100) > 1)
+    price, area, rate = row.get('price_total'), row.get('area_m2'), row.get('price_per_m2')
+    if price and area:
+        if rate is None or abs(rate * area - price) > max(1, area * .01):
+            return True
+    elif rate is not None and not price:
+        return True
+    if area and row.get('betriebskosten_estimated') and row.get('betriebskosten') != estimate_betriebskosten(area)['total_incl_vat']:
+        return True
+    bank = bank_fields(row)
+    return any(row.get(k) != bank[k] for k in ('estimated_down_pct', 'estimated_down_pct_kimv', 'estimated_equity_eur'))
 
 
 def price_fields(row, ask, checked, *, area=None, misread=False):
@@ -217,10 +226,8 @@ def price_fields(row, ask, checked, *, area=None, misread=False):
     if current(row) != ask or area != row.get('area_m2'):
         if not is_valid_listing_data({**row, **incoming}, require_purchase_fields=True)[0]:
             return None
-    incoming['price_per_m2'] = price / area if price else None
-    listing = Listing(url=row['url'], source=Source(row['source_enum']))
-    vars(listing).update(row, **incoming)
-    bank = vars(compute_bank_score(listing))
+    incoming['price_per_m2'] = price / area if price and area else None
+    bank = bank_fields({**row, **incoming})
     fields = handle_fingerprint_match(row, {**incoming, **bank})
     # Older fingerprint-only writes sometimes copied another unit's ask and
     # rate without a full scrape. Restoring the verified ask isn't a new sale event.
@@ -233,11 +240,15 @@ def price_fields(row, ask, checked, *, area=None, misread=False):
     fields.update(bank, price_checked_at=checked, price_per_m2=incoming['price_per_m2'])
     if area != row.get('area_m2'):
         fields['area_m2'] = area
+    if area and row.get('betriebskosten_estimated'):
+        costs = estimate_betriebskosten(area)
+        fields.update(betriebskosten=costs['total_incl_vat'], betriebskosten_breakdown=costs)
     if current(row) != ask:
         fields.update(history_fields(row, incoming))
-        if misread and not history and row.get('price_at_scrape') in (None, row.get('price_total')):
+        if misread:
             fields.pop('price_history', None)
-            fields['price_at_scrape'] = price
+            if not history and row.get('price_at_scrape') in (None, row.get('price_total')):
+                fields['price_at_scrape'] = price
     fields.update(profile_score_fields({**row, **fields}))
     fields['score'] = fields['scores']['default']
     return fields
@@ -272,16 +283,18 @@ def record(mongo, row, ask, checked, apply, confirmed, *, area=None, misread=Fal
 
 
 def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False):
-    rows = mongo.sale_snapshots(source)
-    if recent:
-        # Discovery continues after the nightly sweep. Only revisit fresh, unchecked imports.
-        since = time.time() - 86400
-        rows = [r for r in rows if (timestamp_seconds(r.get('processed_at')) or 0)
-                > max(since, timestamp_seconds(r.get('price_checked_at')) or 0)]
-    stats = Counter(total=len(rows))
+    stats = Counter(total=0)
     ads = defaultdict(list)
-    for row in rows:
+    identities = defaultdict(set)
+    since = time.time() - 86400
+    for row in mongo.sale_snapshots(source):
         key = advert_id(source, row.get('url'))
+        # Even an already checked URL can contradict a new copy's unit or project.
+        identities[key].add(tuple(row.get(k) for k in ('bezirk', 'unit_number', 'parent_project_id')))
+        if recent and (timestamp_seconds(row.get('processed_at')) or 0) <= max(
+                since, timestamp_seconds(row.get('price_checked_at')) or 0):
+            continue
+        stats['total'] += 1
         if key:
             ads[key].append(row)
         else:
@@ -315,6 +328,9 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                     stats['timeout'] = 1
                     break
                 copies = sorted(ads[key], key=lambda r: timestamp_seconds(r.get('processed_at')) or 0, reverse=True)
+                if len(identities[key]) > 1:
+                    stats['unverified'] += len(copies)
+                    continue
                 row = copies[0]
                 url = row['url']
                 if key in index:
@@ -334,15 +350,14 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                     ask = None
                 checked = datetime.now(timezone.utc)
                 for copy in copies:
-                    same = all(copy.get(k) == row.get(k) for k in ('bezirk', 'unit_number', 'parent_project_id'))
-                    if same and source == 'immo_kurier' and ask:
+                    if source == 'immo_kurier' and ask:
                         changes = dibeo_correction(soup, copy, ask)
                         if changes is None:
                             stats['unverified'] += 1
                         else:
                             save(copy, ask, checked, **changes)
                     else:
-                        save(copy, ask if same and copy.get('area_m2') == row.get('area_m2') else None, checked)
+                        save(copy, ask if copy.get('area_m2') == row.get('area_m2') else None, checked)
     except (WillhabenPaused, SourcePaused):
         stats['blocked'] = 1
     finally:
