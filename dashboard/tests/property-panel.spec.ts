@@ -108,6 +108,64 @@ test('Ask Muse copies the edited task with the original ad and opens a clean Mus
   await expect(page.getByRole('dialog', { name: 'Property details' })).toBeVisible();
 });
 
+test('Email Muse prepares the edited request for one Muse address and only remembers it on request', async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
+  await page.getByRole('button', { name: home.title }).click();
+  const ask = page.getByRole('button', { name: 'Ask Muse' });
+  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
+  const email = dialog.getByLabel('Your Muse address');
+  const remember = dialog.getByLabel('Remember on this device');
+  const draft = dialog.getByRole('link', { name: 'Open draft' });
+  const emailMuse = dialog.getByRole('button', { name: 'Email Muse' });
+  await ask.click();
+  await emailMuse.click();
+  await expect(remember).not.toBeChecked();
+  await email.fill('someone@example.org');
+  await expect(draft).toHaveCount(0);
+  await email.fill('copy?bcc=other@muse.ai');
+  await expect(draft).toHaveCount(0);
+  await email.fill('flat.fan+viewings@Muse.AI');
+  const note = dialog.getByLabel('Instructions for Muse');
+  await note.fill(' ');
+  await dialog.getByRole('button', { name: 'Other options' }).press('Enter');
+  await expect(emailMuse).toBeFocused();
+  await emailMuse.press('Enter');
+  await expect(email).toBeFocused();
+  await expect(draft).toHaveCount(0);
+  await note.fill('Früh & spät?\nAsk about flat #2 + parking.');
+  await expect(draft).toBeInViewport({ ratio: 1 });
+  const url = new URL((await draft.getAttribute('href'))!);
+  expect(url.protocol).toBe('mailto:');
+  expect(url.pathname).toBe('flat.fan%2Bviewings@muse.ai');
+  const summary = '1010 Wien · 3 rooms · 80 m² · €360,000';
+  expect([...url.searchParams]).toEqual([
+    ['subject', 'Property enquiry · ' + summary],
+    ['body', 'Früh & spät?\r\nAsk about flat #2 + parking.\r\n\r\n' + summary + '\r\n' + home.url],
+  ]);
+  // Keep the test inside the browser instead of launching a real mail client.
+  await page.evaluate(() => document.addEventListener('click', event => {
+    if ((event.target as Element).closest('a[href^="mailto:"]')) event.preventDefault();
+  }));
+  await draft.click();
+  await page.keyboard.press('Escape');
+  await ask.click();
+  await emailMuse.click();
+  await expect(email).toBeEmpty();
+  await email.fill('flat.fan@muse.ai');
+  await remember.check();
+  await draft.click();
+  await page.keyboard.press('Escape');
+  await ask.click();
+  await expect(email).toHaveValue('flat.fan@muse.ai');
+  await expect(note).toHaveValue(/owner or agent/);
+  await remember.uncheck();
+  await page.keyboard.press('Escape');
+  await ask.click();
+  await expect(emailMuse).toBeVisible();
+});
+
 test('sharing a provider homepage identifies the selected flat and handles cancellation', async ({ page }) => {
   await fixtures(page);
   const provider = 'https://fixture.invalid/';

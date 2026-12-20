@@ -187,7 +187,9 @@ Dashboard uses Next.js API routes under `dashboard/app/api/`. The legacy Flask `
 
 Open a property from the list or map and select **Ask Muse**. The same button appears on full listing pages and co-op results when there’s a direct ad or provider link. Edit the request to tell Muse what to ask the advertiser. The default asks for a German inquiry about availability and viewing times, with your approval before booking or sharing documents.
 
-Choose **Share…** and select Muse if it appears in your device’s share menu. On the web, choose **Copy & open Muse**, then paste and send in [Muse](https://muse.ai/). The request includes the listing link and available property facts. For co-op providers, it includes the flat’s public Immo-Wien page alongside the provider link. Immo-Wien leaves your search filters, commute and financing settings out of it and never contacts the advertiser itself.
+To skip copying, [set up Muse Mail and verify your sending account](https://www.meta.com/help/superintelligence/1149305437517250/). Choose **Email Muse**, enter your agent’s `@muse.ai` address, then choose **Open draft**. Review the message in your mail app and send it from the verified account. **Remember on this device** saves the address in this browser when you open the draft. Uncheck it to forget the address.
+
+You can also choose **Share…** and select Muse if it appears in your device’s share menu. On the web, choose **Copy & open Muse**, then paste and send in [Muse](https://muse.ai/). The request includes the listing link and available property facts. For co-op providers, it includes the flat’s public Immo-Wien page alongside the provider link. Immo-Wien leaves your search filters, commute and financing settings out of it and never contacts the advertiser itself.
 
 ## 🏗️ Architecture
 
