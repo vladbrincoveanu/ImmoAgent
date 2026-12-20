@@ -38,6 +38,14 @@ export function rankingInput(ad: Document, address?: string): Document {
   return { ...ad, bezirk, price_on_request, entrance: point ? [point.lat, point.lon].map(n => n.toFixed(6)).join(',') : null };
 }
 
+// Legacy rows can store 2, "02" or a padded postcode for the same district.
+function districtStages(postcode: string | null) {
+  if (!postcode) return [];
+  const n = Number(postcode.slice(1, 3));
+  const alias = new RegExp(`^\\s*(?:${postcode}|${n}|${postcode.slice(1, 3)})\\s*$`);
+  return [{ $match: { bezirk: { $in: [Number(postcode), n, alias] } } }];
+}
+
 async function marketRows(db: Db, districtMatch: Document[], signal: AbortSignal) {
   return db.collection('listings').aggregate([...districtMatch,
     ...purchaseSearchStages(new URLSearchParams('sort=date_desc')), { $project: projection }], { signal }).toArray();
@@ -72,14 +80,13 @@ function marketPrices(market: Document[]): PriceContext {
 
 export async function listingRanking(db: Db, row: Document, preferences: RankingPreferences = {}) {
   const ad = rankingInput(row, preferences.addresses?.[String(row._id)]);
-  const inventory = ad.bezirk ? await marketRows(db, [{ $match: { bezirk: ad.bezirk } }], AbortSignal.timeout(10000)) : [];
+  const inventory = ad.bezirk ? await marketRows(db, districtStages(ad.bezirk), AbortSignal.timeout(10000)) : [];
   return purchaseScorer(inventory.map(item => rankingInput(item)), preferences)(ad);
 }
 
 export async function rankedPurchases(db: Db, params: URLSearchParams, selection: Document[],
   preferences: RankingPreferences, offset: number, limit: number, signal: AbortSignal) {
-  const district = validateDistrict(params.get('district'));
-  const districtMatch = district ? [{ $match: { bezirk: district } }] : [];
+  const districtMatch = districtStages(validateDistrict(params.get('district')));
   const sources = sourceStages(params);
   const listings = db.collection('listings');
   const order = listingOrder(params);
@@ -117,6 +124,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
     const ad = byId.get(id)!;
     revision.update(id).update(JSON.stringify([ranking, ad.price_total, ad.package_eur, ad.parking_treatment, check(ad)]));
   }
-  const rows: WithId<Document>[] = candidates.slice(offset, offset + limit).map(({ row, ranking }) => ({ ...row, ranking }));
+  const rows: WithId<Document>[] = candidates.slice(offset, offset + limit).map(({ row, ranking }) =>
+    ({ ...row, bezirk: ranking.district, ranking }));
   return { ...context, rows, revision: revision.digest('hex'), count: [{ n: candidates.length }] };
 }

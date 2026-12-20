@@ -57,7 +57,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
 
     const belowAvgPct = Math.max(0, Math.min(100, Number(searchParams.get('below_avg_pct') ?? 0)));
     const hasDistrict = { bezirk: { $type: 'string', $ne: '' } };
-    if (belowAvgPct > 0) andConditions.push(hasDistrict);
+    if (!ranked && belowAvgPct > 0) andConditions.push(hasDistrict);
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
