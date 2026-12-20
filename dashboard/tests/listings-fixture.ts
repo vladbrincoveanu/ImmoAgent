@@ -32,8 +32,8 @@ export function seedListings(listings: () => { url: string }[]) {
     test.skip(!local || !baseURL?.includes('localhost'), 'local database only');
     const rows = listings().map(listing => ({ ...listing, run }));
     await change(request, async homes => {
-      // listings.url is unique: replace rows left by an interrupted run or the old hand-run seed script.
-      await homes.deleteMany({ url: { $in: rows.map(row => row.url) } });
+      // listings.url is unique: clear this fixture's rows left by an interrupted run, never a scraped listing.
+      await homes.deleteMany({ url: { $in: rows.map(row => row.url) }, run: { $exists: true } });
       await homes.insertMany(rows);
     });
   });
