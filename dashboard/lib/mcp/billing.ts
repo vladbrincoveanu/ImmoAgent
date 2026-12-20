@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import type { Db } from 'mongodb';
 import { capacity, monthlyEuro } from '@/lib/site';
+import { measure, recordFirstPayment } from '@/lib/search-conversions';
 import { customerSeats, hash, seats } from './access';
 import { deliverInitialKey, deliveryReady, initialKey } from './key-delivery';
 
@@ -56,15 +57,19 @@ export async function syncSubscription(db: Db, client: Stripe, id: string) {
   // Renewals and legacy members keep their current key, even during a mail outage.
   const existing = await collection.findOneAndUpdate({ ...filter, key_hash: { $exists: true } },
     { $set: active }, { projection: { key_hash: 1, key_mail: 1 } });
-  if (existing) {
-    if (!existing.key_mail || existing.key_mail.status === 'sent' || existing.key_mail.status === 'queued') return;
-    if (existing.key_hash !== hash(initialKey(reservation))) throw new Error('Pending key delivery configuration changed');
-  } else {
+  if (!existing) {
     // Issue the key and schedule delivery atomically before a browser can claim it.
     const issued = await collection.updateOne({
       ...filter, claim_hash: { $exists: true }, key_hash: { $exists: false },
     }, { $set: { ...active, key_hash: hash(initialKey(reservation)), key_mail: { status: 'pending' } } });
     if (!issued.matchedCount) return;
+  }
+  if (invoice.billing_reason === 'subscription_create') {
+    await measure(timeout => recordFirstPayment(db, reservation, timeout));
+  }
+  if (existing) {
+    if (!existing.key_mail || existing.key_mail.status === 'sent' || existing.key_mail.status === 'queued') return;
+    if (existing.key_hash !== hash(initialKey(reservation))) throw new Error('Pending key delivery configuration changed');
   }
   // Only accept the address from Stripe. Never store it in plaintext on a seat.
   const email = invoice.customer_email || (typeof sub.customer === 'object' && !sub.customer.deleted

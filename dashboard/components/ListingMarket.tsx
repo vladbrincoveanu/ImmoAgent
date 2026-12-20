@@ -98,7 +98,7 @@ export function ListingMarket({ listing }: { listing: ListingDetail }) {
         <h3>Comparable listings</h3>
         <p>Similar size and price in the same district</p>
         {listings.map(home => (
-          <a key={home._id} href={home.url} target="_blank" rel="noopener noreferrer">
+          <a key={home._id} href={home.url} data-provider target="_blank" rel="noopener noreferrer">
             <ListingPhoto src={home.image_url} onPhotoError={onPhotoError} />
             <div>
               <strong>{home.price_total != null && eur(home.price_total)} <Icon path="M5 19 19 5M6 5h13v13" /></strong>

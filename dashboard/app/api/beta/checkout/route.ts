@@ -1,3 +1,4 @@
+import { measure, recordConversion } from '@/lib/search-conversions';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { site } from '@/lib/site';
@@ -56,7 +57,10 @@ export async function POST(req: NextRequest) {
     res.cookies.set(checkoutCookie, claim, {
       httpOnly: true, sameSite: 'lax', secure: base.startsWith('https:'), path: '/', maxAge: 86400,
     });
-    await count(db, source, 'checkouts').catch(() => {});
+    await measure(timeout => Promise.allSettled([
+      count(db, source, 'checkouts', timeout),
+      recordConversion(db, req, { event: 'checkout', reservation: seat.reservation }, { source, timeout }),
+    ]));
     return res;
   } catch { return error(503, 'Could not open Stripe Checkout. Please try again.'); }
 }

@@ -182,7 +182,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
       }) : []
 
   return (
-    <main id="top" tabIndex={-1} className={styles.page}>
+    <main id="top" tabIndex={-1} className={styles.page} data-listing-kind={transfer ? 'transfer' : builder ? 'rental' : 'sale'}>
       <ListingVisit id={String(listing._id)} />
       <section className={styles.top} aria-label="Listing overview">
         <div className={styles.tools}>
@@ -254,7 +254,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         </div>
         <div className={styles.actions}>
           {builder && !offer && <p>Provider link unavailable</p>}
-          {offer && <a className={styles.offer} href={offer} target="_blank" rel="noopener noreferrer">
+          {offer && <a className={styles.offer} href={offer} data-provider target="_blank" rel="noopener noreferrer">
             {builder ? 'Visit provider' : 'Original listing'} <Icon path="M5 19 19 5M6 5h13v13" />
           </a>}
           {canMap && <Link className={styles.map} href={listingMapUrl(String(listing._id), mapSearch)} aria-label="Show on map">

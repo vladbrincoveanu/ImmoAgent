@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { conversionReport } from '@/lib/search-conversions';
 import type { offerReport } from '@/lib/mcp/offer-reach';
+import { SearchConversions } from './SearchConversions';
 
 type Report = {
+  conversions: Awaited<ReturnType<typeof conversionReport>>;
   views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
   offer: Awaited<ReturnType<typeof offerReport>>;
   sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
@@ -76,6 +79,7 @@ export function Demand({ marker }: { marker: string | null }) {
     <button className="beta-button">View demand</button><p role="status">{message}</p>
   </form>;
   return <>
+    <SearchConversions days={report.conversions} />
     <OfferReach report={report} />
     <h2>All-time campaign totals</h2>
     <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>

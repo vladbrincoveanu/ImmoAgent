@@ -30,7 +30,8 @@ test('show all three distances on cards, map and details and flag approximate or
       home('transfer', { ...rental, coop_kind: 'private_transfer', coop_source: 'willhaben',
         coordinate_source: 'publisher', coordinates: { lat: 48.21, lon: 16.37 } }),
     ]);
-    await page.goto('/dashboard?district=1010');
+    // The default ranking shows its score breakdown instead of the transit panel.
+    await page.goto('/dashboard?district=1010&profile=urban_professional');
     const card = page.locator('.listing-card').filter({ hasText: run + ' exact' });
     await checkModes(card);
     await expect(card.getByTestId('transit-metro')).toContainText('Schottentor');
