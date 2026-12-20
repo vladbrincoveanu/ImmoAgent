@@ -2026,6 +2026,9 @@ def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     for profile in ('default', 'bank_loan_ready'):
         results = handler.get_top_listings(**options, profile=profile)
         assert {home['bezirk'] for home in results} == {home['bezirk'] for home in rows}
+        if profile == 'bank_loan_ready':
+            bank = next(home for home in results if home['bezirk'] == '1020')
+            assert bank['score'] == 75 and bank['location_evidence']['surroundings']['lost'] == 10
         limited = handler.get_top_listings(**options, profile=profile, excluded_districts=['2'])
         assert len(limited) == 22 and all(home['bezirk'] != '1020' for home in limited)
     results = handler.get_top_listings(**options, location_preferences={
@@ -2041,7 +2044,8 @@ def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     bot = object.__new__(TelegramBot)
     bot.send_message = MagicMock(return_value=True)
     with patch('Integration.telegram_bot.smart_sleep'):
-        assert bot.send_top_listings([verified, provisional])
+        assert bot.send_top_listings([verified, provisional, bank])
     messages = [call.args[0] for call in bot.send_message.call_args_list]
     assert '🔴 Traffic · 10 point impact' in messages[1]
     assert 'Address needs verification' in messages[2]
+    assert 'Score: 75' in messages[3] and '🔴 Traffic · 10 point impact' in messages[3]

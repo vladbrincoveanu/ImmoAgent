@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Db, Document, WithId } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore } from './validators';
@@ -6,8 +7,9 @@ import { purchaseSearchStages } from './purchase-quality';
 import { listingOrder, sourceStages } from './purchase-listing-query';
 import { priceCheck, priceFacets, type PriceContext } from './price-check';
 
-// Keep ad bodies, photos and price histories out of the citywide comparison set.
-const fields = ('property_id title address bezirk parent_project_id source_enum source price_total price_on_request area_m2 ' +
+// Keep photos and price histories out of the market. The original ad text supplies tenure disclosures.
+const fields = ('unit_number url description purchase_description special_features available_from ' +
+  'property_id title address bezirk parent_project_id source_enum source price_total price_on_request area_m2 ' +
   'rooms property_type floor floor_level year_built condition building_condition balcony_terrace free_area_m2 garden lift_present ' +
   'availability_status ownership leasehold required_work_eur work_required parking_included compulsory_parking_eur ' +
   'sonderumlage_risk unresolved_costs environmental_evidence coordinates coordinate_source processed_at _unpriced').split(' ');
@@ -85,6 +87,9 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   });
   if (order.score) candidates.sort((a, b) => b.ranking.score - a.ranking.score ||
     Number(b.date) - Number(a.date) || a.id.localeCompare(b.id));
+  // A cached first page must never be extended with a different ranking.
+  const revision = createHash('sha256');
+  for (const { id, ranking } of candidates) revision.update(id).update(JSON.stringify(ranking));
   const selected = candidates.slice(offset, offset + limit);
   const docs = await listings.find({ _id: { $in: selected.map(x => x._id) } }, { signal }).toArray();
   const full = new Map(docs.map(row => [String(row._id), row]));
@@ -92,5 +97,5 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
     const row = full.get(id);
     return row ? [{ ...row, ranking }] : [];
   });
-  return { ...context, rows, count: [{ n: candidates.length }] };
+  return { ...context, rows, revision: revision.digest('hex'), count: [{ n: candidates.length }] };
 }

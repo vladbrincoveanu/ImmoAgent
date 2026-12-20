@@ -1,5 +1,6 @@
 // One calculator for purchase search and the scheduled Python report. Inputs
 // are verified server-side. Nothing here reads or writes a buyer's settings.
+const { indefinitelyRented, leasedLand } = require('./tenure-patterns');
 const { atEntrance } = require('./purchase-walks');
 
 const neutral = { energy: 5, condition: 2.5, preferences: 5 };
@@ -87,12 +88,25 @@ function band(x, limits) {
   return Number.isFinite(x) ? limits.findIndex(limit => x <= limit) : null;
 }
 
+// Match groupedPurchases for legacy publisher copies without a property ID.
+// A private correction must never change the published grouping key.
+function homeKey(ad) {
+  if (ad.property_id != null) return String(ad.property_id);
+  const [title, address, unit] = [ad.title, ad.address, ad.unit_number].map(v => String(v ?? '').trim().toLowerCase());
+  if (!title || !ad.bezirk || !ad.rooms || !ad.area_m2) return String(ad.url ?? ad._id);
+  return JSON.stringify([title, address, unit, ad.bezirk, ad.rooms, ad.floor, ad.area_m2, unit && address ? null : ad.price_total]);
+}
+
 function describe(ad) {
   const place = atEntrance(ad.entrance);
   const zip = String(ad.bezirk ?? '');
   const district = /^0?([1-9]|1\d|2[0-3])$/.test(zip) ? String(1000 + Number(zip) * 10) : zip;
   const development = ad.parent_project_id ? (ad.source_enum ?? ad.source) + '/' + ad.parent_project_id : ad.entrance;
+  const text = [ad.title, ad.description, ad.purchase_description, ad.special_features].flat().filter(Boolean);
   const traits = {
+    leasedLand: ad.leasehold === true || ad.ownership === 'leasehold' || text.some(t => leasedLand.test(t)),
+    indefinite: ad.availability_status === 'rented_unbefristet' || indefinitelyRented.test(ad.available_from) ||
+      text.some(t => indefinitelyRented.test(t)),
     type: ad.property_type ?? 'flat',
     rooms: ad.rooms, period: band(ad.year_built, [1945, 1980, 2000, 2015]),
     condition: (typeof ad.condition === 'string' && ad.condition.trim().toLowerCase()) || ad.building_condition,
@@ -102,7 +116,7 @@ function describe(ad) {
     tenure: ad.ownership ?? ad.leasehold, tenancy: ad.availability_status,
   };
   return { ad, district, place, development, traits,
-    home: String(ad.property_id || ad._id), area: ad.area_m2, price: ad.price_total };
+    home: homeKey(ad), area: ad.area_m2, price: ad.price_total };
 }
 
 function comparable(home, other) {
@@ -132,18 +146,21 @@ function comparison(home, candidates) {
   const unknown = Object.keys(traits).filter(k => traits[k] == null);
   const none = { points: null, unknown, count: 0 };
   if (!(area > 0 && price > 0 && ad.rooms > 0) || ad.price_on_request) return none;
-  const matches = candidates.filter(other => comparable(home, other));
+  // Compare on equal terms before counting homes or testing project independence.
+  const similar = candidates.filter(other => comparable(home, other));
+  const work = ad.required_work_eur > 0 && ad.work_required !== false && !similar.every(x => x.traits.work === true);
+  const parking = ad.compulsory_parking_eur > 0 && !ad.parking_included;
+  const matches = similar.filter(x => (!work || x.traits.work === false || x.ad.required_work_eur > 0) &&
+    (!parking || x.ad.parking_included === true || x.ad.compulsory_parking_eur > 0));
   const local = place.id ? matches.filter(other => other.place.id === place.id && other.development) : [];
   const projects = new Map();
   for (const item of local) projects.set(item.development, (projects.get(item.development) ?? 0) + 1);
   const strong = local.length >= 8 && projects.size >= 4;
   if (!strong && matches.length < 15) return { ...none, count: matches.length };
   const rows = strong ? local : matches;
-  const work = rows.every(x => x.traits.work === false);
-  const parking = rows.every(x => x.ad.parking_included === true);
   function extras(row) {
     return (work && row.work_required !== false && Number.isFinite(row.required_work_eur) && row.required_work_eur > 0 ? row.required_work_eur : 0)
-      + (parking && !row.parking_included && Number.isFinite(row.compulsory_parking_eur) && row.compulsory_parking_eur > 0 ? row.compulsory_parking_eur : 0);
+      + ((parking || ad.parking_included) && !row.parking_included && Number.isFinite(row.compulsory_parking_eur) && row.compulsory_parking_eur > 0 ? row.compulsory_parking_eur : 0);
   }
   // Equal total weight per independent project caps its share at 25%.
   const sample = rows.map(x => ({
@@ -155,8 +172,7 @@ function comparison(home, candidates) {
   const rate = (price + adjustment) / area;
   const delta = 100 * (rate - median) / median;
   const unresolved = !!ad.unresolved_costs || !!ad.sonderumlage_risk ||
-    (ad.work_required && !ad.required_work_eur && work) ||
-    (ad.compulsory_parking_eur > 0 && !parking) || (ad.required_work_eur > 0 && !work);
+    (ad.work_required && !ad.required_work_eur && rows.some(x => x.traits.work !== true));
   return { points: interpolate(delta, [-20, -10, 0, 10, 20], [30, 24, 15, 6, 0]),
     scope: strong ? 'Grätzl' : 'District', count: rows.length, projects: strong ? projects.size : null,
     adjustment, rate, median, lower, delta, unknown, unresolved: !!unresolved,

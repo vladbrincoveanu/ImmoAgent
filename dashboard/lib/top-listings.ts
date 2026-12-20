@@ -75,7 +75,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const page = ranked
       ? await rankedPurchases(db, searchParams, selection, preferences ?? {}, offset, limit, signal)
       : (await db.collection('listings').aggregate<PriceContext & {
-      rows: WithId<Document>[]; count: { n: number }[];
+      rows: WithId<Document>[]; count: { n: number }[]; revision?: string;
     }>([
       // Narrow both feeds before grouping or applying buyer preferences.
       ...(district ? [{ $match: { bezirk: district } }] : []),
@@ -150,7 +150,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const finalResult = belowAvgPct > 0
       ? result.filter((l) => l.price_vs_avg_pct != null && l.price_vs_avg_pct <= -belowAvgPct)
       : result;
-    return { listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
+    return { ...(ranked && { revision: page.revision }), listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
   }
 
   if (firstPage && !preferences && !searchParams.has('refresh')) {

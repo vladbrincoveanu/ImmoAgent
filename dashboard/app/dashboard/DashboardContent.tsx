@@ -90,6 +90,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
   const clientFilter = !!walk || showUnfinanceable;
+  const revision = useRef(initial?.revision);
   const pendingRequest = useRef<AbortController | null>(null);
   const fetchListings = useCallback(async (offset = 0, refresh = false) => {
     // Pagination and suggestions belong to the same search. Cancel both only
@@ -121,6 +122,11 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
 
       const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal, preferences);
       if (controller.signal.aborted) return;
+      if (offset && data.revision !== revision.current) {
+        void fetchListings(0, true);
+        return;
+      }
+      revision.current = data.revision;
       setNextOffset(data.nextOffset ?? null);
       setInventoryTotal(data.inventoryTotal ?? 0);
       setListings(previous => {

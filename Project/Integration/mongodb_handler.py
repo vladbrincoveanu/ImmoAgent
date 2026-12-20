@@ -20,7 +20,6 @@ from Application.helpers.listing_validator import (
     is_valid_listing,
     compute_content_fingerprint,
     compute_xsrc_fingerprint,
-    has_price_on_request,
 )
 from Application.helpers.url_hash import url_hash
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL, TRANSFER_SLUG, transfer_ad_id
@@ -1055,11 +1054,11 @@ class MongoDBHandler:
                 yield url
 
     @staticmethod
-    def _observation_windows(since: float) -> List[Dict]:
+    def _observation_windows(since: float, scales=EPOCH_SCALES) -> List[Dict]:
         # MongoDB compares BSON dates separately from numeric epochs.
         until = time.time() + CLOCK_SKEW_SECONDS
         windows = [{'processed_at': {'$gte': since * scale, '$lte': until * scale}}
-                   for scale in EPOCH_SCALES]
+                   for scale in scales]
         windows.append({'processed_at': {'$gte': datetime.fromtimestamp(since, timezone.utc),
                                          '$lte': datetime.fromtimestamp(until, timezone.utc)}})
         return windows
@@ -1925,7 +1924,7 @@ class MongoDBHandler:
             logger.error(f"MongoDB coop channel send release failed: {e}")
             return False
 
-    def get_top_listings(self, limit: int = 5, min_score: float = 0.0, days_old: int = 30,
+    def get_top_listings(self, limit: int = 5, min_score: float = 0.0, days_old: int = 7,
                         excluded_districts: List[str] = None, min_rooms: float = 0.0,
                         exclude_recently_sent: bool = True, recently_sent_days: int = 7,
                         profile: Optional[str] = "default", max_price: float = None, max_monthly: float = None,
@@ -1953,26 +1952,28 @@ class MongoDBHandler:
                 logging.error("MongoDB client not connected")
                 return []
 
-            # Apply buyer limits only after building an independent market sample.
-            # Neither the legacy score nor a pre-limit can safely select this pool.
-            query = {
-                "processed_at": {"$gte": time.time() - days_old * 86400},
-                "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
-                "purchase_reserved": {"$ne": True}, "is_genossenschaft": {"$ne": True},
-                "coop_kind": {"$ne": "private_transfer"},
-            }
-            if profile is None:  # Existing outreach callers read stored scores only.
-                query['score'] = {'$gte': min_score}
-                cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
-            else:
-                cursor = self.db.listings.find(query).sort([("processed_at", -1)])
-            listings = [row for row in distinct_purchases(cursor)
-                        if not has_price_on_request(row)
-                        and is_valid_listing_data(row, require_purchase_fields=True)[0]]
-            if profile == 'default':
-                rank_purchases(listings, location_preferences or {})
             recent = set(self.get_recently_sent_listings(recently_sent_days)) if exclude_recently_sent else set()
             excluded = {district_code(code) for code in excluded_districts or []}
+            # Match the search window and eligible observations before deduplicating.
+            query = {
+                "$or": self._observation_windows(time.time() - days_old * 86400, (1, 1000)),
+                "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
+                "purchase_reserved": {"$ne": True}, "is_genossenschaft": {"$ne": True},
+                "coop_kind": {"$ne": "private_transfer"}, "area_m2": {"$gt": 0},
+                "$and": [{"$or": [{"price_total": {"$gt": 0}}, {"price_total": None, "price_on_request": True}]}],
+            }
+            if profile is None:  # Bound outreach only after its existing selection filters.
+                query.update(score={"$gte": min_score}, url={"$nin": list(recent)}, bezirk={"$nin": list(excluded)})
+                if min_rooms:
+                    query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})
+                cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
+            else:
+                # distinct_purchases sorts by normalised observation time, preserving this tie order.
+                cursor = self.db.listings.find(query).sort([("source_enum", 1), ("price_checked_at", -1), ("_id", -1)])
+            listings = [row for row in distinct_purchases(cursor)
+                        if not row.get("price_on_request") and is_valid_listing_data(row, require_purchase_fields=True)[0]]
+            if profile == 'default':
+                rank_purchases(listings, location_preferences or {})
             filtered = []
             for row in listings:
                 if row.get('url') in recent or district_code(row.get('bezirk')) in excluded:
@@ -1996,6 +1997,8 @@ class MongoDBHandler:
                 filtered.append(row)
             filtered.sort(key=lambda row: row['score'], reverse=True)
             filtered = filtered[:limit]
+            if profile == 'bank_loan_ready':
+                rank_purchases(filtered, {}, evidence_only=True)
             self._log_top_listings_summary(
                 filtered, len(listings), min_score, days_old,
                 excluded_districts, min_rooms, exclude_recently_sent, recently_sent_days,

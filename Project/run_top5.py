@@ -7,7 +7,6 @@ import argparse
 import sys
 import os
 import logging
-import time
 from datetime import datetime
 import random
 from typing import Dict, Any, Optional, List
@@ -243,14 +242,6 @@ def enrich_listing(listing: Dict[str, Any], rent_benchmarks: Dict[str, float]) -
 
     return listing
 
-
-def recency_score(listing: Dict[str, Any], horizon_days: int = 120) -> float:
-    """Compute a small recency bonus (0-1) for newer postings."""
-    ts = listing.get('processed_at')
-    if not isinstance(ts, (int, float)):
-        return 0.0
-    age_days = max((time.time() - ts) / 86400, 0)
-    return max(0.0, (horizon_days - age_days) / horizon_days)
 
 def setup_logging():
     """Setup logging configuration"""

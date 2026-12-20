@@ -51,8 +51,10 @@ describe('location-led purchase search', () => {
     const result = await search([a, b, c], [], buyer, 'limit=1&min_score=15');
     expect(result).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ _id: '10', score: 25.5 }] });
     const page = await search([a, b, c], [], buyer, 'limit=1&offset=1&min_score=15');
+    expect(page.revision).toBe(result.revision);
     expect(page.listings[0]).toMatchObject({ _id: '11', ranking: { preference: 8, graetzl: null, verified: false } });
     const corrected = await search([c], [], { ...buyer, addresses: { '11': 'Taborstraße 9' } });
+    expect(corrected.revision).not.toBe(page.revision);
     expect(corrected.listings[0].ranking).toMatchObject({ preference: 0, graetzlId: 203, verification: 'Walking route pending' });
     expect(JSON.stringify(corrected)).not.toContain('Taborstraße 9');
     expect((await search([c], [], buyer)).listings[0].ranking?.verification).toBe('Address needs verification');
@@ -111,6 +113,11 @@ describe('location-led purchase search', () => {
     expect((await value(sample(14, 1))).points).toBeNull();
     expect(await value(sample(15, 1))).toMatchObject({ scope: 'District', points: 15 });
     expect(await value(sample(8))).toMatchObject({ scope: 'Grätzl', points: 15 });
+    const seven = sample(7);
+    for (const other of [{ ...h, _id: 'another-publisher' }, { ...home(20, 9), description: 'Auf Pachtgrund' },
+      { ...home(20, 9), available_from: 'unbefristet vermietet' }]) {
+      expect((await value([...seven, other])).points).toBeNull();
+    }
     const skew = sample(10).map((x, i) => ({ ...x, parent_project_id: Math.min(i + 1, 4),
       price_total: i < 3 ? 400000 : 600000 }));
     expect(await value(skew)).toMatchObject({ median: 5000, lower: 5000, count: 10 });
@@ -126,9 +133,13 @@ describe('location-led purchase search', () => {
     expect((await check({ price_total: 340000, unresolved_costs: true })).value.exceptional).toBe(false);
     const equal = sample(8).map(x => ({ ...x, price_total: x.parent_project_id <= 2 ? 340000 : 460000 }));
     expect((await check({ price_total: 340000 }, equal)).value.exceptional).toBe(false);
-    const cost = await check({ price_total: 350000, required_work_eur: 40000, work_required: true,
-      parking_included: false, compulsory_parking_eur: 20000 });
-    expect(cost.value).toMatchObject({ adjustment: 60000, rate: 5125, points: 12.75 });
+    const mixed = sample(9);
+    Object.assign(mixed[0], { parking_included: null, work_required: null });
+    const adjustments = { price_total: 350000, required_work_eur: 40000, work_required: true,
+      parking_included: false, compulsory_parking_eur: 20000 };
+    expect((await check(adjustments)).value).toMatchObject({ adjustment: 60000, rate: 5125, points: 12.75 });
+    expect((await check(adjustments, mixed)).value).toMatchObject({ adjustment: 60000, count: 8 });
+    expect((await check(adjustments, mixed.slice(0, 8))).value.points).toBeNull();
     const neutral = await check({ hwb_value: 500, energy_class: 'G', renovation_needed_rating: 100, street_view: 1 });
     expect(neutral).toEqual(await check({}));
   });

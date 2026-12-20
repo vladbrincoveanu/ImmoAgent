@@ -7,6 +7,7 @@ from Application.helpers.vienna_addresses import match_address
 
 DASHBOARD = Path(__file__).resolve().parents[2] / 'dashboard'
 FIELDS = """property_id bezirk parent_project_id source source_enum price_total area_m2 rooms property_type
+    title description purchase_description special_features available_from
     floor floor_level year_built condition building_condition balcony_terrace free_area_m2 garden lift_present
     availability_status ownership leasehold required_work_eur work_required parking_included
     compulsory_parking_eur sonderumlage_risk unresolved_costs environmental_evidence""".split()
@@ -22,6 +23,8 @@ def district_code(value):
 def _evidence(row, index):
     home = {key: row[key] for key in FIELDS if row.get(key) is not None}
     home['_id'] = str(row.get('_id', index))
+    # Report inputs have already been grouped. No alternate publisher can be selected.
+    home.setdefault('property_id', home['_id'])
     home['bezirk'] = district_code(row.get('bezirk'))
     address = row.get('address')
     match = match_address(address, home['bezirk'])
@@ -30,7 +33,7 @@ def _evidence(row, index):
     return home
 
 
-def rank_purchases(rows, preferences):
+def rank_purchases(rows, preferences, *, evidence_only=False):
     if not rows:
         return
     # Reports are shared. Never import an account's private address corrections.
@@ -42,4 +45,7 @@ def rank_purchases(rows, preferences):
     )
     for row, line in zip(rows, result.stdout.splitlines(), strict=True):
         ranking = json.loads(line)
-        row.update(score=ranking['score'], ranking=ranking)
+        if evidence_only:
+            row['location_evidence'] = {key: ranking[key] for key in ('verification', 'surroundings', 'access')}
+        else:
+            row.update(score=ranking['score'], ranking=ranking)

@@ -100,6 +100,9 @@ def test_broker_schema_is_not_the_property():
 def test_complete_postcode_metadata_only_with_unambiguous_property_address():
     scraper = _scraper_without_network()
     block = '<div class="property-address">Hausfeldstraße 116, 1220 Wien</div>'
+    metadata = DETAIL_HTML.replace('"streetAddress":null', '"streetAddress":"Hausfeldstraße 116"')
+    same_door = metadata.replace('<body>', '<body>' + block.replace(',', ''))
+    assert scraper.extract_address(BeautifulSoup(same_door, 'html.parser')) == 'Hausfeldstraße 116, 1220 Wien'
     for extra, expected in [
         (block, 'Hausfeldstraße 116, 1220 Wien'),
         (block.replace('1220', '1010'), '1220 Wien'),
