@@ -21,7 +21,8 @@ test('the first 40 purchases are shared until Refresh, while filtered searches s
     expect(response.ok()).toBe(true);
     return response.json();
   };
-  const defaults = 'unfinanceable=false';
+  // Warm the same location-ranked cache as /dashboard before changing the ad.
+  const defaults = 'unfinanceable=false&sort=score_desc&ranking=location';
   try {
     const now = Date.now();
     const { insertedIds } = await homes.insertMany(Array.from({ length: 42 }, (_, i) => ({

@@ -11,10 +11,10 @@ test('commission and HWB filters agree across pagination, the drawer and the map
   const homes = db.db('immo').collection('listings');
   const run = randomUUID();
   const now = Math.floor(Date.now() / 1000);
-  const ad = (suffix: string, extra = {}) => ({
+  const ad = (suffix: string, extra: Record<string, unknown> = {}) => ({
     run, url: 'https://fixture.invalid/' + run + '/' + suffix, title: run + ' ' + suffix,
     bezirk: '1010', price_total: 360000, area_m2: 80, rooms: 3, year_built: 2012, score: 90,
-    processed_at: now, image_url: '/vienna-small.webp', address: 'Schottengasse 1', ...extra,
+    scores: { owner_occupier: extra.score ?? 90 }, processed_at: now, image_url: '/vienna-small.webp', address: 'Schottengasse 1', ...extra,
   });
   const criteria = 'district=1010&max_price=500000&min_rooms=3&min_area=70&min_year=2005';
   const query = criteria + '&commission_free=true&min_energy_class=B';
@@ -50,7 +50,8 @@ test('commission and HWB filters agree across pagination, the drawer and the map
     expect(await (await request.get('/api/listings/' + ids[0])).json()).toMatchObject({
       commission_free: true, hwb_grade: 'B',
     });
-    await page.goto('/dashboard?' + criteria);
+    // Use the fixture's stored scores for the score cutoff and energy-class ordering.
+    await page.goto('/dashboard?' + criteria + '&profile=owner_occupier');
     await page.getByRole('button', { name: 'Open filters' }).click();
     const drawer = page.getByRole('dialog');
     await drawer.getByRole('checkbox', { name: /Commission-free only/i }).check();
@@ -73,7 +74,7 @@ test('commission and HWB filters agree across pagination, the drawer and the map
     await expect(page.getByTestId('slim-listing-card')).toContainText('excellent');
 
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/dashboard?' + query + '&min_score=85');
+    await page.goto('/dashboard?' + query + '&min_score=85&profile=owner_occupier');
     await page.getByRole('button', { name: 'Show any energy class' }).click();
     await expect(page).toHaveURL(/commission_free=true/);
     await expect(page).not.toHaveURL(/min_energy_class/);
@@ -124,7 +125,8 @@ test('choose websites before grouping reposts on the list, map and insights', as
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/sources=wohnnet%2Cfindmyhome/);
     await expect(page.locator('.listing-card')).toHaveCount(2);
-    await expect(page.locator('.listing-card').first()).toContainText('wohnnet');
+    await expect(page.locator('.listing-card').filter({ hasText: 'wohnnet' })).toHaveCount(1);
+    await expect(page.locator('.listing-card').filter({ hasText: 'FindMyHome' })).toHaveCount(1);
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
     await page.getByTestId('filters-btn').click();
     await expect(sites.getByLabel('wohnnet')).toBeChecked();
