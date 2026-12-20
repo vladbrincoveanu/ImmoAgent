@@ -79,7 +79,7 @@ export function Demand({ marker }: { marker: string | null }) {
     <button className="beta-button">View demand</button><p role="status">{message}</p>
   </form>;
   return <>
-    <SearchConversions days={report.conversions} />
+    <SearchConversions days={report.conversions} marker={marker} />
     <OfferReach report={report} />
     <h2>All-time campaign totals</h2>
     <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>

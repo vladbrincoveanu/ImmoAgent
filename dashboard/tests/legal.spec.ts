@@ -30,6 +30,7 @@ for (const de of [false, true]) {
       const initial = await page.goto(path + '#imprint');
       expect(initial!.headers()['cache-control']).toContain('no-store');
       const html = await initial!.text();
+      await expect(page.getByText('Google Search Console')).toContainText(de ? 'Lesezugriff' : 'read-only access');
       await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
       const notice = page.locator('#imprint');
       const email = notice.getByRole('button', { name: de ? 'E-Mail-Adresse anzeigen' : 'Show email address' });

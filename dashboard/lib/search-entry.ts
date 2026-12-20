@@ -4,7 +4,7 @@ import { publicPaths } from './site';
 export const channels = ['google', 'bing', 'search', 'assistant', 'campaign', 'referral', 'unknown'] as const;
 export type Channel = typeof channels[number];
 
-const pages = new Set([...publicPaths, ...districtPages.flatMap(d => Object.values(d.paths)),
+export const landingPages: ReadonlySet<string> = new Set([...publicPaths, ...districtPages.flatMap(d => Object.values(d.paths)),
   '/dashboard/taken', '/dashboard/districts-3d', '/legal']);
 export const listingPath = '/dashboard/listings/[id]';
 export const listingLabels = new Map([
@@ -16,7 +16,7 @@ export const listingLabels = new Map([
 
 export function publicPagePath(path: string) {
   if (/^\/dashboard\/listings\/[a-f0-9]{24}$/i.test(path)) return listingPath;
-  return pages.has(path) ? path : null;
+  return landingPages.has(path) ? path : null;
 }
 
 export const operatorSource = /^(analytics_check|internal|ops_check|launch_check)([_-]|$)/i;
