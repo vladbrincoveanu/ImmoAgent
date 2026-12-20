@@ -20,7 +20,7 @@ export function PriceHistory({ sources }: { sources?: PriceSource[] }) {
         return (
           <section aria-label={name + ' price history'} key={source}>
             <header>
-              {url ? <a href={url} target="_blank" rel="noopener noreferrer">{name} ↗</a> : <strong>{name}</strong>}
+              {url ? <a href={url} data-provider target="_blank" rel="noopener noreferrer">{name} ↗</a> : <strong>{name}</strong>}
               <span>{archived ? 'Off market' : checked ? 'Checked ' + vienna.format(checked) : ''}</span>
             </header>
             <ol>

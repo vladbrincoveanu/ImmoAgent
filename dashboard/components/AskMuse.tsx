@@ -142,7 +142,7 @@ function MuseRequest({ source, coopPath, kind, district, rooms, area, price, onC
         </header>
         <p className={styles.summary}>{summary}</p>
         <div className={styles.sources}>
-          <a href={source} title={source} target="_blank" rel="noopener noreferrer">{source}</a>
+          <a href={source} title={source} data-provider target="_blank" rel="noopener noreferrer">{source}</a>
           {listing && <a href={listing} target="_blank" rel="noopener noreferrer">Selected flat</a>}
         </div>
         <div className={styles.label}>

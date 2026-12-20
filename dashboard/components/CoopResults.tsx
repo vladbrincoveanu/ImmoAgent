@@ -69,7 +69,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
     <li className="coop-row" data-testid={prefix + '-item'}
       onMouseEnter={() => highlight(district)} onMouseLeave={() => highlight('')}
       onFocus={() => highlight(district)} onBlur={() => highlight('')}>
-      <a className="coop-offer" href={row.builder_url || row.url} target="_blank" rel="noopener noreferrer">
+      <a className="coop-offer" data-provider href={row.builder_url || row.url} target="_blank" rel="noopener noreferrer">
         {aerial ? (
           <div className="coop-photo coop-aerial">
             <AerialView entrance={aerial} thumbnail onError={onAerialError} />

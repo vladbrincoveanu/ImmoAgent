@@ -119,7 +119,7 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
               coopPath={builder ? '/dashboard/listings/' + id : undefined}
               district={listing.bezirk} rooms={listing.rooms} area={listing.area_m2}
               price={listing.price_is_estimated ? null : listing.price_total} />}
-            {source && <a className={styles.primary} href={source} rel="noopener noreferrer" target="_blank">
+            {source && <a className={styles.primary} href={source} data-provider rel="noopener noreferrer" target="_blank">
               {builder ? 'Visit provider' : 'Original listing'} <Icon path="M5 19 19 5M6 5h13v13" />
             </a>}
           </>}

@@ -15,11 +15,11 @@ export const waitlist = z.strictObject({
 const initialized = new WeakSet<Db>();
 
 // Share a random key across instances for one purpose and time window.
-export async function temporaryKey(db: Db, id: string, expires: Date) {
+export async function temporaryKey(db: Db, id: string, expires: Date, timeout?: ReturnType<typeof deadline>) {
   const keys = db.collection<{ _id: string; key: string; expires: Date }>('mcp_limits');
   const current = await keys.findOneAndUpdate(
     { _id: id }, { $setOnInsert: { key: nonce(), expires } },
-    { upsert: true, returnDocument: 'after' });
+    { upsert: true, returnDocument: 'after', ...timeout });
   return current?.key;
 }
 
@@ -76,7 +76,7 @@ export async function reserveFeedback(db: Db, keyHash: string, hour: number, id:
   return record.receipts?.includes(id);
 }
 
-export function count(db: Db, source: string, event: 'views' | 'checkouts') {
+export function count(db: Db, source: string, event: 'views' | 'checkouts', timeout?: ReturnType<typeof deadline>) {
   return db.collection<{ _id: string }>('mcp_funnel').updateOne(
-    { _id: source }, { $inc: { [event]: 1 } }, { upsert: true });
+    { _id: source }, { $inc: { [event]: 1 } }, { upsert: true, ...timeout });
 }
