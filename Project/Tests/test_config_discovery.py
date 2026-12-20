@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -41,6 +42,12 @@ def test_ci_without_scraper_config_ignores_dashboard(checkout, monkeypatch):
     assert config["max_pages"] == 24 and not config["criteria"]
     assert config["immo_kurier"]["search_url"].startswith("https://www.dibeo.at/obj/wie/b")
     assert config["mongodb_uri"] == "mongodb://localhost:27017/ci-test"
+
+
+def test_top5_includes_all_districts_by_default(checkout):
+    template = Path(__file__).resolve().parents[2] / "config.json.default"
+    assert utils.load_config()["top5"]["excluded_districts"] == []
+    assert json.loads(template.read_text())["top5"]["excluded_districts"] == []
 
 
 @pytest.mark.parametrize("cwd", [".", "Project", "dashboard"])

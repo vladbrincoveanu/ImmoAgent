@@ -7,7 +7,6 @@ import argparse
 import sys
 import os
 import logging
-import time
 from datetime import datetime
 import random
 from typing import Dict, Any, Optional, List
@@ -244,14 +243,6 @@ def enrich_listing(listing: Dict[str, Any], rent_benchmarks: Dict[str, float]) -
     return listing
 
 
-def recency_score(listing: Dict[str, Any], horizon_days: int = 120) -> float:
-    """Compute a small recency bonus (0-1) for newer postings."""
-    ts = listing.get('processed_at')
-    if not isinstance(ts, (int, float)):
-        return 0.0
-    age_days = max((time.time() - ts) / 86400, 0)
-    return max(0.0, (horizon_days - age_days) / horizon_days)
-
 def setup_logging():
     """Setup logging configuration"""
     # Ensure log directory exists
@@ -482,7 +473,7 @@ def main(argv: Optional[List[str]] = None):
     setup_logging()
 
     args = parse_cli_args(argv)
-    default_persona = BuyerPersona.OWNER_OCCUPIER
+    default_persona = BuyerPersona.DEFAULT
     buyer_profile_override = args.buyer_profile
     buyer_persona = args.buyer_persona or default_persona
     is_weekly = args.weekly
@@ -598,7 +589,6 @@ def main(argv: Optional[List[str]] = None):
         if not skip_rental_filter:
             print(f"🚫 Filtering out 'unbefristet vermietete' (rental) properties")
         print(f"🚫 Filtering out 'Preis auf Anfrage' (price on request) properties")
-        print(f"🎯 Properties above €400k need score 40+ (stricter requirements)")
         print(f"🧠 Deep scan pool: {pool_size} listings → top {candidate_pool} considered for sending")
         print(f"📉 Rent benchmark source: {'custom config' if config_rent_benchmarks else 'built-in defaults'}")
         if excluded_districts:
@@ -618,7 +608,11 @@ def main(argv: Optional[List[str]] = None):
             excluded_districts=excluded_districts,
             min_rooms=min_rooms,
             exclude_recently_sent=exclude_recently_sent,  # Control duplicate suppression
-            recently_sent_days=14
+            recently_sent_days=14,
+            profile=active_profile,
+            max_price=top5_config.get('max_price'),
+            max_monthly=top5_config.get('max_monthly'),
+            location_preferences=top5_config.get('location_preferences'),
         )
 
         # Enrich and guard against missing prices
@@ -635,24 +629,10 @@ def main(argv: Optional[List[str]] = None):
         # Log validation statistics
         stats = get_validation_stats(listings[:original_count])
         logging.info(f"📊 Validation stats: {stats['valid']}/{stats['total']} valid ({stats['valid_percentage']:.1f}%)")
-        logging.info(f"🚫 Filtered out rental properties and expensive properties with low scores")
+        logging.info(f"🚫 Applied purchase eligibility checks")
 
-        # Prioritize data richness before random selection (best listings regardless of source)
-        def candidate_sort_key(l: Dict[str, Any]):
-            coverage = l.get('data_quality', {}).get('coverage_pct', 0)
-            rent_flag = 1 if l.get('regional_rent_monthly') else 0
-            # Small recency influence (max +20 boost vs coverage at 100)
-            recency_bonus = recency_score(l) * 20
-            return (
-                coverage,
-                rent_flag,
-                recency_bonus,
-                l.get('score', 0)
-            )
-
-        sorted_candidates = sorted(valid_listings, key=candidate_sort_key, reverse=True)
-
-        # Select best listings regardless of source (pure quality-based selection)
+        # Sample from the best eligible homes under the active profile.
+        sorted_candidates = sorted(valid_listings, key=lambda row: row['score'], reverse=True)
         pool = sorted_candidates[:candidate_pool]
         
         # Log source distribution for transparency

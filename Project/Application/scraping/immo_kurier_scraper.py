@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from urllib.parse import urljoin
 
 from Domain.listing import Listing
+from Application.helpers.vienna_addresses import match_address
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.portal_scraper import number, text
 from Application.scraping.purchase_identity import advert_id
@@ -537,24 +538,26 @@ class ImmoKurierScraper(PurchaseScraper):
     def extract_address(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract full address from listing page"""
         structured_address = self._structured_address(soup)
+        selectors = '.property-address, .listing-address, [data-testid="property-address"], .expose-address'
+        blocks = {elem.get_text(' ', strip=True) for elem in soup.select(selectors)}
+        addresses = {text for text in blocks if text and ('Wien' in text or re.search(r'\d{4}', text))}
         if structured_address:
-            return structured_address['value']
+            code = structured_address['postal_code']
+            locality = f"{code} {structured_address['city']}"
+            value = structured_address['value']
+            full = {text for text in addresses | {value} if text != locality}
+            if len(full) > 1:
+                door = match_address(value, code)
+                if door and door[0] == 'exact' and all(match_address(text, code) == door for text in full):
+                    return value
+            if len(full) == 1:
+                candidate = next(iter(full))
+                if set(re.findall(r'\b\d{4}\b', candidate)) == {code}:
+                    return candidate
+            return locality
+        if len(addresses) == 1:
+            return addresses.pop()
 
-        selectors = [
-            '.property-address',
-            '.listing-address',
-            '[data-testid="property-address"]',
-            '.expose-address',
-        ]
-        
-        for selector in selectors:
-            elem = soup.select_one(selector)
-            if elem:
-                text = elem.get_text(' ', strip=True)
-                if text and ('Wien' in text or re.search(r'\d{4}', text)):
-                    return text
-
-        
         # Page-wide street matches can belong to a broker or another property.
         district = self.extract_bezirk(soup)
         return f"{district} Wien" if district else None

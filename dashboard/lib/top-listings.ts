@@ -1,3 +1,5 @@
+import { rankedPurchases } from './ranked-purchases';
+import type { RankingPreferences, Ranking } from './purchase-ranking';
 import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { packageStages, purchaseBudget } from '@/lib/purchase-package';
@@ -7,13 +9,14 @@ import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { Db, Document, WithId } from 'mongodb';
 import { validateDistrict, validateLimit, validateStatus } from '@/lib/validators';
 import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
+import { listingLocation } from './listing-location';
 import { listingWithArea } from '@/lib/nearby-places';
 import { builderOfferStages } from '@/lib/coop-query';
 import { listingOrder, purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
 
 type ListingDocument = Document;
 
-export async function topListings(db: Db, searchParams: URLSearchParams) {
+export async function topListings(db: Db, searchParams: URLSearchParams, preferences?: RankingPreferences) {
   const genossenschaft = searchParams.get('genossenschaft') === 'true';
   const firstPage = isDefaultPurchasePage(searchParams);
   const financeableOnly = !genossenschaft && searchParams.get('unfinanceable') === 'false';
@@ -23,6 +26,9 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
   const district = validateDistrict(searchParams.get('district'));
   const profile = buyerProfile(searchParams.get('profile')).key;
   const sortBy = listingOrder(searchParams);
+  const ranked = !genossenschaft && profile === 'default' && searchParams.get('ranking') === 'location';
+  const filters = new URLSearchParams(searchParams);
+  if (ranked) filters.delete('min_score');
 
   async function loadPage() {
     if (district === null && searchParams.get('district') !== null) {
@@ -32,7 +38,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
       { title: { $nin: [null, ''] } },
       ...(genossenschaft
         ? [{ price_total: { $gt: 0 } }]
-        : [...purchasePreferences(searchParams), PHOTO_QUERY]),
+        : [...purchasePreferences(filters), PHOTO_QUERY]),
     ];
 
     // Apply the dashboard's default down payment rule before counting and paging.
@@ -51,7 +57,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
 
     const belowAvgPct = Math.max(0, Math.min(100, Number(searchParams.get('below_avg_pct') ?? 0)));
     const hasDistrict = { bezirk: { $type: 'string', $ne: '' } };
-    if (belowAvgPct > 0) andConditions.push(hasDistrict);
+    if (!ranked && belowAvgPct > 0) andConditions.push(hasDistrict);
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
@@ -66,8 +72,10 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     const inventory = genossenschaft ? [...builderOfferStages(), buyerFilter] : purchaseSearchStages(searchParams);
     const selection = genossenschaft ? [] : [buyerFilter, ...purchaseBudget(searchParams)];
     const signal = AbortSignal.timeout(10_000);
-    const [page] = await db.collection('listings').aggregate<PriceContext & {
-      rows: WithId<Document>[]; count: { n: number }[];
+    const page = ranked
+      ? await rankedPurchases(db, searchParams, selection, preferences ?? {}, offset, limit, signal)
+      : (await db.collection('listings').aggregate<PriceContext & {
+      rows: WithId<Document>[]; count: { n: number }[]; revision?: string;
     }>([
       // Narrow both feeds before grouping or applying buyer preferences.
       ...(district ? [{ $match: { bezirk: district } }] : []),
@@ -85,7 +93,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
         count: [...selection, { $count: 'n' }],
         ...(!genossenschaft && !websites.length && priceFacets),
       } },
-    ], { signal }).toArray();
+    ], { signal }).toArray())[0];
     const listings = page?.rows ?? [];
     // The count precedes the final lookup. Subtract only IDs that disappeared
     // from this page, before applying the district-average filter.
@@ -96,7 +104,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
     const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
-    const context = websites.length && districts.length
+    const context = !ranked && websites.length && districts.length
       ? (await db.collection('listings').aggregate<PriceContext>(
           districtPriceStages(districts, true), { signal }).toArray())[0]
       : page;
@@ -104,6 +112,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
 
     const result = listings.map((l: WithId<ListingDocument>) => {
       const price_total = l.price_total ?? null;
+      const ranking: Ranking | undefined = ranked ? l.ranking : undefined;
 
       return {
         _id: l._id.toString(),
@@ -116,8 +125,9 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
         area_m2: l.area_m2,
         rooms: l.rooms,
         year_built: l.year_built ?? null,
-        score: profileScore(l, profile),
-        scores: currentScores(l),
+        score: ranking?.score ?? profileScore(l, profile),
+        scores: ranking ? { ...currentScores(l), [profile]: ranking.score } : currentScores(l),
+        ...(ranking && { ranking }),
         profile,
         processed_at: l.processed_at,
         first_scraped_at: l.first_scraped_at,
@@ -128,7 +138,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
         estimated_down_pct_kimv: l.estimated_down_pct_kimv ?? undefined,
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
-        ...listingWithArea(l),
+        ...(ranking ? listingLocation({ ...l, title: undefined }) : listingWithArea(l)),
         ...check(l),
         ubahn_walk_minutes: walkMinutes(l),
         price_history: (l as { price_history?: import('@/lib/types').PreviousAsk[] }).price_history ?? null,
@@ -140,11 +150,11 @@ export async function topListings(db: Db, searchParams: URLSearchParams) {
     const finalResult = belowAvgPct > 0
       ? result.filter((l) => l.price_vs_avg_pct != null && l.price_vs_avg_pct <= -belowAvgPct)
       : result;
-    return { listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
+    return { ...(ranked && { revision: page.revision }), listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
   }
 
-  if (firstPage && !searchParams.has('refresh')) {
-    return firstPurchasePage(limit, financeableOnly, loadPage);
+  if (firstPage && !preferences && !searchParams.has('refresh')) {
+    return firstPurchasePage(limit, financeableOnly, loadPage, ranked);
   }
 
   return { page: await loadPage(), loadedAt: Date.now() };

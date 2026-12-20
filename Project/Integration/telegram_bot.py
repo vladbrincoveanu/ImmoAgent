@@ -361,9 +361,29 @@ class TelegramBot:
         if address and price:
             message_parts.append(f"🏠 <b>{address}</b> - {price}")
         
-        # 🔥 Score (after address+price, per approved design)
-        if score is not None:
+        ranking = listing.get('ranking')
+        if ranking:
+            pending = ranking['pending']
+            message_parts.append(f"🔥 Score: {score:.2f} of {100 - pending:g} counted · {pending:g} pending"
+                                 f" · {ranking['fixed']:g} neutral · {ranking['confidence']} confidence")
+            message_parts.append(f"Location {ranking['location']:.2f}/45 · Value "
+                                 + ('pending' if ranking['value']['points'] is None else f"{ranking['value']['points']:.2f}/30"))
+        elif score is not None:
             message_parts.append(f"🔥 Score: {score:.0f}")
+        evidence = ranking or listing.get('location_evidence')
+        if evidence:
+            if evidence['verification']:
+                message_parts.append('⚠️ ' + evidence['verification'])
+            if not ranking and evidence['surroundings']['lost']:
+                message_parts.append('Location ranking only · bank score unchanged')
+            for warning in evidence['surroundings']['warnings']:
+                if warning.get('loss'):
+                    message_parts.append(f"🔴 {warning['kind'].title()} · {warning['loss']:g} point impact")
+            if evidence['surroundings']['lost']:
+                message_parts.append(f"Combined serious losses: {evidence['surroundings']['lost']:g} points")
+            transport_lines = [f"🚶 {route['kind'].replace('metro', 'U-Bahn').title()}: {route['minutes']:.1f} min"
+                               for route in evidence['access'] if route.get('minutes') and not route['second']]
+            school_lines = []
 
         # Year built (moved to top for maximum prominence)
         if year_built:

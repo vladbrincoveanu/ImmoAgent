@@ -27,18 +27,19 @@ import styles from './ListingDetail.module.css';
 interface ListingDetailProps {
   id: string;
   search?: URLSearchParams;
+  ranking?: ReactNode;
   onClose: () => void;
 }
 
-export function ListingDetail({ id, onClose, search }: ListingDetailProps) {
+export function ListingDetail({ id, onClose, search, ranking }: ListingDetailProps) {
   const current = useSearchParams();
   const params = search ?? current;
   const profile = usePathname() === '/dashboard/map' && params.get('genossenschaft') === 'true' ? null : params.get('profile');
   const query = isValidProfile(profile) && profile !== DEFAULT_PROFILE ? '?profile=' + profile : '';
-  return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} params={params} />;
+  return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} params={params} ranking={ranking} />;
 }
 
-function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { query: string; params: URLSearchParams }) {
+function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailProps & { query: string; params: URLSearchParams }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fromMap = usePathname() === '/dashboard/map';
   const [listing, setListing] = useState<Property>();
@@ -85,6 +86,7 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
   const source = builder ? providerLink(listing?.builder_url, listing?.url) : sourceLink(listing?.url);
   const address = listing?.entrance_label ?? listing?.street_label ?? listing?.address;
   const fullSearch = listingSearch(params, plan);
+  if (ranking) fullSearch.set('ranking', 'location');
   const mapHref = !fromMap && listing?.coordinates && available !== false
     ? listingMapUrl(id, paramsFromFilters(filtersFromParams(params, '/dashboard'))) : undefined;
   const point = validateCoordinates(params.get('dest_lat'), params.get('dest_lon'));
@@ -125,23 +127,24 @@ function PropertyDialog({ id, onClose, query, params }: ListingDetailProps & { q
         {listing && <ListingVisit id={id} />}
 
         {listing ? (
-          <Sections summary={openArea => <ListingSummary openArea={openArea} listing={listing} rental={rental} plan={plan} />}
+          <Sections summary={openArea => <ListingSummary openArea={openArea} listing={ranking ? { ...listing, score: null } : listing} rental={rental} plan={plan} />}
             sections={{
               Details: <>
+                {ranking}
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
                 {builder && !source && <p>Provider link unavailable</p>}
                 {!rental && <BuyerSummary facts={listing} id={id} price={listing.price_total} plan={plan} />}
                 {!rental && <PriceHistory sources={listing.price_sources} />}
-                <PropertyFacts listing={listing} rental={rental} />
+                <PropertyFacts listing={ranking ? { ...listing, score_breakdown: null } : listing} rental={rental} />
               </>,
               Area: <>
                 <AddressBlock address={address} bezirk={listing.bezirk} coordinateSource={listing.coordinate_source}
                   coordinates={listing.coordinates} destLat={destination?.lat}
                   destLon={destination?.lon} destName={destination?.name} variant="detail" />
                 <NearbyMap listing={listing} mapHref={mapHref} />
-                <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />
+                {!ranking && <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />}
                 <CommuteAndRentPanel listing={listing} destination={destination} rental={rental} />
-                <LocalDistances listing={listing} />
+                {!ranking && <LocalDistances listing={listing} />}
               </>,
               Financing: plan && <>
                 <FinancingEstimate plan={plan} />

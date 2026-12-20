@@ -1,4 +1,5 @@
 import runpy
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -82,6 +83,17 @@ def test_pr_repair_validation_skips_tests_missing_from_target_branch():
     assert "test_targets=(" in workflow
     assert 'if [[ -f "$target" ]]; then' in workflow
     assert '"${available_tests[@]}"' in workflow
+
+
+def test_both_scheduled_top5_profiles_include_all_districts():
+    command = "python Project/run_top5.py"
+    for name in ("run_top5.yml", "scrapeJob.yml"):
+        workflow = (REPOSITORY_ROOT / ".github/workflows" / name).read_text()
+        arguments = [
+            shlex.split(line.partition(command)[2])
+            for line in workflow.splitlines() if command in line
+        ]
+        assert arguments == [[], ["--buyer-profile=bank_loan_ready"]], name
 
 
 def test_top5_help_starts_without_numpy():

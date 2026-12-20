@@ -1,6 +1,6 @@
 import type { ListingBase } from './types';
 
-export type PurchasePage = { listings: ListingBase[]; total: number; inventoryTotal: number; nextOffset: number | null };
+export type PurchasePage = { revision?: string; listings: ListingBase[]; total: number; inventoryTotal: number; nextOffset: number | null };
 export type DashboardSnapshot<T = PurchasePage> = { page: T; loadedAt: number };
 export const DEFAULT_MAP_QUERY = 'sort=score_desc&rate=3.8';
 export const MAX_PURCHASE_AGE_MS = 5 * 60_000;
