@@ -68,7 +68,7 @@ test.describe('free web features', () => {
   test('legacy Pro flag cannot activate paid alerts', async ({ page, baseURL, context }) => {
     test.skip(!baseURL?.includes('localhost'), 'requires local Mongo to seed a pro user');
     const proId = `u_protest${Date.now().toString(16)}`;
-    const client = new MongoClient('mongodb://localhost:27017/immo');
+    const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/immo');
     await client.connect();
     await client.db('immo').collection('users').updateOne(
       { _id: proId as never },

@@ -12,7 +12,7 @@ let client: MongoClient;
 
 test.beforeAll(async ({ baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated local listings only');
-  client = await MongoClient.connect('mongodb://127.0.0.1:27017/immo');
+  client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const ads: Document[] = [
     { ...rent, builder_url: geo + 'detail?objektnummer=010001418110016', address: 'Praterstraße 1, 1020 Wien' },
     { ...rent, builder_url: geo + 'wien/wohnung-010001418110016', address: '1020 Wien' },
@@ -31,16 +31,16 @@ test.beforeAll(async ({ baseURL }) => {
     { ...sale, title: 'PROVISIONSFREI | Flat', address: '1020 Wien', price_total: 350000, area_m2: 65 },
     { ...sale, title: 'PROVISIONSFREI | Loft', address: '1020 Wien', price_total: 350000, area_m2: 58 },
   ];
-  await client.db().collection('listings').insertMany(ads.map((ad, i) => ({
+  await client.db('immo').collection('listings').insertMany(ads.map((ad, i) => ({
     ...ad, marker, bezirk: '1020', title: (ad.title ?? 'Flat ' + i) + ' ' + marker,
     url: 'https://example.invalid/' + new ObjectId(), processed_at: Math.floor(Date.now() / 1000) - 60 + i,
   })));
 });
 
 test.afterAll(async () => {
-  await client?.db().collection('listings').deleteMany({ marker });
-  await client?.db().collection('alert_subscriptions').deleteMany({ pro_reservation: marker });
-  await client?.db().collection('mcp_seats').deleteOne({ reservation: marker });
+  await client?.db('immo').collection('listings').deleteMany({ marker });
+  await client?.db('immo').collection('alert_subscriptions').deleteMany({ pro_reservation: marker });
+  await client?.db('immo').collection('mcp_seats').deleteOne({ reservation: marker });
   await client?.close();
 });
 
@@ -96,7 +96,7 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
   await page.getByRole('link', { name: 'Explore Pro', exact: true }).click();
   await expect(page).toHaveURL(/mcp#access/);
   const key = 'immo_owner_' + randomBytes(32).toString('base64url');
-  await client.db().collection('mcp_seats').insertOne({
+  await client.db('immo').collection('mcp_seats').insertOne({
     reservation: marker, owner_hash: createHash('sha256').update(key).digest('hex'),
     state: 'active', paid_until: new Date(Date.now() + 120000),
   });
@@ -119,7 +119,7 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
   await page.getByTestId('alert-chatid').fill('-100123456');
   await page.getByTestId('alert-submit').click();
   await expect(page.getByTestId('alert-item')).toContainText('Balcony');
-  const saved = await client.db().collection('alert_subscriptions').findOne({ pro_reservation: marker });
+  const saved = await client.db('immo').collection('alert_subscriptions').findOne({ pro_reservation: marker });
   expect(saved).toMatchObject({ kind: 'mygewo', filters: {
     district: '1020', min_rooms: 2.5, max_area: 70, max_price: 950, max_contribution: 0,
     q: 'GESIBA', feature: ['Balkon'], rent: ['750-999'], strict_budget: true,
