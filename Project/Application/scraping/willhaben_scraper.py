@@ -8,7 +8,8 @@ from typing import Dict, List, Optional, Any, Tuple
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
 
-from Domain.listing import ContributionEstimate, Listing, OriginalContribution
+from Domain.listing import ComparableContribution, ContributionEstimate, Listing, OriginalContribution
+from Application.coop_contributions import estimate_contribution, provider_name
 from Application.helpers.listing_validator import validated_detail_url
 from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
@@ -21,7 +22,7 @@ from Integration.mongodb_handler import MongoDBHandler
 from Application.helpers.mortgage import MortgageCalculator
 import logging
 from Application.helpers.utils import get_walking_times, estimate_betriebskosten, smart_sleep
-from Application.helpers.vienna_addresses import described_address
+from Application.helpers.vienna_addresses import described_address, headline_building
 from Application.scraping.energy_certificate import advertised_energy
 from Application.scraping.field_extractors import (
     apply_bank_score,
@@ -44,10 +45,13 @@ _ESTIMATE = r'(?:ca\.?|circa|rund|etwa|voraussichtlich|ungefähr|geschätzt)'
 _HISTORICAL = r'\b(?:ursprünglich\w*|damals|damalig\w*|ehemalig\w*|bei (?:meinem|unserem) einzug)\b'
 _ORIGINAL_SHARE = re.compile(
     rf'^ *(?:genossenschaftsanteil|finanzierungsbeitrag) *: *ursprünglich +({_EURO_AMOUNT}) *(?:€|euro?) *$', re.M)
+_CONTRIBUTION_LABEL = r'\b(?:finanzierungsbeitrag|genossenschafts?[ -]?(?:anteil|beitrag)|eigenmittel(?:anteil)?)\b'
+_UNKNOWN_CONTRIBUTION = (r'auf anfrage|(?:(?:ist|sind) )?(?:noch )?(?:nicht bekannt|unbekannt)'
+                         r'|(?:wird|werden) (?:noch )?bekannt ?gegeben')
 _TRANSFER_CONTRIBUTION = re.compile(
     rf'(?P<period>\b{_RECURRING}(?:e[mnrs]?)? +)?'
     rf'(?P<prefix>\b{_ESTIMATE}(?:e[mnrs]?)? +)?'
-    r'\b(?:finanzierungsbeitrag|genossenschafts?[ -]?(?:anteil|beitrag)|eigenmittel(?:anteil)?)\b'
+    rf'{_CONTRIBUTION_LABEL}'
     r'\s*:?\s*(?:beträgt\s+|in höhe von\s+|von\s+)?(?:aktuell\s+)?'
     rf'(?P<estimate>{_ESTIMATE})?\s*'
     rf'(?:€|euro?)?\s*(?P<amount>{_EURO_AMOUNT}){_EURO_SUFFIX}'
@@ -87,6 +91,8 @@ class Amenity:
     type: str
 
 class WillhabenScraper(PurchaseScraper):
+    contribution_references = ()
+
     def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json",
                  telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None,
                  *, mongo: Optional[MongoDBHandler] = None):
@@ -148,9 +154,10 @@ class WillhabenScraper(PurchaseScraper):
 
     get_advert_details = staticmethod(willhaben_advert_details)
 
-    def extract_attributes_dict(self, soup: BeautifulSoup) -> Dict[str, List[str]]:
+    @classmethod
+    def extract_attributes_dict(cls, soup: BeautifulSoup) -> Dict[str, List[str]]:
         """Parse __NEXT_DATA__ attributes array into a flat {name: [values]} dict."""
-        advert_details = self.get_advert_details(soup)
+        advert_details = cls.get_advert_details(soup)
         attrs = advert_details.get('attributes', {}).get('attribute', [])
         return {a['name']: a.get('values', []) for a in attrs if 'name' in a}
 
@@ -503,8 +510,11 @@ class WillhabenScraper(PurchaseScraper):
             # Monatsrate and other financial details
             listing.monatsrate = self.extract_monatsrate(soup)
             if listing.coop_kind == 'private_transfer':
-                contribution = self.extract_transfer_contribution(advert)
-                if isinstance(contribution, ContributionEstimate):
+                contribution = self.extract_transfer_contribution(
+                    advert, soup=soup, rent=listing.monthly_rent_eur, references=self.contribution_references)
+                if isinstance(contribution, ComparableContribution):
+                    listing.comparable_contribution = contribution
+                elif isinstance(contribution, ContributionEstimate):
                     listing.contribution_estimate_eur = contribution
                 elif isinstance(contribution, OriginalContribution):
                     listing.original_contribution_eur = contribution.amount
@@ -754,11 +764,12 @@ class WillhabenScraper(PurchaseScraper):
         r'([A-Za-zÄÖÜäöüß .-]{2,90} \d{1,3}[a-z]?(?:[-–]\d{1,3}[a-z]?)?)'
         r'(?:, *| )(1\d{3}) Wien\b', re.IGNORECASE)
 
-    def _labelled_property_address(self, soup: BeautifulSoup) -> Optional[Tuple[str, str]]:
+    @classmethod
+    def _labelled_property_address(cls, soup: BeautifulSoup) -> Optional[Tuple[str, str]]:
         from Application.helpers.vienna_addresses import match_address
 
         text = ' '.join(soup.get_text(' ', strip=True).split())
-        addresses = set(self._PROPERTY_ADDRESS.findall(text))
+        addresses = set(cls._PROPERTY_ADDRESS.findall(text))
         if len(addresses) != 1:
             return None
         street, code = addresses.pop()
@@ -767,17 +778,18 @@ class WillhabenScraper(PurchaseScraper):
             return street, code
         return None
 
-    def extract_bezirk(self, soup: BeautifulSoup) -> Optional[str]:
+    @classmethod
+    def extract_bezirk(cls, soup: BeautifulSoup) -> Optional[str]:
         """Recover the postcode even when the location block is not rendered."""
-        attrs = self.extract_attributes_dict(soup)
+        attrs = cls.extract_attributes_dict(soup)
         codes = set()
         for name in ('LOCATION/POSTCODE', 'LOCATION/ZIP', 'LOCATION/ADDRESS_1', 'LOCATION/ADDRESS_2'):
             for value in attrs.get(name) or []:
                 # ADDRESS_2 is normally a street string, not an address object.
                 codes.update(re.findall(r'\b(1\d{3})(?=\s+Wien\b|$)', str(value).strip(), re.I))
-        for text in self._advertised_locations(soup):
+        for text in cls._advertised_locations(soup):
             codes.update(re.findall(r'\b(1\d{3})\s+Wien\b', text, re.I))
-        if not codes and (address := self._labelled_property_address(soup)):
+        if not codes and (address := cls._labelled_property_address(soup)):
             return address[1]
         return codes.pop() if len(codes) == 1 else None
 
@@ -800,8 +812,9 @@ class WillhabenScraper(PurchaseScraper):
         return price if price > (0 if rental else 1000) else None
 
     @classmethod
-    def extract_transfer_contribution(cls, advert: Dict) -> Optional[float | ContributionEstimate | OriginalContribution]:
-        """Only labelled one-off contributions in this ad. Keep estimates out of price caps."""
+    def extract_transfer_contribution(cls, advert: Dict, *, soup=None, rent=None, references=()
+                                      ) -> Optional[float | ContributionEstimate | OriginalContribution | ComparableContribution]:
+        """Prefer the ad's own disclosure. Keep all estimates out of price caps."""
         headline = advert.get('description')
         texts = [(headline, False)]
         for field in advert.get('attributes', {}).get('attribute', []):
@@ -815,6 +828,7 @@ class WillhabenScraper(PurchaseScraper):
 
         amounts = set()
         fallbacks = set()
+        description = []
         separate_share = isinstance(headline, str) and re.search(
             r'\bmit\s+abl(?:ö|oe)se\s*\+\s*firmenanteil\b', headline, re.I)
         estimated = False
@@ -827,6 +841,7 @@ class WillhabenScraper(PurchaseScraper):
             text = BeautifulSoup(raw, 'html.parser').get_text(' ').lower()
             text = re.sub(r'[^\S\n]+', ' ', text).strip()
             text = re.sub(r'\n\s*(?=\()', ' ', text)
+            description.append(text)
             # Only use a complete, explicitly historical line if there is no current quote.
             if not deposit:
                 for original in _ORIGINAL_SHARE.finditer(text):
@@ -868,6 +883,26 @@ class WillhabenScraper(PurchaseScraper):
                 estimated |= deposit or any(match[k] for k in ('prefix', 'estimate', 'suffix', 'upper'))
         if not amounts and len(fallbacks) == 1:
             return fallbacks.pop()
+        if not amounts and not fallbacks and rent and soup is not None:
+            text = '\n'.join(description)
+            provider = provider_name(text)
+            unknown_line = rf' *:? *(?:{_UNKNOWN_CONTRIBUTION})[.!]? *(?:\n|$)'
+            if not provider or re.search(rf'{_CONTRIBUTION_LABEL}(?!{unknown_line})|\bfirmenanteil\b', text):
+                return None  # Do not obscure an ambiguous or conflicting disclosure.
+            # Use the same property fields on intake and recheck, including
+            # visible-only locations. Never count the target's own building.
+            postcode = cls.extract_bezirk(soup)
+            code = (advert.get('advertAddressDetails') or {}).get('postCode')
+            if postcode and code and postcode != str(code):
+                return None
+            postcode = postcode or str(code or '')
+            address = cls.extract_address(soup)
+            heading = soup.find('h1')
+            title = heading.get_text(' ', strip=True) if heading else headline
+            address = described_address(address, postcode, title, text) or address
+            return estimate_contribution(
+                references, provider, postcode, cls.extract_rooms(soup), cls.extract_area(soup, labelled_only=True),
+                rent, exclude=(address, headline_building(headline, postcode), headline_building(title, postcode)))
         if len(amounts) != 1:
             return None
         low, high = amounts.pop()
@@ -970,10 +1005,11 @@ class WillhabenScraper(PurchaseScraper):
             return self._advertised_amount(soup)
         return self._purchase_price(soup)[0]
 
-    def extract_area(self, soup: BeautifulSoup) -> Optional[float]:
+    @classmethod
+    def extract_area(cls, soup: BeautifulSoup, *, labelled_only=False) -> Optional[float]:
         """Prefer the unit's living or usable area over the first visible m² value."""
         try:
-            attrs = self.extract_attributes_dict(soup)
+            attrs = cls.extract_attributes_dict(soup)
             visible = {}
             for row in soup.select('[data-testid="attribute-item"]'):
                 match = re.fullmatch(r'(Wohnfläche|Nutzfläche)\s*:?\s*(\d+(?:[.,]\d+)?)\s*m²',
@@ -986,7 +1022,7 @@ class WillhabenScraper(PurchaseScraper):
                     if re.fullmatch(r'\d+(?:\.\d+)?', raw) and float(raw) > 10:
                         return float(raw)
             # The plot can also be the ad's generic ESTATE_SIZE and first visible area.
-            if attrs.get('PLOT/AREA'):
+            if labelled_only or attrs.get('PLOT/AREA'):
                 return None
 
             # Try multiple selectors that actually work on Willhaben
@@ -1031,9 +1067,10 @@ class WillhabenScraper(PurchaseScraper):
             print(f"Error extracting area: {e}")
             return None
 
-    def extract_rooms(self, soup: BeautifulSoup) -> Optional[float]:
+    @classmethod
+    def extract_rooms(cls, soup: BeautifulSoup) -> Optional[float]:
         """Use the advertised fractional room count before parsing visible text."""
-        attrs = self.extract_attributes_dict(soup)
+        attrs = cls.extract_attributes_dict(soup)
         raw = (attrs.get('NO_OF_ROOMS') or attrs.get('NUMBER_OF_ROOMS') or [''])[0]
         if re.fullmatch(r'\d+(?:[.,]\d+)?', str(raw)):
             return float(str(raw).replace(',', '.'))
@@ -1217,16 +1254,17 @@ class WillhabenScraper(PurchaseScraper):
         
         return None
 
-    def extract_address(self, soup: BeautifulSoup) -> Optional[str]:
+    @classmethod
+    def extract_address(cls, soup: BeautifulSoup) -> Optional[str]:
         """Only the advertised location may identify a property entrance."""
-        attrs = self.extract_attributes_dict(soup)
+        attrs = cls.extract_attributes_dict(soup)
         street = (attrs.get('LOCATION/ADDRESS_2') or [None])[0]
         if isinstance(street, str) and street.strip():
             return street.strip()
-        scoped = next(self._advertised_locations(soup), None)
+        scoped = next(cls._advertised_locations(soup), None)
         if scoped and not re.fullmatch(r'1\d{3}\s+Wien', scoped, re.I):
             return scoped
-        if address := self._labelled_property_address(soup):
+        if address := cls._labelled_property_address(soup):
             street, code = address
             return f'{street}, {code} Wien'
         return scoped

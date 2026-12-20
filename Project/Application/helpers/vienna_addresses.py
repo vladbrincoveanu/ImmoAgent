@@ -229,6 +229,16 @@ def description_address(text, code):
     return f'{name.title() if name.isupper() or name.islower() else name} {number}'
 
 
+def headline_building(title, code):
+    """Identify buildings to exclude from comparisons, never to assign a pin."""
+    # In a headline “Thayagasse 1a | 3 Zimmer” names one building. In prose
+    # a separator followed by a number can introduce a second house number.
+    hit = _headline(_clean(title), code) if isinstance(title, str) else None
+    if hit and hit[0]:
+        return f'{hit[0]} {hit[1]}'
+    return description_address(title, code)
+
+
 def described_address(address, code, title, text, publisher=None):
     """A full address from the ad body, only when the advertised location and headline name no street."""
     code = str(code or '')

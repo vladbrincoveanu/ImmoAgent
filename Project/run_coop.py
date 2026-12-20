@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import logging
 import os
+import time
 from dataclasses import asdict
 from functools import cache
 from typing import Dict, List, Optional, Tuple
@@ -28,6 +29,7 @@ from Application.alert_dispatcher import dispatch, retry_pending
 from Application.alert_matcher import gate_result, keyword_hit, match, rubric_hit
 from Application.coop_alert_router import missing_channels, route
 from Application.coop_units import preferred_units
+from Application.coop_contributions import estimate_contribution, provider_name, provider_references
 from Application.scraping.willhaben_private_coop import (
     crawl_newest, missed_transfers, transfer_ad_id)
 from Application.scraping.willhaben_scraper import WillhabenScraper
@@ -334,6 +336,9 @@ def _to_doc(listing: Listing) -> dict:
     source = listing.source.value if hasattr(listing.source, "value") else listing.source
     d["source"] = source
     d["source_enum"] = source
+    if listing.coop_kind == 'mygewo' and listing.own_funds is not None:
+        # A returning offer has fresh terms without being newly listed.
+        d["provider_terms_checked_at"] = time.time()
     if listing.price_total and listing.area_m2 and not d.get("price_per_m2"):
         d["price_per_m2"] = listing.price_total / listing.area_m2
     return d
@@ -414,6 +419,15 @@ def run(no_send: bool = False) -> int:
         handler.close()
         return 1
 
+    # Share this poll's direct offers across builders and transfers. Calculate
+    # before dispatch so alerts see the same terms as the saved listings.
+    references = provider_references(vars(item) for item in seen)
+    for item in seen:
+        if item.coop_kind == 'mygewo' and item.buyable is False and item.own_funds is None:
+            item.comparable_contribution = estimate_contribution(
+                references, provider_name(item.bautraeger), item.bezirk, item.rooms, item.area_m2,
+                item.price_total, exclude=(item.address,))
+
     # Willhaben is polled here rather than in the daily scrape because private
     # co-op transfers are first-come-first-served — a sitting tenant passing on
     # their flat, gone within hours. Only genuinely new URLs cost a detail fetch,
@@ -426,6 +440,7 @@ def run(no_send: bool = False) -> int:
     if os.environ.get("WILLHABEN_PRIVATE_COOP", "1") != "0":
         try:
             scraper = WillhabenScraper(config=load_config() or {}, mongo=handler)
+            scraper.contribution_references = references
             # Load transfer IDs at most once per poll, only on an exact URL miss.
             known_ids = cache(handler.known_transfer_ids)
 

@@ -69,7 +69,8 @@ export function RentalResults({ homes, fixed, language }: { homes: Rental[]; fix
           </div>
           <div><span>{de ? 'Miete pro Monat' : 'Monthly rent'}</span><strong>{euros(h.rent, language)}</strong></div>
           <div><span>{de ? 'Eigenmittel' : 'Upfront contribution'}</span>
-            <strong>{h.funds === null ? h.estimatedFunds ?? h.originalFunds ?? (de ? 'Keine Angabe' : 'Not stated') : euros(h.funds, language)}</strong></div>
+            <strong>{h.funds === null ? h.estimatedFunds ?? h.originalFunds ?? h.comparableFunds?.amount ?? (de ? 'Keine Angabe' : 'Not stated') : euros(h.funds, language)}</strong>
+            {h.comparableFunds && <span className={styles.basis}>{h.comparableFunds.basis}</span>}</div>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 12h16m-7-7 7 7-7 7" />

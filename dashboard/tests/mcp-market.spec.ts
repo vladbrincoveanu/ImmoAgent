@@ -310,7 +310,8 @@ test('private transfers keep estimates and original shares out of contribution c
   const ad = { title: 'TransferEstimateTest', coop_kind: 'private_transfer', rooms: 12, monthly_rent_eur: 600 };
   const source = 'https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1010-innere-stadt/';
   const range = { min: 18000, max: 20000 };
-  const [id, , hidden, , original] = await add([
+  const comparable = { amount_eur: 4500, sample_size: 2 };
+  const [id, , hidden, , original, , inferred] = await add([
     { ...ad, url: source + 'current-87650001/', own_funds: 13000, transfer_checked_at: new Date(1) },
     { ...ad, url: source + 'old-87650001/', processed_at: new Date(0), transfer_checked_at: new Date(),
       own_funds: null, contribution_estimate_eur: range },
@@ -319,6 +320,9 @@ test('private transfers keep estimates and original shares out of contribution c
     { ...ad, url: source + 'flat-87650004/', monthly_rent_eur: 950, own_funds: 13000, transfer_checked_at: new Date(1) },
     { ...ad, url: source + 'alias-87650004/', processed_at: new Date(0), transfer_checked_at: new Date(),
       original_contribution_eur: 19000, monthly_rent_eur: 950 },
+    { ...ad, url: source + 'inferred-87650005/', monthly_rent_eur: 960, own_funds: 25000, transfer_checked_at: new Date(1) },
+    { ...ad, url: source + 'alias-87650005/', monthly_rent_eur: 960, processed_at: new Date(0), transfer_checked_at: new Date(),
+      comparable_contribution: { ...comparable, raw: 'private ad text' } },
   ]);
   const filters = { source: 'private_transfer', districts: ['1010'], min_rooms: 12 };
   const result = await call('search_coops', filters);
@@ -326,7 +330,10 @@ test('private transfers keep estimates and original shares out of contribution c
     { contribution_eur: null, contribution_estimate_eur: range },
     { contribution_eur: null, contribution_estimate_eur: { min: 8000, max: 8000 } },
     { contribution_eur: null, contribution_estimate_eur: null, original_contribution_eur: 19000 },
+    { contribution_eur: null, contribution_estimate_eur: null, comparable_contribution: comparable },
   ]);
+  expect(result.listings[3].comparable_contribution).toEqual({ ...comparable, confidence: 'low' });
+  expect(result.note).toContain('low-confidence estimate based on similar listings');
   expect((await call('search_coops', { ...filters, max_contribution_eur: 25000 })).matched_listings).toBe(0);
   expect((await call('compare_coops', filters)).districts[0].upfront_funds_eur.n).toBe(0);
   expect((await page.request.get('/api/listings/' + hidden)).status()).toBe(404);
@@ -334,21 +341,30 @@ test('private transfers keep estimates and original shares out of contribution c
   await expect(page.getByText('Est. €18,000–€20,000', { exact: true })).toBeVisible();
   await page.goto('/dashboard/listings/' + original);
   await expect(page.getByText('Original share €19,000', { exact: true })).toBeVisible();
+  await page.goto('/dashboard/listings/' + inferred);
+  const basis = 'Based on 2 comparable listings · Low confidence';
+  await expect(page.getByText('Est. €4,500', { exact: true })).toBeVisible();
+  await expect(page.getByText(basis)).toBeVisible();
   await page.goto('/coop/private?q=TransferEstimateTest');
-  await expect(page.getByTestId('private-item')).toHaveCount(3);
+  await expect(page.getByTestId('private-item')).toHaveCount(4);
+  await expect(page.getByTestId('private-item').filter({ hasText: basis })).toContainText('Est. €4,500 upfront');
   await expect(page.getByText('Est. €8,000 upfront')).toBeVisible();
   await expect(page.getByText('Est. €18,000–€20,000 upfront')).toBeVisible();
   await expect(page.getByText('Original share €19,000', { exact: true })).toBeVisible();
   const previous = page.locator('a[href="/dashboard/listings/' + original + '"]');
+  const modelled = page.locator('a[href="/dashboard/listings/' + inferred + '"]');
   await page.goto('/coop/vienna');
   await expect(previous).toContainText('Original share €19,000');
+  await expect(modelled).toContainText(basis);
   await page.goto('/de/genossenschaftswohnungen');
   const german = page.locator('a[href="/dashboard/listings/' + id + '"]');
   await expect(german).toContainText('ca. 18 000–20 000 €');
   await expect(previous).toContainText('Ursprünglich 19 000 €');
+  await expect(modelled).toContainText('2 Vergleichsangebote · unsicher');
   await page.getByLabel('Eigenmittel bis (€)').fill('25000');
   await expect(german).toHaveCount(0);
   await expect(previous).toHaveCount(0);
+  await expect(modelled).toHaveCount(0);
 });
 
 test('renamed Willhaben transfers count once before filtering, sorting and pagination', async ({ market: { add, call }, page }) => {

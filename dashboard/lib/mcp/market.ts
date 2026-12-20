@@ -18,7 +18,7 @@ import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
 import { builderOfferStages, privateTransferStages, privateTransferRent } from '@/lib/coop-query';
 import { providerLink } from '@/lib/listing-link';
 import { coopSearchFilters, district, filters, pagination, rentFilters } from './search-input';
-import { contributionEstimate, type ContributionEstimate } from '@/lib/contribution';
+import { comparableContribution, contributionEstimate, type ComparableContribution, type ContributionEstimate } from '@/lib/contribution';
 import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
 import { listingWithTransit, metroDistance } from '@/lib/transit';
@@ -73,6 +73,7 @@ type Unit = Partial<Package> & {
   monthly_rent_eur?: number | null; builder_url?: string; url?: string;
   contribution_estimate_eur?: ContributionEstimate | null;
   original_contribution_eur?: number | null;
+  comparable_contribution?: ComparableContribution | null;
   processed_at?: number | Date; ubahn_walk_source?: string; own_funds?: number; ubahn_walk_minutes?: number; estimated_equity_eur?: number;
   previous_price?: number | null; estimated_rental_yield_pct?: number;
 };
@@ -168,6 +169,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
         first_scraped_at: 1, first_seen_estimated: 1, score: 1, 'scores.default': 1,
       }),
       ...(rent && { own_funds: 1, monthly_rent_eur: 1 }),
+      ...(rent && location && { comparable_contribution: 1 }),
       ...(transfer && location && { contribution_estimate_eur: 1, original_contribution_eur: 1 }),
       ...(rent && location && !transfer && { builder_url: 1, url: 1 }),
       ...(!location && { processed_at: 1, estimated_equity_eur: 1, estimated_rental_yield_pct: 1 }),
@@ -250,14 +252,15 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
     const contribution = present(row.own_funds) ? row.own_funds : null;
     if (!/^[a-f0-9]{24}$/.test(id) || (f.max_contribution_eur != null &&
       (contribution == null || contribution > f.max_contribution_eur))) continue;
-    hits.push({ row, id, rent: monthlyRent(row, f.source), contribution });
+    hits.push({ row, id, rent: monthlyRent(row, f.source), contribution, comparable: comparableContribution(row) });
   }
   hits.sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity) || b.id.localeCompare(a.id));
-  const listings = hits.slice(f.offset, f.offset + f.limit).map(({ row, id, rent, contribution }) => withArea({
+  const listings = hits.slice(f.offset, f.offset + f.limit).map(({ row, id, rent, contribution, comparable }) => withArea({
     pin: listingLocation(row),
     listing: site + '/dashboard/listings/' + id, district: row.bezirk,
     ...(f.source === 'builder' && { provider_url: publicProvider(row) }),
     monthly_rent_eur: rent, contribution_eur: contribution,
+    ...(comparable && { comparable_contribution: { ...comparable, confidence: 'low' } }),
     ...(f.source === 'private_transfer' && contribution === null &&
       { contribution_estimate_eur: contributionEstimate(row.contribution_estimate_eur),
         ...(positive(row.original_contribution_eur) && { original_contribution_eur: row.original_contribution_eur }) }),
@@ -267,6 +270,8 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
   return { source: f.source, ...pageInfo(f.offset, listings.length, hits.length), listings,
     ...(listings.some(item => item.transit) && areaNotes),
     note: 'A null rent or contribution means the amount is unknown. ' +
+      (listings.some(item => item.comparable_contribution)
+        ? 'comparable_contribution is a low-confidence estimate based on similar listings. It is excluded from caps and statistics. ' : '') +
       (f.source === 'private_transfer' ? 'Estimated min and max are equal for a single approximate quote. ' +
         'original_contribution_eur is a past payment. Contribution caps exclude estimates, ranges and past payments. ' : '') +
       'Confirm costs and availability with the provider.' };

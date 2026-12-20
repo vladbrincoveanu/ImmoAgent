@@ -11,7 +11,7 @@ import requests
 
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.field_extractors import extract_is_private_coop_transfer
-from Domain.listing import ContributionEstimate, OriginalContribution
+from Domain.listing import ComparableContribution, ContributionEstimate, OriginalContribution
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
@@ -20,7 +20,7 @@ from Integration.mongodb_handler import MongoDBHandler
 DETAIL = re.compile(TRANSFER_DETAIL)
 
 
-def inspect_transfer(session, url, *, retry_after=None):
+def inspect_transfer(session, url, *, retry_after=None, references=()):
     """Return status, monthly rent and upfront contribution for this exact ad."""
     match = DETAIL.fullmatch(url or '')
     if not match:
@@ -65,11 +65,14 @@ def inspect_transfer(session, url, *, retry_after=None):
     if status == 'active' and not extract_is_private_coop_transfer(soup.get_text().lower()):
         # Re-evaluate old matches without expiring an otherwise live rental.
         return 'not_transfer', None, None
-    return status, WillhabenScraper.extract_monthly_rent(soup, advert), WillhabenScraper.extract_transfer_contribution(advert)
+    rent = WillhabenScraper.extract_monthly_rent(soup, advert)
+    return status, rent, WillhabenScraper.extract_transfer_contribution(
+        advert, soup=soup, rent=rent if status == 'active' else None, references=references)
 
 
 def refresh(handler, session, *, apply=False):
     snapshots = handler.transfer_snapshots()
+    references = handler.contribution_references() if snapshots else ()
     stats = Counter(candidates=len(snapshots), checked=0, failed=0)
 
     def retry_after(seconds):
@@ -89,7 +92,7 @@ def refresh(handler, session, *, apply=False):
         if stats['checked']:
             time.sleep(1)
         try:
-            status, rent, contribution = inspect_transfer(session, row['url'], retry_after=retry_after)
+            status, rent, contribution = inspect_transfer(session, row['url'], retry_after=retry_after, references=references)
         except (requests.RequestException, ValueError, AttributeError, TypeError):
             status, rent, contribution = 'unavailable', None, None
         stats['checked'] += 1
@@ -104,7 +107,9 @@ def refresh(handler, session, *, apply=False):
         consecutive_failures = 0
         if rent is not None:
             stats[f'{status}_with_rent'] += 1
-        if isinstance(contribution, ContributionEstimate):
+        if isinstance(contribution, ComparableContribution):
+            stats[f'{status}_with_comparable'] += 1
+        elif isinstance(contribution, ContributionEstimate):
             stats[f'{status}_with_estimate'] += 1
         elif isinstance(contribution, OriginalContribution):
             stats[f'{status}_with_original_contribution'] += 1

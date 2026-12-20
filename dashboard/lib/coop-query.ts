@@ -122,6 +122,7 @@ export function privateTransferStages(keepAliases = false): Document[] {
         transfer_status: { $first: '$transfer_status' }, own_funds: { $first: '$own_funds' },
         contribution_estimate_eur: { $first: '$contribution_estimate_eur' },
         original_contribution_eur: { $first: '$original_contribution_eur' },
+        comparable_contribution: { $first: '$comparable_contribution' },
       },
     } },
     { $match: { ...privateCoopQuery(), transfer_status: { $ne: 'sold' },
