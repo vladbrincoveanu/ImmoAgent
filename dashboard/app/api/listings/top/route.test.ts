@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type { Document } from 'mongodb';
 import { revalidateTag, unstable_cache } from 'next/cache';
 import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
@@ -54,6 +55,32 @@ beforeEach(() => {
 });
 
 describe('GET /api/listings/top', () => {
+  it('returns a database-paged search even when an in-flight batch ignores cancellation', async () => {
+    const listing = { _id: 'home', title: 'Flat', scores: { default: 64 }, price_total: 320000 };
+    mockAggregate.mockReturnValueOnce({ toArray: () => new Promise(() => {}) })
+      .mockReturnValueOnce({ toArray: async () => [] })
+      .mockReturnValueOnce({ toArray: async () => [{ rows: [listing], count: [{ n: 41 }] }] });
+
+    jest.useFakeTimers();
+    try {
+      const response = getTop(request('http://localhost/api/listings/top?ranking=location&max_price=400000&min_score=50&limit=1&offset=2'));
+      await jest.advanceTimersByTimeAsync(5000);
+      expect(await (await response).json()).toMatchObject({
+        rankingUnavailable: true, listings: [{ _id: 'home', score: 64 }], inventoryTotal: 41, nextOffset: 3,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    const [market, matches, fallback] = mockAggregate.mock.calls;
+    expect(market[1]).toMatchObject({ batchSize: expect.any(Number), signal: { aborted: true } });
+    expect(matches[1]).toHaveProperty('batchSize', expect.any(Number));
+    expect(fallback[1]).toHaveProperty('signal.aborted', false);
+    const rows = (fallback[0] as Document[]).at(-1)!.$facet.rows;
+    expect(rows[0].$match.$and).toContainEqual({ price_total: { $lte: 400000 } });
+    expect(rows[0].$match.$and).toContainEqual({ $expr: expect.anything() });
+    expect(rows).toEqual(expect.arrayContaining([{ $skip: 2 }, { $limit: 1 }]));
+  });
+
   it('waits for fresh listings after more than five minutes without a refresh', async () => {
     jest.mocked(unstable_cache).mockReturnValueOnce(async () => ({
       loadedAt: Date.now() - 301_000, page: { listings: [{ _id: 'stale' }], total: 1 },

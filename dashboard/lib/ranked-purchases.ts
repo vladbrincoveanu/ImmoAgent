@@ -4,7 +4,7 @@ import type { Db, Document, WithId } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore } from './validators';
 import { purchaseScorer, type RankingPreferences } from './purchase-ranking';
-import { purchaseSearchStages } from './purchase-quality';
+import { purchaseInventoryStages, purchaseSearchStages } from './purchase-quality';
 import { listingOrder, sourceStages } from './purchase-listing-query';
 import { priceCheck, priceProject, type PriceContext } from './price-check';
 
@@ -23,7 +23,14 @@ const resultProjection = { ...projection, ...Object.fromEntries(resultFields.map
 
 // Use the report's complete terms. Short codes like NA also occur within Donaustadt.
 const requestMarker = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:` +
-  requestPatterns.join('|') + String.raw`)(?![\p{L}\p{N}_])`, 'iu');
+  requestPatterns.join('|').replaceAll(' ', '\\s+') + String.raw`)(?![\p{L}\p{N}_])`, 'iu');
+
+// Keep placeholder prices out of the database-paged results and averages too.
+// Explicit opt-ins with a null price already passed the search's budget gates.
+const excludePlaceholderPrices = { $match: { $or: [
+  { price_total: null },
+  { $nor: [{ price_on_request: true }, { title: requestMarker }, { description: requestMarker }, { special_features: requestMarker }] },
+] } };
 
 export function rankingInput(ad: Document, address?: string): Document {
   const bezirk = validateDistrict(String(ad.bezirk ?? ''));
@@ -34,21 +41,52 @@ export function rankingInput(ad: Document, address?: string): Document {
     ? listingLocation({ ...ad, bezirk }) : property;
   const point = pin.coordinate_source === 'exact' && pin.coordinates;
   const price_on_request = ad.price_on_request === true || [ad.title, ad.description, ad.special_features]
-    .flat().some(text => typeof text === 'string' && requestMarker.test(text.replace(/\s+/g, ' ')));
+    .flat().some(text => typeof text === 'string' && requestMarker.test(text));
   return { ...ad, bezirk, price_on_request, entrance: point ? [point.lat, point.lon].map(n => n.toFixed(6)).join(',') : null };
 }
 
 // Legacy rows can store 2, "02" or a padded postcode for the same district.
-function districtStages(postcode: string | null) {
+export function districtStages(postcode: string | null) {
   if (!postcode) return [];
   const n = Number(postcode.slice(1, 3));
   const alias = new RegExp(`^\\s*(?:${postcode}|${n}|${postcode.slice(1, 3)})\\s*$`);
   return [{ $match: { bezirk: { $in: [Number(postcode), n, alias] } } }];
 }
 
+// Group and compare the same districts as rankingInput, including numeric aliases.
+export const normalizeDistrict = { $set: { bezirk: { $let: {
+  vars: { code: { $trim: { input: { $convert: { input: '$bezirk', to: 'string', onNull: '', onError: '' } } } } },
+  in: { $switch: { branches: [
+    { case: { $regexMatch: { input: '$$code', regex: /^1(?:0[1-9]|1\d|2[0-3])0$/ } }, then: '$$code' },
+    { case: { $regexMatch: { input: '$$code', regex: /^(?:0?[1-9]|1\d|2[0-3])$/ } },
+      then: { $toString: { $add: [1000, { $multiply: [10, { $toInt: '$$code' }] }] } } },
+  ], default: null } },
+} } } };
+export const standardScoreStages = [excludePlaceholderPrices, normalizeDistrict];
+
+// A getMore can keep reading a whole batch after cancellation. Bound the
+// transfer as well as the wait, so a slow market read cannot block browsing.
+const batchSize = 128;
+export async function withRankingDeadline<T>(read: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  const expired = new Promise<undefined>(resolve =>
+    controller.signal.addEventListener('abort', () => resolve(undefined), { once: true }));
+  try {
+    return await Promise.race([read(controller.signal), expired]);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError' ||
+        error instanceof Error && error.name === 'MongoOperationTimeoutError') return undefined;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 async function marketRows(db: Db, districtMatch: Document[], signal: AbortSignal) {
   return db.collection('listings').aggregate([...districtMatch,
-    ...purchaseSearchStages(new URLSearchParams('sort=date_desc')), { $project: projection }], { signal }).toArray();
+    ...purchaseInventoryStages(new URLSearchParams()), { $project: projection }], { signal, batchSize }).toArray();
 }
 
 // Use the very same observations for the ranking, discount filter and project
@@ -80,7 +118,8 @@ function marketPrices(market: Document[]): PriceContext {
 
 export async function listingRanking(db: Db, row: Document, preferences: RankingPreferences = {}) {
   const ad = rankingInput(row, preferences.addresses?.[String(row._id)]);
-  const inventory = ad.bezirk ? await marketRows(db, districtStages(ad.bezirk), AbortSignal.timeout(10000)) : [];
+  const inventory = ad.bezirk ? await withRankingDeadline(signal => marketRows(db, districtStages(ad.bezirk), signal)) : [];
+  if (!inventory) return undefined;
   return purchaseScorer(inventory.map(item => rankingInput(item)), preferences)(ad);
 }
 
@@ -100,8 +139,9 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
       ...districtMatch, ...sources, ...purchaseSearchStages(params), ...selection,
       { $project: resultProjection },
       ...(order.score ? [] : [{ $sort: { ...order, _id: 1 } }]),
-    ], { signal, allowDiskUse: true }).toArray(),
+    ], { signal, batchSize, allowDiskUse: true }).toArray(),
   ]);
+  signal.throwIfAborted();
   const byId = new Map(observations.map(row => [String(row._id), rankingInput(row)]));
   const market = inventory.map(row => byId.get(String(row._id)) ?? rankingInput(row));
   const score = purchaseScorer(market, preferences);

@@ -1,18 +1,18 @@
-import { rankedPurchases } from './ranked-purchases';
+import { districtStages, normalizeDistrict, rankedPurchases, standardScoreStages, withRankingDeadline } from './ranked-purchases';
 import type { RankingPreferences, Ranking } from './purchase-ranking';
 import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
-import { districtPriceStages, livingAreaStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
+import { districtPriceStages, livingAreaStages, purchaseInventoryStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { packageStages, purchaseBudget } from '@/lib/purchase-package';
 import { loadListingById } from '@/lib/listing-queries';
 import { firstPurchasePage, isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
 import { Db, Document, WithId } from 'mongodb';
-import { validateDistrict, validateLimit, validateStatus } from '@/lib/validators';
+import { validateDistrict, validateLimit, validateMinScore, validateStatus } from '@/lib/validators';
 import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingLocation } from './listing-location';
 import { listingWithArea } from '@/lib/nearby-places';
 import { builderOfferStages } from '@/lib/coop-query';
-import { listingOrder, purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
+import { listingOrder, profileScoreExpression, purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
 
 type ListingDocument = Document;
 
@@ -56,8 +56,6 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     }
 
     const belowAvgPct = Math.max(0, Math.min(100, Number(searchParams.get('below_avg_pct') ?? 0)));
-    const hasDistrict = { bezirk: { $type: 'string', $ne: '' } };
-    if (!ranked && belowAvgPct > 0) andConditions.push(hasDistrict);
 
     // Apply the budget before limiting results so lower-ranked affordable homes survive.
     const maxPrice = Number(searchParams.get('max_price'));
@@ -67,18 +65,49 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
 
     // Co-ops filter once before $facet. Purchases filter rows and count inside
     // $facet so district averages can still include sales without photos.
-    const buyerFilter = { $match: { $and: andConditions } };
     const websites = sourceStages(searchParams);
-    const inventory = genossenschaft ? [...builderOfferStages(), buyerFilter] : purchaseSearchStages(searchParams);
-    const selection = genossenschaft ? [] : [buyerFilter, ...purchaseBudget(searchParams)];
-    const signal = AbortSignal.timeout(10_000);
-    const page = ranked
-      ? await rankedPurchases(db, searchParams, selection, preferences ?? {}, offset, limit, signal)
-      : (await db.collection('listings').aggregate<PriceContext & {
-      rows: WithId<Document>[]; count: { n: number }[]; revision?: string;
+    const budget = purchaseBudget(searchParams);
+    const continueStandard = offset > 0 && searchParams.get('standard_scores') === '1';
+    const rankedPage = ranked && !continueStandard ? await withRankingDeadline(signal =>
+      rankedPurchases(db, searchParams, [{ $match: { $and: andConditions } }, ...budget],
+        preferences ?? {}, offset, limit, signal)) : undefined;
+    // On a slow market read, let MongoDB sort and page the eligible homes.
+    // The location scorer normally handles the minimum itself.
+    const rankingUnavailable = ranked && !rankedPage;
+    const signal = AbortSignal.timeout(rankingUnavailable ? 15_000 : 10_000);
+    // A website filter must not narrow the market. Get the same benchmark
+    // before paging when a discount determines which homes even qualify.
+    const benchmark = rankingUnavailable && (websites.length || belowAvgPct > 0)
+      ? (await db.collection('listings').aggregate<PriceContext>([
+          ...districtStages(district), ...purchaseInventoryStages(new URLSearchParams()),
+          ...standardScoreStages, { $facet: priceFacets },
+        ], { signal }).toArray())[0] : undefined;
+    if (benchmark && belowAvgPct > 0) {
+      // Keep priceCheck's order of operations. Math.round ties go toward +infinity.
+      const discounts = benchmark.zones?.map(({ _id, avg_price }) => ({
+        bezirk: _id, price_total: { $gt: 0 }, $expr: { $lt: [
+          { $multiply: [{ $divide: [{ $subtract: ['$price_total', avg_price] }, avg_price] }, 100] },
+          0.5 - Math.ceil(belowAvgPct),
+        ] },
+      }));
+      andConditions.push(discounts?.length ? { $or: discounts } : { _id: { $in: [] } });
+    }
+    const minimum = rankingUnavailable ? validateMinScore(searchParams.get('min_score')) : 0;
+    const buyerFilter = { $match: { $and: [
+      ...andConditions,
+      ...(minimum ? [{ $expr: { $gte: [profileScoreExpression(profile), minimum] } }] : []),
+      ...(belowAvgPct > 0 ? [{ bezirk: { $type: 'string', $ne: '' } }] : []),
+    ] } };
+    const selection = genossenschaft ? [] : [buyerFilter, ...budget];
+    // Without a price sort or budget, only the returned homes need parking costs.
+    const deferPackage = !sortBy.package_eur && !budget.length;
+    const inventory = genossenschaft ? [...builderOfferStages(), buyerFilter] : purchaseSearchStages(searchParams, {}, deferPackage);
+    if (rankingUnavailable) inventory.push(...standardScoreStages);
+    const page = rankedPage ?? (await db.collection('listings').aggregate<PriceContext & {
+      rows: WithId<Document>[]; count: { n: number }[];
     }>([
       // Narrow both feeds before grouping or applying buyer preferences.
-      ...(district ? [{ $match: { bezirk: district } }] : []),
+      ...(rankingUnavailable ? districtStages(district) : district ? [{ $match: { bezirk: district } }] : []),
       ...websites,
       ...inventory,
       { $facet: {
@@ -88,10 +117,11 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
           { $project: Object.fromEntries(Object.keys(sortBy).map(field => [field, 1])) },
           { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit },
           ...loadListingById('_id'),
+          ...(rankingUnavailable ? [normalizeDistrict] : []),
           ...(genossenschaft ? [] : [...livingAreaStages, ...packageStages()]),
         ],
         count: [...selection, { $count: 'n' }],
-        ...(!genossenschaft && !websites.length && priceFacets),
+        ...(!genossenschaft && !websites.length && !benchmark && priceFacets),
       } },
     ], { signal }).toArray())[0];
     const listings = page?.rows ?? [];
@@ -104,15 +134,15 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
     const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
-    const context = !ranked && websites.length && districts.length
+    const context = benchmark ?? (!rankedPage && websites.length && districts.length
       ? (await db.collection('listings').aggregate<PriceContext>(
           districtPriceStages(districts, true), { signal }).toArray())[0]
-      : page;
+      : page);
     const check = priceCheck(context);
 
     const result = listings.map((l: WithId<ListingDocument>) => {
       const price_total = l.price_total ?? null;
-      const ranking: Ranking | undefined = ranked ? l.ranking : undefined;
+      const ranking: Ranking | undefined = rankedPage ? l.ranking : undefined;
 
       return {
         _id: l._id.toString(),
@@ -150,7 +180,8 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const finalResult = belowAvgPct > 0
       ? result.filter((l) => l.price_vs_avg_pct != null && l.price_vs_avg_pct <= -belowAvgPct)
       : result;
-    return { ...(ranked && { revision: page.revision }), listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
+    return { ...(rankedPage && { revision: rankedPage.revision }), ...(rankingUnavailable && { rankingUnavailable }),
+      listings: finalResult, total: finalResult.length, inventoryTotal, nextOffset };
   }
 
   if (firstPage && !preferences && !searchParams.has('refresh')) {

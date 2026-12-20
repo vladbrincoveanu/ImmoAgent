@@ -1,4 +1,41 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+test.describe('standard score pagination', () => {
+  seedListings(() => purchases().slice(3).map((ad, i) => ({
+    ...ad, bezirk: [2, '02', '1020'][i], price_total: [190000, 193000, 217000][i],
+    source_enum: i === 2 ? 'immo_kurier' : 'willhaben',
+  })));
+  test('uses the entire district and the displayed discount before paging', async ({ request }) => {
+    const response = await request.get('/api/listings/top?ranking=location&standard_scores=1&sources=willhaben' +
+      '&district=1020&below_avg_pct=4&sort=price_asc&offset=1&limit=1');
+    expect(await response.json()).toMatchObject({ inventoryTotal: 2, nextOffset: null,
+      listings: [{ bezirk: '1020', price_total: 193000, price_vs_avg_pct: -4 }] });
+  });
+});
+
+test('slow location ranking leaves listings usable and Refresh restores normal scores', async ({ page }) => {
+  const ad = { _id: 'home', title: 'Flat by the park', image_url: '/vienna-small.webp', price_total: 375000 };
+  await page.route('**/api/listings/top**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const next = params.has('offset');
+    const refresh = params.has('refresh');
+    expect(params.has('standard_scores')).toBe(next);
+    return route.fulfill({ json: {
+      rankingUnavailable: !refresh, nextOffset: next ? null : 1, inventoryTotal: 2,
+      listings: [{ ...ad, _id: next ? 'second' : 'home', score: refresh ? 74 : 62 }],
+    } });
+  });
+  await page.goto('/dashboard?district=1020');
+  const notice = page.getByText(/Showing standard scores/);
+  await expect(notice).toBeVisible();
+  await expect(page.locator('.listing-card')).toContainText('Score 62');
+  await page.getByRole('button', { name: 'Load more listings' }).click();
+  await expect(page.locator('.listing-card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('.listing-card')).toContainText('Score 74');
+  await expect(notice).toHaveCount(0);
+});
 
 test('empty purchase inventory explains the state and links to co-op inventory', async ({ page }) => {
   await page.route('**/api/listings/top**', async (route) => {

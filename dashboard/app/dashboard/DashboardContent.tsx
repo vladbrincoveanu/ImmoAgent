@@ -83,6 +83,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const [moreError, setMoreError] = useState(false);
   const [loading, setLoading] = useState(!initial);
   const [fetchError, setFetchError] = useState(false);
+  const [rankingUnavailable, setRankingUnavailable] = useState(!!initial?.rankingUnavailable);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -92,7 +93,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const clientFilter = !!walk || showUnfinanceable;
   const revision = useRef(initial?.revision);
   const pendingRequest = useRef<AbortController | null>(null);
-  const fetchListings = useCallback(async (offset = 0, refresh = false) => {
+  const fetchListings = useCallback(async (offset = 0, refresh = false, standardScores = false) => {
     // Pagination and suggestions belong to the same search. Cancel both only
     // when the user refreshes, changes the search or leaves the page.
     if (!offset) pendingRequest.current?.abort();
@@ -118,6 +119,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
       params.set('sort', sortBy);
       if (offset) params.set('offset', String(offset));
+      if (standardScores) params.set('standard_scores', '1');
       if (refresh) params.set('refresh', '1');
 
       const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal, preferences);
@@ -127,6 +129,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         return;
       }
       revision.current = data.revision;
+      setRankingUnavailable(!!data.rankingUnavailable);
       setNextOffset(data.nextOffset ?? null);
       setInventoryTotal(data.inventoryTotal ?? 0);
       setListings(previous => {
@@ -216,7 +219,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
       <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
-        disabled={loadingMore} onClick={() => fetchListings(nextOffset)}>
+        disabled={loadingMore} onClick={() => fetchListings(nextOffset, false, rankingUnavailable)}>
         {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset} of ${inventoryTotal}`}
       </button>
     </div>
@@ -254,6 +257,11 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}
           <RankingSettings settings={settings} />
+          {!loading && !fetchError && rankingUnavailable && (
+            <p role="status" className="mb-5 text-sm">
+              Showing standard scores while location ranking is unavailable. Refresh to try your location preferences again.
+            </p>
+          )}
         </>}
         {sources && <button type="button" onClick={() => update({ sources: '' })}
           className="mb-3 text-sm underline underline-offset-4">

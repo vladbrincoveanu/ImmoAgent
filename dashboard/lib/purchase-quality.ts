@@ -159,13 +159,17 @@ export function purchaseStages(match: Document, historical = false, excludeId?: 
 const onRequest = { price_total: null, price_on_request: true };
 
 // Only list and map searches can opt in. A missing price cannot satisfy a budget or a discount.
-export function purchaseSearchStages(params: URLSearchParams, filter: Document = {}): Document[] {
+export function purchaseInventoryStages(params: URLSearchParams, filter: Document = {}): Document[] {
   const priced = purchasePricePerSqmConditions();
   const include = params.get('include_price_on_request') === 'true'
     && !Number(params.get('max_price')) && !params.get('max_equity') && !Number(params.get('below_avg_pct'));
   const price = include ? [{ $or: [{ $and: priced }, onRequest] }] : priced;
-  const stages = groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true });
-  stages.push(...packageStages());
+  return groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true });
+}
+
+export function purchaseSearchStages(params: URLSearchParams, filter: Document = {}, deferPackage = false): Document[] {
+  const stages = purchaseInventoryStages(params, filter);
+  if (!deferPackage) stages.push(...packageStages());
   if (validateSort(params.get('sort')) === 'score_desc') {
     stages.push({ $set: { score: profileScoreExpression(buyerProfile(params.get('profile')).key) } });
   }
