@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
+import { coopOffers, seedListings } from './listings-fixture';
+
+seedListings(coopOffers);
 
 // Covers the two filter controls that replaced the old Bauträger <select> and the
 // Zimmer/Fläche bucket chips: a free-text name search (`q`) and open numeric

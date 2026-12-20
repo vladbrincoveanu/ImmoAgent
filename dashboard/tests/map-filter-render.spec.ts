@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 // Regression guard for the "filters render zero properties" bug.
 // Root cause was /api/listings/map returning coordinates:null for every

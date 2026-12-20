@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test.describe('Commute calculator + rent yield + max-commute filter', () => {
   test('commute endpoint returns walk + transit times with route', async ({ request }) => {

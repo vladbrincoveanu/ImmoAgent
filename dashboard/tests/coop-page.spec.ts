@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { coopOffers, seedListings } from './listings-fixture';
+
+seedListings(coopOffers);
 
 // Verifies /coop renders co-op RENTALS (which the purchase-tuned map view
 // filters out) against seeded local Mongo. Asserts real DOM, not screenshots.
