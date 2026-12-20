@@ -16,11 +16,11 @@ function savedAddress() {
 }
 
 function draftLink(address: string, summary: string, request: string) {
-  // Only a single Muse recipient can go before the query. Keep all user text in the body.
   if (!museAddress.test(address)) return;
+  const [localPart] = address.split('@');
   const subject = encodeURIComponent('Property enquiry · ' + summary);
   const body = encodeURIComponent(request.replace(/\r?\n/g, '\r\n'));
-  return `mailto:${address}?subject=${subject}&body=${body}`;
+  return `mailto:${encodeURIComponent(localPart)}@muse.ai?subject=${subject}&body=${body}`;
 }
 
 const recipients = {

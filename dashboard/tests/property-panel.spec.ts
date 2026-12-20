@@ -126,7 +126,7 @@ test('Email Muse prepares the edited request for one Muse address and only remem
   await expect(draft).toHaveCount(0);
   await email.fill('copy?bcc=other@muse.ai');
   await expect(draft).toHaveCount(0);
-  await email.fill('flat.fan@muse.ai');
+  await email.fill('flat.fan+viewings@Muse.AI');
   const note = dialog.getByLabel('Instructions for Muse');
   await note.fill(' ');
   await dialog.getByRole('button', { name: 'Other options' }).press('Enter');
@@ -138,7 +138,7 @@ test('Email Muse prepares the edited request for one Muse address and only remem
   await expect(draft).toBeInViewport({ ratio: 1 });
   const url = new URL((await draft.getAttribute('href'))!);
   expect(url.protocol).toBe('mailto:');
-  expect(url.pathname).toBe('flat.fan@muse.ai');
+  expect(url.pathname).toBe('flat.fan%2Bviewings@muse.ai');
   const summary = '1010 Wien · 3 rooms · 80 m² · €360,000';
   expect([...url.searchParams]).toEqual([
     ['subject', 'Property enquiry · ' + summary],
