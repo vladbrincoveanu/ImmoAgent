@@ -54,6 +54,8 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     expect(Math.abs(report!.expires - pass!.expires_at.getTime() / 1000)).toBeLessThan(2);
     expect(cookies.some(c => c.name === 'immo_alerts')).toBe(false);
     expect((await page.request.get(endpoint)).status()).toBe(200);
+    // A Market pass and a valid member session cannot run the scheduled job.
+    expect((await page.request.post(endpoint + '/warm', { headers })).status()).toBe(401);
     for (const path of [...historyRoutes.slice(1), '/api/saved-searches/alert']) {
       expect((await page.request.get(path)).status()).toBe(402);
     }

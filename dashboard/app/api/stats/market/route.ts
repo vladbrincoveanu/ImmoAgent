@@ -1,7 +1,6 @@
-import { purchaseTabs } from '@/lib/default-tab-cache';
 import type { NextRequest } from 'next/server';
 import { marketAccess } from '@/lib/market-access';
-import { areas, loadMarketReport } from '@/lib/market-report';
+import { areas, defaultMarketReport, loadMarketReport } from '@/lib/market-report';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { validateDistrict } from '@/lib/validators';
 
@@ -17,7 +16,7 @@ export async function GET(req: NextRequest) {
   try {
     // Only the aggregate is shared. Every request still verifies the session and quota above.
     const report = !district && size === 'all'
-      ? (await purchaseTabs.read('market', () => loadMarketReport(db, null, 'all'))).page
+      ? await defaultMarketReport(db)
       : await loadMarketReport(db, district, size as keyof typeof areas);
     return Response.json(report, { headers: privateHeaders });
   } catch (e) {
