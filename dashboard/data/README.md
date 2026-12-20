@@ -49,3 +49,24 @@ The same command builds [the separate supermarket extract](../public/vienna-supe
 The dashboard and MCP searches measure straight-line distances to the nearest mapped points using the same origin as transit. Approximate pins remain estimates. A district or landmark alone yields no assessment. City points do not identify park gates, guarantee admissions or describe a walking route. Sites over the city boundary can be missing.
 
 The default daily view checks park, pharmacy and access to at least one transit mode. The transit view checks each mode separately. With kids checks school, playground and park. All three checks must pass for the strongest verdict. See `lib/neighbourhood.ts` for the cutoffs. The buyer profile selects the opening view. Switching views does not affect a home's score, ranking or filters.
+
+## Location score
+
+Open **Location** at `/dashboard/location` to compare Vienna zones, independent of listings, prices, saved searches and buyer scores. The example is a real registered entrance at Karlsplatz 13. Search with a street and house number, optionally including the Vienna postcode. A server action checks the bundled register. The address stays out of the URL and no third-party geocoder receives the query. If multiple postcodes match, choose an entrance. An unmatched number never falls back to a street or district score.
+
+Next builds a 300 m hexagonal grid from registered entrances. A coloured cell contains at least one such entrance. Its label uses the postcode of the entrance closest to its centre. It has no administrative significance. The heat map rates the centre and the address report rates the entrance itself, using the same functions in [location-score.ts](../lib/location-score.ts). Uncoloured areas are unrated. The neighbourhood measurements use straight-line distances, including across railways or water. They give no walking times.
+
+Each place category uses its closest point. At distance *d* from a place with reference distance *r*, the category gets 100 ÷ (1 + (d ÷ r)²). The interface lists each *r* under **How the score works & sources**. We use the existing neighbourhood thresholds where available. Categories within a group have equal weight. We round group scores, then round the weighted mean to an integer out of 100. These profile weights reflect product preferences.
+
+| Profile | Transport | Shops & health | Parks & pools | Schools & play | Study | Air quality |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Everyday | 25% | 25% | 15% | 10% | 10% | 15% |
+| Family | 15% | 15% | 15% | 35% | 0% | 20% |
+| Student | 30% | 15% | 10% | 0% | 35% | 10% |
+| Commuter | 50% | 20% | 10% | 5% | 0% | 15% |
+
+Run `uv run scripts/build_vienna_life.py` from the repository root to regenerate `vienna-life.json`. The WFS data comes from Stadt Wien – [data.wien.gv.at](https://data.wien.gv.at/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The extract adds public Mittelschulen and AHS sites (SCHULEOGD), university sites (UNIVERSITAETOGD), libraries (BUECHEREIOGD), pools (SCHWIMMBADOGD), GP practice locations (ARZTOGD) and representative points on taxi ranks (TAXIOGD). The other layers use the transit, city and separate OSM supermarket snapshots above. The score uses taxi ranks as one transport category. The optional [Uber link](https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction) passes pickup coordinates only after a click. Vehicle positions, wait times and prices are unknown.
+
+For long-term context the script joins monitoring sites (LUFTGUETENETZOGD) by station code to the 2025 annual means in Vienna’s Luftgütebericht, tables [23 for NO₂](https://www.wien.gv.at/spezial/luftguetebericht/ergebnisse-kontinuierlicher-messungen/stickstoffdioxid-no2/), [20 for PM2.5](https://www.wien.gv.at/spezial/luftguetebericht/ergebnisse-kontinuierlicher-messungen/feinstaub-pm25/) and [18 for PM10](https://www.wien.gv.at/spezial/luftguetebericht/ergebnisse-kontinuierlicher-messungen/feinstaub-pm10/). We omit invalid annual means and flag the reduced PM10 coverage at Stadlau. When a new report appears, check the station codes and data coverage, update the annual values, city means and year labels together, then regenerate the file.
+
+The report shows the nearest NO₂ station and the nearest station reporting both particle sizes, each with its own distance. Air is the mean of the NO₂ and PM2.5 scores. Each starts at 50 for the city mean (16 and 10 µg/m³ respectively). The adjustment is 50 × (1 − station mean ÷ city mean) × max(0, 1 − distance in metres ÷ 3000). We fade the signal to neutral at 3 km to limit the influence of distant monitors. PM10 is context only. Station values cannot establish exposure at a particular home or current conditions.
