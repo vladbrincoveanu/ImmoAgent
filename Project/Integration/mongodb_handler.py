@@ -16,22 +16,27 @@ from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
 
 from Application.helpers.utils import load_config
 from Application.helpers.geocoding import geocode_listing
-from Application.helpers.listing_validator import compute_content_fingerprint, compute_xsrc_fingerprint
+from Application.helpers.listing_validator import (
+    is_valid_listing,
+    compute_content_fingerprint,
+    compute_xsrc_fingerprint,
+    has_price_on_request,
+)
 from Application.helpers.url_hash import url_hash
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL, TRANSFER_SLUG, transfer_ad_id
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_identity import property_groups
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
-    PURCHASE_SOURCES, observation_seconds, retry_detail_url, timestamp_seconds, verified_return,
+    PURCHASE_SOURCES, distinct_purchases, observation_seconds, retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
 from Application.coop_units import gesiba_url, has_street
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
-from Application.profile_scoring import normalize_profile_inputs, profile_score_fields
-from Domain.constants import RENTAL_KEYWORDS, PRICE_ON_REQUEST_KEYWORDS
+from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
 from Domain.listing import ContributionEstimate, OriginalContribution
+from Application.purchase_ranking import district_code, rank_purchases
 
 logger = logging.getLogger(__name__)
 
@@ -1923,7 +1928,8 @@ class MongoDBHandler:
     def get_top_listings(self, limit: int = 5, min_score: float = 0.0, days_old: int = 30,
                         excluded_districts: List[str] = None, min_rooms: float = 0.0,
                         exclude_recently_sent: bool = True, recently_sent_days: int = 7,
-                        profile: str = "default") -> List[Dict]:
+                        profile: Optional[str] = "default", max_price: float = None, max_monthly: float = None,
+                        location_preferences: Dict = None) -> List[Dict]:
         """
         Get top listings from MongoDB sorted by score with additional filters.
 
@@ -1935,7 +1941,9 @@ class MongoDBHandler:
             min_rooms: Minimum number of rooms required
             exclude_recently_sent: Whether to exclude listings sent to Telegram in recent days
             recently_sent_days: Number of days to look back for recently sent listings
-            profile: Which precalculated score to sort by. "default" uses legacy `score` field.
+            profile: The active buyer profile. The default uses verified walking routes.
+            max_price, max_monthly: Optional explicit affordability limits.
+            location_preferences: District and Grätzl levels for the default profile.
 
         Returns:
             List of listing dictionaries sorted by score (highest first)
@@ -1945,14 +1953,49 @@ class MongoDBHandler:
                 logging.error("MongoDB client not connected")
                 return []
 
-            query = self._build_top_listings_query(
-                days_old, min_score, excluded_districts, min_rooms,
-                exclude_recently_sent, recently_sent_days,
-            )
-            listings = self._fetch_and_score_listings(query, limit, profile, min_score)
-            for listing in listings:
-                add_monthly_payment_calculation(listing)
-            filtered = self._apply_top_listings_exclusion_filters(listings, limit)
+            # Apply buyer limits only after building an independent market sample.
+            # Neither the legacy score nor a pre-limit can safely select this pool.
+            query = {
+                "processed_at": {"$gte": time.time() - days_old * 86400},
+                "listing_status": {"$ne": "taken"}, "url_is_valid": {"$ne": False},
+                "purchase_reserved": {"$ne": True}, "is_genossenschaft": {"$ne": True},
+                "coop_kind": {"$ne": "private_transfer"},
+            }
+            if profile is None:  # Existing outreach callers read stored scores only.
+                query['score'] = {'$gte': min_score}
+                cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
+            else:
+                cursor = self.db.listings.find(query).sort([("processed_at", -1)])
+            listings = [row for row in distinct_purchases(cursor)
+                        if not has_price_on_request(row)
+                        and is_valid_listing_data(row, require_purchase_fields=True)[0]]
+            if profile == 'default':
+                rank_purchases(listings, location_preferences or {})
+            recent = set(self.get_recently_sent_listings(recently_sent_days)) if exclude_recently_sent else set()
+            excluded = {district_code(code) for code in excluded_districts or []}
+            filtered = []
+            for row in listings:
+                if row.get('url') in recent or district_code(row.get('bezirk')) in excluded:
+                    continue
+                if min_rooms and row.get('rooms') is not None and row['rooms'] < min_rooms:
+                    continue
+                if max_price is not None and row['price_total'] > max_price:
+                    continue
+                if not is_valid_listing(row, skip_rental_filter=profile == 'prime_new_build'):
+                    continue
+                if profile and profile != 'default':
+                    value = (row.get('scores') or {}).get(profile)
+                    if row.get('scores_version') != SCORES_VERSION or not valid_score(value):
+                        value = score_profile(normalize_profile_inputs(dict(row)), profile)
+                    row['score'] = value
+                if row['score'] < min_score:
+                    continue
+                add_monthly_payment_calculation(row)
+                if max_monthly is not None and round(row['monthly_payment']['total_monthly'], 2) > max_monthly:
+                    continue
+                filtered.append(row)
+            filtered.sort(key=lambda row: row['score'], reverse=True)
+            filtered = filtered[:limit]
             self._log_top_listings_summary(
                 filtered, len(listings), min_score, days_old,
                 excluded_districts, min_rooms, exclude_recently_sent, recently_sent_days,
@@ -1961,130 +2004,6 @@ class MongoDBHandler:
         except pymongo.errors.PyMongoError as e:
             logging.error(f"MongoDB error fetching top listings: {e}")
             return []
-
-    def _build_top_listings_query(self, days_old, min_score, excluded_districts,
-                                   min_rooms, exclude_recently_sent, recently_sent_days) -> Dict:
-        """Build the MongoDB query for top-listing candidates. Pure query construction."""
-        from datetime import datetime, timedelta
-        cutoff_date = datetime.now() - timedelta(days=days_old)
-        cutoff_timestamp = cutoff_date.timestamp()
-
-        base_query = {
-            "processed_at": {"$gte": cutoff_timestamp},
-            "listing_status": {"$ne": "taken"},
-            "url_is_valid": {"$ne": False},
-            "purchase_reserved": {"$ne": True},
-        }
-
-        if min_score > 0:
-            base_query["$or"] = [
-                {"score": {"$gte": min_score}},
-                {"score": {"$exists": False}},
-                {"score": None},
-                {"score": 0},
-            ]
-
-        if excluded_districts and len(excluded_districts) > 0:
-            base_query["bezirk"] = {"$nin": excluded_districts}
-
-        if exclude_recently_sent:
-            recently_sent_urls = self.get_recently_sent_listings(recently_sent_days)
-            if recently_sent_urls:
-                base_query["url"] = {"$nin": recently_sent_urls}
-                logging.info(f"🚫 Excluding {len(recently_sent_urls)} recently sent listings")
-
-        if min_rooms > 0:
-            return {
-                "$and": [
-                    base_query,
-                    {"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]},
-                ]
-            }
-        return base_query
-
-    def _fetch_and_score_listings(self, query, limit, profile, min_score) -> List[Dict]:
-        """Fetch candidates, calculate missing scores, filter by min_score, re-sort by score desc."""
-        if profile == "default":
-            sort_criteria = [("score", -1), ("processed_at", -1)]
-        else:
-            sort_criteria = [(f"scores.{profile}", -1), ("processed_at", -1)]
-
-        cursor = self.db.listings.find(query).sort(sort_criteria).limit(limit * 3)
-        listings = list(cursor)
-
-        from Application.scoring import score_apartment_simple
-        scores_calculated = 0
-        for listing in listings:
-            score_value = listing.get('score')
-            # Case 1: score missing/None — always recalculate
-            if score_value is None or 'score' not in listing:
-                try:
-                    listing['score'] = score_apartment_simple(listing)
-                    scores_calculated += 1
-                    logging.debug(f"📊 Calculated missing score: {listing['score']:.1f}")
-                except Exception as e:
-                    logging.warning(f"⚠️ Could not calculate score: {e}")
-                    listing['score'] = 0.0
-            # Case 2: score is 0 — only recalculate if very recent (likely placeholder)
-            elif score_value == 0:
-                processed_at = listing.get('processed_at')
-                if processed_at and isinstance(processed_at, (int, float)):
-                    age_hours = (time.time() - processed_at) / 3600
-                    if age_hours < 24:
-                        try:
-                            listing['score'] = score_apartment_simple(listing)
-                            scores_calculated += 1
-                            logging.debug(f"📊 Recalculated recent score:0 (age: {age_hours:.1f}h): {listing['score']:.1f}")
-                        except Exception as e:
-                            logging.warning(f"⚠️ Could not recalculate score: {e}")
-
-        if scores_calculated > 0:
-            logging.info(f"📊 Calculated scores for {scores_calculated} listings that were missing scores")
-
-        if min_score > 0:
-            listings = [l for l in listings if (l.get('score', 0) or 0) >= min_score]
-
-        return sorted(listings, key=lambda x: (x.get('score', 0) or 0, x.get('processed_at', 0)), reverse=True)
-
-    def _apply_top_listings_exclusion_filters(self, listings, limit) -> List[Dict]:
-        """Drop rentals, price-on-request, and expensive-low-score listings; cap at limit."""
-        filtered = []
-        for listing in listings:
-            title = (listing.get('title') or '').lower()
-            description = (listing.get('description') or '').lower()
-            special_features = listing.get('special_features', []) or []
-
-            # Skip rentals (title/description, then special_features)
-            if any(kw in title or kw in description for kw in RENTAL_KEYWORDS):
-                continue
-            if special_features and any(
-                any(kw in str(f).lower() for kw in RENTAL_KEYWORDS) for f in special_features
-            ):
-                continue
-
-            # Drop "Preis auf Anfrage" / missing prices
-            price_total = listing.get('price_total')
-            if not isinstance(price_total, (int, float)) or price_total <= 0:
-                continue
-
-            # Filter out "Preis auf Anfrage" (title/description, then special_features)
-            if any(kw in title or kw in description for kw in PRICE_ON_REQUEST_KEYWORDS):
-                continue
-            if special_features and any(
-                any(kw in str(f).lower() for kw in PRICE_ON_REQUEST_KEYWORDS) for f in special_features
-            ):
-                continue
-
-            # Apply stricter scoring for expensive properties
-            score = listing.get('score', 0) or 0
-            if price_total > 400000 and score < 40:
-                continue
-
-            filtered.append(listing)
-            if len(filtered) >= limit:
-                break
-
-        return filtered
 
     def _log_top_listings_summary(self, filtered, total_count, min_score, days_old,
                                    excluded_districts, min_rooms,
@@ -2100,7 +2019,7 @@ class MongoDBHandler:
             logging.info(f"🛏️ Minimum rooms: {min_rooms}")
         if exclude_recently_sent:
             logging.info(f"🚫 Excluded recently sent listings (last {recently_sent_days} days)")
-        logging.info(f"🚫 Filtered out {total_count - len(filtered)} rental/expensive properties")
+        logging.info(f"🚫 Omitted {total_count - len(filtered)} homes outside the report selection")
 
     @staticmethod
     def save_listings_to_mongodb(listings: list) -> int:

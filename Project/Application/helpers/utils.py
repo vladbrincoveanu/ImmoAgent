@@ -225,7 +225,7 @@ def load_config() -> Dict:
             "limit": 5,
             "min_score": 30.0,
             "days_old": 7,
-            "excluded_districts": ["1100", "1160"],
+            "excluded_districts": [],
             "min_rooms": 3,
             "include_monthly_payment": True
         },

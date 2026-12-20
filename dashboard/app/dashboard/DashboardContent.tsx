@@ -21,15 +21,21 @@ import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapsho
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
 import { useFilters, useHomeRequirements } from '@/lib/useFilters';
+import { PurchaseScore } from '@/components/PurchaseScore';
+import { RankingSettings, PrivateAddress, useRankingSettings } from '@/components/RankingSettings';
+import type { RankingPreferences } from '@/lib/purchase-ranking';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
-async function loadPurchasePage(url: string, signal: AbortSignal) {
+async function loadPurchasePage(url: string, signal: AbortSignal, preferences?: RankingPreferences) {
   // A dropped connection can leave an HTTP 200 response with incomplete JSON.
   // Retry that read once, keeping the same filters and pagination offset.
   for (let attempt = 0; ; attempt++) {
     let retryable = true;
     try {
-      const response = await fetch(url, { signal, cache: 'no-store' });
+      const response = await fetch(url, { signal, cache: 'no-store',
+        ...(preferences && { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(preferences) }),
+      });
       await observePurchaseInvalidation(response);
       if (!response.ok) {
         retryable = [408, 500, 502, 503, 504].includes(response.status);
@@ -59,6 +65,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
 
   // The static route is shared by every URL. Only seed the unfiltered entry,
   // never a deep link, a later filter change or a manual Refresh.
+  const settings = useRankingSettings();
+  const preferences = profile === DEFAULT_PROFILE ? settings.preferences : undefined;
   const [initial] = useState(() => searchParams.size ? null : initialPurchasePage(snapshot));
   const [rows, setListings] = useState<ListingBase[]>(initial?.listings ?? []);
   const [alternatives, setAlternatives] = useState<ListingBase[] | null>(null);
@@ -106,11 +114,12 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       if (clientFilter) params.set('limit', '100');
       // Fill the shorter default page with homes the dashboard can display.
       if (!params.size && sortBy === 'score_desc') params.set('unfinanceable', 'false');
+      if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
       params.set('sort', sortBy);
       if (offset) params.set('offset', String(offset));
       if (refresh) params.set('refresh', '1');
 
-      const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal);
+      const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal, preferences);
       if (controller.signal.aborted) return;
       setNextOffset(data.nextOffset ?? null);
       setInventoryTotal(data.inventoryTotal ?? 0);
@@ -125,7 +134,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         setAlternatives(wider && !params.has('unfinanceable') ? [] : null);
         if (wider) {
           // The original page owns the count, pagination and error state.
-          void loadPurchasePage(`/api/listings/top?${wider}`, controller.signal).then(extra => {
+          void loadPurchasePage(`/api/listings/top?${wider}`, controller.signal, preferences).then(extra => {
             if (!controller.signal.aborted && extra.listings.length) setAlternatives(extra.listings);
           }).catch(() => { /* Keep the original search and its recovery controls. */ });
         }
@@ -144,7 +153,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         setLoadingMore(false);
       }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, clientFilter]);
+  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, clientFilter, preferences]);
 
   useEffect(() => {
     // Load immediately on entry. Group rapid changes (especially price digits)
@@ -193,6 +202,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     const cash = ltv ? suggestion.financing?.cash_needed_eur : suggestion.estimated_equity_eur;
     if (maxEquity && cash != null && cash > Number(maxEquity)) linkSearch.delete('max_equity');
   }
+  const selected = listings.find(row => row._id === selectedId);
   const empty = !filteredListings.length;
   const cards = empty ? closest : filteredListings.map(listing => ({ listing, reason: undefined }));
   const noInventory = !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
@@ -235,6 +245,10 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
+        {profile === DEFAULT_PROFILE && <>
+          {settings.failure && <p role="alert">{settings.failure}</p>}
+          <RankingSettings settings={settings} />
+        </>}
         {sources && <button type="button" onClick={() => update({ sources: '' })}
           className="mb-3 text-sm underline underline-offset-4">
           Show all websites
@@ -306,6 +320,10 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         <ListingDetail
           id={selectedId}
           search={linkSearch}
+          ranking={selected?.ranking && <>
+            <PurchaseScore result={selected.ranking} />
+            <PrivateAddress settings={settings} id={selectedId} />
+          </>}
           onClose={() => setSelectedId(null)}
         />
       )}

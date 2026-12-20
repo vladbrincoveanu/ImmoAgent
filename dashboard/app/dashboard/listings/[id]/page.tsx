@@ -1,3 +1,7 @@
+import { cookies } from 'next/headers'
+import { currentAccount } from '@/lib/user'
+import { listingRanking } from '@/lib/ranked-purchases'
+import { PurchaseScore } from '@/components/PurchaseScore'
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit } from '@/components/AccountStatus'
 import { BuyerSummary } from '@/components/BuyerSummary'
@@ -147,7 +151,10 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ? listing.special_features.filter((s: unknown) => typeof s === 'string').join(' · ') : null
   const floor = listing.floor
   const profile = buyerProfile(coop ? null : query.profile)
-  const score = profileScore(listing, profile.key)
+  const db = getDb()
+  const ranking = !coop && profile.key === DEFAULT_PROFILE && query.ranking === 'location' && db
+    ? await listingRanking(db, listing, (await currentAccount(db, await cookies()))?.ranking) : undefined
+  const score = ranking ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
     ['Listing title', !generated && !useHeadline && headline],
@@ -166,7 +173,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
     ['Heating demand (HWB)', listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
   ].filter(([, value]) => typeof value === 'number' || (typeof value === 'string' && value.trim()))
-  const breakdown = profile.key === DEFAULT_PROFILE && listing.score_breakdown
+  const breakdown = !ranking && profile.key === DEFAULT_PROFILE && listing.score_breakdown
   const scores = breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
     ? Object.entries(breakdown).flatMap(([name, data]) => {
         if (!data || typeof data !== 'object' || !('normalized_score' in data) ||
@@ -267,6 +274,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             </dl>
           </section>}
           {estimate && <FinancingEstimate plan={estimate} />}
+          {ranking && <PurchaseScore result={ranking} />}
           {scores.length > 0 && <details className={styles.breakdown}>
             <summary>Score breakdown</summary>
             <dl className={styles.details}>
@@ -279,8 +287,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         </div>
         <div className={styles.nearby}>
           <NearbyMap listing={pin} />
-          <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key}
-            detailPage />
+          {!ranking && <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key}
+            detailPage />}
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
             data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"
             aria-label="View entrance on Google Maps">Google Maps</a>}

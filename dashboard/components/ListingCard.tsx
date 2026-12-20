@@ -1,6 +1,7 @@
 'use client';
 
 import { purchaseWarning } from './BuyerSummary';
+import { ScoreSummary, points } from './PurchaseScore';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { AreaSummary } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
@@ -59,7 +60,8 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         <div className="flex items-center justify-between gap-2 text-sm text-neutral-600">
           <span>{SOURCE_LABELS[listing.source_enum] ?? listing.source_enum}</span>
           {listing.score != null
-            ? <span className="font-medium text-neutral-900">Score {listing.score}</span>
+            ? <span className="font-medium text-neutral-900">Score {points(listing.score)}
+              {listing.ranking && <> / {points(100 - listing.ranking.pending)}</>}</span>
             : profile && profile !== DEFAULT_PROFILE && <span>No profile score</span>}
         </div>
         <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
@@ -125,8 +127,10 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           )}
         </div>
         <div className="mt-3 pt-3 border-t border-neutral-200">
-          <AreaSummary profile={profile} places={listing.places} transit={listing.transit} />
-          <TransitDistances transit={listing.transit} />
+          {listing.ranking ? <ScoreSummary result={listing.ranking} /> : <>
+            <AreaSummary profile={profile} places={listing.places} transit={listing.transit} />
+            <TransitDistances transit={listing.transit} />
+          </>}
         </div>
         <div className="mt-3 flex items-center gap-1 flex-wrap">
           {listing.coordinate_source === 'exact' && (

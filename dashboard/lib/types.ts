@@ -44,6 +44,7 @@ export type PreviousAsk = {
 };
 
 export interface ListingBase extends PurchaseFacts {
+  ranking?: import('./purchase-ranking').Ranking;
   places?: Places | null;
   transit?: Transit | null;
   _id: string;

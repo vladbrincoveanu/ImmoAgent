@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / 'Project'))
 from Application import main
 from Application.cleanup import mark_taken_listings
 from Application.profile_scoring import SCORES_VERSION, score_all_profiles
-from Application.helpers.listing_validator import validated_detail_url
+from Application.helpers.listing_validator import filter_valid_listings, validated_detail_url
 from Application.scraping.purchase_quality import (
     auction_ad, distinct_purchases, purchase_tenure_fields, removed_redirect, set_advertised_details,
     set_advertised_walk, timestamp_seconds,
@@ -39,6 +39,29 @@ def test_purchase_observation_needs_positive_finite_price_and_area(price, area):
     assert not is_valid_listing_data(row, require_purchase_fields=True)[0]
     if price is None or area is None:
         assert is_valid_listing_data(row)[0]  # Legacy partial records remain readable.
+
+
+@pytest.mark.parametrize("details,eligible", [
+    ({"title": "Wohnung in Wien Donaustadt"}, True),
+    ({"description": "Altbau mit Balkon"}, True),
+    ({"special_features": ["U-Bahn-nah", "Blick auf den Donaukanal"]}, True),
+    ({"title": "Donaustadt – Preis auf Anfrage"}, False),
+    ({"description": "Preis: NA."}, False),
+    ({"special_features": ["Balkon", "Preis n.v."]}, False),
+    ({"title": "Price on request"}, False),
+    ({"description": "Kaufpreis:\u00a0auf\u00a0Anfrage"}, False),
+    ({"special_features": ["Price (TBA)"]}, False),
+    ({"price_on_request": True}, False),
+])
+def test_top5_filters_agree_on_price_disclosure(details, eligible):
+    row = dict(bezirk="1220", price_total=360000, area_m2=80, processed_at=time.time(), **details)
+    handler = object.__new__(MongoDBHandler)
+    handler.client = MagicMock()
+    handler.db = MagicMock()
+    handler.db.listings.find.return_value.sort.return_value = [row]
+
+    assert bool(handler.get_top_listings(exclude_recently_sent=False)) == eligible
+    assert bool(filter_valid_listings([row])) == eligible
 
 
 def test_partial_write_failure_does_not_publish_bad_data_or_block_the_batch(caplog):
@@ -1957,3 +1980,68 @@ def test_expired_sweep_budget_starts_no_checks_on_any_host():
     assert stats['due'] == 8 and stats['checked'] == 0
     probe.assert_not_called()
     handler.record_availability.assert_not_called()
+
+
+def test_report_uses_active_profile_and_only_explicit_limits_before_sampling():
+    handler = object.__new__(MongoDBHandler)
+    handler.client = MagicMock()
+    handler.db = MagicMock()
+    row = dict(bezirk='1220', title='Donaustadt Altbau', area_m2=80, score=39,
+               scores={'bank_loan_ready': 75}, scores_version=SCORES_VERSION, price_total=400001, processed_at=time.time())
+    handler.db.listings.find.return_value.sort.return_value = [row]
+    options = dict(profile='bank_loan_ready', exclude_recently_sent=False, min_score=40)
+    for price in (400000, 400001):
+        row['price_total'] = price
+        for monthly in (2500, 2501):
+            row['betriebskosten'] = monthly - price * 1.10 * .80 * .00383
+            result = handler.get_top_listings(**options)
+            assert result and result[0]['score'] == 75
+            assert filter_valid_listings(result) == result
+            capped = handler.get_top_listings(**options, max_price=400000, max_monthly=2500)
+            assert bool(capped) == (price == 400000 and monthly == 2500)
+    assert 'score' not in str(handler.db.listings.find.call_args.args[0])
+    row.update(score=80, scores={'bank_loan_ready': 39})
+    assert not handler.get_top_listings(**options)
+
+
+def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
+    from Application.helpers.geocoding import geocode_listing
+    from Integration.telegram_bot import TelegramBot
+
+    rows = [dict(_id=str(n), title=f'Wohnung {n}', bezirk=str(1000 + n * 10), area_m2=80,
+                 rooms=3, price_total=360000, processed_at=time.time(), score=1,
+                 scores={'bank_loan_ready': 75}, scores_version=SCORES_VERSION)
+            for n in range(1, 24)]
+    row = rows[1]
+    row['address'] = 'Taborstraße 9, 1020 Wien'
+    pin = geocode_listing(dict(row))['coordinates']
+    entrance = f"{pin['lat']:.6f},{pin['lon']:.6f}"
+    row['environmental_evidence'] = [dict(kind='traffic', confirmed=True, level='severe',
+        source='Test survey', date='2026-01-02', entrance=entrance)]
+    handler = object.__new__(MongoDBHandler)
+    handler.client = MagicMock()
+    handler.db = MagicMock()
+    handler.db.listings.find.return_value.sort.return_value = rows
+    options = dict(limit=30, min_score=0, exclude_recently_sent=False)
+    for profile in ('default', 'bank_loan_ready'):
+        results = handler.get_top_listings(**options, profile=profile)
+        assert {home['bezirk'] for home in results} == {home['bezirk'] for home in rows}
+        limited = handler.get_top_listings(**options, profile=profile, excluded_districts=['2'])
+        assert len(limited) == 22 and all(home['bezirk'] != '1020' for home in limited)
+    results = handler.get_top_listings(**options, location_preferences={
+        'districts': {'1020': 0}, 'graetzl': {'203': 15}, 'addresses': {'1': 'Schottengasse 1'}})
+    verified = next(home for home in results if home['bezirk'] == '1020')
+    assert verified['ranking']['preference'] == 15
+    assert verified['ranking']['surroundings']['lost'] == 10
+    assert verified['ranking']['access'][0]['minutes'] > 0
+    assert verified['score'] == verified['ranking']['score']
+    provisional = next(home for home in results if home['bezirk'] == '1010')
+    assert provisional['ranking']['verification'] == 'Address needs verification'
+    # Capture the actual report text at the transport boundary.
+    bot = object.__new__(TelegramBot)
+    bot.send_message = MagicMock(return_value=True)
+    with patch('Integration.telegram_bot.smart_sleep'):
+        assert bot.send_top_listings([verified, provisional])
+    messages = [call.args[0] for call in bot.send_message.call_args_list]
+    assert '🔴 Traffic · 10 point impact' in messages[1]
+    assert 'Address needs verification' in messages[2]

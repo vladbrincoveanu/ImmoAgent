@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
     const users = accounts(db);
     if (action === 'export') {
       return NextResponse.json({ name, email, created_at, last_sign_in, history_since, recent: recent ?? [],
+        ranking: account.ranking,
         searches: await savedSearches(db, _id),
         ...(shortlists() && {
           shortlistSearches: await saved(db).find({owner:_id},{projection:{query:1,_id:0}}).toArray(),

@@ -11,7 +11,7 @@ export interface ProfileMeta {
 }
 
 export const PROFILES: ProfileMeta[] = [
-  { key: 'default', label: 'Default', description: 'Balances price per m², building age, U-Bahn access and space.' },
+  { key: 'default', label: 'Default', description: 'Purchase list scores reflect neighbourhood preferences, verified walks and comparable asking prices.' },
   { key: 'owner_occupier', label: 'Owner-Occupier', description: 'Favors newer homes, lower heating demand and less renovation work.' },
   { key: 'diy_renovator', label: 'DIY Renovator', description: 'Favors low prices per m² and homes with more estimated renovation work.' },
   { key: 'growing_family', label: 'Growing Family', description: 'Favors more rooms, larger homes and shorter estimated walks to school.' },

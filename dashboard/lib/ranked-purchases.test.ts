@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type { Db, Document } from 'mongodb';
+import type { RankingPreferences } from './purchase-ranking';
+import { topListings } from './top-listings';
+import { listingLocation } from './listing-location';
+
+const mockPlaces = new Map<string, Document>();
+jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
+
+// Database fixture supplies the current distinct homes and filtered candidate IDs.
+// Only the route data is synthetic. Resolve actual Vienna entrances and run the
+// purchase search, including comparison, preference, minimum and paging.
+function search(homes: Document[], sample: Document[] = [], prefs: RankingPreferences = {}, extra = '') {
+  const market = [...homes, ...sample];
+  const collection = {
+    aggregate: (stages: Document[]) => ({ toArray: async () => stages.at(-1)?.$facet
+      ? [{ candidates: homes.map(({ _id }) => ({ _id })) }] : market }),
+    find: ({ _id }: Document) => ({ toArray: async () => market.filter(h => _id.$in.includes(h._id)) }),
+  };
+  return topListings({ collection: () => collection } as unknown as Db,
+    new URLSearchParams('ranking=location&sort=score_desc&' + extra), prefs).then(x => x.page);
+}
+
+const home = (id: number, number = id) => ({ _id: String(id), title: 'Flat ' + id, address: 'Taborstraße ' + number,
+  bezirk: '1020', price_total: 400000, rooms: 3, area_m2: 80, work_required: false, parking_included: true });
+function key(h: Document) {
+  const point = listingLocation(h).coordinates!;
+  return [point.lat, point.lon].map(n => n.toFixed(6)).join(',');
+}
+function place(h: Document, routes: Document = {}, id = 203) {
+  mockPlaces.set(key(h), { id, name: String(id), routes, green: 1 });
+}
+const walk = (...times: number[]) => times.map((minutes, site) => ({ name: 'Door ' + site, site, minutes }));
+const sample = (n: number, projects = 4) => Array.from({ length: n }, (_, i) =>
+  ({ ...home(100 + i, 9), parent_project_id: i % projects + 1 }));
+const prefs = { districts: { '1020': 15 } };
+const evidence = (h: Document, kind: string, level: string) => ({
+  entrance: key(h), kind, level, confirmed: true, recurring: true, corroborated: true, source: 'survey', date: '2026-01-02',
+});
+const known = (h: Document) => [evidence(h, 'traffic', 'clear'), evidence(h, 'air', 'clear')];
+
+beforeEach(() => mockPlaces.clear());
+
+describe('location-led purchase search', () => {
+  it('applies one area preference before paging, with private corrections isolated from the shared home', async () => {
+    const a = { ...home(9), score: 99 }, b = { ...home(10), score: 1 };
+    const c = { ...home(11), address: '1020 Wien', title: 'Taborstraße 10, 1020 Wien', ubahn_walk_minutes: 1 };
+    place(a);
+    place(b, {}, 201);
+    const buyer = { districts: { '1020': 8 }, graetzl: { '203': 0, '201': 12 } };
+    const result = await search([a, b, c], [], buyer, 'limit=1&min_score=15');
+    expect(result).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ _id: '10', score: 25.5 }] });
+    const page = await search([a, b, c], [], buyer, 'limit=1&offset=1&min_score=15');
+    expect(page.listings[0]).toMatchObject({ _id: '11', ranking: { preference: 8, graetzl: null, verified: false } });
+    const corrected = await search([c], [], { ...buyer, addresses: { '11': 'Taborstraße 9' } });
+    expect(corrected.listings[0].ranking).toMatchObject({ preference: 0, graetzlId: 203, verification: 'Walking route pending' });
+    expect(JSON.stringify(corrected)).not.toContain('Taborstraße 9');
+    expect((await search([c], [], buyer)).listings[0].ranking?.verification).toBe('Address needs verification');
+  });
+
+  it.each([[3, 12], [4, 11.7], [5, 11.4], [7, 9.6], [10, 6.6], [12, 4.2], [15, 1.8], [20, 0], [25, 0]])(
+    'counts a routed %i-minute U-Bahn walk and keeps the remaining walks pending', async (minutes, expected) => {
+      const row = { ...home(9), ubahn_walk_minutes: 1, hwb_value: 10 };
+      place(row, { metro: walk(minutes) });
+      const { listings } = await search([row]);
+      expect(listings[0].ranking?.access[0].points).toBeCloseTo(expected);
+      expect(listings[0].ranking).toMatchObject({ pending: 47, fixed: 12.5, confidence: 'low' });
+      place(row);
+      const unknown = (await search([row])).listings[0].ranking!;
+      expect(unknown.access[0].points).toBeNull();
+      expect(unknown.pending).toBe(59);
+    });
+
+  it('keeps second options separate and leaves only the missing share pending', async () => {
+    const row = home(9);
+    for (const [times, points, pending] of [[[4], 3.2, 55.8], [[4, 8], 3.6, 55], [[4, 15], 3.2, 55]] as const) {
+      place(row, { supermarket: walk(...times) });
+      const result = (await search([row])).listings[0].ranking!;
+      expect(result.walking).toBeCloseTo(points);
+      expect(result.pending).toBeCloseTo(pending);
+    }
+  });
+
+  it('allows a 0.44-point lead to reverse and counts each serious loss once', async () => {
+    const a = home(9), b = home(10);
+    const shared = { transit: walk(5), park: walk(9), playground: walk(7), pharmacy: walk(8) };
+    place(a, { ...shared, metro: walk(3), school: walk(12, 20), kindergarten: walk(10, 15), supermarket: walk(8, 15) });
+    place(b, { ...shared, metro: walk(10), school: walk(4, 7), kindergarten: walk(4, 6), supermarket: walk(4, 8) }, 201);
+    async function compare(...extra: Document[]) {
+      return (await search([{ ...a, environmental_evidence: [...known(a), ...extra] },
+        { ...b, environmental_evidence: known(b) }], [], prefs)).listings;
+    }
+    const [first, second] = await compare();
+    expect(first.score! - second.score!).toBeCloseTo(.44);
+    expect((await compare(evidence(a, 'traffic', 'moderate')))[0]._id).toBe('10');
+    const noise = evidence(a, 'traffic', 'severe');
+    const severe = await compare(noise, noise, evidence(a, 'nightlife', 'high'));
+    expect(first.score! - severe[1].score!).toBeCloseTo(10);
+    const capped = await compare(noise, evidence(a, 'air', 'severe'), evidence(a, 'flood', 'high'));
+    expect(first.score! - capped[1].score!).toBeCloseTo(20);
+    expect(capped[1].ranking?.surroundings.warnings).toHaveLength(3);
+    const uncertain = await compare({ ...noise, confirmed: false });
+    expect(uncertain[0].score).toBe(first.score);
+  });
+
+  it('requires independent projects and uses equal project weights for both quantiles', async () => {
+    const h = home(9);
+    place(h);
+    const value = async (rows: Document[]) => (await search([h], rows)).listings[0].ranking!.value;
+    expect((await value(sample(8, 1))).points).toBeNull();
+    expect((await value(sample(14, 1))).points).toBeNull();
+    expect(await value(sample(15, 1))).toMatchObject({ scope: 'District', points: 15 });
+    expect(await value(sample(8))).toMatchObject({ scope: 'Grätzl', points: 15 });
+    const skew = sample(10).map((x, i) => ({ ...x, parent_project_id: Math.min(i + 1, 4),
+      price_total: i < 3 ? 400000 : 600000 }));
+    expect(await value(skew)).toMatchObject({ median: 5000, lower: 5000, count: 10 });
+  });
+
+  it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {
+    const h = home(9);
+    place(h);
+    async function check(patch: Document, rows = sample(8)) {
+      return (await search([{ ...h, ...patch }], rows)).listings[0].ranking!;
+    }
+    expect((await check({ price_total: 340000 })).value).toMatchObject({ exceptional: true, points: 27 });
+    expect((await check({ price_total: 340000, unresolved_costs: true })).value.exceptional).toBe(false);
+    const equal = sample(8).map(x => ({ ...x, price_total: x.parent_project_id <= 2 ? 340000 : 460000 }));
+    expect((await check({ price_total: 340000 }, equal)).value.exceptional).toBe(false);
+    const cost = await check({ price_total: 350000, required_work_eur: 40000, work_required: true,
+      parking_included: false, compulsory_parking_eur: 20000 });
+    expect(cost.value).toMatchObject({ adjustment: 60000, rate: 5125, points: 12.75 });
+    const neutral = await check({ hwb_value: 500, energy_class: 'G', renovation_needed_rating: 100, street_view: 1 });
+    expect(neutral).toEqual(await check({}));
+  });
+});

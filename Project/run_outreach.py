@@ -278,6 +278,7 @@ Configuration:
     min_rooms = top5_config.get('min_rooms', 0)
     
     listings = mongo.get_top_listings(
+        profile=None,  # Keep the existing stored-score outreach search.
         limit=args.limit * 3,  # Fetch extra in case some don't have contacts
         min_score=args.min_score,
         days_old=365,

@@ -1120,26 +1120,16 @@ class DerStandardScraper(PurchaseScraper):
                         except ValueError:
                             continue
             
-            # Look for address information
-            address_selectors = [
-                '[class*="address"]',
-                '[class*="adresse"]',
-                '[class*="location"]',
-                '[class*="ort"]'
-            ]
-            
-            for selector in address_selectors:
-                address_elem = soup.select_one(selector)
-                if address_elem and address_elem.get_text().strip():
-                    listing.address = address_elem.get_text().strip()
-                    # Try to extract bezirk from address
-                    if 'Wien' in listing.address:
-                        import re
-                        bezirk_match = re.search(r'(\d{4})\s*Wien', listing.address)
-                        if bezirk_match:
-                            listing.bezirk = bezirk_match.group(1)
-                            break
-            
+            # Generic address/location classes also occur on agent contact cards.
+            blocks = soup.select('.property-address, .listing-address, .expose-address, [data-testid="property-address"]')
+            addresses = {element.get_text(' ', strip=True) for element in blocks}
+            if len(addresses) == 1:
+                listing.address = addresses.pop()
+                import re
+                code = re.search(r'(1(?:0[1-9]|1\d|2[0-3])0)\s*Wien', listing.address)
+                if code:
+                    listing.bezirk = code.group(1)
+
             # Look for year built information with enhanced selectors
             year_selectors = [
                 '[class*="year"]',

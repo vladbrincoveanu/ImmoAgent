@@ -361,8 +361,24 @@ class TelegramBot:
         if address and price:
             message_parts.append(f"🏠 <b>{address}</b> - {price}")
         
-        # 🔥 Score (after address+price, per approved design)
-        if score is not None:
+        ranking = listing.get('ranking')
+        if ranking:
+            pending = ranking['pending']
+            message_parts.append(f"🔥 Score: {score:.2f} of {100 - pending:g} counted · {pending:g} pending"
+                                 f" · {ranking['fixed']:g} neutral · {ranking['confidence']} confidence")
+            message_parts.append(f"Location {ranking['location']:.2f}/45 · Value "
+                                 + ('pending' if ranking['value']['points'] is None else f"{ranking['value']['points']:.2f}/30"))
+            if ranking['verification']:
+                message_parts.append('⚠️ ' + ranking['verification'])
+            for warning in ranking['surroundings']['warnings']:
+                if warning.get('loss'):
+                    message_parts.append(f"🔴 {warning['kind'].title()} · {warning['loss']:g} point impact")
+            if ranking['surroundings']['lost']:
+                message_parts.append(f"Combined serious losses: {ranking['surroundings']['lost']:g} points")
+            transport_lines = [f"🚶 {route['kind'].replace('metro', 'U-Bahn').title()}: {route['minutes']:.1f} min"
+                               for route in ranking['access'] if route.get('minutes') and not route['second']]
+            school_lines = []
+        elif score is not None:
             message_parts.append(f"🔥 Score: {score:.0f}")
 
         # Year built (moved to top for maximum prominence)

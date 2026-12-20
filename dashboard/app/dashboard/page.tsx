@@ -12,7 +12,7 @@ async function dashboardSnapshot(): Promise<DashboardSnapshot | null> {
   try {
     const db = getDb();
     if (!db) return null;
-    const snapshot = await topListings(db, new URLSearchParams('unfinanceable=false&sort=score_desc'));
+    const snapshot = await topListings(db, new URLSearchParams('unfinanceable=false&sort=score_desc&ranking=location'));
     // Empty feeds need the browser's wider search. Serialize Mongo dates
     // the same way as /api/listings/top, including on the first cache miss.
     return snapshot.page.listings.length ? JSON.parse(JSON.stringify(snapshot)) : null;

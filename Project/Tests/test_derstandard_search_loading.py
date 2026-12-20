@@ -884,3 +884,19 @@ def test_collection_http_failure_does_not_mark_source_unavailable(monkeypatch):
     assert scraper.session.calls == 3
     assert scraper.source_available is True
     assert scraper.source_unavailable_reason is None
+
+
+def test_html_address_fallback_ignores_contacts_and_conflicting_property_blocks():
+    from bs4 import BeautifulSoup
+    from Domain.listing import Listing
+    from Domain.sources import Source
+
+    scraper = object.__new__(DerStandardScraper)
+    block = '<div class="property-address">Taborstraße 9, 1020 Wien</div>'
+    for extra, expected in [('', None), (block, 'Taborstraße 9, 1020 Wien'),
+                            (block + block.replace('9', '10'), None)]:
+        listing = Listing(url='https://immobilien.derstandard.at/detail/1', source=Source('derstandard'),
+                          price_total=400000, area_m2=80)
+        soup = BeautifulSoup('<h1>Flat</h1><p class="agent-address">Office 1, 1010 Wien</p>' + extra, 'html.parser')
+        scraper.extract_from_html_selectors(soup, listing)
+        assert listing.address == expected

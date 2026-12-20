@@ -21,6 +21,7 @@ export type Account = {
   history_since?: Date;
   recent?: { id: string; viewed_at: Date }[];
   search_revision?: number;
+  ranking?: import('./purchase-ranking').RankingPreferences;
 };
 
 export const accounts = (db: Db) => db.collection<Account>('web_accounts');
