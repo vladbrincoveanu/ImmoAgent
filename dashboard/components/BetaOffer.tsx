@@ -12,6 +12,16 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const waitlistTerms = de ? 'Kostenlos und ohne Reservierung. Mit dem Eintrag schließt du kein Abo ab.'
+    : compact ? 'Joining is free. It doesn’t reserve a spot or start a subscription.'
+      : 'Free waitlist. No spot reserved. We email your MCP key after payment.';
+  const terms = <p className="fine">
+    {wait ? waitlistTerms : de
+      ? 'Das Abo verlängert sich monatlich über Stripe. Du kannst im Konto kündigen. Nach der Zahlung bekommst du deinen MCP-Schlüssel per E-Mail.'
+      : 'Renews monthly via Stripe. Cancel in your account. We’ll email your MCP key after payment.'}{' '}
+    <a className="underline" href={de ? '/legal?lang=de#privacy' : '/legal#privacy'}>{de ? 'Datenschutz' : 'Privacy'}</a>
+    {' · '}<a className="underline" href={de ? '/legal?lang=de#terms' : '/legal#terms'}>{de ? 'Bedingungen' : 'Terms'}</a>
+  </p>;
 
   return <div id="access">
     <p className="beta-rate">
@@ -44,6 +54,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
         } catch { setMessage(de ? 'Verbindung fehlgeschlagen. Bitte versuche es erneut.' : 'Connection failed. Please try again.'); }
         setBusy(false);
       }}>
+        {compact && terms}
         {wait && <>
           <label><span className={compact ? 'sr-only' : undefined}>{de ? 'E-Mail-Adresse' : 'Email address'}</span><input name="email" type="email" required autoComplete="email" placeholder={de ? 'Deine E-Mail-Adresse' : 'Your email address'} maxLength={254} /></label>
           {!compact && <details>
@@ -55,12 +66,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
           ? (busy ? 'Einen Moment…' : wait ? 'Zur Warteliste' : 'Abo starten')
           : (busy ? 'One moment…' : wait ? 'Join waitlist' : 'Subscribe to Pro')}</button>
         {message && <p role="alert">{message}</p>}
-        <p className="fine">{wait
-          ? (de ? 'Kostenlos und ohne Reservierung. Den MCP-Schlüssel bekommst du nach der Zahlung per E-Mail.' : 'Free waitlist. No spot reserved. We email your MCP key after payment.')
-          : (de ? 'Nach der Zahlung bei Stripe kommt dein MCP-Schlüssel per E-Mail. Monatlich kündbar.' : 'We’ll email your MCP key after payment. Renews monthly via Stripe. Cancel in your account.')}{' '}
-          <a className="underline" href={de ? '/legal?lang=de#privacy' : '/legal#privacy'}>{de ? 'Datenschutz' : 'Privacy'}</a>
-          {' · '}<a className="underline" href={de ? '/legal?lang=de#terms' : '/legal#terms'}>{de ? 'Bedingungen' : 'Terms'}</a>
-        </p>
+        {!compact && terms}
       </form>}
   </div>;
 }
