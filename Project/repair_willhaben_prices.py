@@ -54,7 +54,10 @@ def enquiry_urls(scraper):
 
 
 def verified_unit(scraper, row, url):
-    response = scraper._fetch_with_retry(url)
+    return parse_unit(scraper, row, url, scraper._fetch_with_retry(url))
+
+
+def parse_unit(scraper, row, url, response):
     if response is None or response.status_code != 200:
         raise RuntimeError(f'Could not fetch unit {url}')
     soup = BeautifulSoup(response.content, 'html.parser')

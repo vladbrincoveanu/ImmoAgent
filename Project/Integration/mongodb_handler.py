@@ -760,6 +760,9 @@ class MongoDBHandler:
                                                   'betriebskosten', 'betriebskosten_estimated', 'betriebskosten_breakdown',
                                                   'estimated_equity_eur',
                                                   'estimated_down_pct', 'estimated_down_pct_kimv')})
+        if 'scores' in fields:
+            query.update({key: {'$eq': row.get(key)} for key in _PROFILE_SNAPSHOT | {
+                'energy_class', 'condition', 'window_type', 'title'}})
         return bool(self.collection.update_one(query, {'$set': fields}).matched_count)
 
     def sale_snapshots(self, source=None):
@@ -771,11 +774,13 @@ class MongoDBHandler:
         if source:
             query.update(source_enum=source, listing_status={'$ne': 'taken'}, url_is_valid={'$ne': False})
         fields = ('source_enum url title address floor unit_number rooms bezirk area_m2 price_total price_on_request '
-                  'parent_project_id processed_at price_checked_at property_id listing_status url_is_valid')
+                  'parent_project_id processed_at price_checked_at property_id listing_status url_is_valid taken_at purchase_reserved')
         if source:
-            fields += (' price_per_m2 estimated_equity_eur estimated_down_pct estimated_down_pct_kimv'
+            fields += (' builder_url availability_checked_at image_url price_per_m2 estimated_equity_eur estimated_down_pct estimated_down_pct_kimv'
                        ' energy_class year_built facade_renovated roof_renovated window_type hwb_value condition'
                        ' betriebskosten_estimated betriebskosten betriebskosten_breakdown')
+        else:
+            fields += ' relist_events.delisted_at'
         return list(self.collection.find(query, {k: 1 for k in fields.split()}))
 
     def group_purchases(self, *, apply=False):
@@ -798,7 +803,7 @@ class MongoDBHandler:
     @staticmethod
     def _sale_snapshot_filter(row):
         return {k: row.get(k) for k in ('_id', 'url', 'processed_at', 'price_total', 'price_on_request',
-                                        'price_checked_at', 'property_id')}
+                                        'price_checked_at', 'property_id', 'area_m2', 'unit_number', 'parent_project_id')}
 
     def confirm_prices(self, confirmed):
         """Checkpoint unchanged prices in batches, independently of full scrape freshness."""
@@ -815,7 +820,7 @@ class MongoDBHandler:
             query["source_enum"] = {"$in": source_filter}
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
-            "availability_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
+            "availability_checked_at": 1, "price_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
         }))
 
     @staticmethod
@@ -961,7 +966,8 @@ class MongoDBHandler:
         operations = []
         for row, state, checked in batch:
             fields = availability_fields(state, checked)
-            query = {key: row.get(key) for key in ('_id', 'url', 'processed_at', 'builder_url', 'availability_checked_at')}
+            query = {key: row.get(key) for key in ('_id', 'url', 'processed_at', 'builder_url', 'url_is_valid',
+                                                  'availability_checked_at', 'price_checked_at')}
             query.update(listing_status={'$ne': 'taken'}, coop_kind={'$ne': 'private_transfer'})
             operations.append(pymongo.UpdateOne(query, {'$set': fields}))
         return self.collection.bulk_write(operations, ordered=False).modified_count

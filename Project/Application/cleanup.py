@@ -171,23 +171,27 @@ def probe_listing(row, http, timeout, *, detail=False):
         finally:
             response.close()
         if wh:
-            soup = BeautifulSoup(bytes(chunk), 'html.parser', parse_only=SoupStrainer('script', id='__NEXT_DATA__'))
-            advert = willhaben_advert_details(soup)
-            if str(advert.get('id')) != wh[1]:
-                return 'unknown'
-            status = (advert.get('advertStatus') or {}).get('id')
-            if status in ('sold', 'reserved'):
-                return status
-            if status in ('expired', 'removed'):
-                return 'removed'
-            # A reservation can also carry a nonzero disposed flag. A missing
-            # or inconsistent publisher status cannot establish a withdrawal.
-            return 'active' if status == 'active' and not advert.get('disposed') else 'unknown'
+            return willhaben_detail_state(bytes(chunk), wh)
         soup = BeautifulSoup(chunk.decode('utf-8', errors='ignore'), 'html.parser')
         text = soup.get_text(' ', strip=True).lower()
         return 'removed' if any(p in text for p in SOFT_404_PATTERNS) else 'reachable'
     except (requests.RequestException, ValueError, AttributeError):
         return 'unknown'
+
+
+def willhaben_detail_state(content, wh):
+    soup = BeautifulSoup(content, 'html.parser', parse_only=SoupStrainer('script', id='__NEXT_DATA__'))
+    advert = willhaben_advert_details(soup)
+    if str(advert.get('id')) != wh[1]:
+        return 'unknown'
+    status = (advert.get('advertStatus') or {}).get('id')
+    if status in ('sold', 'reserved'):
+        return status
+    if status in ('expired', 'removed'):
+        return 'removed'
+    # A reservation can also carry a nonzero disposed flag. A missing
+    # or inconsistent publisher status cannot establish a withdrawal.
+    return 'active' if status == 'active' and not advert.get('disposed') else 'unknown'
 
 
 def _response_state(url, response, wh):

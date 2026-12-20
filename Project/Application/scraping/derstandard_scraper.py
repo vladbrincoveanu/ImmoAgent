@@ -54,7 +54,7 @@ HTTP_RETRYABLE_EXCEPTIONS = (
 class DerStandardScraper(PurchaseScraper):
     # URLs will be loaded from config.json
     
-    def __init__(self, config=None, use_selenium=True):  # Enable Selenium by default for derStandard
+    def __init__(self, config=None, use_selenium=True, *, mongo=None):  # Enable Selenium by default for derStandard
         # Load config from main Project directory if not provided
         if config is None:
             from Application.helpers.utils import load_config
@@ -92,7 +92,7 @@ class DerStandardScraper(PurchaseScraper):
         
         # Initialize MongoDB handler
         mongo_uri = self.config.get('mongodb_uri') or "mongodb://localhost:27017/"
-        self.mongo = MongoDBHandler(uri=mongo_uri, maintain_indexes=False)
+        self.mongo = mongo if mongo is not None else MongoDBHandler(uri=mongo_uri, maintain_indexes=False)
         
         if self.use_selenium:
             self._setup_selenium()
