@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { buildMarketReport, buyingSignals, fullMarketMonths } from './market-history';
+import { buildMarketReport, buyingSignals, fullMarketMonths, goneWithin } from './market-history';
 
 const now = Date.parse('2026-03-19T12:00Z');
 const home = { bezirk: '1020', price_total: 270000, area_m2: 60, processed_at: now - 1000,
@@ -18,7 +18,6 @@ test('Vienna calendar, prior asking prices, and a return with a second spell and
   ]);
   expect(data.recent['2026-01'][0].returned).toBe(Date.parse('2026-02-12T12:00Z'));
   expect(data.agencies.find(a => a.label === 'First agency')?.months['2026-01'].offline).toBe(1);
-  expect(data.districts.find(d => d.id === '1020')).toMatchObject({ days: 5, offline: 2, sold: 1 });
   expect(data.active).toBe(0);
 });
 
@@ -35,7 +34,6 @@ test('scopes by district, keeps historical rows, excludes uncertain dates from m
   ], '1020', now);
   expect(data).toMatchObject({ active: 1, checked: 1, lower: 1, liveAsk: 4500 });
   expect(data.months.at(-2)).toMatchObject({ days: 2, timed: 3, offline: 5 });
-  expect(data.districts.find(d => d.id === '1100')?.offline).toBe(1);
   expect(data.recent['2026-02']).toHaveLength(5);
 });
 
@@ -55,6 +53,8 @@ test('timing signals require at least three eligible months and ignore thin obse
   expect(buyingSignals(sample.slice(0, 7)).ask).toBeNull();
   expect(buyingSignals(sample)).toMatchObject({ ask: { ask: 4005 }, days: { days: 11 },
     added: { added: 11 }, reducedPct: null });
+  // Counts and durations from a month of incomplete tracking are not comparable. Asking prices are.
+  expect(buyingSignals(sample.map(m => ({ ...m, partial: true })))).toMatchObject({ ask: { ask: 4005 }, days: null, added: null });
 });
 
 test('price cuts use the closing price and require a known opening price', async () => {
@@ -66,4 +66,82 @@ test('price cuts use the closing price and require a known opening price', async
   ], null, now);
   expect(report.months.at(-2)).toMatchObject({ paired: 2, reduced: 1, reducedPct: 50, priced: 2 });
   expect(report.recent['2026-02'][0].last).toBe(300000);
+});
+
+const at = (date: string) => Date.parse(date + 'T12:00Z') / 1000;
+const taken = (date: string) => ({ listing_status: 'taken', taken_at: new Date(date + 'T12:00Z') });
+const daily = (from: string, to: string) => Array.from({ length: (Date.parse(to) - Date.parse(from)) / 86400000 + 1 },
+  (_, i) => new Date(Date.parse(from) + i * 86400000));
+
+test('a portal read for the first time is catch-up, not new supply, and its ads carry no time online', async () => {
+  const swept = Array.from({ length: 30 }, () => ({ ...home, first_scraped_at: at('2026-03-10') }));
+  const report = await buildMarketReport([
+    ...swept.slice(1), { ...swept[0], ...taken('2026-03-15') },
+    { ...home, first_scraped_at: at('2026-03-11') },
+    { ...home, first_scraped_at: at('2026-03-10'), source_enum: 'derstandard' },
+    { ...home, first_scraped_at: at('2026-03-05') },
+    { ...home, first_scraped_at: at('2026-03-05'), ...taken('2026-03-12') },
+  ], null, now);
+  expect(report.months.at(-1)).toMatchObject({ added: 3, backlogIn: 31, offline: 2, backlogOut: 0, timed: 1, days: 7, partial: true });
+  expect(report.days.find(d => d.day === '2026-03-10')).toMatchObject({ added: 1, backlogIn: 30, scanned: true });
+  expect(report.widened).toBe('2026-03-10');
+  expect(report.week).toEqual({ added: 0, offline: 2, backlog: 0 });
+  // A floor-area selection sees five of the swept ads. They stay catch-up because the portal is judged as a whole.
+  const small = await buildMarketReport(swept.map((ad, i) => ({ ...ad, area_m2: i < 5 ? 40 : 60 })), null, now, [], row => row.area_m2 < 50);
+  expect(small.months.at(-1)).toMatchObject({ added: 0, backlogIn: 5, partial: true });
+  expect(small.widened).toBe('2026-03-10');
+  const earlier = await buildMarketReport(swept, null, Date.parse('2026-03-14T12:00Z'));
+  expect(earlier.week).toBeNull();
+});
+
+test('the first scan after a pause records removals without dating them', async () => {
+  const scans = [...daily('2026-02-18', '2026-02-21'), ...daily('2026-03-01', '2026-03-19')];
+  const ad = { ...home, first_scraped_at: at('2026-02-10') };
+  const report = await buildMarketReport([{ ...ad, ...taken('2026-03-01') }, { ...ad, ...taken('2026-03-05') }], null, now, scans);
+  expect(report.gaps).toEqual([{ from: '2026-02-22', to: '2026-02-28', resumed: '2026-03-01' }]);
+  expect(report.months.at(-1)).toMatchObject({ offline: 1, backlogOut: 1, timed: 1, days: 23, partial: true });
+  expect(report.recent['2026-03']).toHaveLength(1);
+  expect(report.months.at(-2)).toMatchObject({ added: 2, partial: true });
+  expect(report.days.find(d => d.day === '2026-02-25')?.scanned).toBe(false);
+  // The ad found gone on 1 March has no removal date. It counts as online until we last read it, here never.
+  expect(report.staying.followed).toBe(1);
+  const stopped = await buildMarketReport([], null, now, daily('2026-03-01', '2026-03-10'));
+  expect(stopped.gaps).toEqual([{ from: '2026-03-11', to: '2026-03-19', resumed: null }]);
+  expect(stopped.week).toBeNull();
+});
+
+test('ads still online count for as long as they were followed', () => {
+  const spells = [
+    ...Array.from({ length: 20 }, () => ({ days: 1, ended: false, followed: 30 })),
+    ...Array.from({ length: 20 }, () => ({ days: 2, ended: true, followed: 30 })),
+    ...Array.from({ length: 20 }, () => ({ days: 3, ended: true, followed: 30 })),
+  ];
+  expect(goneWithin(spells, [2, 7, 60])).toEqual([{ days: 2, pct: 50 }, { days: 7, pct: 100 }, { days: 60, pct: null }]);
+});
+
+test('active ads are summarised by quartile for the selection, every district and each group', async () => {
+  const live = (price: number, extra = {}) => ({ ...home, bezirk: '1070', area_m2: 50, price_total: price, price_at_scrape: price, ...extra });
+  const report = await buildMarketReport([
+    ...[200000, 250000, 300000, 350000].map(price => live(price, { rooms: 2 })),
+    live(400000, { rooms: 5.5, area_m2: 100, price_at_scrape: 500000, condition: 'Erstbezug nach Sanierung' }),
+    live(900000, { bezirk: '1010', price_at_scrape: undefined }), live(100000, { ...taken('2026-03-01') }),
+  ], '1070', now);
+  expect(report.stock).toMatchObject({ n: 5, p25: 4000, median: 5000, p75: 6000, price: 300000, area: 50, known: 5, lower: 1, cut: 20 });
+  expect(report.city).toMatchObject({ n: 6, median: 5500 });
+  expect(report.districts.find(d => d.id === '1010')?.live).toMatchObject({ n: 1, median: 18000, known: 0 });
+  expect(report.segments.rooms).toEqual([expect.objectContaining({ key: '2', n: 4, median: 5500 }), expect.objectContaining({ key: '5', n: 1 })]);
+  expect(report.segments.budget.map(g => g.key)).toEqual(['300', '400', '500']);
+  expect(report.segments.size.map(g => [g.key, g.n])).toEqual([['medium', 4], ['large', 1]]);
+  expect(report.segments.condition).toEqual([expect.objectContaining({ key: 'new', n: 1, lower: 1 })]);
+  expect(report).toMatchObject({ active: 5, liveAsk: 5000, lower: 1, knownOpening: 5 });
+});
+
+test('an ad without a first-scrape date starts when its record was created', async () => {
+  const created = (date: string) => ({ _id: { getTimestamp: () => new Date(date + 'T12:00Z') } });
+  const report = await buildMarketReport([
+    { ...home, ...created('2026-02-01'), ...taken('2026-02-11') },
+    { ...home, ...created('2026-02-09'), first_scraped_at: at('2026-02-05'), ...taken('2026-02-11') },
+    { ...home, ...created('2026-02-01'), first_scraped_at: at('2026-02-10'), first_seen_estimated: true, ...taken('2026-02-11') },
+  ], null, now);
+  expect(report.months.at(-2)).toMatchObject({ added: 3, offline: 3, timed: 3, days: 10 });
 });

@@ -168,6 +168,8 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     const fixtures = [...removals, ad, { ...ad, purchase_reserved: true }, { ...ad, is_genossenschaft: true },
       { ...ad, area_m2: 0 }, { ...ad, area_m2: 'bad' }, { ...ad, title: 'Bieterverfahren' }, { ...ad, bezirk: '1230' }];
     await listings.insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
+    // The city-wide report is cached for a minute. Clear it so it includes these ads.
+    await page.request.get('/api/listings/top?refresh=1');
     await page.goto(pageUrl);
     await page.getByLabel('Management key').fill(key);
     await page.getByRole('button', { name: 'Open market dashboard' }).click();
@@ -199,9 +201,11 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await page.getByLabel('Chart measure').selectOption('soldDays');
     await page.getByRole('group', { name: 'Select a month' }).getByRole('button').nth(10).click();
     await expect(page.getByLabel('Review month')).toHaveValue('22');
-    await page.locator('#market-trends svg g').filter({ hasText: /^23$/ }).locator('path').click();
+    await page.locator('main svg g').filter({ hasText: /^23$/ }).locator('path').click();
     await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1230');
-    await expect(page.getByRole('heading', { name: /Median time online.*12 full months/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Median asking price per m².*active ads/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Asking prices in Liesing now' })).toBeVisible();
+    await expect(page.getByText('Too few active ads for a range')).toBeVisible();
     const listingsLink = page.getByRole('link', { name: /View listings in/ });
     await expect(listingsLink).toHaveAttribute('href', '/dashboard?district=1230');
     const district = page.getByRole('combobox', { name: 'District' });
@@ -226,6 +230,91 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
   } finally {
     await listings.deleteMany({ reservation });
     await seats.deleteOne({ reservation });
+    await client.close();
+  }
+});
+
+test('a paid buyer compares current asking prices while catch-up days stay out of the market counts', async ({ page }) => {
+  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
+  test.skip(!/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(uri), 'uses local test seats');
+  const client = await MongoClient.connect(uri);
+  const db = client.db('immo');
+  const reservation = randomBytes(32).toString('base64url');
+  const key = 'immo_owner_' + randomBytes(32).toString('base64url');
+  // 11:00 UTC falls on the same calendar day in Vienna all year.
+  const noon = (ago: number) => new Date(Math.floor(Date.now() / 86400000 - ago) * 86400000 + 11 * 3600000);
+  const dayKey = (ago: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' }).format(noon(ago));
+  const label = (ago: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', day: 'numeric', month: 'short' }).format(noon(ago));
+  const live = (bezirk: string, price: number, extra = {}) => ({ reservation, title: 'Live fixture', bezirk, area_m2: 50, rooms: 2,
+    price_total: price, price_at_scrape: price, processed_at: Date.now() - 1000, source_enum: 'willhaben', first_scraped_at: noon(40), ...extra });
+  const fixtures = [
+    ...[200000, 250000, 300000, 350000, 400000].map(price => live('1070', price)),
+    live('1070', 450000, { rooms: 4, area_m2: 100, price_at_scrape: 500000 }),
+    ...Array.from({ length: 5 }, () => live('1080', 500000)),
+    // One portal appears in full on a single day, and one ad is found gone on the first scan after a pause.
+    ...Array.from({ length: 25 }, () => live('1090', 300000, { source_enum: 'tips', first_scraped_at: noon(1) })),
+    live('1090', 300000, { listing_status: 'taken', taken_at: noon(9), url_is_valid: false, processed_at: noon(21).getTime() }),
+  ];
+  const scans = Array.from({ length: 46 }, (_, ago) => ago).filter(ago => ago < 10 || ago > 20)
+    .map(ago => ({ reservation, started_at: noon(ago), finished_at: noon(ago), kind: 'full', ok: true }));
+  try {
+    await db.collection('mcp_seats').insertOne({ reservation, state: 'active', paid_until: new Date(Date.now() + 180000),
+      owner_hash: createHash('sha256').update(key).digest('hex') });
+    await db.collection('scan_runs').insertMany(scans);
+    await db.collection('listings').insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
+    // The city-wide report is cached for a minute. Clear it so it includes these ads.
+    await page.request.get('/api/listings/top?refresh=1');
+    await page.goto('/dashboard/taken');
+    await page.getByLabel('Management key').fill(key);
+    await page.getByRole('button', { name: 'Open market dashboard' }).click();
+    await expect(page.getByRole('heading', { name: 'Asking prices in Vienna now' })).toBeVisible();
+
+    const city = await (await page.request.get(endpoint)).json();
+    const find = (ago: number) => city.days.find((d: { day: string }) => d.day === dayKey(ago));
+    expect(find(1)).toMatchObject({ added: 0, backlogIn: 25, scanned: true });
+    expect(find(9)).toMatchObject({ offline: 0, backlogOut: 1, scanned: true });
+    expect(find(15)).toMatchObject({ scanned: false });
+    expect(city.gaps).toEqual([{ from: dayKey(20), to: dayKey(10), resumed: dayKey(9) }]);
+    expect(city).toMatchObject({ widened: dayKey(1), week: null, staying: { followed: 12 } });
+    expect(city.months.find((m: { month: string }) => m.month === dayKey(1).slice(0, 7))).toMatchObject({ backlogIn: 25, partial: true });
+
+    await expect(page.getByText('Weekly totals appear after seven full days of scans')).toBeVisible();
+    await expect(page.getByText('Not followed that long yet').first()).toBeVisible();
+    await expect(page.getByText(`No scans ran from ${label(20)} to`).first()).toBeVisible();
+    await page.getByText('Daily figures').click();
+    const row = (ago: number) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label(ago), exact: true }) });
+    await expect(row(1).getByRole('cell')).toHaveText(['0', '0', '25']);
+    await expect(row(15)).toContainText('No scans');
+    await page.getByLabel('Chart measure').selectOption('added');
+    await page.getByLabel('Review month').selectOption(dayKey(1).slice(0, 7) === dayKey(0).slice(0, 7) ? '24' : '23');
+    await expect(page.getByText('25 more recorded during catch-up')).toBeVisible();
+
+    await expect(page.getByLabel('Compare by').locator('option')).toHaveText(['District', 'Rooms', 'Floor area', 'Budget', 'Portal']);
+    await page.getByRole('button', { name: 'Neubau' }).click();
+    await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1070');
+    await expect(page.getByRole('heading', { name: 'Asking prices in Neubau now' })).toBeVisible();
+    await expect(page.getByText('Half of the 6 active ads ask €4,625 to €6,750')).toBeVisible();
+    await expect(page.getByText('8% below the Vienna median of €6,000 per m².')).toBeVisible();
+    await expect(page.getByText('Neubau · €5,500 · 6 ads')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Neubau' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('1 of 6 ads with a first price · typical cut 10%')).toBeVisible();
+    await expect(page.getByLabel('Compare by').locator('option')).toHaveText(['District', 'Rooms', 'Floor area', 'Budget']);
+    await page.getByLabel('Compare by').selectOption('rooms');
+    await expect(page.getByRole('heading', { name: 'Asking prices in Neubau by rooms' })).toBeVisible();
+    await expect(page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '2 rooms' }) }).getByRole('cell'))
+      .toHaveText(['5', '€300,000', '50 m²', '€6,000', '€5,000 to €7,000', '—']);
+    await expect(page.getByRole('rowheader', { name: '4 rooms' })).toBeVisible();
+
+    await page.getByLabel('Compare by').selectOption('district');
+    await page.setViewportSize({ width: 320, height: 660 });
+    await expect(page.getByRole('rowheader', { name: 'Rudolfsheim-Fünfhaus' })).toBeHidden();
+    await page.getByRole('button', { name: 'Show all 23' }).click();
+    await expect(page.getByRole('rowheader', { name: 'Rudolfsheim-Fünfhaus' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  } finally {
+    await db.collection('listings').deleteMany({ reservation });
+    await db.collection('scan_runs').deleteMany({ reservation });
+    await db.collection('mcp_seats').deleteOne({ reservation });
     await client.close();
   }
 });

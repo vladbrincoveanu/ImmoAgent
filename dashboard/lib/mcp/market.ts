@@ -9,7 +9,9 @@ import { priceTimeline } from '@/lib/property-prices';
 import { plausiblePurchaseRate, purchaseDisclosures } from '@/lib/purchase-listing-query';
 import { energyGrade, ENERGY_GRADES } from '@/lib/energy-grade';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
-import { listingHistory, monthOffset, timestamp } from '@/lib/market-history';
+import { distribution, listingHistory, monthOffset, timestamp } from '@/lib/market-history';
+
+export { distribution };
 import { estimateRent } from '@/lib/rent-estimate';
 import { SOURCE_LABELS } from '@/lib/utils';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from '@/lib/listing-queries';
@@ -78,18 +80,6 @@ type Filter = z.infer<typeof saleFilters> | z.infer<typeof rentFilters>;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const present = (v: unknown): v is number => v === 0 || positive(v);
 const rate = (u: Unit) => u.price_total / u.area_m2;
-
-// Exact, linearly interpolated quartiles. Missing estimates never become zeros.
-export function distribution(values: unknown[]) {
-  const sorted = values.filter(present).sort((a,b) => a - b);
-  function percentile(p: number) {
-    if (!sorted.length) return null;
-    const i = (sorted.length - 1) * p;
-    const low = sorted[Math.floor(i)];
-    return Math.round(100 * (low + (i % 1) * (sorted[Math.ceil(i)] - low))) / 100;
-  }
-  return { n: sorted.length, p25: percentile(.25), median: percentile(.5), p75: percentile(.75) };
-}
 
 export type MarketScope = { db: Db; sourceFilter: Document };
 

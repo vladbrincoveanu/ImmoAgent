@@ -13,14 +13,19 @@ export async function defaultMarketReport(db: Db) {
   return (await purchaseTabs.read('market', () => loadMarketReport(db, null, 'all'))).page;
 }
 
-export function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas, summary?: { sourceFilter: Document }) {
-  // Only the dashboard needs all 23 districts for the map when filtering by district.
-  const bezirk = summary && district ? district : { $in: Object.keys(DISTRICT_CENTROIDS) };
+export async function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas, summary?: { sourceFilter: Document }) {
+  // Catch-up days are judged on a portal's ads across Vienna, so a district report reads all 23 districts too.
+  const bezirk = { $in: Object.keys(DISTRICT_CENTROIDS) };
+  const options = { maxTimeMS: 12000, ...(summary && { signal: AbortSignal.timeout(15000) }) };
+  const scans = await db.collection('scan_runs').find({}, { ...options, projection: { _id: 0, started_at: 1 } }).toArray();
   const rows = db.collection('listings').aggregate([
     { $match: { ...marketSaleAd, bezirk,
-      price_total: { $gt: 0 }, area_m2: areas[size] } },
+      price_total: { $gt: 0 }, area_m2: areas.all } },
     { $match: { $and: [...purchasePricePerSqmConditions(), ...(summary ? [summary.sourceFilter] : [])] } },
     { $project: marketProjection },
-  ], { maxTimeMS: 12000, ...(summary && { signal: AbortSignal.timeout(15000) }) });
-  return buildMarketReport(rows, district);
+  ], options);
+  // Catch-up is also judged on every floor area, so the size selection is applied to the rows afterwards.
+  const { $gte = 0, $lt = Infinity } = areas[size] as { $gte?: number; $lt?: number };
+  return buildMarketReport(rows, district, Date.now(), scans.map(run => run.started_at),
+    row => row.area_m2 >= $gte && row.area_m2 < $lt);
 }

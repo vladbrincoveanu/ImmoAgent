@@ -19,7 +19,8 @@ export async function marketInsights({ db, sourceFilter }: MarketScope, { distri
     median_asking_eur_per_m2: report.liveAsk, active_below_opening: report.lower,
     active_with_opening_price: report.knownOpening, checked_last_24h: report.checked,
     months: months.map(m => ({
-      month: m.month, partial: m.month === report.current, new_ads: m.added, relisted: m.relisted,
+      month: m.month, partial: m.month === report.current || m.partial, new_ads: m.added, relisted: m.relisted,
+      recorded_during_catch_up: m.backlogIn + m.backlogOut,
       median_opening_eur_per_m2: m.ask, priced: m.priced, offline: m.offline,
       median_days_online: m.days, timed: m.timed, marked_sold: m.sold,
       median_days_to_sold: m.soldDays, timed_sold: m.soldTimed,
@@ -29,6 +30,6 @@ export async function marketInsights({ db, sourceFilter }: MarketScope, { distri
       lowest_opening_eur_per_m2: signals.ask?.month ?? null, most_new_ads: signals.added?.month ?? null,
       longest_time_online: signals.days?.month ?? null, highest_price_cut_share: signals.reducedPct?.month ?? null,
     },
-    note: 'Vienna calendar months. Price cuts compare final and opening asks for ended ads. Removal does not confirm sale. Gaps can affect counts.',
+    note: 'Vienna calendar months. Price cuts compare final and opening asks for ended ads. Removal does not confirm sale. Ads recorded during catch-up, after a pause in scans or when a portal was first read, are left out of new_ads, offline and days online. A partial month is in progress or had incomplete tracking, so its counts and days are not comparable.',
   };
 }
