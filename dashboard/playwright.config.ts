@@ -5,7 +5,7 @@ import { testOperator } from './tests/operator-fixture';
 const port = Number(process.env.PLAYWRIGHT_PORT || 3010);
 const mongodbUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
 // Specs write and delete rows directly: never let them reach a shared or production database.
-if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mongodbUri)) {
+if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(mongodbUri)) {
   throw new Error('The browser tests only run against a MongoDB on this machine, and MONGODB_URI points elsewhere.');
 }
 // Share the ephemeral signing secret between the local server and the test worker.
