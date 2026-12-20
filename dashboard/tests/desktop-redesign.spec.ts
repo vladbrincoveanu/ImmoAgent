@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test('ListingRail sizes to the viewport with count + sort header', async ({ page }) => {
   await page.goto('/dashboard/map');

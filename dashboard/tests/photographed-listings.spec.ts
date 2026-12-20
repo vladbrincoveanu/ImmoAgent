@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { coopOffers, seedListings } from './listings-fixture';
 
 const listings = [null, '   ', '/missing.jpg', '/vienna-small.webp'].map((image_url, i) => ({
   _id: String(i),
@@ -52,19 +53,23 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('mobile co-op filters stay usable alongside the feed switch', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/coop');
-  await page.getByRole('button', { name: 'Filters' }).click();
-  await page.getByTestId('filter-rooms-min').fill('3');
-  await page.getByTestId('filter-rent-500-749').click();
-  await page.getByTestId('filter-apply').click();
-  await expect(page.getByTestId('coop-item')).toHaveCount(1);
-  await expect(page.getByTestId('coop-rent')).toContainText('€550');
-  await expect(page.getByTestId('filter-rooms-min')).toHaveValue('3');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  await page.getByTestId('coop-tab-private').click();
-  await expect(page.getByTestId('coop-private-page')).toBeVisible();
+test.describe('co-op offers', () => {
+  seedListings(coopOffers);
+
+  test('mobile co-op filters stay usable alongside the feed switch', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/coop');
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByTestId('filter-rooms-min').fill('3');
+    await page.getByTestId('filter-rent-500-749').click();
+    await page.getByTestId('filter-apply').click();
+    await expect(page.getByTestId('coop-item')).toHaveCount(1);
+    await expect(page.getByTestId('coop-rent')).toContainText('€550');
+    await expect(page.getByTestId('filter-rooms-min')).toHaveValue('3');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await page.getByTestId('coop-tab-private').click();
+    await expect(page.getByTestId('coop-private-page')).toBeVisible();
+  });
 });
 
 test('load more keeps the first page and resets when the query changes', async ({ page }) => {

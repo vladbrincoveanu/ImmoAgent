@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test.describe('Map infrastructure overlay + zone stats', () => {
   test('map shows U-Bahn and school markers when their layers are enabled', async ({ page }) => {

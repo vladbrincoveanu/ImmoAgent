@@ -1,4 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 const KNOWN_INFRA_ERRORS = [
   'database unavailable',

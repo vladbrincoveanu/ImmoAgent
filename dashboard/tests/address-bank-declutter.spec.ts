@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test.describe('Address + directions + bank financing + map declutter', () => {
   test('top listings API now returns address for exact-coord listings', async ({ request }) => {

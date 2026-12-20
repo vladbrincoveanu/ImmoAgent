@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test.describe('Equity fix + max equity filter + coord precision badge', () => {
   test('equity badge no longer shows ? equity placeholder on listings with computed values', async ({ page }) => {

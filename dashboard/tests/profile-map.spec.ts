@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test('profile selector is visible on map page', async ({ page }) => {
   await page.goto('/dashboard/map?profile=urban_professional');

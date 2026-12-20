@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test('SlimListingCard shows thumb, price, title, m²/€/m², score chip — no zone-delta', async ({ page }) => {
   await page.goto('/dashboard/map');

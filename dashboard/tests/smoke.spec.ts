@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test.describe('Dashboard Smoke Tests', () => {
   // `/` is the marketing landing page (since 8eb7748), no longer a redirect.

@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 test.describe('Map overhaul — MacBook fit + profile + insights + comparables', () => {
   test('map page fits MacBook viewport (1440x900) with all sections visible without page scroll', async ({ page }) => {

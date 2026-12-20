@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { purchases, seedListings } from './listings-fixture';
+
+seedListings(purchases);
 
 /** The map page opens an EventSource against /api/listings/stream. When the
  * deployment cannot serve change streams (a standalone mongod has no oplog) the
