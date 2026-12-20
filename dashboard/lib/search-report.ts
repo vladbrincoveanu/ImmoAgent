@@ -9,16 +9,19 @@ export const periods = [
 ];
 
 export const language = (path: string) => path === '/de' || path.startsWith('/de/') ? 'DE' : 'EN';
-export type Selection = { period: string; lang: string; page: string };
-export const initialSelection: Selection = { period: '1', lang: 'all', page: '' };
+export const consoleSources = ['organic', 'all', 'google'];
+export type Selection = { period: string; lang: string; page: string; source: string };
+export const initialSelection: Selection = { period: '1', lang: 'all', page: '', source: 'organic' };
 
 // Only public destinations and the combined listing group can reach Google.
 export function readSelection(input: Pick<URLSearchParams, 'get'>) {
   const period = input.get('period') ?? initialSelection.period;
   const lang = input.get('lang') ?? initialSelection.lang;
   const page = input.get('page') ?? '';
+  const source = input.get('source') ?? initialSelection.source;
+  if (!consoleSources.includes(source)) return null;
   if (!periods.some((_, index) => String(index) === period) || !['all', 'DE', 'EN'].includes(lang)) return null;
   if (page && !landingPages.has(page) && page !== listingPath) return null;
   if (page && lang !== 'all' && language(page) !== lang) return null;
-  return { period, lang, page };
+  return { period, lang, page, source };
 }

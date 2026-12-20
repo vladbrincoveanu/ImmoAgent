@@ -18,7 +18,7 @@ const session = nonce();
 const marker = hash('form/' + session);
 const headers = { host: new URL(origin).host, origin, cookie: 'immo_session=' + session };
 const account = jest.fn();
-const filters = 'period=3&lang=DE&page=%2Fde%2Fgenossenschaftswohnungen%2F1220-wien';
+const filters = 'period=3&lang=DE&page=%2Fde%2Fgenossenschaftswohnungen%2F1220-wien&source=all';
 const query = 'Genossenschaftswohnung Wien 1220';
 const metrics = { clicks: 4, impressions: 80, ctr: 0.05, position: 3.25 };
 const result = () => Response.json({ rows: [{ keys: [query], ...metrics, extra: 'private' }] });
@@ -109,6 +109,7 @@ test('reads only the selected canonical page and strips unrelated fields', async
     ] }],
   });
   const closed = await start(marker, 'disconnect') as NextResponse;
+  expect(closed.headers.get('location')).toContain(filters + '&console=closed');
   expect(closed.cookies.get('immo_gsc')).toMatchObject({ maxAge: 0, path: '/api/admin/search-console' });
 });
 
@@ -121,7 +122,7 @@ test('requires a current admin and matching, unexpired state before exchanging a
   expect((await finish()).cookies.has('immo_gsc')).toBe(false);
   account.mockResolvedValue({ admin: true });
   url.searchParams.set('error', 'access_denied');
-  expect((await finish()).headers.get('location')).toContain('console=cancelled');
+  expect((await finish()).headers.get('location')).toContain(filters + '&console=cancelled');
   url.searchParams.delete('error');
   jest.advanceTimersByTime(600_001);
   expect((await finish()).cookies.has('immo_gsc')).toBe(false);

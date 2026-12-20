@@ -48,17 +48,19 @@ test('admin can explore the Google queries behind a landing page separately from
       } });
       await route.fulfill({ json: { status: mode } });
     });
-    await page.goto('/admin/demand');
+    await page.goto('/admin/demand', { waitUntil: 'domcontentloaded' });
     await expect(report.getByRole('button', { name: 'Connect Search Console' })).toBeVisible();
     await page.getByLabel('Landing language').selectOption('DE');
     await page.getByLabel('Visit period').selectOption({ label: 'Last 28 complete days' });
     await conversions.getByRole('button', { name: 'View Google queries' }).click();
     await expect(page.getByLabel('Traffic source')).toHaveValue('google');
     await expect(page.getByRole('combobox', { name: 'Landing page' })).toHaveValue(path);
-    await expect(report.locator('input[name=filters]')).toHaveValue(new URLSearchParams({ period: '3', lang: 'DE', page: path }).toString());
-    // Simulate the return from consent without sending any requests to Google.
+    // Return from consent with the conversion filters the admin chose.
+    await page.getByLabel('Traffic source').selectOption('all');
+    const filters = await report.locator('input[name=filters]').inputValue();
     mode = 'ready';
-    await page.goto('/admin/demand?' + params + '&console=connected#google-queries');
+    await page.goto('/admin/demand?' + filters + '&console=connected#google-queries', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByLabel('Traffic source')).toHaveValue('all');
     const table = report.getByRole('table', { name: 'Google search queries' });
     await expect(table.getByRole('row').nth(1).locator('th,td')).toHaveText(['günstige wohnungen in wien', '4', '80', '5.0%', '2.4']);
     expect(Object.fromEntries(params)).toEqual({ period: '3', lang: 'DE', page: path });

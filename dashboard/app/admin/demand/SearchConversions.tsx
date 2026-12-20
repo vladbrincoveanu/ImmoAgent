@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { channels, landingPages, listingLabels, listingPath } from '@/lib/search-entry';
-import { initialSelection, language, periods, readSelection } from '@/lib/search-report';
+import { consoleSources, initialSelection, language, periods, readSelection } from '@/lib/search-report';
 import { GoogleQueries } from './GoogleQueries';
 import type { conversionReport } from '@/lib/search-conversions';
 
@@ -22,12 +22,11 @@ function Counts({ counts }: { counts: ReturnType<typeof empty> }) {
 export function SearchConversions({ days, marker }: { days: Day[]; marker: string | null }) {
   const params = useSearchParams();
   const callback = params.get('console');
-  const [source, setSource] = useState(callback ? 'google' : 'organic');
   const [selection, setSelection] = useState(() => readSelection(params) ?? initialSelection);
-  const { period, lang, page } = selection;
+  const { period, lang, page, source } = selection;
   const { from, to } = periods[Number(period)];
-  const showGoogle = ['organic', 'all', 'google'].includes(source);
-  const filters = new URLSearchParams(selection).toString();
+  const showGoogle = consoleSources.includes(source);
+  const filters = new URLSearchParams({ period, lang, page }).toString();
   const pages = [...landingPages, listingPath].filter(path => lang === 'all' || language(path) === lang);
   const rows = new Map<string, ReturnType<typeof empty>>();
   const total = empty();
@@ -48,7 +47,7 @@ export function SearchConversions({ days, marker }: { days: Day[]; marker: strin
     <h2>Search conversions</h2>
     <p className="text-base">Which landing pages led visitors to an original ad or a first Pro payment? Rates use all visits in the row.</p>
     <div className="flex flex-wrap gap-2 mb-4">
-      <select className={select} aria-label="Traffic source" value={source} onChange={e => setSource(e.target.value)}>
+      <select className={select} aria-label="Traffic source" value={source} onChange={e => setSelection({ ...selection, source: e.target.value })}>
         <option value="organic">Organic search</option>
         {channels.map(c => <option key={c} value={c}>{labels[c]}</option>)}
         <option value="all">All sources</option>
@@ -74,8 +73,7 @@ export function SearchConversions({ days, marker }: { days: Day[]; marker: strin
             <th scope="row" className="font-normal"><b>{language(path)}</b> {listingLabels.get(path) ?? path}
               {!page && showGoogle && marker && <button className="beta-link text-sm block text-left"
                 onClick={() => {
-                  setSource('google');
-                  setSelection({ ...selection, page: listingLabels.has(path) ? listingPath : path });
+                  setSelection({ ...selection, source: 'google', page: listingLabels.has(path) ? listingPath : path });
                   requestAnimationFrame(() => document.getElementById('google-queries')?.scrollIntoView({ block: 'nearest' }));
                 }}>{listingLabels.has(path) ? 'Queries for all listings' : 'View Google queries'}</button>}
             </th>
@@ -89,6 +87,6 @@ export function SearchConversions({ days, marker }: { days: Day[]; marker: strin
       <p>Ad clicks include provider links. Waitlist counts new signups. Checkout counts newly opened sessions. Paid counts first payments verified within 24 hours of checkout, credited to the visit date. Renewals and cancellations do not change it.</p>
       <p>Select Google to compare visits with <a className="beta-link" href="https://search.google.com/search-console">Search Console</a>. Language describes the landing page. Google counts clicks in Pacific time and we count visits in Vienna time. The totals can differ.</p>
     </details>
-    {showGoogle && <GoogleQueries key={filters} marker={marker} filters={filters} callback={callback} />}
+    {showGoogle && <GoogleQueries key={filters} marker={marker} filters={filters} source={source} callback={callback} />}
   </section>;
 }

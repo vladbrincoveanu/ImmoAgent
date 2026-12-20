@@ -40,8 +40,8 @@ function QueryTable({ result }: { result: Results }) {
   </>;
 }
 
-export function GoogleQueries({ marker, filters, callback }: {
-  marker: string | null; filters: string; callback: string | null;
+export function GoogleQueries({ marker, filters, source, callback }: {
+  marker: string | null; filters: string; source: string; callback: string | null;
 }) {
   const [report, setReport] = useState<Report>();
   const [refresh, setRefresh] = useState(0);
@@ -78,7 +78,7 @@ export function GoogleQueries({ marker, filters, callback }: {
       : <p className="!mb-3" role="status">{messages[report.status]}</p>}
     {controls && <form method="post" action="/api/auth/google?search-console" className="flex flex-wrap gap-4 items-center">
       <input type="hidden" name="profile" value={marker} />
-      <input type="hidden" name="filters" value={filters} />
+      <input type="hidden" name="filters" value={filters + '&source=' + source} />
       {connect && <button className="beta-button !min-h-10 !py-2 !px-4">Connect Search Console</button>}
       {!connect && <button type="button" className="beta-link" onClick={() => setRefresh(refresh + 1)}>
         {status === 'ready' ? 'Refresh queries' : 'Retry'}</button>}
