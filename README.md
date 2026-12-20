@@ -211,6 +211,12 @@ Project/
 └── UI/                      # Web interface
 ```
 
+## Dashboard cache
+
+[Warm dashboard tabs](.github/workflows/warm-dashboard.yml) runs at minute 37 of every even UTC hour. It checks for cached results on Listings and Map and loads both Co-op feeds. The job uses a short-lived GitHub identity to populate the default Market report without receiving any report data. It can also run manually from `main`.
+
+Warming leaves the freshness limits intact. A quiet tab can still revalidate between runs. Tenant transfers keep their 30-second limit.
+
 ## Dashboard accounts
 
 Visitors can browse and save searches without registering. The free Google profile at [/account](https://immo-wien.xyz/account) syncs saved searches across devices. A guest must explicitly move local saves into a profile. Pro alerts, Market access and billing use their own keys and sessions.
