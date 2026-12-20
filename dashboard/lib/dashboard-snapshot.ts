@@ -1,7 +1,8 @@
 import type { ListingBase } from './types';
 
 export type PurchasePage = { listings: ListingBase[]; total: number; inventoryTotal: number; nextOffset: number | null };
-export type DashboardSnapshot = { page: PurchasePage; loadedAt: number };
+export type DashboardSnapshot<T = PurchasePage> = { page: T; loadedAt: number };
+export const DEFAULT_MAP_QUERY = 'sort=score_desc&rate=3.8';
 export const MAX_PURCHASE_AGE_MS = 5 * 60_000;
 
 // Server invalidation cannot evict prefetched pages from other tabs.
@@ -28,7 +29,7 @@ export async function observePurchaseInvalidation(response: Response) {
   } catch { /* This tab still has the timestamp. */ }
 }
 
-export function initialPurchasePage(snapshot: DashboardSnapshot | null) {
+export function initialPurchasePage<T>(snapshot: DashboardSnapshot<T> | null) {
   if (!snapshot || Date.now() - snapshot.loadedAt > MAX_PURCHASE_AGE_MS) return null;
   return snapshot.loadedAt > latestInvalidation() ? snapshot.page : null;
 }

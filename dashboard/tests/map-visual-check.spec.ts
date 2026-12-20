@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 for (const w of [375, 768, 1280]) {
   test(`map renders @ ${w}px`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: 800 });
-    await page.goto('/dashboard/map');
+    await page.goto('/dashboard/map?sort=score_desc');
     await page.locator('.leaflet-container:visible').first().waitFor({ timeout: 10000 });
     await page.screenshot({ path: `.test-out/map-${w}.png`, fullPage: false });
   });

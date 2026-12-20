@@ -40,7 +40,7 @@ test.beforeEach(async ({ page }) => {
 
 test('toggling District prices renders choropleth polygons, tooltip and legend', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
   await expect(page.locator('.map-desktop .leaflet-marker-icon').first()).toBeVisible({ timeout: 10000 });
 
   // Open the layers popover and toggle the heatmap on.

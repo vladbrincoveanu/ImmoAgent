@@ -59,7 +59,7 @@ test.beforeEach(async ({ page }) => {
 
 test('desktop map keeps listings in view — hidden mobile map must not clobber bounds', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
 
   const railCount = page.locator('[data-testid="rail-count"]');
   await expect(railCount).toBeVisible();

@@ -80,7 +80,7 @@ test('map distinguishes fetch failures from a search with no results and retries
     failed = true;
     return route.fulfill({ status: 503, json: { error: 'Database unavailable' } });
   });
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
   await expect(page.getByText('Couldn’t load listings.')).toBeVisible();
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('No listings match your filters.')).toBeVisible();

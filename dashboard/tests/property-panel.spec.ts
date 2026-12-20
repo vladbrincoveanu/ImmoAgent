@@ -233,7 +233,7 @@ test('map details return to the selected home, even with missing photos or an in
   await fixtures(page);
   await page.route(path, r => r.fulfill({ json: { ...home, image_url: null, score_breakdown: null } }));
   await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: null } }));
-  await page.goto('/dashboard/map');
+  await page.goto('/dashboard/map?sort=score_desc');
   await page.getByTestId('slim-listing-card').first().click();
   const trigger = page.getByTestId('view-listing-cta');
   await trigger.click();
