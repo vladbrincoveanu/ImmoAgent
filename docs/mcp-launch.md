@@ -4,6 +4,8 @@ For free apartment search, price and document checks in Claude or ChatGPT, see t
 
 ## First customers in Vienna
 
+For r/ImmoWien, use the [bilingual welcome post and first comparison](marketing/reddit.md). The comparison links directly to the housing providers.
+
 Start with people actively looking for a Genossenschaftswohnung who have a ceiling on both monthly rent and the Finanzierungsbeitrag. Offer to check one search for free. Someone who wants to keep checking those two limits can subscribe to alerts for €19 a month. MCP access comes with the same subscription.
 
 ### First post for a Vienna housing group
