@@ -20,6 +20,6 @@ export const rentFilters = z.strictObject({
 });
 export const coopSearchFilters = rentFilters.extend({
   max_contribution_eur: z.number().min(0).max(MAX_CONTRIBUTION_EUR).optional()
-    .describe('Require a disclosed upfront contribution at or below this amount.'),
+    .describe('Require a stated upfront contribution at or below this amount. Excludes estimates and ranges.'),
   ...pagination,
 });

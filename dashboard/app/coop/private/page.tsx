@@ -7,6 +7,7 @@ import { getDb } from '@/lib/mongodb';
 import { Document } from 'mongodb';
 import { coopOffers, coopSort } from '@/lib/coop-sort';
 import { privateTransferRent, upfrontContribution } from '@/lib/coop-query';
+import { estimateLabel } from '@/lib/contribution';
 import { detailPhotos } from '@/lib/listing-photo';
 import { CoopSearch } from '@/components/CoopSearch';
 import { CoopResults, type CoopRow } from '@/components/CoopResults';
@@ -72,6 +73,7 @@ export default async function PrivateCoopPage({
           area_m2: (d.area_m2 as number) ?? null,
           price_total: privateTransferRent(d),
           own_funds: upfrontContribution(d.own_funds),
+          estimatedFunds: estimateLabel(d.contribution_estimate_eur),
           image_url: detailPhotos(d)[0] ?? null,
           ...surroundings(listingLocation(d)),
         }));

@@ -3,6 +3,13 @@ from typing import Optional, List, Dict, Any
 from Domain.sources import Source
 from Domain.location import Coordinates
 
+@dataclass(frozen=True)
+class ContributionEstimate:
+    """Advertiser's estimate in euros. Equal bounds represent one approximate quote."""
+    min: float
+    max: float
+
+
 @dataclass
 class Listing:
     """Represents a single real estate listing."""
@@ -31,6 +38,7 @@ class Listing:
     special_features: Optional[List[str]] = None
     monatsrate: Optional[float] = None
     own_funds: Optional[float] = None
+    contribution_estimate_eur: Optional[ContributionEstimate] = None
     price_per_m2: Optional[float] = None
     ubahn_walk_minutes: Optional[int] = None
     school_walk_minutes: Optional[int] = None

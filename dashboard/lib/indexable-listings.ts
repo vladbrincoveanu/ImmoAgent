@@ -3,6 +3,7 @@ import type { Db } from 'mongodb';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coopInventoryStages, MIN_LIVABLE_AREA_M2, monthlyRent, privateTransferRent, upfrontContribution } from './coop-query';
 import type { Rental } from './coop-directory';
+import { estimateLabel } from './contribution';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import { listingPhoto, PHOTO_QUERY } from './listing-photo';
 
@@ -53,7 +54,7 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     transfer_status: { $nin: ['reserved', 'sold', 'expired'] },
   }).sort({ _id: 1 }).project({
     bezirk: 1, url: 1, builder_url: 1, address: 1, bautraeger: 1, coop_kind: 1,
-    area_m2: 1, rooms: 1, price_total: 1, monthly_rent_eur: 1, own_funds: 1,
+    area_m2: 1, rooms: 1, price_total: 1, monthly_rent_eur: 1, own_funds: 1, contribution_estimate_eur: 1,
     image_url: 1, minio_image_path: 1,
     first_scraped_at: 1, processed_at: 1, transfer_checked_at: 1, transfer_status: 1,
     availability_result: 1, availability_checked_at: 1,
@@ -81,6 +82,7 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
       provider: transfer ? 'Private Weitergabe' : clean(row.bautraeger) || 'Bauträger',
       street: transfer ? '' : clean(row.address).replace(/,?\s*\b1\d{3}\s+Wien$/i, '').trim(),
       rent, funds: upfrontContribution(row.own_funds), rooms: row.rooms, area: row.area_m2,
+      estimatedFunds: transfer ? estimateLabel(row.contribution_estimate_eur, 'de') : null,
     });
   }
   return Array.from(units.values()).sort((a, b) => a.rent - b.rent);

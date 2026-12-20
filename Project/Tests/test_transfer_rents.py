@@ -55,7 +55,16 @@ def session_for(body='', code=200, location=''):
 
 @pytest.mark.parametrize('fields, expected', [
     ({'DESCRIPTION': '<p>Miete € 818</p><p>Genossenschaftsbeitrag: 22&nbsp;828€</p>'}, 22828),
-    ({'GENERAL_TEXT_ADVERT/Sonstiges': 'Der Genossenschaftsanteil beträgt ca. 13 200€'}, 13200),
+    ({'GENERAL_TEXT_ADVERT/Sonstiges': 'Der Genossenschaftsanteil beträgt ca. 13 200€'}, (13200, 13200)),
+    ({'ADDITIONAL_COST/DEPOSIT': 'Genossenschaft Anteil ca.8000'}, (8000, 8000)),
+    ({'DESCRIPTION': 'Genossenschaftsbeitrag: 8.000 €', 'ADDITIONAL_COST/DEPOSIT': 'Genossenschaft Anteil ca.8000'},
+     (8000, 8000)),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 18.000 € (geschätzt)'}, (18000, 18000)),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 18.000 €<br>(geschätzt)'}, (18000, 18000)),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 18.000 € (geschätzt, bei meinem Einzug)'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 18.000 €<br>(geschätzt, bei meinem Einzug)'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 18.000 €\nCa. 5 Minuten zur U-Bahn'}, 18000),
+    ({'ADDITIONAL_COST/DEPOSIT': 'Kaution 8000,00'}, None),
     ({'GENERAL_TEXT_ADVERT/Sonstiges': 'Genossenschaftsbeitrag: 15.360 ,- EUR'}, 15360),
     ({'RENTAL_PRICE/PRICE_DESCRIPTION': 'Genossenschaft Anteil 35000€'}, 35000),
     ({'DESCRIPTION': 'Der Genossenschaftsbeitrag beträgt aktuell 15.450€'}, 15450),
@@ -67,11 +76,17 @@ def session_for(body='', code=200, location=''):
     ({'DESCRIPTION': 'Jährlicher Genossenschaftsbeitrag: 500 €'}, None),
     ({'DESCRIPTION': 'Genossenschaftsbeitrag: 500 € halbjährlich'}, None),
     ({'DESCRIPTION': 'Finanzierungsbeitrag: 500,- EUR (jährlich)'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 500,- EUR\n(jährlich)'}, None),
     ({'DESCRIPTION': 'Kaution 2.877 EUR, Ablöse 19.000 EUR', 'ADDITIONAL_COST/DEPOSIT': '2877'}, None),
     ({'DESCRIPTION': 'Finanzierungsbeitrag auf Anfrage. Miete: 873 €'}, None),
-    ({'DESCRIPTION': 'Genossenschaftsbeitrag: voraussichtlich 18.000–20.000 €'}, None),
-    ({'DESCRIPTION': 'Genossenschaftsanteil 18.000 bis 20.000 €'}, None),
+    ({'DESCRIPTION': '<li>Miete 600 € monatlich</li><li>Genossenschaftsbeitrag: voraussichtlich 18.000–20.000 €</li>'},
+     (18000, 20000)),
+    ({'DESCRIPTION': 'Genossenschaftsanteil 18.000 bis 20.000 €'}, (18000, 20000)),
+    ({'DESCRIPTION': 'Genossenschaftsanteil 20.000–18.000 €'}, None),
+    ({'DESCRIPTION': 'Genossenschaftsanteil 100 bis 200 € monatlich'}, None),
     ({'DESCRIPTION': 'Genossenschaftsanteil: ursprünglich 19.000 €'}, None),
+    ({'DESCRIPTION': 'Finanzierungsbeitrag: 18.000–20.000 € bei meinem Einzug'}, None),
+    ({'DESCRIPTION': 'Ursprünglicher Genossenschaftsanteil: 19.000 €'}, None),
     ({'DESCRIPTION': 'Finanzierungsbeitrag 250 €/m²'}, None),
     ({'DESCRIPTION': 'Finanzierungsbeitrag 100 € monatlich'}, None),
     ({'DESCRIPTION': 'Genossenschaftsanteil 12.000 €', 'RENTAL_PRICE/PRICE_DESCRIPTION': 'Eigenmittel: € 18.000'}, None),
@@ -83,9 +98,47 @@ def test_transfer_costs_on_entry_and_recheck(fields, expected):
     scraper._fetch_with_retry = session.get
     listing = scraper.scrape_single_listing(URL)
     assert listing.coop_kind == 'private_transfer'
-    assert listing.own_funds == expected
     assert listing.monthly_rent_eur == 873
+    if isinstance(expected, tuple):
+        from Domain.listing import ContributionEstimate
+        expected = ContributionEstimate(*expected)
+        assert listing.own_funds is None
+        assert listing.contribution_estimate_eur == expected
+    else:
+        assert listing.own_funds == expected
+        assert listing.contribution_estimate_eur is None
     assert inspect_transfer(session, URL) == ('active', 873, expected)
+
+
+@pytest.mark.parametrize('text', [
+    'Mietkauf – keine klassische Mietwohnung. Ablöse € 0. Monatliche Kaufpreisabzahlung.',
+    'Gesetzlich gefordert. Eine Weitergabe personenbezogener Daten erfolgt nur bei Bedarf.',
+    'Ablöse möglich. Gefordertes Mindestnettoeinkommen EUR 2500.',
+])
+def test_non_transfers_rejected_on_entry_and_recheck(text):
+    from refresh_transfer_rents import inspect_transfer
+    body = detail().replace('Genossenschaftswohnung', 'Wohnung').replace('Nachmieter gesucht', text)
+    session = session_for(body)
+    scraper = object.__new__(WillhabenScraper)
+    scraper._fetch_with_retry = session.get
+    listing = scraper.scrape_single_listing(URL)
+    assert listing.coop_kind != 'private_transfer'
+    assert not listing.is_genossenschaft
+    assert inspect_transfer(session, URL)[0] == 'not_transfer'
+
+
+def test_estimated_transfer_in_uncapped_alerts_only():
+    from Application.alert_dispatcher import build_message
+    from Application.alert_email import build_alert_email
+    from Application.alert_matcher import gate_result
+    from Domain.listing import ContributionEstimate
+
+    listing = SimpleNamespace(own_funds=None, contribution_estimate_eur=ContributionEstimate(18000, 20000),
+                              url=URL, coop_kind='private_transfer')
+    assert gate_result({}, listing) == (True, False)
+    assert gate_result({'filters': {'max_contribution': 25000}}, listing)[0] is False
+    for msg in (build_message(listing, False), build_alert_email(listing)[1]):
+        assert 'ca. 18.000–20.000 €' in msg
 
 
 def test_purchase_ad_with_transfer_words_cannot_supply_a_transfer_contribution():
@@ -117,6 +170,14 @@ def test_recheck_writes_disclosed_contribution_using_the_observed_version():
     refresh(handler, session_for(detail(fields={'DESCRIPTION': 'Finanzierungsbeitrag auf Anfrage'})), apply=True)
     query, change = handler.collection.update_one.call_args.args
     assert query['own_funds'] == 12500 and change['$set']['own_funds'] is None
+    refresh(handler, session_for(detail(fields={'DESCRIPTION': 'Genossenschaftsanteil 18.000–20.000 €'})), apply=True)
+    query, change = handler.collection.update_one.call_args.args
+    assert change['$set']['own_funds'] is None
+    assert change['$set']['contribution_estimate_eur'] == {'min': 18000, 'max': 20000}
+    row.update(change['$set'])
+    refresh(handler, session_for(detail(fields={'DESCRIPTION': 'Finanzierungsbeitrag 19.500 €'})), apply=True)
+    query, change = handler.collection.update_one.call_args.args
+    assert change['$set']['own_funds'] == 19500 and change['$set']['contribution_estimate_eur'] is None
 
 
 @pytest.mark.parametrize('status', ['active', 'reserved', 'sold'])

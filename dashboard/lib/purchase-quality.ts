@@ -75,7 +75,7 @@ export async function currentListingById(db: Db, _id: ObjectId) {
   const row = await homes.findOne({ _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] });
   if (row?.coop_kind !== 'private_transfer') return row;
   const terms = await homes.aggregate(privateTransferStages(true)).match({ _id })
-    .project({ monthly_rent_eur: 1, own_funds: 1, transfer_status: 1, transfer_checked_at: 1 }).next();
+    .project({ monthly_rent_eur: 1, own_funds: 1, contribution_estimate_eur: 1, transfer_status: 1, transfer_checked_at: 1 }).next();
   return terms && Object.assign(row, terms);
 }
 

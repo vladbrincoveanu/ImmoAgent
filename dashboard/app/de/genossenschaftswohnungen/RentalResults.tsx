@@ -58,7 +58,7 @@ export function RentalResults({ homes, fixed }: { homes: Rental[]; fixed: boolea
             <span>{quantity(h.rooms)} Zimmer · {quantity(h.area)} m²{h.street && ' · ' + h.provider}</span>
           </div>
           <div><span>Miete pro Monat</span><strong>{euros(h.rent)}</strong></div>
-          <div><span>Eigenmittel</span><strong>{h.funds === null ? 'Keine Angabe' : euros(h.funds)}</strong></div>
+          <div><span>Eigenmittel</span><strong>{h.funds === null ? h.estimatedFunds ?? 'Keine Angabe' : euros(h.funds)}</strong></div>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 12h16m-7-7 7 7-7 7" />

@@ -73,3 +73,9 @@ def test_abloese_without_umlaut():
 def test_wohnungstausch_counts_as_transfer():
     text = "wohnungstausch genossenschaftswohnung 1120 wien"
     assert extract_is_private_coop_transfer(text) is True
+
+
+def test_zero_furniture_fee_is_not_a_handover_but_a_successor_is():
+    text = "gefoerderte genossenschaftswohnung mit mietkauf, ablöse € 0"
+    assert not extract_is_private_coop_transfer(text)
+    assert extract_is_private_coop_transfer(text + " nachmieter gesucht") is True

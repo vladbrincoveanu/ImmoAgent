@@ -11,7 +11,7 @@ export const MIN_LIVABLE_AREA_M2 = 15;
 // a co-op and a handover. They cannot supply a rental contribution.
 export const EXCLUDE_INELIGIBLE_TRANSFERS = {
   $nor: [
-    { coop_kind: 'private_transfer', transfer_status: 'reserved' },
+    { coop_kind: 'private_transfer', transfer_status: { $in: ['reserved', 'not_transfer'] } },
     { coop_kind: 'private_transfer', url: /\/iad\/immobilien\/d\/eigentumswohnung\//i },
   ],
 };
@@ -120,6 +120,7 @@ export function privateTransferStages(keepAliases = false): Document[] {
         // A successful status check need not have established the rent.
         monthly_rent_eur: { $top: { sortBy: { _rentDate: -1, _id: -1 }, output: '$monthly_rent_eur' } },
         transfer_status: { $first: '$transfer_status' }, own_funds: { $first: '$own_funds' },
+        contribution_estimate_eur: { $first: '$contribution_estimate_eur' },
       },
     } },
     { $match: { ...privateCoopQuery(), transfer_status: { $ne: 'sold' },

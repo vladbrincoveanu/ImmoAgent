@@ -20,6 +20,7 @@ import { listingWithArea } from '@/lib/nearby-places'
 import { currentListingById, mapSearchStages } from '@/lib/purchase-quality'
 import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
+import { estimateLabel } from '@/lib/contribution'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
 import { indexableListing, indexableRentals } from '@/lib/indexable-listings'
@@ -52,7 +53,8 @@ export async function generateMetadata({ params }: Props) {
     if (!home) return hidden
     const place = home.street ? ' · ' + home.street : ' · ' + quantity(home.area) + ' m²'
     const title = `${quantity(home.rooms)}-Zimmer-Genossenschaftswohnung in ${home.postcode} Wien${place}`
-    const funds = home.funds === null ? 'Finanzierungsbeitrag auf Anfrage' : euros(home.funds) + ' Finanzierungsbeitrag'
+    const contribution = home.funds === null ? home.estimatedFunds : euros(home.funds)
+    const funds = contribution ? contribution + ' Finanzierungsbeitrag' : 'Finanzierungsbeitrag auf Anfrage'
     return pageInfo(rentalPath(home), title,
       `${home.provider} · ${quantity(home.area)} m² · ${euros(home.rent)} Miete pro Monat · ${funds}. Details, Lage und Link zum Inserat.`)
   }
@@ -218,7 +220,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
               {coop ? <div>
                 <dt>Upfront contribution</dt>
                 <dd>{Number.isFinite(listing.own_funds) && listing.own_funds >= 0
-                  ? money(listing.own_funds) : <span>Not disclosed</span>}</dd>
+                  ? money(listing.own_funds) : estimateLabel(listing.contribution_estimate_eur) ?? <span>Not disclosed</span>}</dd>
                 {builder && typeof listing.buyable === 'boolean' &&
                   <dd className={styles.note}>{listing.buyable ? 'Purchase option' : 'No purchase option'}</dd>}
               </div> : perMetre && <div>

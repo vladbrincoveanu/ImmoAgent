@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Any, Tuple
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
 
-from Domain.listing import Listing
+from Domain.listing import ContributionEstimate, Listing
 from Application.helpers.listing_validator import validated_detail_url
 from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
@@ -37,13 +37,19 @@ logger = logging.getLogger(__name__)
 
 
 _RECURRING = r'(?:\w*(?:jährlich|jaehrlich|monatlich|wöchentlich|woechentlich|quartalsweise)|mtl\.?|p\.\s*[am]\.)'
+_EURO_AMOUNT = r'[0-9](?:[0-9., ]{0,18}[0-9])?(?:\s*k\b)?(?=euro?\b|(?!\w|[.,][0-9]))'
+_EURO_SUFFIX = r' *(?:,[-–])? *(?:€|euro?\b)?'
+_ESTIMATE = r'(?:ca\.?|circa|rund|etwa|voraussichtlich|ungefähr|geschätzt)'
+_HISTORICAL = r'\b(?:ursprünglich\w*|damals|damalig\w*|ehemalig\w*|bei (?:meinem|unserem) einzug)\b'
 _TRANSFER_CONTRIBUTION = re.compile(
-    rf'(?P<period>\b{_RECURRING}(?:e[mnrs]?)?\s+)?'
+    rf'(?P<period>\b{_RECURRING}(?:e[mnrs]?)? +)?'
+    rf'(?P<prefix>\b{_ESTIMATE}(?:e[mnrs]?)? +)?'
     r'\b(?:finanzierungsbeitrag|genossenschafts?[ -]?(?:anteil|beitrag)|eigenmittel(?:anteil)?)\b'
-    r'\s*:?\s*(?:beträgt\s+|in höhe von\s+|von\s+)?(?:aktuell\s+)?(?:ca\.?\s*|rund\s+)?'
-    r'(?:€|euro?)?\s*(?P<amount>[0-9](?:[0-9., ]{0,18}[0-9])?(?:\s*k\b)?)'
-    r'(?=euro?\b|(?!\w|[.,][0-9]))'
-    r'\s*(?:,[-–])?\s*(?:€|euro?\b)?'
+    r'\s*:?\s*(?:beträgt\s+|in höhe von\s+|von\s+)?(?:aktuell\s+)?'
+    rf'(?P<estimate>{_ESTIMATE})?\s*'
+    rf'(?:€|euro?)?\s*(?P<amount>{_EURO_AMOUNT}){_EURO_SUFFIX}'
+    rf'(?:\s*(?:[-–—]|bis)\s*(?:€|euro?)?\s*(?P<upper>{_EURO_AMOUNT}){_EURO_SUFFIX})?'
+    rf'(?P<suffix> *\(? *{_ESTIMATE}(?!\w)\)?)?'
 )
 
 
@@ -434,7 +440,7 @@ class WillhabenScraper(PurchaseScraper):
                 listing.allocation_model = "first_come"
 
             # Tag as co-op (Genossenschaft) if detected
-            is_coop = extract_is_genossenschaft(_full_text)
+            is_coop = extract_is_genossenschaft(_full_text, rental=rental)
             if is_coop:
                 listing.is_genossenschaft = True
                 listing.coop_source = "willhaben"
@@ -483,7 +489,11 @@ class WillhabenScraper(PurchaseScraper):
             # Monatsrate and other financial details
             listing.monatsrate = self.extract_monatsrate(soup)
             if listing.coop_kind == 'private_transfer':
-                listing.own_funds = self.extract_transfer_contribution(advert)
+                contribution = self.extract_transfer_contribution(advert)
+                if isinstance(contribution, ContributionEstimate):
+                    listing.contribution_estimate_eur = contribution
+                else:
+                    listing.own_funds = contribution
             elif not rental:
                 listing.own_funds = self.extract_own_funds(soup)
             
@@ -774,38 +784,61 @@ class WillhabenScraper(PurchaseScraper):
         return price if price > (0 if rental else 1000) else None
 
     @classmethod
-    def extract_transfer_contribution(cls, advert: Dict) -> Optional[float]:
-        """Only an explicitly labelled, one-off amount in this tenant's ad.
-
-        Willhaben puts the headline in description on some ads. Check the
-        actual body and price notes independently. Never read the calculator,
-        deposit, furniture cost or prices of other properties on the page.
-        """
-        texts = [advert.get('description')]
+    def extract_transfer_contribution(cls, advert: Dict) -> Optional[float | ContributionEstimate]:
+        """Only labelled one-off contributions in this ad. Keep estimates out of price caps."""
+        texts = [(advert.get('description'), False)]
         for field in advert.get('attributes', {}).get('attribute', []):
+            deposit = field.get('name') == 'ADDITIONAL_COST/DEPOSIT'
             if field.get('name') in {
                 'DESCRIPTION', 'RENTAL_PRICE/PRICE_DESCRIPTION', 'GENERAL_TEXT_ADVERT/Sonstiges',
                 'GENERAL_TEXT_ADVERT/Preis - Detailinformation', 'GENERAL_TEXT_ADVERT/Zusatzinformationen',
+                'ADDITIONAL_COST/DEPOSIT',
             } and isinstance(field.get('values'), list):
-                texts.extend(field['values'])
+                texts.extend((value, deposit) for value in field['values'])
 
         amounts = set()
-        for raw in texts:
+        estimated = False
+        for raw, deposit in texts:
             if not isinstance(raw, str):
                 continue
-            text = ' '.join(_strip_html_to_text(raw).split())
+            # Keep unrelated lines separate. A parenthesis just below the price
+            # continues it, e.g. "18.000 €<br>(geschätzt)".
+            raw = re.sub(r'</(?:li|p|div)>|<br\s*/?>', r'\g<0>\n', raw, flags=re.I)
+            text = BeautifulSoup(raw, 'html.parser').get_text(' ').lower()
+            text = re.sub(r'[^\S\n]+', ' ', text).strip()
+            text = re.sub(r'\n\s*(?=\()', ' ', text)
+            # A tenant may put "Genossenschaft Anteil ca.8000" in the free-text
+            # deposit box. Require the entire field to name a contribution.
+            if deposit and (not text.startswith(('genossenschaft', 'finanzierungsbeitrag'))
+                            or not _TRANSFER_CONTRIBUTION.fullmatch(text)):
+                continue
             for match in _TRANSFER_CONTRIBUTION.finditer(text):
+                tail = text[match.end():].partition('\n')[0]
+                if (re.search(rf'{_HISTORICAL}[^.!?;,\n]{{0,50}}$', text[:match.start()])
+                        or re.match(rf' *{_HISTORICAL}', tail)
+                        or re.match(rf' *\([^()]*{_HISTORICAL}', (match['suffix'] or '') + tail)):
+                    continue
                 value = match['amount']
-                # A range, rate or instalment isn't the amount due upfront.
+                # Reject rates, instalments and incomplete ranges.
                 if match['period'] or re.match(
                         rf'\s*\(?\s*(?:{_RECURRING}|[-–—/%]|bis\b|pro\b|je\b|(?:im )?(?:monat|jahr|quartal)|jähr|wöch|'
-                        r'm²|bmm\b|tsd\b|mio\b)', text[match.end():]):
+                        r'm²|bmm\b|tsd\b|mio\b)', tail):
                     return None
                 amount = 0.0 if re.fullmatch(r'0(?:[.,]0{1,2})?', value) else cls._advertised_amount(value, rental=True)
                 if amount is None:
                     return None
-                amounts.add(amount)
-        return amounts.pop() if len(amounts) == 1 else None
+                upper = amount
+                if match['upper']:
+                    upper = cls._advertised_amount(match['upper'], rental=True)
+                    if upper is None or upper <= amount or value.endswith('k') != match['upper'].endswith('k'):
+                        return None
+                amounts.add((amount, upper))
+                # Identical disclosures agree on the amount. Keep the less certain label.
+                estimated |= deposit or any(match[k] for k in ('prefix', 'estimate', 'suffix', 'upper'))
+        if len(amounts) != 1:
+            return None
+        low, high = amounts.pop()
+        return ContributionEstimate(low, high) if estimated else low
 
     @classmethod
     def extract_monthly_rent(cls, soup: BeautifulSoup, advert: Optional[Dict] = None) -> Optional[float]:

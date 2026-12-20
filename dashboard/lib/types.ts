@@ -166,6 +166,7 @@ export interface ListingDetail extends PurchaseFacts {
   price_per_m2: number | null;
   monatsrate: number | null;
   own_funds: number | null;
+  contribution_estimate_eur?: import('./contribution').ContributionEstimate | null;
   profile?: string;
   score: number | null;
   image_url: string | null;

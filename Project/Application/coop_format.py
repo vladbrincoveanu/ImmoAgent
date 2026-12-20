@@ -2,7 +2,16 @@
 Application.main so lightweight runners (run_coop.py) don't import the heavy
 scrape orchestration just to format a message."""
 import html
-from Domain.listing import Listing
+from Domain.listing import ContributionEstimate, Listing
+
+
+def estimated_contribution(listing) -> str:
+    estimate = getattr(listing, 'contribution_estimate_eur', None)
+    if not isinstance(estimate, ContributionEstimate):
+        return ''
+    bounds = (estimate.min,) if estimate.min == estimate.max else (estimate.min, estimate.max)
+    amount = '–'.join(f'{v:,.2f}'.rstrip('0').rstrip('.').translate(str.maketrans(',.', '.,')) for v in bounds)
+    return f'Finanzierungsbeitrag: ca. {amount} €'
 
 
 def format_coop_message(l: Listing) -> str:
@@ -19,7 +28,8 @@ def format_coop_message(l: Listing) -> str:
     ppm2 = f"{l.price_total / l.area_m2:.1f}€/m²" if (l.price_total and l.area_m2) else "–"
     tags = " ".join(t for t in [f"#{bezirk}" if bezirk else None,
                                 f"#{bautraeger}" if bautraeger else None] if t)
+    estimate = estimated_contribution(l)
     return (f"🏢 <b>{bautraeger or 'Genossenschaft'}</b> — {bezirk or ''}\n"
             f"{l.rooms or '?'} Zi · {l.area_m2 or '?'} m² · {ppm2}\n"
             f"Vergabe: {l.allocation_model or 'first_come'}\n"
-            f"{url}\n{tags}")
+            + (estimate + "\n" if estimate else "") + f"{url}\n{tags}")

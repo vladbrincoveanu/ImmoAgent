@@ -26,6 +26,7 @@ from typing import Callable, Dict, Optional
 from urllib.parse import urlparse
 
 from Application.alert_matcher import channels_for
+from Application.coop_format import estimated_contribution
 from Application.helpers.listing_validator import compute_xsrc_fingerprint, validate_url
 from Application.helpers.url_hash import url_hash
 
@@ -118,6 +119,8 @@ def build_message(listing, unverified: bool) -> str:
     contribution = getattr(listing, "own_funds", None)
     if isinstance(contribution, (int, float)):
         lines.append(f"Finanzierungsbeitrag: {_num(contribution, ' €')}")
+    elif estimate := estimated_contribution(listing):
+        lines.append(estimate)
     if getattr(listing, "coop_kind", None) == "private_transfer":
         lines.append("🤝 Private Weitergabe / Ablöse")
     lines.append(url)
