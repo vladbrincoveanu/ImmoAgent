@@ -21,6 +21,7 @@ from Integration.mongodb_handler import MongoDBHandler
 from Application.helpers.mortgage import MortgageCalculator
 import logging
 from Application.helpers.utils import get_walking_times, estimate_betriebskosten, smart_sleep
+from Application.helpers.vienna_addresses import described_address
 from Application.scraping.energy_certificate import advertised_energy
 from Application.scraping.field_extractors import (
     apply_bank_score,
@@ -400,6 +401,15 @@ class WillhabenScraper(PurchaseScraper):
             if wh_coords:
                 listing.coordinates = wh_coords
                 listing.coordinate_source = 'publisher'
+
+            # The location block often gives only the district while the body names the door.
+            # The stored description is the headline, so the body has to be read here.
+            body = ' '.join(BeautifulSoup(value, 'html.parser').get_text(' ', strip=True)
+                            for name in ('DESCRIPTION', 'GENERAL_TEXT_ADVERT/Lage')
+                            for value in self.extract_attributes_dict(soup).get(name) or [])
+            listing.address = described_address(
+                listing.address, listing.bezirk, listing.title, body,
+                {'lat': wh_coords.lat, 'lon': wh_coords.lon} if wh_coords else None) or listing.address
 
             listing.validated_url = validated_detail_url(
                 url, soup, final_url=response.url, status_code=response.status_code)
