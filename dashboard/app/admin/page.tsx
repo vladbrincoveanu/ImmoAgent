@@ -17,7 +17,7 @@ export default async function AdminPage() {
     <a className="beta-link" href="/account">My profile</a>
     <h1>Admin tools</h1>
     <h2><a className="beta-link" href="/admin/demand">Pro demand</a></h2>
-    <p>See signups, paid subscriptions, waitlist requests and MCP feedback.</p>
+    <p>See Google search queries, landing page conversions, paid subscriptions, waitlist requests and MCP feedback.</p>
     <BankScores marker={marker} />
     <ScanStats marker={marker} />
     <Usage marker={marker} />

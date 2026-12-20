@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { error, hash, privateHeaders } from '@/lib/mcp/access';
 import { accountOrigin, accountRequest, cookieOptions, signIn } from '@/lib/user';
+import { connectConsole, finishConsole, statePrefix } from '@/lib/search-console-auth';
 import { loginAvailable } from '@/lib/operator';
 import { enabled, isId, previewPath } from '@/lib/shortlist/config';
 
@@ -28,7 +29,9 @@ function back(req: NextRequest, failure = '', ref?: string) {
 
 export async function POST(req: NextRequest) {
   if (!accountRequest(req)) return error(403, 'Invalid origin');
-  if (!loginAvailable(req.headers.get('host')) || !getDb()) return back(req, 'unavailable');
+  const db = getDb();
+  if (!loginAvailable(req.headers.get('host')) || !db) return back(req, 'unavailable');
+  if (req.nextUrl.searchParams.has('search-console')) return connectConsole(req, db, client(req));
   const oauth = client(req);
   const { codeVerifier, codeChallenge } = await oauth.generateCodeVerifierAsync();
   const ref = req.nextUrl.searchParams.get('shortlist');
@@ -47,6 +50,7 @@ export async function GET(req: NextRequest) {
   const db = getDb();
   if (!db || !loginAvailable(req.headers.get('host'))) return back(req, 'unavailable');
   const query = req.nextUrl.searchParams;
+  if (query.get('state')?.startsWith(statePrefix)) return finishConsole(req, db, client(req));
   const flow = req.cookies.get(flowCookie)?.value;
   const code = query.get('code');
   if (!flow || query.get('state') !== hash('state/' + flow)) return back(req, 'signin');
