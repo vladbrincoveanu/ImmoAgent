@@ -25,23 +25,26 @@
 }
 .dialog::backdrop { background: rgb(20 23 22 / 55%); }
 .content { padding: clamp(16px, 5vw, 28px); }
-.content header, .label, .actions, .content button {
+.content header, .label, .actions, .content button, .actions a, .remember {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.content button { min-height: 44px; justify-content: center; font-weight: 500; border-radius: 8px; }
+.content button, .actions a { min-height: 44px; justify-content: center; font-weight: 500; border-radius: 8px; }
 .content header { margin-top: -8px; }
 .content h2 { font-size: 1.5rem; font-weight: 560; letter-spacing: -.03em; }
 .content header button { width: 44px; margin-right: -10px; }
 .content header button:hover { background: var(--p-surface); }
 .summary { margin-top: 6px; font-variant-numeric: tabular-nums; }
 .content a { text-decoration: underline; text-underline-offset: 3px; }
-.source, .hint, .label button { font-size: .875rem; color: var(--p-muted); }
-.source { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: 4px; }
+.sources, .hint, .label button, .label a { font-size: .875rem; color: var(--p-muted); }
+.sources { display: flex; gap: 16px; white-space: nowrap; }
+.sources a { align-content: center; padding-block: 4px; }
+.sources a:first-child { overflow: hidden; text-overflow: ellipsis; }
+.sources a + a { flex-shrink: 0; }
 .label { min-height: 44px; margin-top: 10px; border-top: 1px solid var(--rule); font-weight: 500; }
-.content textarea {
+.content textarea, .content input[type="email"] {
   display: block;
   width: 100%;
   font-size: 1rem;
@@ -50,20 +53,34 @@
   background: var(--p-bg);
   border: 1px solid light-dark(#b4b4af, #777);
   border-radius: 8px;
-  resize: vertical;
   caret-color: var(--p-action);
 }
+.content textarea { resize: vertical; }
 .hint { margin-top: 10px; line-height: 1.45; }
 .hint a { color: var(--p-ink); font-weight: 500; }
 .hint + textarea { margin-top: 10px; }
+.label a { display: flex; align-items: center; min-height: 44px; }
+.content input::placeholder { color: var(--p-muted); }
+.content input[aria-invalid="true"] { border-color: var(--p-action); }
+.remember { min-height: 44px; justify-content: flex-start; font-size: .9375rem; cursor: pointer; }
+.remember input { width: 18px; height: 18px; accent-color: var(--p-button); }
+.remember + .actions { margin-top: 8px; }
 .actions { margin-top: 22px; justify-content: flex-end; flex-wrap: wrap; }
-.actions button { padding: 0 16px; font-size: .9375rem; }
-.actions button:first-child { border: 1px solid var(--rule); }
-.actions button:first-child:enabled:hover { background: var(--p-surface); }
-.actions button:last-child { background: var(--p-button); color: white; }
-.actions button:last-child:enabled:hover { background: #b92218; }
+.actions > * { padding: 0 14px; font-size: .9375rem; }
+.actions button:not(:last-child) { border: 1px solid var(--rule); }
+.actions button:not(:last-child):enabled:hover { background: var(--p-surface); }
+.actions > :last-child { background: var(--p-button); color: white; text-decoration: none; }
+.actions button:last-child:enabled:hover, .actions a:hover { background: #b92218; color: white; }
 .actions button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 460px) {
+  .actions > * { flex-grow: 1; padding-inline: 8px; font-size: .875rem; }
+  .actions > :nth-child(3) { flex-basis: 100%; }
+}
 @media (max-width: 400px) {
-  .actions button { flex-grow: 1; padding-inline: 8px; font-size: .875rem; }
   .content textarea { min-height: 10rem; }
+}
+@media (max-height: 640px) {
+  .content { padding-block: 12px; }
+  .label { margin-top: 4px; }
+  .content:has(input[type="email"]) textarea { min-height: 0; height: 5.75rem; }
 }
