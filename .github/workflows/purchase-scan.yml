@@ -41,7 +41,7 @@ jobs:
             echo "FindMyHome connection check exceeded eight seconds. Proceeding with the normal scan."
           }
       - name: Update CA certificates
-        if: steps.connection.outputs.retry != 'true' && (inputs.mode == 'scheduled' || inputs.mode == 'recovery')
+        if: runner.os == 'Linux' && steps.connection.outputs.retry != 'true' && (inputs.mode == 'scheduled' || inputs.mode == 'recovery')
         run: sudo apt-get update && sudo apt-get install -y ca-certificates
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         if: steps.connection.outputs.retry != 'true'
@@ -81,11 +81,12 @@ jobs:
       retry: ${{ steps.connection.outputs.retry }}
     steps: *scan
 
-  # Even during a persistent outage, process other publishers and record real coverage.
+  # A fresh Linux VM can hit the same FindMyHome connection failure across clouds.
+  # Use a separate runner pool for the final attempt and always record real coverage.
   last:
     needs: retry
     if: needs.retry.outputs.retry == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     timeout-minutes: ${{ inputs.mode == 'quick' && 10 || 300 }}
     env:
       LAST_RUNNER: 'true'

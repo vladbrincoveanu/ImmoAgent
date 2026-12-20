@@ -33,6 +33,17 @@ def test_findmyhome_runner_check_only_retries_selected_connection_timeouts(monke
     assert not check("findmyhome", ConnectionRefusedError())[1]
 
 
+def test_findmyhome_final_attempt_leaves_the_linux_runner_pool():
+    workflow = (REPOSITORY_ROOT / ".github/workflows/purchase-scan.yml").read_text()
+    shared, last = workflow.split("\n  last:\n")
+    # Three Linux runners in different regions all timed out in the same scan.
+    assert "needs.retry.outputs.retry == 'true'" in last
+    assert "runs-on: macos-" in last
+    assert "LAST_RUNNER: 'true'" in last  # Skip the Linux-only timeout command.
+    certificates = shared.split("name: Update CA certificates", 1)[1].split("run:", 1)[0]
+    assert "runner.os == 'Linux'" in certificates
+
+
 def test_purchase_workflow_preserves_scan_commands():
     workflow = (REPOSITORY_ROOT / ".github/workflows/purchase-scan.yml").read_text()
     command = workflow.rsplit("        run: |\n", 1)[1].split("\n\n", 1)[0]
