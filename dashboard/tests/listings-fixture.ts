@@ -73,11 +73,12 @@ export function purchases() {
  * /coop lists only co-op units confirmed as rentals (buyable:false), in Vienna, of a livable size.
  */
 export function coopOffers() {
+  // Every URL is made up, so none can collide with a scraped listing. Only the hostname matters to the app.
   const now = Math.floor(Date.now() / 1000);
   return [
     {
       // VISIBLE #2 (older). Rental, no builder_url -> link falls back to the mygewo offer page.
-      url: 'https://mygewo.at/genossenschaftswohnungen/angebot/genossenschaftswohnung-wien-3-zimmer-70-09-m2-oesw-e34fe1a4-5ecc-48cd-8378-a4958f5b7be8',
+      url: 'https://mygewo.at/genossenschaftswohnungen/angebot/FIXTURE-oesw-1220',
       title: 'Erzherzog-Karl-Straße 140, 1220 Wien – 3 Zimmer · 70 m² · OESW',
       address: 'Erzherzog-Karl-Straße 140, 1220 Wien',
       bezirk: '1220', rooms: 3, area_m2: 70.09, price_total: 945, own_funds: 2922,
@@ -87,7 +88,7 @@ export function coopOffers() {
     },
     {
       // VISIBLE #1 (newest). Rental with builder_url -> links to the builder's page.
-      url: 'https://mygewo.at/genossenschaftswohnungen/angebot/genossenschaftswohnung-wien-3-zimmer-63-m2-oevw-85a5472f-3ed9-42f4-8b4f-633571cec0d9',
+      url: 'https://mygewo.at/genossenschaftswohnungen/angebot/FIXTURE-oevw-1130',
       title: 'Thomas-Morus-Gasse 2-12, 1130 Wien – 3 Zimmer · 63 m² · OEVW',
       address: 'Thomas-Morus-Gasse 2-12, 1130 Wien',
       bezirk: '1130', rooms: 3, area_m2: 63, price_total: 550, own_funds: 2702,
