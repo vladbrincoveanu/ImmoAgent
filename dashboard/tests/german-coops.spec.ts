@@ -5,9 +5,12 @@ import { site } from '../lib/site';
 const directory = '/de/genossenschaftswohnungen';
 const district = directory + '/1220-wien';
 const zero = directory + '/ohne-eigenmittel';
+const en = '/coop/vienna';
+const enDistrict = en + '/1220';
+const enZero = en + '/no-upfront-contribution';
 const local = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
 
-test('German rental pages share the same eligibility, deduplication and rent rules as the sitemap', async ({ request, page, baseURL }) => {
+test('German and English rental pages share the same eligibility, deduplication and rent rules as the sitemap', async ({ request, page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(local), 'local database only');
   const client = await MongoClient.connect(local);
   const listings = client.db('immo').collection('listings');
@@ -27,7 +30,7 @@ test('German rental pages share the same eligibility, deduplication and rent rul
       builder_url: 'https://www.gesiba.at/wohnungen/detail?objektnummer=' + number }),
     unit({ ...transfer, image_url: '', url: ad + 'erste-' + number + '/', own_funds: 0,
       transfer_status: 'reserved', transfer_checked_at: new Date(Date.now() - 86400000) }),
-    unit({ price_total: 945, rooms: 3, image_url: null }),
+    unit({ price_total: 945, rooms: 3, image_url: null, own_funds: null }),
     unit({ _id: olderDuplicate, image_url: null, builder_url: 'https://gesiba.at/wohnungen/2-zimmer-' + number }),
     unit({ ...transfer, image_url: null, url: ad + 'zweite-' + number, transfer_status: 'active', transfer_checked_at: new Date() }),
     unit({ ...transfer, monthly_rent_eur: null }), unit({ ...transfer, transfer_status: 'reserved' }),
@@ -42,7 +45,7 @@ test('German rental pages share the same eligibility, deduplication and rent rul
   try {
     await listings.insertMany(rows);
     const xml = await (await request.get('/sitemap.xml')).text();
-    for (const slug of [directory, district, zero, path(0), path(1), path(2)]) {
+    for (const slug of [directory, district, zero, en, enDistrict, enZero, path(0), path(1), path(2)]) {
       expect(xml).toContain('<loc>' + site + slug + '</loc>');
     }
     for (const row of rows.slice(3)) expect(xml).not.toContain(String(row._id));
@@ -83,6 +86,7 @@ test('German rental pages share the same eligibility, deduplication and rent rul
     expect(schema.mainEntity.numberOfItems).toBe(await page.locator('main ul li').count());
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByLabel('Eigenmittel bis').fill('0');
+    await expect(page.locator('main [role=status]')).toHaveText('1 Treffer · 1 über dem Eigenmittellimit · 1 ohne genauen Betrag');
     await expect(page.locator('main a[href="' + path(0) + '"]')).toBeVisible();
     await expect(page.locator('main a[href="' + path(1) + '"]')).toHaveCount(0);
     await expect(page.locator('main a[href="' + path(2) + '"]')).toHaveCount(0);
@@ -95,16 +99,72 @@ test('German rental pages share the same eligibility, deduplication and rent rul
     });
     await page.getByRole('button', { name: 'Seite teilen' }).click();
     await expect(page).toHaveTitle(site + district);
-    await listings.updateOne({ _id: rows[0]._id }, { $set: { listing_status: 'taken' } });
+    await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', site + enDistrict);
+    await expect(page.locator('link[hreflang=de-AT]')).toHaveAttribute('href', site + district);
+    await page.getByRole('link', { name: 'English' }).click();
+    await expect(page).toHaveURL(baseURL + enDistrict + '?utm_source=gruppe');
+    await expect(page.locator('main')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + enDistrict);
+    await expect(page.locator('link[hreflang=de-AT]')).toHaveAttribute('href', site + district);
+    await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', site + enDistrict);
+    await expect(page.locator('meta[name=robots][content*=noindex]')).toHaveCount(0);
+    await expect(page.locator('main h1')).toContainText('Donaustadt');
+    await expect(page.locator('main')).toContainText('Finanzierungsbeitrag');
+    await expect(page.locator('main a[href="' + path(0) + '"]')).toContainText('€798.56');
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toContainText('Private transfer');
+    await expect(page.locator('main a[href="' + path(2) + '"]')).toContainText('Not stated');
+    await expect(page.getByRole('link', { name: /See Pro/ })).toHaveAttribute('href', '/?utm_source=gruppe#access');
+    const english = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
+    expect(english.inLanguage).toBe('en');
+    expect(english.mainEntity).toEqual(schema.mainEntity);
+    expect(english.breadcrumb.itemListElement.at(-1).item).toBe(site + enDistrict);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.getByText(/2 Zimmer can mean one living room and one bedroom/)).toBeVisible();
+    await page.getByLabel('Max contribution').fill('0');
+    await expect(page.locator('main [role=status]')).toHaveText('1 match · 1 over the contribution limit · 1 without an exact amount');
+    await page.getByLabel('Max monthly rent').fill('900');
+    await expect(page.locator('main [role=status]')).toContainText('0 without an exact amount');
+    await expect(page.locator('main a[href="' + path(0) + '"]')).toBeVisible();
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toHaveCount(0);
+    await expect(page.locator('main a[href="' + path(2) + '"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(page.locator('main a[href="' + path(2) + '"]')).toBeVisible();
+    await page.goto(enZero);
+    await expect(page.locator('main ul').first().locator('a[href="' + path(0) + '"]')).toBeVisible();
+    await expect(page.locator('main ul').first().locator('a[href="' + path(1) + '"]')).toHaveCount(0);
+    await expect(page.locator('main a[href="' + path(2) + '"]')).toHaveCount(0);
+    await expect(page.locator('main')).toContainText('Kaution');
+    // Withdraw both URLs of the same flat to leave two distinct rentals.
+    await listings.updateMany({ _id: { $in: [rows[0]._id, olderDuplicate] } }, { $set: { listing_status: 'taken' } });
+    await page.goto(enDistrict);
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toBeVisible();
+    await page.goto(enZero);
+    await expect(page.locator('main')).toContainText('No listing currently states');
+    await expect(page.getByRole('heading', { name: /Alternatives/ })).toBeVisible();
     await page.goto(zero);
     await expect(page.locator('main')).toContainText('Derzeit nennt kein Inserat ausdrücklich 0 €');
     expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(0));
+    await listings.updateOne({ _id: rows[4]._id }, { $set: {
+      own_funds: null, contribution_estimate_eur: { min: 0, max: 2500 },
+    } });
+    for (const [url, label] of [[district, 'ca. 0–2'], [enDistrict, 'Est. €0–€2,500']]) {
+      await page.goto(url);
+      await expect(page.locator('main a[href="' + path(1) + '"]')).toContainText(label);
+    }
+    await page.goto(enZero);
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toHaveCount(0);
     await listings.updateOne({ _id: rows[4]._id }, { $set: { transfer_status: 'reserved', transfer_checked_at: new Date() } });
     expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(1));
     await listings.updateMany({ run }, { $set: { listing_status: 'taken' } });
     await page.goto(district);
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
-    expect(await (await request.get('/sitemap.xml')).text()).not.toContain(district);
+    await page.goto(enDistrict);
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
+    await expect(page.locator('link[hreflang]')).toHaveCount(0);
+    const sparse = await (await request.get('/sitemap.xml')).text();
+    expect(sparse).not.toContain(district);
+    expect(sparse).not.toContain(enDistrict);
   } finally {
     await listings.deleteMany({ run });
     await client.close();
@@ -120,6 +180,30 @@ test('browse German pages from the homepage without turning arbitrary searches i
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + zero);
   for (const slug of ['1240-wien', '1220-wien/billig']) {
     const invalid = await request.get(directory + '/' + slug, { headers: { 'User-Agent': 'Googlebot' } });
+    expect(invalid.status()).toBe(404);
+  }
+});
+
+test('English visitors can browse and change language without exposing their search', async ({ page, request }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Co-ops by district', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(en + '$'));
+  for (const [english, german] of [[en, directory], [enZero, zero]]) {
+    await page.goto(english + '?capital=500&rent=secret&utm_source=Uni');
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + english);
+    await expect(page.locator('link[hreflang=de-AT]')).toHaveAttribute('href', site + german);
+    await expect(page.locator('link[hreflang=x-default]')).toHaveAttribute('href', site + english);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', { value: async ({ url }: ShareData) => { document.title = url!; } });
+    });
+    await page.getByRole('button', { name: 'Share page' }).click();
+    await expect(page).toHaveTitle(site + english);
+    await page.getByRole('link', { name: 'Deutsch' }).click();
+    await expect(page).toHaveURL(new RegExp(german + '[?]utm_source=uni$'));
+    await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', site + english);
+  }
+  for (const slug of ['1240', '1220/cheap', 'ohne-eigenmittel']) {
+    const invalid = await request.get(en + '/' + slug, { headers: { 'User-Agent': 'Googlebot' } });
     expect(invalid.status()).toBe(404);
   }
 });

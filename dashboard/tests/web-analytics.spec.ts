@@ -31,10 +31,12 @@ test('public page views keep only the campaign source and group listing IDs', as
     const filter = window.vaq?.find(([name]) => name === 'beforeSend')?.[1] as BeforeSend;
     return [location.href, '/dashboard?max_equity=50000&dest_lat=48.2', '/dashboard/listings/0123456789abcdef01234567',
       '/de/genossenschaftswohnungen/1220-wien?rent=900', '/de/genossenschaftswohnungen/ohne-eigenmittel',
-      '/de/genossenschaftswohnungen/private', '/account', '/mcp/account', '/admin/demand', '/unknown'].map(path =>
+      '/coop/vienna?budget=900', '/coop/vienna/1220?rent=900', '/coop/vienna/no-upfront-contribution',
+      '/coop/vienna/other', '/de/genossenschaftswohnungen/private', '/account', '/mcp/account', '/admin/demand', '/unknown'].map(path =>
       filter({ type: 'pageview', url: new URL(path, location.origin).href })?.url ?? null);
   });
   expect(views).toEqual([site + '/de?utm_source=wien', site + '/dashboard',
     site + '/dashboard/listings/[id]', site + '/de/genossenschaftswohnungen/1220-wien',
-    site + '/de/genossenschaftswohnungen/ohne-eigenmittel', null, null, null, null, null]);
+    site + '/de/genossenschaftswohnungen/ohne-eigenmittel', site + '/coop/vienna', site + '/coop/vienna/1220',
+    site + '/coop/vienna/no-upfront-contribution', null, null, null, null, null, null]);
 });

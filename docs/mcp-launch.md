@@ -70,11 +70,11 @@ Share only the relevant language link for an agreed placement. Match its source 
 
 ## Other launch posts
 
-Use one tagged link per placement. Use **Immo-Wien** for the service and **Immo-Wien Pro** for the subscription on LinkedIn, X and other channels. Link to `immo-wien.xyz` for English or `immo-wien.xyz/de` for German. Run `node scripts/build-share-cards.mjs` from `dashboard/` to rebuild both languages from the [brand settings](../dashboard/lib/brand.json). Search results and listing details are in English.
+Use one tagged link per placement. Use **Immo-Wien** for the service and **Immo-Wien Pro** for the subscription on LinkedIn, X and other channels. Link to `immo-wien.xyz` for English or `immo-wien.xyz/de` for German. Run `node scripts/build-share-cards.mjs` from `dashboard/` to rebuild both languages from the [brand settings](../dashboard/lib/brand.json). The co-op directory is available in both languages. Provider tools and listing details are in English.
 
 ### Vienna housing groups
 
-Attach the [German comparison graphic](marketing/vienna-de.png) to a feed post. The German landing page also has a [landscape preview](../dashboard/public/immo-wien-de.png) for link shares. Search results and listing details are in English.
+Attach the [German comparison graphic](marketing/vienna-de.png) to a feed post. The German landing page also has a [landscape preview](../dashboard/public/immo-wien-de.png) for link shares. The co-op directory is available in both languages. Provider tools and listing details are in English.
 
 Suggested alt text in German
 
@@ -284,11 +284,13 @@ Success returns HTTP 200 with `{"received":true}`. Both channels share the five-
 
 ## Search visibility
 
+Use the [organic search policy](seo-policy.md) to decide which pages to publish, how to handle changing inventory and how to measure visits that reach a housing provider.
+
 Set `GOOGLE_SITE_VERIFICATION` to the content value of the Google verification meta tag and redeploy. Verify the canonical URL-prefix property in [Search Console](https://search.google.com/search-console), submit the [sitemap](https://immo-wien.xyz/sitemap.xml), and inspect the homepage and `/mcp`. Check indexing and search impressions there. [Google’s recrawl guide](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl) explains the request process.
 
-The sitemap contains the public product pages, German rental searches, current co-op rentals and up to 45,000 current photographed purchase listings. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts`, `Project/Application/waitlist_mail.py` and `scripts/apollo_partners.py` in sync when changing it.
+The sitemap contains the public product pages, German and English rental searches, current co-op rentals and up to 45,000 current photographed purchase listings. The public origin is `https://immo-wien.xyz`. Keep `dashboard/lib/site.ts`, `Project/Application/waitlist_mail.py` and `scripts/apollo_partners.py` in sync when changing it.
 
-The [German rental search](https://immo-wien.xyz/de/genossenschaftswohnungen) links to districts with at least three eligible offers. Districts below this threshold remain usable via saved links and carry `noindex`. The [Eigenmittel guide](https://immo-wien.xyz/de/genossenschaftswohnungen/ohne-eigenmittel) separates explicit €0 contributions from positive alternatives and unknown amounts. Budget filters stay on the device. Private reports and account pages retain `noindex`.
+The [German](https://immo-wien.xyz/de/genossenschaftswohnungen) and [English](https://immo-wien.xyz/coop/vienna) directories link to districts with at least three eligible offers. Districts below this threshold remain usable via saved links and carry `noindex`. The [Eigenmittel guide](https://immo-wien.xyz/de/genossenschaftswohnungen/ohne-eigenmittel) and [English guide](https://immo-wien.xyz/coop/vienna/no-upfront-contribution) separate explicit €0 contributions from positive alternatives and unknown amounts. Budget filters stay on the device. Private reports and account pages retain `noindex`.
 
 The directory, rental metadata and sitemap share `indexableRentals`. It checks for a recent observation or positive availability check within seven days. Private transfers require a monthly rent. GESIBA object numbers and Willhaben ad numbers group alternate source links. A listing outside this set can still be accessible from an old link.
 

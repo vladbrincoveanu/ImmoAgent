@@ -2,7 +2,7 @@ import { gesibaUnit, hasStreet } from './coop-units';
 import type { Db } from 'mongodb';
 import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coopInventoryStages, MIN_LIVABLE_AREA_M2, monthlyRent, privateTransferRent, upfrontContribution } from './coop-query';
-import type { Rental } from './coop-directory';
+import type { Language, Rental } from './coop-directory';
 import { estimateLabel } from './contribution';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import { listingPhoto, PHOTO_QUERY } from './listing-photo';
@@ -44,7 +44,7 @@ function recent(value: unknown, now: number) {
 
 // Use the very same public inventory for search, listing metadata and the
 // sitemap. Private ads never supply free text to the directory or snippets.
-export async function indexableRentals(db: Db, postcode?: string): Promise<Rental[]> {
+export async function indexableRentals(db: Db, postcode?: string, language: Language = 'de'): Promise<Rental[]> {
   const now = Date.now();
   const rows = await db.collection(COLLECTIONS.LISTINGS).aggregate(coopInventoryStages('directory'), { timeoutMS: 3000 }).match({
     bezirk: { $in: Object.keys(DISTRICT_CENTROIDS).filter(code => !postcode || postcode === code) },
@@ -59,6 +59,8 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     first_scraped_at: 1, processed_at: 1, transfer_checked_at: 1, transfer_status: 1,
     availability_result: 1, availability_checked_at: 1,
   }).toArray();
+  const transferLabel = language === 'de' ? 'Private Weitergabe' : 'Private transfer';
+  const providerLabel = language === 'de' ? 'Bauträger' : 'Housing provider';
   const units = new Map<string, Rental>();
   const quality = new Map<string, number>();
   for (const row of rows) {
@@ -79,10 +81,10 @@ export async function indexableRentals(db: Db, postcode?: string): Promise<Renta
     quality.set(key, rank);
     units.set(key, {
       id: String(row._id), postcode: row.bezirk, transfer,
-      provider: transfer ? 'Private Weitergabe' : clean(row.bautraeger) || 'Bauträger',
+      provider: transfer ? transferLabel : clean(row.bautraeger) || providerLabel,
       street: transfer ? '' : clean(row.address).replace(/,?\s*\b1\d{3}\s+Wien$/i, '').trim(),
       rent, funds: upfrontContribution(row.own_funds), rooms: row.rooms, area: row.area_m2,
-      estimatedFunds: transfer ? estimateLabel(row.contribution_estimate_eur, 'de') : null,
+      estimatedFunds: transfer ? estimateLabel(row.contribution_estimate_eur, language) : null,
     });
   }
   return Array.from(units.values()).sort((a, b) => a.rent - b.rent);
