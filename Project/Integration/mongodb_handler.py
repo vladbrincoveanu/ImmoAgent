@@ -750,7 +750,8 @@ class MongoDBHandler:
         query.update({key: row.get(key) for key in ('url', 'parent_project_id', 'price_total',
                                                   'price_at_scrape', 'price_history', 'price_on_request',
                                                   'bezirk', 'area_m2', 'rooms', 'unit_number', 'price_per_m2',
-                                                  'betriebskosten', 'betriebskosten_estimated', 'estimated_equity_eur',
+                                                  'betriebskosten', 'betriebskosten_estimated', 'betriebskosten_breakdown',
+                                                  'estimated_equity_eur',
                                                   'estimated_down_pct', 'estimated_down_pct_kimv')})
         return bool(self.collection.update_one(query, {'$set': fields}).matched_count)
 
@@ -767,7 +768,7 @@ class MongoDBHandler:
         if source:
             fields += (' price_per_m2 estimated_equity_eur estimated_down_pct estimated_down_pct_kimv'
                        ' energy_class year_built facade_renovated roof_renovated window_type hwb_value condition'
-                       ' betriebskosten_estimated betriebskosten')
+                       ' betriebskosten_estimated betriebskosten betriebskosten_breakdown')
         return list(self.collection.find(query, {k: 1 for k in fields.split()}))
 
     def group_purchases(self, *, apply=False):

@@ -212,8 +212,10 @@ def stale_calculations(row):
             return True
     elif rate is not None and not price:
         return True
-    if area and row.get('betriebskosten_estimated') and row.get('betriebskosten') != estimate_betriebskosten(area)['total_incl_vat']:
-        return True
+    if area and row.get('betriebskosten_estimated'):
+        costs = estimate_betriebskosten(area)
+        if row.get('betriebskosten') != costs['total_incl_vat'] or row.get('betriebskosten_breakdown') != costs:
+            return True
     bank = bank_fields(row)
     return any(row.get(k) != bank[k] for k in ('estimated_down_pct', 'estimated_down_pct_kimv', 'estimated_equity_eur'))
 

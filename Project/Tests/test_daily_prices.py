@@ -240,6 +240,9 @@ def test_daily_corrections_preserve_verified_history_and_only_recheck_new_import
                                                        'estimated_down_pct_kimv': 1}})
             assert check_source(db, 'immo_kurier', apply=True)['recalculated'] == 1
             assert db.get_listing(DIBEO)['estimated_down_pct_kimv'] == priced['estimated_down_pct_kimv']
+            homes.update_one({'url': DIBEO}, {'$set': {'betriebskosten_breakdown': estimate_betriebskosten(6445.58)}})
+            assert check_source(db, 'immo_kurier', apply=True)['recalculated'] == 1
+            assert db.get_listing(DIBEO)['betriebskosten_breakdown'] == priced['betriebskosten_breakdown']
             assert check_source(db, 'immo_kurier', apply=True)['unchanged'] == 1
             fetch.return_value.content = dibeo_page().encode()
             assert check_source(db, 'immo_kurier', apply=True)['changed'] == 1
