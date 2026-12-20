@@ -34,7 +34,7 @@ export const ordinarySale = {
   $nor: [
     { url: /\/expose\/(123zwangsversteigerung|asyndrom)\//i },
     { title: /\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b/i },
-    { description: /\bgeringstes gebot\b/i },
+    { description: /\bgeringstes gebot\b/i }, { purchase_description: /\bgeringstes gebot\b/i },
   ],
 };
 

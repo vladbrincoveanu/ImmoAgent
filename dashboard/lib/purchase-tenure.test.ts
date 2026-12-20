@@ -18,6 +18,7 @@ describe('indefinite tenancy disclosures', () => {
     'Kein unbefristeter Mietvertrag', 'Mietvertrag: befristet', 'Unbefristetes Baurecht',
     'Unbefristeter Mietvertrag möglich', 'Unbefristete Vermietung möglich',
     'Unbefristet vermieten', 'Keine unbefristete Wohnung', 'Altbau, unbefristet', 'sofort',
+    'Der Stellplatz ist unbefristet an den Nachbarn vergeben. Die Wohnung ist bis 2028 vermietet.',
   ])('keeps %s', text => expect(text).not.toMatch(indefinitelyRented));
 });
 
