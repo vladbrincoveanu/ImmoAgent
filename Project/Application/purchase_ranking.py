@@ -6,11 +6,23 @@ from pathlib import Path
 from Application.helpers.vienna_addresses import match_address
 
 DASHBOARD = Path(__file__).resolve().parents[2] / 'dashboard'
+VERIFIED_AREAS = json.loads((DASHBOARD / 'data/verified-living-areas.json').read_text(encoding='utf-8'))
 FIELDS = """property_id bezirk parent_project_id source source_enum price_total area_m2 rooms property_type
     title description purchase_description special_features available_from
     floor floor_level year_built condition building_condition balcony_terrace free_area_m2 garden lift_present
     availability_status ownership leasehold required_work_eur work_required parking_included
     compulsory_parking_eur sonderumlage_risk unresolved_costs environmental_evidence""".split()
+
+
+def with_verified_living_area(row):
+    """Correct the selected ad for the report. Keep publisher observations intact."""
+    for area in VERIFIED_AREAS:
+        if row.get('area_m2') == area['weighted_m2'] and (
+                row.get('property_id') == area['property_id'] or row.get('url') in area['urls']):
+            price = row.get('price_total')
+            rate = price / area['living_m2'] if isinstance(price, (int, float)) else None
+            return dict(row, area_m2=area['living_m2'], price_per_m2=rate)
+    return row
 
 
 def district_code(value):

@@ -1,4 +1,5 @@
 import { type Db, type Document, ObjectId } from 'mongodb';
+import verifiedAreas from '../data/verified-living-areas.json';
 import { packageStages, purchaseBudget } from './purchase-package';
 import { priceFacets } from './price-check';
 import { coerceDateExpr } from './mongo-date';
@@ -71,13 +72,28 @@ export function currentListing() {
   };
 }
 
+// Apply a developer's living area only to the verified unit and measurement.
+// A publisher can be selected before its ad has a shared property ID.
+export const livingAreaStages = verifiedAreas.map(area => {
+  const verified = { $and: [
+    { $eq: ['$area_m2', area.weighted_m2] },
+    { $or: [{ $eq: ['$property_id', area.property_id] }, { $in: ['$url', area.urls] }] },
+    { $ne: ['$is_genossenschaft', true] }, { $ne: ['$coop_kind', 'private_transfer'] },
+  ] };
+  return { $set: {
+    area_m2: { $cond: [verified, area.living_m2, '$area_m2'] },
+    price_per_m2: { $cond: [verified, { $divide: ['$price_total', area.living_m2] }, '$price_per_m2'] },
+  } };
+});
+
 // Preserve saved detail IDs while showing the same terms as the transfer feed.
 export async function currentListingById(db: Db, _id: ObjectId) {
   const homes = db.collection('listings');
   // A sibling may have confirmed a reservation's release. Check the URL here
   // and resolve the ad's availability across all its slugs below.
   const row = await homes.aggregate([
-    { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } }, ...packageStages(),
+    { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } },
+    ...livingAreaStages, ...packageStages(),
   ]).next();
   if (row?.is_genossenschaft || row?.coop_kind === 'private_transfer') {
     for (const field of ['package_eur', 'parking_eur', 'parking_treatment', 'stated_package_eur']) delete row[field];
@@ -208,7 +224,7 @@ function groupedPurchases(match: Document, { historical, excludeId, search }: {
     ...(excludeId ? [{ $match: { containsSubject: false } }] : []),
     ...loadListingById('listingId'),
     // Apply budget and walk filters to the latest observation only.
-    ...(historical ? [] : [{ $match: match }]),
+    ...(historical ? [] : [...livingAreaStages, { $match: match }]),
   ];
 }
 

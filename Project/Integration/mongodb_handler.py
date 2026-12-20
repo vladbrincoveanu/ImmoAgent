@@ -37,7 +37,7 @@ from Application.coop_units import gesiba_url, has_street
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
 from Domain.listing import ContributionEstimate, OriginalContribution
-from Application.purchase_ranking import district_code, rank_purchases
+from Application.purchase_ranking import district_code, rank_purchases, with_verified_living_area
 
 logger = logging.getLogger(__name__)
 
@@ -1980,7 +1980,10 @@ class MongoDBHandler:
             else:
                 # distinct_purchases sorts by normalised observation time, preserving this tie order.
                 cursor = self.db.listings.find(query).sort([("source_enum", 1), ("price_checked_at", -1), ("_id", -1)])
-            listings = [row for row in distinct_purchases(cursor)
+            purchases = distinct_purchases(cursor)
+            if profile is not None:
+                purchases = map(with_verified_living_area, purchases)
+            listings = [row for row in purchases
                         if not has_price_on_request(row) and is_valid_listing_data(row, require_purchase_fields=True)[0]]
             if profile == 'default':
                 rank_purchases(listings, location_preferences or {})

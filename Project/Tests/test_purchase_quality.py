@@ -2008,6 +2008,35 @@ def test_report_uses_active_profile_and_only_explicit_limits_before_sampling():
     assert not handler.get_top_listings(**options)
 
 
+def test_top5_routes_past_the_underground_tram_to_the_u1():
+    from Application.purchase_ranking import rank_purchases
+
+    home = dict(bezirk='1040', address='Seisgasse 18/18, 1040 Wien')
+    rank_purchases([home], {})
+    metro = home['ranking']['access'][0]
+    assert metro['kind'] == 'metro' and 'U1' in metro['name'] and 'Hauptbahnhof' in metro['name']
+    assert 7 < metro['minutes'] < 10
+
+
+def test_top5_uses_the_verified_living_area_only_for_the_matching_weighted_measurement():
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    ad = dict(property_id='derstandard:15279310', area_m2=140.34, price_total=1235700, bezirk='1190',
+              title='Maisonette', score=70, rooms=4, price_per_m2=8805, processed_at=time.time())
+    other = dict(ad, property_id='another-flat')
+    cursor = handler.db.listings.find.return_value.sort
+    cursor.return_value = [ad, other]
+    home, neighbour = handler.get_top_listings(exclude_recently_sent=False)
+    assert home['area_m2'] == 124.71
+    assert home['price_per_m2'] == pytest.approx(1235700 / 124.71)
+    assert neighbour['area_m2'] == ad['area_m2'] == 140.34
+    cursor.return_value = [dict(ad, area_m2=126)]
+    assert handler.get_top_listings(exclude_recently_sent=False)[0]['area_m2'] == 126
+    cursor.return_value = MagicMock()
+    cursor.return_value.limit.return_value = [ad]
+    assert handler.get_top_listings(profile=None, exclude_recently_sent=False)[0]['area_m2'] == 140.34
+
+
 def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     from Application.helpers.geocoding import geocode_listing
     from Integration.telegram_bot import TelegramBot

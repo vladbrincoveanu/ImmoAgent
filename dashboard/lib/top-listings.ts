@@ -1,7 +1,7 @@
 import { rankedPurchases } from './ranked-purchases';
 import type { RankingPreferences, Ranking } from './purchase-ranking';
 import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
-import { districtPriceStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
+import { districtPriceStages, livingAreaStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { packageStages, purchaseBudget } from '@/lib/purchase-package';
 import { loadListingById } from '@/lib/listing-queries';
 import { firstPurchasePage, isDefaultPurchasePage } from '@/lib/first-purchase-page';
@@ -88,7 +88,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
           { $project: Object.fromEntries(Object.keys(sortBy).map(field => [field, 1])) },
           { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit },
           ...loadListingById('_id'),
-          ...(genossenschaft ? [] : packageStages()),
+          ...(genossenschaft ? [] : [...livingAreaStages, ...packageStages()]),
         ],
         count: [...selection, { $count: 'n' }],
         ...(!genossenschaft && !websites.length && priceFacets),

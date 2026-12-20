@@ -5,6 +5,40 @@ import { randomUUID } from 'node:crypto';
 const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
 const localDatabase = /^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri);
 
+test('a verified living area drives ranking, size filters and the detail price per m²', async ({ request, baseURL, page }) => {
+  test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  const ad = { run, url: 'https://fixture.invalid/' + run, title: run, bezirk: '1190', rooms: 4, processed_at: Date.now() / 1000 };
+  try {
+    const { insertedId } = await homes.insertOne({ ...ad, property_id: 'derstandard:15279310',
+      area_m2: 140.34, price_total: 1235700, price_per_m2: 8805, image_url: '/vienna-small.webp' });
+    // At 112 m² these are comparable to the living area, outside the weighted area's ±15%.
+    await homes.insertMany(Array.from({ length: 15 }, (_, i) =>
+      ({ ...ad, url: ad.url + '/' + i, property_id: run + i, price_total: 1120000, area_m2: 112 })));
+    const path = '/api/listings/top?district=1190&sort=score_desc';
+    const { listings } = await (await request.post(path, { data: {} })).json();
+    const home = listings.find((row: { _id: string }) => row._id === String(insertedId));
+    expect(home.area_m2).toBe(124.71);
+    expect(home.ranking.value.rate).toBeCloseTo(1235700 / 124.71);
+    const large = await (await request.get(path + '&min_area=130')).json();
+    expect(large.listings).not.toContainEqual(expect.objectContaining({ _id: String(insertedId) }));
+    const url = '/api/listings/' + insertedId;
+    const detail = await (await request.get(url)).json();
+    expect(detail.price_per_m2).toBeCloseTo(1235700 / 124.71);
+    for (const panel of ['comparables', 'zone-stats']) {
+      const { this_listing } = await (await request.get(url + '/' + panel)).json();
+      expect.soft(this_listing.price_per_m2, panel).toBe(9909);
+    }
+    await page.goto('/dashboard/listings/' + insertedId + '?ranking=location');
+    await expect(page.getByText('124.71 m²', { exact: true })).toBeVisible();
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
+});
+
 test('commission and HWB filters agree across pagination, the drawer and the map', async ({ request, baseURL, page }) => {
   test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
   const db = await MongoClient.connect(uri);
