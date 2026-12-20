@@ -19,7 +19,7 @@ test.beforeAll(async ({ baseURL }) => {
     { ...rent, builder_url: geo + 'detail?objektnummer=010001418110017', price_total: 957 },
     { ...rent, own_funds: 1 }, { ...rent, own_funds: null },
     ...Array.from({ length: 10 }, (_, i) => ({ ...sale, price_total: 360000 + i })),
-    { ...sale, address: 'Praterstraße 19', title: 'Pool penthouse', price_total: 210000, area_m2: 140,
+    { ...sale, address: 'Praterstraße 19', title: 'Pool penthouse', description: 'Befristet vermietet.', price_total: 210000, area_m2: 140,
       price_history: [{ price_total: 625000 }] },
     { ...sale, address: 'Praterstraße 19', title: 'Pool loft', price_total: 210000, area_m2: 70 },
     { ...sale, title: 'Low unit price', price_total: 180000, area_m2: 120 },
@@ -137,6 +137,7 @@ test('deal labels account for the whole district even when a budget hides compar
   await page.goto('/dashboard?district=1020&max_price=215000');
   const card = page.getByRole('button', { name: 'Pool penthouse ' + marker });
   await expect(card).toContainText('Possible project price');
+  await expect(card).toContainText('fixed-term tenancy');
   await expect(card).toHaveAccessibleDescription(/Possible project price/);
   await expect(card).not.toContainText(/Great deal|Good deal/);
   await expect(card.getByTestId('price-drop-badge')).toHaveCount(0);

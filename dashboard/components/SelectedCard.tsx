@@ -1,5 +1,6 @@
 'use client';
 
+import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
 import { eur } from '@/lib/financing';
 import { locationLabel } from '@/lib/location-label';
@@ -16,6 +17,7 @@ interface SelectedCardProps {
 
 export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: SelectedCardProps) {
   const { price_total, area_m2, score, is_genossenschaft } = listing;
+  const warning = purchaseWarning(listing, price_total);
   const address = listing.entrance_label ?? listing.street_label;
   return (
     <div data-testid="selected-card" className="map-selection">
@@ -35,6 +37,7 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
         </div>
         <div data-testid="title" className="map-title">{listing.title}</div>
         {address && <div className="map-address">{address}</div>}
+        {warning && <p className="text-sm">{warning}</p>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
         </span>}

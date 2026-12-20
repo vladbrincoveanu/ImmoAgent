@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   }
   const leads = db.collection('upgrade_requests');
   const query = { reason: 'mcp_beta' };
-  const [customers, funnel, bySource, recent, messages, offer] = await Promise.all([
+  const [customers, funnel, bySource, recent, messages, offer, buyers] = await Promise.all([
     seats(db).find(customerSeats, { projection: { _id: 0, state: 1, source: 1, paid_until: 1, calls: 1, last_used: 1 } }).toArray(),
     db.collection<{ _id: string; views?: number; checkouts?: number }>('mcp_funnel').find().toArray(),
     leads.aggregate<{ _id: string; requests: number }>([
@@ -36,6 +36,8 @@ export async function GET(req: NextRequest) {
     feedback(db).find({}, { projection: { _id: 0, created_at: 1, category: 1, message: 1, email: 1 } })
       .sort({ created_at: -1 }).limit(100).toArray(),
     offerReport(db),
+    db.collection('buyer_review_interest').find({}, { projection: { _id: 0, email: 1, proposed_eur: 1, created_at: 1 } })
+      .sort({ created_at: 1 }).limit(100).toArray(),
   ]);
   const active = customers.filter(s => s.state === 'active' && s.paid_until && s.paid_until > new Date());
   const sources = [...new Set([...funnel.map(f => f._id), ...bySource.map(r => r._id), ...customers.map(c => c.source)])];
@@ -47,6 +49,6 @@ export async function GET(req: NextRequest) {
       const f = funnel.find(f => f._id === source);
       return { source, views: f?.views ?? 0, requests: bySource.find(r => r._id === source)?.requests ?? 0,
         checkouts: f?.checkouts ?? 0, paid: active.filter(s => s.source === source).length };
-    }), recent, feedback: messages,
+    }), recent, feedback: messages, buyers,
   }, { headers: privateHeaders });
 }

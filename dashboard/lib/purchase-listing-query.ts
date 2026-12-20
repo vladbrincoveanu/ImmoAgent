@@ -1,11 +1,12 @@
+import type { PurchaseFacts } from './types';
 import type { Document } from 'mongodb';
 import { buyerProfile, DEFAULT_PROFILE, REVISED_PROFILES } from './profile';
 import { validateMinScore, validateSort } from './validators';
 import { selectedSources } from './utils';
 import { commissionFreeExpression, isCommissionFree } from './commission-free';
 import { energyGrade, energyGradeParam, energyGradeQuery } from './energy-grade';
-import { purchaseTenureConditions } from './purchase-tenure';
-import { financingParams, priceForCash } from './financing';
+import { purchaseTenureConditions, tenureFacts } from './purchase-tenure';
+import { packageFacts } from './purchase-package';
 
 // Keep purchase-listing gates aligned with Project/Application/buyer_profiles.py.
 const minPricePerM2 = 1000;
@@ -24,9 +25,10 @@ export function purchasePricePerSqmConditions() {
 }
 
 // Only positive disclosures qualify. Missing evidence does not mean a paid fee.
-export function purchaseFacts(row: Document) {
+export function purchaseFacts(row: Document): PurchaseFacts {
   if (row.is_genossenschaft || row.coop_kind === 'private_transfer') return {};
-  return { commission_free: isCommissionFree(row) ? true : null, hwb_grade: energyGrade(row) };
+  return { commission_free: isCommissionFree(row) ? true : null, hwb_grade: energyGrade(row),
+    ...packageFacts(row), ...tenureFacts(row) };
 }
 
 export function purchaseDisclosures(commissionFree?: boolean, minimumGrade?: string | null): Document[] {
@@ -56,9 +58,10 @@ export function profileScoreExpression(profile: string) {
 
 export function listingOrder(params: URLSearchParams): Record<string, 1 | -1> {
   const sort = validateSort(params.get('sort'));
+  const price = params.get('genossenschaft') === 'true' ? 'price_total' : 'package_eur';
   switch (sort) {
-    case 'price_asc': return { _unpriced: 1, price_total: 1 };
-    case 'price_desc': return { price_total: -1 };
+    case 'price_asc': return { _unpriced: 1, [price]: 1 };
+    case 'price_desc': return { [price]: -1 };
     case 'date_desc': return { processed_at: -1 };
     case 'area_desc': return { area_m2: -1 };
     case 'score_desc': return params.get('genossenschaft') === 'true'
@@ -85,12 +88,6 @@ export function purchasePreferences(params: URLSearchParams) {
   for (const [param, field] of [['min_rooms', 'rooms'], ['min_area', 'area_m2'], ['min_year', 'year_built']]) {
     const minimum = Number(params.get(param));
     if (Number.isFinite(minimum) && minimum > 0) conditions.push({ [field]: { $gte: minimum } });
-  }
-  const { ltv, fees } = financingParams(params);
-  const cash = params.get('max_equity');
-  if (ltv != null && cash && Number.isFinite(Number(cash)) && Number(cash) >= 0) {
-    const cap = priceForCash(Number(cash), ltv, fees);
-    if (cap != null) conditions.push({ price_total: { $lte: cap } });
   }
   return conditions;
 }

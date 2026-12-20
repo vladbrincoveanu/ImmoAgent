@@ -193,11 +193,11 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListin
   const matches = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
     const maxEquityNum = maxEquity ? Number(maxEquity) : null;
-    return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total ? l : {
-      ...l, financing: financing(l.price_total, scenario.ltv, scenario.fees, scenario.rate),
+    return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total || l.package_eur === null ? l : {
+      ...l, financing: financing(l.package_eur ?? l.price_total, scenario.ltv, scenario.fees, scenario.rate),
     }).filter((l) => {
       if (!l.is_genossenschaft && !l.image_url) return false;
-      if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && l.price_total > maxPriceNum) return false;
+      if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && (l.package_eur === null || (l.package_eur ?? l.price_total) > maxPriceNum)) return false;
       const cash = l.is_genossenschaft ? null : ltv ? l.financing?.cash_needed_eur : l.estimated_equity_eur;
       if (maxEquityNum != null && Number.isFinite(maxEquityNum) && cash != null && cash > maxEquityNum) return false;
       if (

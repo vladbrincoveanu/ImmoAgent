@@ -219,17 +219,22 @@ test('Customer MCP requires paid activation and supports one-time claim, read to
     expect((await invoke(key, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo)
       .toMatchObject({ name: 'immo-scouter-vienna', title: 'Immo-Wien' });
     const { tools } = await invoke(key, 'tools/list');
-    expect(tools).toHaveLength(9);
+    expect(tools).toHaveLength(11);
     expect(tools.some((t: { name: string }) => t.name === 'market_insights')).toBe(true);
     expect(tools.find((t: { name: string }) => t.name === 'send_feedback')?.annotations)
       .toMatchObject({ readOnlyHint: false, destructiveHint: false });
     for (const tool of tools) {
       if (tool.name === 'send_feedback') continue;
       expect(tool.annotations.readOnlyHint).toBe(true);
-      const args = tool.name === 'benchmark_apartment' ? { district: '1020', area_m2: 65, asking_price_eur: 390000 }
+      const charge = { unit_reference: 'A', amount_cents: 20400, month: '2026-10', basis: 'full_unit_total_gross' };
+      const args = tool.name === 'screen_purchase' ? { property_cap_eur: 300000, advert: {
+        headline_eur: 299000, source: 'advert', evidence_location: 'p. 1', observed_on: '2026-10-12',
+      } } : tool.name === 'compare_monthly_charges' ? { same_inclusions: true,
+        first: { ...charge, source_and_page: 'A p1' }, second: { ...charge, source_and_page: 'B p2' },
+      } : tool.name === 'benchmark_apartment' ? { district: '1020', area_m2: 65, asking_price_eur: 390000 }
         : tool.name === 'district_history' ? { district: '1020' } : {};
       const result = await invoke(key, 'tools/call', { name: tool.name, arguments: args });
-      expect(result.structuredContent.basis).toContain('advertised');
+      expect(result.structuredContent.basis).toMatch(/advertised|transcribed/i);
       expect(JSON.stringify(result)).not.toMatch(/email|address|key_hash|user_id|phone/);
     }
     const flats = client.db().collection('listings');

@@ -1,0 +1,98 @@
+import type { Document } from 'mongodb';
+import { financingParams, priceForCash } from './financing';
+
+// Match the local price clause, not other figures (monthly parking rent,
+// operating costs, VAT, etc.) further down the ad. Never guess a surcharge.
+const parking = String.raw`(?:tief)?garagen?(?:stellplatz|platz)?|(?:pkw[- ]?)?stellplatz|abstellplatz|parkplatz`;
+const packageSignal = new RegExp(parking + '|gesamtkaufpreis', 'i');
+const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. ]\d{3}){1,2}|\d{4,8})(?!\d|[.]\d|,\d*[1-9])`;
+const total = new RegExp(String.raw`\bgesamtkaufpreis\s*(?:beträgt|von|:|=)?\s*${amount}`, 'i');
+const plus = String.raw`(?:zzgl\.?|zuzüglich)`;
+const space = new RegExp(String.raw`\b(?:${parking})\b(?:\s*\(optional zu erwerben\))?[\s:(,–-]*(?:(?:um|für|kostet|zum (?:kauf)?preis von|verpflichtend zu kaufen)\s+)?(?:${plus}\s*)?${amount}`, 'i');
+// A trailing "zzgl. USt." describes tax on the space, not an obligation to buy it.
+const extra = String.raw`(?<!nicht\s|kein\s|keine\s)(?:verpflichtend\w*|obligatorisch\w*|mitzukaufen|mitzuerwerben|muss (?:mit)?(?:gekauft|erworben) werden)`;
+const compulsory = new RegExp(String.raw`(?:${plus}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})\b(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
+const optional = new RegExp(String.raw`(?<!nicht\s)optional[^.!?;]{0,60}\b(?:${parking})\b|\b(?:${parking})\b(?:[^.!?;]|\.(?=\d)){0,45}?(?<!nicht\s)optional`, 'i');
+const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
+
+function prices(regex: RegExp) {
+  return { $map: {
+    input: { $regexFindAll: { input: '$_terms', regex } }, as: 'hit',
+    in: { $toDouble: { $replaceAll: { input: { $replaceAll: {
+      input: { $first: '$$hit.captures' }, find: '.', replacement: '',
+    } }, find: ' ', replacement: '' } } },
+  } };
+}
+
+export type Package = {
+  package_eur: number | null;
+  parking_eur: number | null;
+  parking_treatment: 'required_extra' | 'included' | 'optional' | 'unclear' | null;
+  stated_package_eur: number | null;
+};
+
+// Keep the original asking price for price history and per-m² comparisons.
+// Derive the budget price after deduplication and before sort, count and limit.
+export function packageStages(): Document[] {
+  const matches = (regex: RegExp) => ({ $regexMatch: { input: '$_terms', regex } });
+  const stated = '$stated_package_eur';
+  const additional = { $cond: [{ $isNumber: '$price_total' }, { $add: ['$price_total', '$parking_eur'] }, null] };
+  const agrees = { $eq: [stated, additional] };
+  const ambiguous = { $or: [
+    { $gt: [{ $size: '$_totals' }, 1] },
+    { $gt: [{ $size: { $cond: ['$_optional', { $setUnion: ['$_spaces', []] }, '$_spaces'] } }, 1] },
+    { $and: ['$_included', '$_optional'] },
+    { $and: [{ $not: [stated] }, matches(/\bgesamtkaufpreis\s*[:=]/i)] },
+    { $and: ['$_required', { $or: ['$_optional', '$_included', { $not: ['$parking_eur'] }] }] },
+    { $and: [stated, { $ne: [stated, '$price_total'] }, { $or: [
+      '$_optional', '$_included', { $not: [agrees] },
+    ] }] },
+    { $and: ['$_required', stated, { $not: [agrees] }] },
+    { $and: ['$parking_eur', { $not: [{ $or: ['$_optional', '$_included', '$_required', agrees] }] }] },
+  ] };
+  return [
+    { $set: { _terms: { $concat: [
+      { $convert: { input: '$title', to: 'string', onNull: '', onError: '' } }, '; ',
+      { $convert: { input: { $ifNull: ['$description', '$purchase_description'] }, to: 'string', onNull: '', onError: '' } },
+    ] } } },
+    { $set: { _terms: { $cond: [matches(packageSignal), '$_terms', ''] } } },
+    { $set: { _totals: prices(total), _spaces: prices(space), _required: matches(compulsory),
+      _optional: matches(optional), _included: matches(included) } },
+    { $set: { parking_eur: { $ifNull: [{ $first: '$_spaces' }, null] },
+      stated_package_eur: { $ifNull: [{ $first: '$_totals' }, null] } } },
+    { $set: { parking_treatment: { $switch: { branches: [
+      { case: ambiguous, then: 'unclear' },
+      { case: '$_optional', then: 'optional' }, { case: '$_included', then: 'included' },
+      { case: { $or: ['$_required', { $and: [stated, agrees] }] }, then: 'required_extra' },
+    ], default: null } } } },
+    { $set: { package_eur: { $switch: { branches: [
+      { case: { $or: [{ $not: [{ $isNumber: '$price_total' }] }, { $eq: ['$parking_treatment', 'unclear'] }] }, then: null },
+      { case: { $eq: ['$parking_treatment', 'required_extra'] }, then: additional },
+    ], default: { $ifNull: [stated, '$price_total'] } } } } },
+    // The stored equity estimate was calculated from the headline alone.
+    { $set: { estimated_equity_eur: { $cond: [
+      { $or: ['$is_genossenschaft', { $eq: ['$coop_kind', 'private_transfer'] }, { $eq: ['$package_eur', '$price_total'] }] },
+      '$estimated_equity_eur', { $cond: [
+        { $and: [{ $isNumber: '$estimated_down_pct' }, { $isNumber: '$package_eur' }] },
+        { $round: [{ $divide: [{ $multiply: ['$package_eur', '$estimated_down_pct'] }, 100] }] }, null,
+      ] },
+    ] } } },
+    { $unset: ['_terms', '_totals', '_spaces', '_required', '_optional', '_included'] },
+  ];
+}
+
+export function packageFacts(row: Document): Package {
+  return { package_eur: row.package_eur, parking_eur: row.parking_eur,
+    parking_treatment: row.parking_treatment, stated_package_eur: row.stated_package_eur };
+}
+
+export function purchaseBudget(params: URLSearchParams) {
+  const { ltv, fees } = financingParams(params);
+  const cash = params.get('max_equity');
+  const cap = ltv != null && cash && Number.isFinite(Number(cash)) && Number(cash) >= 0
+    ? priceForCash(Number(cash), ltv, fees) : undefined;
+  const price = Number(params.get('max_price'));
+  const max = Math.min(price > 0 ? price : Infinity, cap ?? Infinity);
+  if (Number.isFinite(max)) return [{ $match: { package_eur: { $gt: 0, $lte: max } } }];
+  return cash ? [{ $match: { package_eur: { $gt: 0 } } }] : [];
+}

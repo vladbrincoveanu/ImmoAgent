@@ -8,6 +8,7 @@ type Report = {
   offer: Awaited<ReturnType<typeof offerReport>>;
   sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
   feedback: { created_at: string; category: string; message: string; email?: string }[];
+  buyers?: { email: string; created_at: string; proposed_eur: number }[];
   recent: {
     email: string; interest: string; source: string; created_at: string;
     mail?: { receipt?: { status: string }; owner?: { status: string } };
@@ -84,6 +85,10 @@ export function Demand({ marker }: { marker: string | null }) {
       <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.views}</td><td>{s.requests}</td>
         <td>{s.views ? (100 * s.requests / s.views).toFixed(1) : '—'}</td><td>{s.checkouts}</td><td>{s.paid}</td></tr>)}</tbody>
     </table></div>
+    <h2>Pre-offer review enquiries</h2>
+    <p>First 100 opt-ins, oldest first. Confirm eligibility with each buyer before counting them toward the ten interviews.</p>
+    {!report.buyers?.length && <p>No enquiries yet.</p>}
+    {report.buyers?.map(item => <p key={item.email}>{item.created_at.slice(0, 10)} · {item.email} · €{item.proposed_eur} proposed</p>)}
     <h2>MCP feedback</h2>
     {report.feedback.length === 0 && <p>No feedback yet.</p>}
     {report.feedback.map((item, index) => <article key={index} className="mb-4 border-b pb-4 [overflow-wrap:anywhere]">

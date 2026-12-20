@@ -17,4 +17,4 @@ export function pageInfo(path: string, title: string, description: string): Meta
 }
 
 export const publicPaths = ['/', '/de', ...Object.values(directory), ...Object.values(withoutFunds),
-  '/dashboard', '/dashboard/map', '/dashboard/location', '/coop', '/coop/private', '/alerts', '/mcp'];
+  '/dashboard', '/dashboard/map', '/dashboard/location', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];

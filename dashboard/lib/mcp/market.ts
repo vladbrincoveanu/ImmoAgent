@@ -2,7 +2,10 @@ import { marketSaleAd, purchaseStages, sourcedWalk, walkMinutes } from '@/lib/pu
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { z } from 'zod';
 import { brand, site } from '@/lib/site';
-import { commissionFreeExpression } from '@/lib/commission-free';
+import { isCommissionFree } from '@/lib/commission-free';
+import { tenureExclusions, tenureFacts } from '@/lib/purchase-tenure';
+import { packageFacts, packageStages, type Package } from '@/lib/purchase-package';
+import { priceTimeline } from '@/lib/property-prices';
 import { plausiblePurchaseRate, purchaseDisclosures } from '@/lib/purchase-listing-query';
 import { energyGrade, ENERGY_GRADES } from '@/lib/energy-grade';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
@@ -25,9 +28,14 @@ import { deadline } from './access';
 export { coopSearchFilters, district, filters, rentFilters } from './search-input';
 
 const percentage = z.number().min(0).max(100).multipleOf(0.01);
+const tenure = {
+  include_indefinitely_rented: z.boolean().optional().describe('Include disclosed open-ended tenancies. Off by default.'),
+  include_leasehold: z.boolean().optional().describe('Include disclosed leased land. Off by default.'),
+};
 export const saleFilters = z.strictObject({
+  ...tenure,
   financing: z.strictObject({
-    ltv_pct: percentage.describe('Loan as a percentage of asking price. At 100 only fees are paid upfront.'),
+    ltv_pct: percentage.describe('Loan as a percentage of the purchase package. At 100 only fees are paid upfront.'),
     fees_pct: percentage.optional().describe('Upfront charges as a percentage of price, default 11'),
     annual_rate_pct: percentage.optional().describe('Annual interest rate, default 3.8, over 30 years'),
     max_cash_eur: z.number().min(0).max(100_000_000).optional().describe('Down payment plus charges'),
@@ -37,7 +45,8 @@ export const saleFilters = z.strictObject({
   min_year_built: z.number().int().min(1).max(9999).optional(),
   ...filters,
   min_price_eur: z.number().min(0).max(100_000_000).optional(),
-  max_price_eur: z.number().positive().max(100_000_000).optional(),
+  max_price_eur: z.number().positive().max(100_000_000).optional()
+    .describe('Cap before fees including detected compulsory parking. Unresolved packages are excluded.'),
 }).refine(f => f.min_price_eur == null || f.max_price_eur == null || f.min_price_eur <= f.max_price_eur,
   { message: 'min_price_eur must not exceed max_price_eur', path: ['min_price_eur'] });
 export const searchFilters = saleFilters.safeExtend({
@@ -50,11 +59,12 @@ export const searchFilters = saleFilters.safeExtend({
   ...pagination,
 });
 export const comparable = z.strictObject({
+  ...tenure,
   district, area_m2: z.number().positive().max(2000),
   asking_price_eur: z.number().positive().max(100_000_000),
 });
 
-type Unit = {
+type Unit = Partial<Package> & {
   address?: string; coordinates?: unknown; coordinate_source?: string;
   _id: ObjectId; bezirk: string; price_total: number; area_m2: number; rooms?: number;
   source_enum?: string; source?: string; score?: number; scores?: { default?: number }; first_scraped_at?: unknown; first_seen_estimated?: boolean;
@@ -128,7 +138,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
   // before inventory yields even the first candidate for counting or paging.
   const conditions = [
     ...(photos ? [PHOTO_QUERY] : []),
-    ...(rent ? [] : purchaseDisclosures(f.commission_free, f.min_energy_class)),
+    ...(rent ? [] : [...purchaseDisclosures(f.commission_free, f.min_energy_class), ...tenureExclusions(f)]),
   ];
   const match = {
     ...base,
@@ -139,7 +149,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
     bezirk: { $in: districts },
     ...(!allowUnknownRent && {
       [transfer ? 'monthly_rent_eur' : 'price_total']: {
-        $gt: 0, ...(!rent && f.min_price_eur != null && { $gte: f.min_price_eur }),
+        $gt: 0,
         ...(max != null && Number.isFinite(max) && { $lte: max }),
       },
     }),
@@ -152,8 +162,16 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
     // Exclude ads before grouping so an allowed copy of the same home can win.
     { $match: sourceFilter },
     ...(rent ? (transfer ? privateTransferStages() : builderOfferStages()) : []),
-    ...(rent ? [{ $match: match }] : purchaseStages(match)),
+    ...(rent ? [{ $match: match }] : [
+      ...purchaseStages(match), ...packageStages(),
+      ...(f.min_price_eur != null || plan?.max_cash_eur != null || Number.isFinite(max) ? [{ $match: { package_eur: {
+        $gt: 0, ...(f.min_price_eur != null && { $gte: f.min_price_eur }),
+        ...(Number.isFinite(max) && { $lte: max }),
+      } } }] : []),
+    ]),
     { $project: { ...(location && { title: 1, address: 1, coordinates: 1, coordinate_source: 1 }),
+      ...(!rent && { package_eur: 1, parking_eur: 1, parking_treatment: 1, stated_package_eur: 1,
+        _unpriced: { $eq: ['$package_eur', null] } }),
       ...(location && photos && !rent && {
         source_enum: 1, source: 1, energy_class: 1, hwb_value: 1, hwb_class_verified: 1,
         first_scraped_at: 1, first_seen_estimated: 1, score: 1, 'scores.default': 1,
@@ -265,7 +283,7 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
 // Never forward raw listing text, a unit number or a district centre as a home.
 export async function searchListings(market: MarketScope, f: z.infer<typeof searchFilters>) {
   const sort: View['sort'] = f.sort === 'area_desc' ? { area_m2: -1, _id: 1 }
-    : { price_total: f.sort === 'price_desc' ? -1 : 1, _id: 1 };
+    : { _unpriced: 1, package_eur: f.sort === 'price_desc' ? -1 : 1, _id: 1 };
   // The local address index determines precision. Mongo supplies a stable
   // order within each group. Keep at most one page per group at any offset.
   async function scan(skip: number[]) {
@@ -301,14 +319,19 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
   }
   const { candidates, verified, matched, page } = result;
 
-  // Without a commission filter, annotate only the returned page. A filtered
-  // search already required the same waiver in purchaseDisclosures above.
-  const free = new Set<string>();
-  if (!f.commission_free && page.length) {
+  // Only fetch evidence for this page. The response never includes raw copy or unit numbers.
+  const evidence = new Map<string, Document>();
+  if (page.length) {
     const ids = page.map(({ row }) => row._id);
-    const waived = await market.db.collection(COLLECTIONS.LISTINGS)
-      .distinct('_id', { _id: { $in: ids }, ...market.sourceFilter, $expr: commissionFreeExpression() }, deadline(4000));
-    for (const id of waived) free.add(String(id));
+    const ads = market.db.collection(COLLECTIONS.LISTINGS).find({ _id: { $in: ids }, ...market.sourceFilter }, {
+      ...deadline(4000), projection: {
+        title: 1, description: 1, purchase_description: 1, special_features: 1, available_from: 1, availability_status: 1,
+        maklerprovision_pct: 1, is_provisionsfrei: 1, processed_at: 1,
+        ...(f.listing_id && { price_history: 1, area_m2: 1, price_total: 1, first_scraped_at: 1, price_checked_at: 1,
+          price_at_scrape: 1, betriebskosten: 1, betriebskosten_estimated: 1, ruecklage_eur_month: 1, sonderumlage_risk: 1 }),
+      },
+    });
+    for await (const ad of ads) evidence.set(String(ad._id), ad);
   }
   const plan = f.financing;
   const listings = page.map(({ row, pin }) => {
@@ -318,7 +341,9 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
     const rawScore = row.scores?.default ?? row.score;
     const score = present(rawScore) && rawScore <= 100 ? rawScore : null;
     const exact = pin.coordinate_source === 'exact';
-    const estimate = plan && financing(row.price_total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct);
+    const ad = evidence.get(id) ?? {};
+    const observed = timestamp(ad.processed_at, Date.now() + 300000);
+    const estimate = plan && row.package_eur ? financing(row.package_eur, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct) : undefined;
     return withArea({
       listing_id: id, listing: site + '/dashboard/listings/' + id + financingQuery(estimate),
       portal: typeof portal === 'string' && Object.hasOwn(SOURCE_LABELS, portal) ? portal : null,
@@ -327,13 +352,27 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
       district: row.bezirk, area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
       asking_eur: row.price_total, eur_per_m2: Math.round(rate(row) * 100) / 100,
       ubahn_walk_minutes: walkMinutes(row),
-      commission_free: f.commission_free || free.has(id) ? true : null,
+      ...packageFacts(row), ...tenureFacts(ad),
+      package_basis: row.package_eur == null ? 'unresolved' : row.stated_package_eur ? 'advertised_total'
+        : row.parking_treatment === 'required_extra' ? 'headline_plus_parking' : 'headline',
+      observed_at: observed ? new Date(observed).toISOString() : null,
+      ...(f.listing_id && {
+        asking_history: priceTimeline(ad)?.asks.slice(-20).map(({ at, price }) => ({
+          since: at ? new Date(at).toISOString() : null, asking_eur: price,
+        })) ?? [],
+        operating_costs_monthly_eur: positive(ad.betriebskosten) && ad.betriebskosten_estimated === false ? ad.betriebskosten : null,
+        reported_reserve_eur: positive(ad.ruecklage_eur_month) ? ad.ruecklage_eur_month : null,
+        special_payment_mentioned: ad.sonderumlage_risk === true ? true : null,
+      }),
+      commission_free: f.commission_free || isCommissionFree(ad) ? true : null,
       hwb_grade: energyGrade(row), ...(estimate && { financing: estimate }),
       pin, precision: exact ? 'entrance' : pin.coordinate_source, coordinates: exact ? pin.coordinates : null,
     });
   });
   return { candidates, verified_entrances: verified, ...pageInfo(f.offset, listings.length, matched),
     sort: f.sort, listings, source: locationCredit, ...areaNotes,
+    buyer_check: site + '/buyer-check',
+    buyer_note: 'Price limits and loans use the package before fees. If no extras are detected, only the headline is known. Null means unresolved. Confirm the full price and vacant handover in writing. Asking history covers this ad only. Missing observations tell us nothing about sales or changes. Monthly components can overlap. Verify reserve scope and any special payments with the manager before adding costs.',
     note: 'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
 }
 
@@ -346,11 +385,12 @@ function districtSummary(group: Unit[], f: Filter) {
     monthly_rent_eur: distribution(group.map(u => monthlyRent(u, f.source))), upfront_funds_eur: stats('own_funds') };
 
   const plan = f.financing;
-  const plans = plan ? group.map(u => financing(u.price_total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct)) : [];
+  const plans = plan ? group.flatMap(u => u.package_eur
+    ? [financing(u.package_eur, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct)] : []) : [];
   // Don't mix stored estimates and the fixed district model in one distribution.
   const stored = stats('estimated_rental_yield_pct');
   const rents = stored.n ? [] : group.map(u => estimateRent(u.area_m2, u.price_total, postcode));
-  return { ...shared, asking_eur: stats('price_total'), eur_per_m2: distribution(group.map(rate)),
+  return { ...shared, asking_eur: stats('price_total'), package_eur: stats('package_eur'), eur_per_m2: distribution(group.map(rate)),
     ...(plan ? {
       ltv_pct: plan.ltv_pct,
       estimated_equity_eur: distribution(plans.map(p => p.down_payment_eur)),
@@ -387,7 +427,8 @@ export async function compare(market: MarketScope, f: Filter, publicPreview = fa
 
 export async function benchmark(market: MarketScope, f: z.infer<typeof comparable>) {
   const rates = [];
-  const filter = saleFilters.parse({ districts: [f.district] });
+  const filter = saleFilters.parse({ districts: [f.district], include_leasehold: f.include_leasehold,
+    include_indefinitely_rented: f.include_indefinitely_rented });
   // Decimal areas exactly on either boundary can round outwards on subtraction.
   const tolerance = (.15 + Number.EPSILON) * f.area_m2;
   for await (const row of inventory(market, filter)) {
@@ -395,7 +436,9 @@ export async function benchmark(market: MarketScope, f: z.infer<typeof comparabl
   }
   const prices = distribution(rates);
   const target = f.asking_price_eur / f.area_m2;
-  return { district: f.district, area_tolerance_pct: 15, comparable_eur_per_m2: prices,
+  return { district: f.district, area_tolerance_pct: 15,
+    basis: 'Vienna advertised headline prices only. Tenure filters cannot establish vacant possession or land ownership.',
+    include_leasehold: !!f.include_leasehold, include_indefinitely_rented: !!f.include_indefinitely_rented, comparable_eur_per_m2: prices,
     target_eur_per_m2: Math.round(target),
     versus_median_pct: prices.median ? Math.round((target / prices.median - 1) * 1000) / 10 : null };
 }
@@ -423,7 +466,7 @@ export async function reductions(market: MarketScope, f: z.infer<typeof saleFilt
   return { matched_listings: matched, listings_with_previous_price: compared, reduced_listings: reduced, transit_note: transitNote,
     largest_reductions: cuts.map(({ row, id, previous, pct }) => ({
       ...(/^[a-f0-9]{24}$/.test(id) && { listing: site + '/dashboard/listings/' + id }),
-      district: row.bezirk, area_m2: row.area_m2, previous_eur: previous, asking_eur: row.price_total,
+      district: row.bezirk, area_m2: row.area_m2, previous_eur: previous, asking_eur: row.price_total, ...packageFacts(row),
       reduction_pct: pct, transit: listingWithTransit(row).transit,
     })) };
 }

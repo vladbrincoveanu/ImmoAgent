@@ -1,5 +1,6 @@
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit } from '@/components/AccountStatus'
+import { BuyerSummary } from '@/components/BuyerSummary'
 import { AskMuse } from '@/components/AskMuse'
 import { PriceHistory } from '@/components/PriceHistory'
 import { propertyPrices } from '@/lib/property-prices'
@@ -100,8 +101,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const query = await searchParams
   const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
   const { ltv, fees, rate } = financingParams(search)
-  const estimate = ltv != null && !coop && listing.price_total > 0
-    ? financing(listing.price_total, ltv, fees, rate) : undefined
+  const estimate = ltv != null && !coop && facts.package_eur && facts.package_eur > 0
+    ? financing(facts.package_eur, ltv, fees, rate) : undefined
   const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
   const district = districts[(Number(listing.bezirk) - 1010) / 10]
   const districtPage = districtPages.find(d => d.postcode === listing.bezirk)
@@ -253,6 +254,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
       <div className={styles.more}>
         <div className={styles.about}>
+          {!coop && <BuyerSummary facts={facts} id={String(listing._id)} price={price} plan={estimate} />}
           {!coop && <PriceHistory sources={await propertyPrices(getDb()!, listing)} />}
           {details.length > 0 && <section>
             <h2>{coop ? 'Rental details' : 'Property details'}</h2>
