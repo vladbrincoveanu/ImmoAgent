@@ -8,8 +8,9 @@ const compact = new Intl.NumberFormat('en-GB', {
   style: 'currency', currency: 'EUR', notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 
-// Only the first ask may lack a date. A later undated change has no place on a time axis.
+// Some price must be known, and only the first ask may lack a date. A later undated change has no place on a time axis.
 const drawable = ({ asks, checked }: PriceSource) => checked != null
+  && asks.some(({ price }) => price != null)
   && asks.every(({ at }, i) => !i || (at != null && at >= (asks[i - 1].at ?? 0)));
 
 /** One scale for every site, so the same height always means the same price. */
@@ -39,7 +40,6 @@ export function PriceChart({ name, offer, scale, date }: {
   const bottom = ticks[0], top = ticks[ticks.length - 1];
   const x = (at: number | null) => ((at ?? from) - from) / (to - from) * 100;
   const y = (price: number) => 8 + (top - price) / (top - bottom) * PLOT;
-  const last = offer.asks[offer.asks.length - 1].price;
 
   return (
     <svg className={styles.chart} role="img" aria-label={name + ' asking price over time'}>
@@ -56,9 +56,9 @@ export function PriceChart({ name, offer, scale, date }: {
           {price != null && <line className={styles.line} x1={x(at) + '%'} x2={x(end) + '%'} y1={y(price)} y2={y(price)} />}
           {price != null && before != null &&
             <line className={styles.line} x1={x(at) + '%'} x2={x(at) + '%'} y1={y(before)} y2={y(price)} />}
+          {price != null && i === offer.asks.length - 1 && <circle cx={x(end) + '%'} cy={y(price)} r="4" />}
         </g>;
       })}
-      {last != null && <circle cx={x(offer.checked) + '%'} cy={y(last)} r="4" />}
       <text x="0" y={PLOT + 32}>{undated ? 'Earlier' : date.format(from)}</text>
       <text x="100%" y={PLOT + 32} textAnchor="end">{date.format(to)}</text>
     </svg>
