@@ -1,4 +1,4 @@
-import { marketSaleAd, purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality';
+import { currentPurchase, marketSaleAd, purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality';
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { z } from 'zod';
 import { brand, site } from '@/lib/site';
@@ -6,7 +6,7 @@ import { isCommissionFree } from '@/lib/commission-free';
 import { tenureExclusions, tenureFacts } from '@/lib/purchase-tenure';
 import { packageFacts, packageStages, type Package } from '@/lib/purchase-package';
 import { priceTimeline } from '@/lib/property-prices';
-import { plausiblePurchaseRate, purchaseDisclosures } from '@/lib/purchase-listing-query';
+import { plausiblePurchaseRate, purchaseDisclosures, purchasePricePerSqmConditions } from '@/lib/purchase-listing-query';
 import { energyGrade, ENERGY_GRADES } from '@/lib/energy-grade';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { distribution, listingHistory, monthOffset, timestamp } from '@/lib/market-history';
@@ -101,9 +101,7 @@ type View = {
   sort?: Record<string, 1 | -1>;
 };
 
-// Stream a narrow projection. A limit before counting or sorting would silently
-// change the market being measured and make some results unreachable.
-async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos, location, listingId, sort }: View = {}) {
+async function inventoryQuery({ db, sourceFilter }: MarketScope, f: Filter, { photos, location, listingId, sort }: View = {}) {
   const homes = db.collection(COLLECTIONS.LISTINGS);
   let districts = f.districts ?? Object.keys(DISTRICT_CENTROIDS);
   const _id = listingId && new ObjectId(listingId);
@@ -111,7 +109,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
     // Narrow the initial scan by postcode, then match the ID *after* grouping.
     // Matching only the ID up front could resurrect a superseded repost.
     const target = await homes.findOne({ _id, ...sourceFilter }, { projection: { bezirk: 1 }, ...deadline(4000) });
-    if (!target || !districts.includes(target.bezirk)) return;
+    if (!target || !districts.includes(target.bezirk)) return null;
     districts = [target.bezirk];
   }
   const rent = 'source' in f;
@@ -150,7 +148,7 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
     ...(f.min_rooms && { rooms: { $gte: f.min_rooms } }),
     ...(f.max_ubahn_walk_minutes !== undefined && { ...sourcedWalk(f.max_ubahn_walk_minutes) }),
   };
-  const rows = homes.aggregate<Unit>([
+  const stages: Document[] = [
     // Exclude ads before grouping so an allowed copy of the same home can win.
     { $match: sourceFilter },
     ...(rent ? (transfer ? privateTransferStages() : builderOfferStages()) : []),
@@ -179,8 +177,17 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
       ubahn_walk_source: 1, ubahn_walk_minutes: 1, _id: 1, bezirk: 1, area_m2: 1, price_total: 1, rooms: 1,
     } },
     ...(sort ? [{ $sort: sort }] : []),
-  ], deadline(15000));
-  for await (const u of rows) {
+  ];
+  return { homes, stages, match, rent, transfer, allowUnknownRent };
+}
+
+// Stream a narrow projection. A limit before counting or sorting would silently
+// change the market being measured and make some results unreachable.
+async function* inventory(market: MarketScope, f: Filter, view: View = {}) {
+  const query = await inventoryQuery(market, f, view);
+  if (!query) return;
+  const { homes, stages, rent, transfer, allowUnknownRent } = query;
+  for await (const u of homes.aggregate<Unit>(stages, deadline(15000))) {
     if (typeof u.bezirk !== 'string' || !positive(u.area_m2)) continue;
     if (transfer) {
       if (allowUnknownRent || privateTransferRent(u) != null) yield u;
@@ -190,6 +197,13 @@ async function* inventory({ db, sourceFilter }: MarketScope, f: Filter, { photos
     if (!positive(u.previous_price) || !plausiblePurchaseRate(u.previous_price / u.area_m2)) u.previous_price = undefined;
     yield u;
   }
+}
+
+// Atlas limits both transfer speed and in-memory sorts. Read citywide purchases
+// as one small result, using the same price check as the stream above.
+async function summarize<T extends Document>(market: MarketScope, f: z.infer<typeof saleFilters>, view: View, result: Document) {
+  const { homes, stages } = (await inventoryQuery(market, f, view))!;
+  return homes.aggregate<T>([...stages, { $match: { $and: purchasePricePerSqmConditions() } }, result], deadline(15000)).toArray();
 }
 
 function monthlyRent(row: Unit, source: z.infer<typeof rentFilters>['source']) {
@@ -277,6 +291,10 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
       'Confirm costs and availability with the provider.' };
 }
 
+// shortcut: ranking by location downloads every match, so larger searches are paged by price.
+// Raise this once the database can send more than about 1 MB within the tool's deadline.
+export const maxRanked = 2000;
+
 // Use the public inventory gates, including photos, and return a strict allowlist.
 // Never forward raw listing text, a unit number or a district centre as a home.
 export async function searchListings(market: MarketScope, f: z.infer<typeof searchFilters>) {
@@ -306,16 +324,34 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
     return { candidates, verified, matched, counts, page };
   }
 
+  async function manyMatches() {
+    if (f.listing_id || f.verified_only || f.max_ubahn_distance_m != null) return false;
+    const { homes, match } = (await inventoryQuery(market, f, { photos: true }))!;
+    const [count] = await homes.aggregate([{ $match: market.sourceFilter }, { $match: currentPurchase() }, { $match: match },
+      { $limit: maxRanked + 1 }, { $count: 'n' }], deadline(5000)).toArray();
+    return count?.n > maxRanked;
+  }
+
+  async function pageByPrice() {
+    const [{ rows, total }] = await summarize<{ rows: Unit[]; total: { n: number }[] }>(market, f, { photos: true, location: true },
+      { $facet: { rows: [{ $sort: sort }, { $skip: f.offset }, { $limit: f.limit }], total: [{ $count: 'n' }] } });
+    const matched = total[0]?.n ?? 0;
+    return { candidates: matched, verified: null, matched, page: rows.map(row => ({ row, pin: listingLocation(row) })) };
+  }
+
   // A single scan suffices for global sorts, the first page and pages starting
   // in the first group. For later groups the first scan tells us how many
   // entrances and streets to subtract from the global offset.
-  let result = await scan([f.offset, 0, 0]);
-  const [entrances, streets] = result.counts;
-  if (f.offset > entrances && f.offset < result.matched) {
+  async function scanPage() {
+    const result = await scan([f.offset, 0, 0]);
+    const [entrances, streets] = result.counts;
+    if (f.offset <= entrances || f.offset >= result.matched) return result;
     const afterEntrances = f.offset - entrances;
-    result = await scan([f.offset, afterEntrances, Math.max(0, afterEntrances - streets)]);
+    return scan([f.offset, afterEntrances, Math.max(0, afterEntrances - streets)]);
   }
-  const { candidates, verified, matched, page } = result;
+  const many = await manyMatches();
+  const { candidates, verified, matched, page } = many ? await pageByPrice() : await scanPage();
+  const unranked = many && f.sort === 'precision';
 
   // Only fetch evidence for this page. The response never includes raw copy or unit numbers.
   const evidence = new Map<string, Document>();
@@ -368,10 +404,11 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
     });
   });
   return { candidates, verified_entrances: verified, ...pageInfo(f.offset, listings.length, matched),
-    sort: f.sort, listings, source: locationCredit, ...areaNotes,
+    sort: unranked ? 'price_asc' : f.sort, listings, source: locationCredit, ...areaNotes,
     buyer_check: site + '/buyer-check',
     buyer_note: 'Price limits and loans use the package before fees. If no extras are detected, only the headline is known. Null means unresolved. Confirm the full price and vacant handover in writing. Asking history covers this ad only. Missing observations tell us nothing about sales or changes. Monthly components can overlap. Verify reserve scope and any special payments with the manager before adding costs.',
-    note: 'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
+    note: (unranked ? 'Too many matches to order by location, so the lowest price comes first. Choose fewer districts to order by location. ' : '') +
+      'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
 }
 
 function districtSummary(group: Unit[], f: Filter) {
@@ -401,13 +438,19 @@ function districtSummary(group: Unit[], f: Filter) {
     reduced_since_last_price: group.filter(u => positive(u.previous_price) && u.previous_price > u.price_total).length };
 }
 
-export async function compare(market: MarketScope, f: Filter, publicPreview = false) {
+export async function floorAreas(market: MarketScope, max_price_eur: number) {
+  const rows = await summarize<{ _id: string; areas: number[] }>(market, { max_price_eur }, { photos: true },
+    { $group: { _id: '$bezirk', areas: { $push: '$area_m2' } } });
+  return rows.map(({ _id, areas }) => ({ postcode: _id, listings: areas.length, median: distribution(areas).median ?? 0 }));
+}
+
+export async function compare(market: MarketScope, f: Filter) {
   // Compute exact quartiles a district at a time instead of retaining the entire city.
   const districts = [];
   let group: Unit[] = [];
   let latest = 0, listings = 0;
   const now = Date.now();
-  for await (const row of inventory(market, f, { photos: publicPreview, sort: { bezirk: 1 } })) {
+  for await (const row of inventory(market, f, { sort: { bezirk: 1 } })) {
     if (group.length && group[0].bezirk !== row.bezirk) {
       districts.push(districtSummary(group, f));
       group = [];
@@ -442,13 +485,14 @@ export async function benchmark(market: MarketScope, f: z.infer<typeof comparabl
 }
 
 export async function reductions(market: MarketScope, f: z.infer<typeof saleFilters>) {
-  let matched = 0, compared = 0, reduced = 0;
+  let compared = 0, reduced = 0;
   const limit = 25;
+  const [{ rows, total }] = await summarize<{ rows: Unit[]; total: { n: number }[] }>(market, f, { location: true },
+    { $facet: { rows: [{ $match: { previous_price: { $gt: 0 } } }], total: [{ $count: 'n' }] } });
   const cuts: { row: Unit; id: string; previous: number; pct: number }[] = [];
-  for await (const row of inventory(market, f, { location: true })) {
-    matched++;
+  for (const row of rows) {
     const previous = row.previous_price;
-    if (!positive(previous)) continue;
+    if (!positive(previous) || !plausiblePurchaseRate(previous / row.area_m2)) continue;
     compared++;
     if (previous <= row.price_total) continue;
     reduced++;
@@ -461,7 +505,7 @@ export async function reductions(market: MarketScope, f: z.infer<typeof saleFilt
     cuts.splice(index, 0, { row, id, previous, pct });
     if (cuts.length > limit) cuts.pop();
   }
-  return { matched_listings: matched, listings_with_previous_price: compared, reduced_listings: reduced, transit_note: transitNote,
+  return { matched_listings: total[0]?.n ?? 0, listings_with_previous_price: compared, reduced_listings: reduced, transit_note: transitNote,
     largest_reductions: cuts.map(({ row, id, previous, pct }) => ({
       ...(/^[a-f0-9]{24}$/.test(id) && { listing: site + '/dashboard/listings/' + id }),
       district: row.bezirk, area_m2: row.area_m2, previous_eur: previous, asking_eur: row.price_total, ...packageFacts(row),

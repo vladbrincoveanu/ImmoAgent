@@ -9,17 +9,22 @@ import {
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-export const unavailable = () => ({
-  isError: true, content: [{ type: 'text' as const, text: 'Data temporarily unavailable.' }],
+export const unavailable = (text = 'Data temporarily unavailable.') => ({
+  isError: true, content: [{ type: 'text' as const, text }],
 });
 
 export async function report(result: Promise<object>): Promise<CallToolResult> {
+  // A stalled read ignores its abort signal, so bound the caller's wait as well.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<null>(resolve => { timer = setTimeout(resolve, 20_000, null); });
   try {
-    const data = { basis: 'Vienna advertised prices. Estimates are indicative. Check sample sizes.', ...await result };
+    const found = await Promise.race([result, slow]);
+    if (!found) return unavailable('This is taking too long. Try again, or choose one or two districts.');
+    const data = { basis: 'Vienna advertised prices. Estimates are indicative. Check sample sizes.', ...found };
     return { structuredContent: data, content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
   } catch {
     return unavailable();
-  }
+  } finally { clearTimeout(timer); }
 }
 
 export type BuyerQuery = (market: MarketScope) => Promise<object>;
@@ -27,7 +32,7 @@ export type BuyerQuery = (market: MarketScope) => Promise<object>;
 // Only live data goes through the trial meter. The two calculators use caller-supplied figures.
 export function registerBuyerTools(server: McpServer, query: (read: BuyerQuery) => Promise<CallToolResult>) {
   server.registerTool('search_listings', {
-    description: 'Find photographed Vienna apartments for sale. Search a listing_id for recorded asks and monthly components. Open-ended tenancies and leased land are excluded unless explicitly included. Always show occupancy and package uncertainty. Never infer vacancy. Use next_offset with the same filters and sort. Default order is verified entrances, streets, then other approximations. Use max_ubahn_distance_m for proximity. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates. Distances are straight-line estimates.',
+    description: 'Find photographed Vienna apartments for sale. Search a listing_id for recorded asks and monthly components. Open-ended tenancies and leased land are excluded unless explicitly included. Always show occupancy and package uncertainty. Never infer vacancy. Use next_offset with the same filters and sort. Default order is verified entrances, streets, then other approximations, or lowest price when there are too many matches to rank. Check the returned sort. Use max_ubahn_distance_m for proximity. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates. Distances are straight-line estimates.',
     inputSchema: searchFilters, annotations,
   }, input => query(async market => ({ ...await searchListings(market, input), charge_eur: 0 })));
   server.registerTool('compare_districts', {
