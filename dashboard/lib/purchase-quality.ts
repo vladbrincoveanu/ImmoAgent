@@ -4,7 +4,7 @@ import { packageStages, purchaseBudget } from './purchase-package';
 import { priceFacets } from './price-check';
 import { coerceDateExpr } from './mongo-date';
 import { buyerProfile } from './profile';
-import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
+import { listingOrder, profileScoreExpression, purchaseMinimums, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
 import { validateDistrict, validateSort } from './validators';
@@ -147,16 +147,41 @@ export function purchaseStages(match: Document, historical = false, excludeId?: 
 const onRequest = { price_total: null, price_on_request: true };
 
 // Only list and map searches can opt in. A missing price cannot satisfy a budget or a discount.
-export function purchaseInventoryStages(params: URLSearchParams, filter: Document = {}): Document[] {
+export function purchaseInventoryStages(params: URLSearchParams, filter: Document = {}, window?: PurchaseWindow): Document[] {
   const priced = purchasePricePerSqmConditions();
   const include = params.get('include_price_on_request') === 'true'
     && !Number(params.get('max_price')) && !params.get('max_equity') && !Number(params.get('below_avg_pct'));
   const price = include ? [{ $or: [{ $and: priced }, onRequest] }] : priced;
-  return groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true });
+  return groupedPurchases({ ...filter, $and: [...(filter.$and ?? []), ...price] }, { search: true, ...(window && { candidates: candidateStages(params, window) }) });
 }
 
-export function purchaseSearchStages(params: URLSearchParams, filter: Document = {}, deferPackage = false): Document[] {
-  const stages = purchaseInventoryStages(params, filter);
+export type PurchaseWindow = { size: number; focus?: string | null; match?: Document[] };
+
+// Order the grouped homes by fields read during the scan, then load and parse only the first few.
+// Parking can still change a price and the ad text can still exclude a home, so ask for spares.
+function candidateStages(params: URLSearchParams, { size, focus, match = [] }: PurchaseWindow) {
+  const max = Number(params.get('max_price'));
+  const { package_eur, ...order } = listingOrder(params);
+  const minimums = purchaseMinimums(params);
+  return {
+    fields: {
+      id: '$_id', bezirk: '$bezirk', price_total: '$price_total', area_m2: '$area_m2', rooms: '$rooms', year_built: '$year_built',
+      processed_at: '$processed_at', score: profileScoreExpression(buyerProfile(params.get('profile')).key),
+      _unpriced: { $eq: [{ $ifNull: ['$price_total', null] }, null] },
+      _focused: focus ? { $eq: ['$_id', new ObjectId(focus)] } : { $literal: false },
+    },
+    stages: [
+      { $replaceWith: '$listingId' },
+      { $match: { $and: [{}, ...match, ...minimums, ...(max > 0 ? [{ price_total: { $lte: max } }] : [])] } },
+      { $sort: { _focused: -1, ...order, ...(package_eur && { price_total: package_eur }), id: 1 } },
+      { $limit: size },
+      ...loadListingById('id'),
+    ] as Document[],
+  };
+}
+
+export function purchaseSearchStages(params: URLSearchParams, filter: Document = {}, deferPackage = false, window?: PurchaseWindow): Document[] {
+  const stages = purchaseInventoryStages(params, filter, window);
   if (!deferPackage) stages.push(...packageStages());
   if (validateSort(params.get('sort')) === 'score_desc') {
     stages.push({ $set: { score: profileScoreExpression(buyerProfile(params.get('profile')).key) } });
@@ -170,7 +195,7 @@ export function purchaseSearchStages(params: URLSearchParams, filter: Document =
 
 // Full-page links and the map use the same eligibility rules. Builder rent
 // is monthly, so only purchases pass through the sale price per m² checks.
-export function mapSearchStages(params: URLSearchParams): Document[] {
+export function mapSearchStages(params: URLSearchParams, window?: PurchaseWindow): Document[] {
   const coop = params.get('genossenschaft') === 'true';
   const filter: Document = { $and: [
     { title: { $nin: [null, ''] } },
@@ -180,11 +205,11 @@ export function mapSearchStages(params: URLSearchParams): Document[] {
   if (district) filter.bezirk = district;
   const maxPrice = Number(params.get('max_price'));
   if (Number.isFinite(maxPrice) && maxPrice > 0) filter.price_total = { $lte: maxPrice };
-  return coop ? [...builderOfferStages(), { $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter), ...purchaseBudget(params)];
+  return coop ? [...builderOfferStages(), { $match: filter }] : [...sourceStages(params), ...purchaseSearchStages(params, filter, false, window), ...purchaseBudget(params)];
 }
 
-function groupedPurchases(match: Document, { historical, excludeId, search }: {
-  historical?: boolean; excludeId?: ObjectId; search?: boolean;
+function groupedPurchases(match: Document, { historical, excludeId, search, candidates }: {
+  historical?: boolean; excludeId?: ObjectId; search?: boolean; candidates?: ReturnType<typeof candidateStages>;
 }): Document[] {
   const text = (field: string) => ({ $toLower: { $trim: { input: { $convert: {
     input: '$' + field, to: 'string', onNull: '', onError: '',
@@ -210,11 +235,12 @@ function groupedPurchases(match: Document, { historical, excludeId, search }: {
         area: '$area_m2', price: { $cond: [identified, null, '$price_total'] },
       }, { $ifNull: ['$url', '$_id'] }] }] },
       // Holding a full listing per home exceeds MongoDB's group memory limit citywide.
-      listingId: { $top: { sortBy: { _observed: -1, source_enum: 1, price_checked_at: -1, _id: -1 }, output: '$_id' } },
+      listingId: { $top: { sortBy: { _observed: -1, source_enum: 1, price_checked_at: -1, _id: -1 },
+        output: candidates?.fields ?? '$_id' } },
       ...(excludeId && { containsSubject: { $max: { $eq: ['$_id', excludeId] } } }),
     } },
     ...(excludeId ? [{ $match: { containsSubject: false } }] : []),
-    ...loadListingById('listingId'),
+    ...(candidates?.stages ?? loadListingById('listingId')),
     // Apply budget and walk filters to the latest observation only.
     ...(historical ? [] : [...livingAreaStages, { $match: match }]),
   ];

@@ -41,7 +41,13 @@ const corroborated = { $let: {
 } };
 
 const input = { $concat: [field('title'), ' | ', field('description'), ' | ', field('purchase_description')] };
-const disclosed = { $let: {
+const mentions = (label: string) => ({ $regexMatch: { input, regex: new RegExp(label, 'i') } });
+// Parsing every ad took longer than the rest of a citywide search. An area can only be
+// corrected when the text names a living area and there is something to corroborate it.
+const disclosed = { $cond: [{ $and: [
+  mentions(rules.living),
+  { $or: [{ $gt: ['$free_area_m2', 0] }, mentions(rules.weighted + '|' + rules.outside)] },
+] }, { $let: {
   vars: { hits: { $regexFindAll: { input, regex } } },
   in: { $let: {
     vars: { sizes: measurements(rules.living) },
@@ -50,7 +56,7 @@ const disclosed = { $let: {
       { $not: [{ $regexMatch: { input, regex: new RegExp(rules.range, 'i') } }] },
     ] }, corroborated, null] },
   } },
-} };
+} }, null] };
 
 // Resolve only once, after grouping on the original observation. The price can
 // change independently of the size, so always use the selected ad's current ask.

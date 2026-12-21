@@ -139,6 +139,43 @@ describe('GET /api/listings/top', () => {
     expect(mockAggregate).toHaveBeenCalledTimes(3);
   });
 
+  it('shows the best candidates when the exact search is still running, and skips the wait next time', async () => {
+    const rows = [{ _id: 'home', title: 'Flat', price_total: 290000 }, { _id: 'next', title: 'Flat', price_total: 295000 }];
+    const quick = { toArray: async () => [{ rows, loaded: [{ n: 501 }] }] };
+    mockAggregate.mockReturnValueOnce({ toArray: () => new Promise(() => {}) }).mockReturnValue(quick);
+    const url = 'http://localhost/api/listings/top?district=1230&max_price=300000&limit=1&sort=price_asc';
+    const expected = { listings: [{ _id: 'home' }], total: 1, inventoryTotal: null, nextOffset: 1 };
+    jest.useFakeTimers();
+    try {
+      const response = getTop(request(url));
+      await jest.advanceTimersByTimeAsync(2500);
+      expect(await (await response).json()).toMatchObject(expected);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await (await getTop(request(url))).json()).toMatchObject(expected);
+    expect(mockAggregate).toHaveBeenCalledTimes(3);
+    const pipeline = mockAggregate.mock.calls[2][0] as Document[];
+    // Candidates must be limited before the ads are loaded and their text is parsed.
+    const limit = pipeline.findIndex(stage => stage.$limit === 501);
+    expect(limit).toBeGreaterThan(0);
+    expect(limit).toBeLessThan(pipeline.findIndex(stage => stage.$lookup));
+  });
+
+  it('keeps a few strict matches when the exact search times out', async () => {
+    const late = new DOMException('late', 'TimeoutError');
+    mockAggregate.mockReturnValueOnce({ toArray: () => new Promise((_, reject) => setTimeout(reject, 10_000, late)) })
+      .mockReturnValueOnce({ toArray: async () => [{ rows: [{ _id: 'only', title: 'Flat' }], loaded: [{ n: 600 }] }] });
+    jest.useFakeTimers();
+    try {
+      const response = getTop(request('http://localhost/api/listings/top?district=1220&commission_free=true'));
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(await (await response).json()).toMatchObject({ listings: [{ _id: 'only' }], nextOffset: 1 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('shares one database deadline between filtered listings and district averages', async () => {
     mockAggregate.mockReturnValueOnce({ toArray: async () => [
       { rows: [{ _id: 'home', bezirk: '1020' }], count: [{ n: 1 }] },

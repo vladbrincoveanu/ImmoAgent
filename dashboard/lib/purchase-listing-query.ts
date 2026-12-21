@@ -85,9 +85,13 @@ export function purchasePreferences(params: URLSearchParams) {
     conditions.push({ $expr: profile === DEFAULT_PROFILE
       ? { $or: [{ $eq: [score, null] }, meetsMinimum] } : meetsMinimum });
   }
-  for (const [param, field] of [['min_rooms', 'rooms'], ['min_area', 'area_m2'], ['min_year', 'year_built']]) {
-    const minimum = Number(params.get(param));
-    if (Number.isFinite(minimum) && minimum > 0) conditions.push({ [field]: { $gte: minimum } });
-  }
+  conditions.push(...purchaseMinimums(params));
   return conditions;
+}
+
+export function purchaseMinimums(params: URLSearchParams): Document[] {
+  return [['min_rooms', 'rooms'], ['min_area', 'area_m2'], ['min_year', 'year_built']].flatMap(([param, field]) => {
+    const minimum = Number(params.get(param));
+    return Number.isFinite(minimum) && minimum > 0 ? [{ [field]: { $gte: minimum } }] : [];
+  });
 }

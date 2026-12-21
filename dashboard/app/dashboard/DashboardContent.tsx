@@ -77,8 +77,11 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     return [...rows, ...extra];
   }, [rows, alternatives]);
   const { listings, onPhotoError } = usePhotographedListings(candidates);
-  const [inventoryTotal, setInventoryTotal] = useState(initial?.inventoryTotal ?? 0);
+  const [inventoryTotal, setInventoryTotal] = useState<number | null>(initial?.inventoryTotal ?? null);
   const [nextOffset, setNextOffset] = useState<number | null>(initial?.nextOffset ?? null);
+  // Homes from the previous search, or the shared first page on a direct link.
+  const recent = listings.length ? listings
+    : (snapshot?.page.listings ?? []).filter((row): row is typeof listings[number] => !!row.image_url);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
   const [loading, setLoading] = useState(!initial);
@@ -131,7 +134,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       revision.current = data.revision;
       setRankingUnavailable(!!data.rankingUnavailable);
       setNextOffset(data.nextOffset ?? null);
-      setInventoryTotal(data.inventoryTotal ?? 0);
+      setInventoryTotal(data.inventoryTotal ?? null);
       setListings(previous => {
         const incoming: ListingBase[] = data.listings;
         if (!offset) return incoming;
@@ -154,7 +157,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         setMoreError(true);
         return;
       }
-      setListings([]);
+      setNextOffset(null);
+      setAlternatives(null);
       setFetchError(true);
     } finally {
       if (!controller.signal.aborted) {
@@ -220,7 +224,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
       <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
         disabled={loadingMore} onClick={() => fetchListings(nextOffset, false, rankingUnavailable)}>
-        {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset} of ${inventoryTotal}`}
+        {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset}${inventoryTotal === null ? ' shown' : ` of ${inventoryTotal}`}`}
       </button>
     </div>
   );
@@ -234,7 +238,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
             {!loading && !fetchError && <span role="status">
               {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
               {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
-              {nextOffset !== null && <span className="sr-only"> · {nextOffset} of {inventoryTotal} ads loaded</span>}
+              {nextOffset !== null && <span className="sr-only"> · {nextOffset}{inventoryTotal !== null && ` of ${inventoryTotal}`} ads loaded</span>}
             </span>}
           </div>
           <div className="search-actions">
@@ -272,7 +276,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         {statsOpen && <SmartInsightsPanel listings={filteredListings} />}
 
         {loading ? (
-          <p className="text-gray-500">Loading...</p>
+          <p role="status" className="text-gray-500">Loading...</p>
         ) : fetchError ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-6" data-testid="dashboard-error">
             <h2 className="text-base font-semibold text-red-900">Unable to load purchase listings</h2>
@@ -325,6 +329,17 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>
             )}
           </>
+        )}
+        {(loading || fetchError) && recent.length > 0 && (
+          <section className="mt-6" data-testid="recent-listings" aria-labelledby="recent-listings">
+            <h2 id="recent-listings" className="closest-title">Recently loaded homes</h2>
+            <p className="mb-4 text-sm">These may not match your current filters.</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {recent.slice(0, 40).map(listing => (
+                <ListingCard key={listing._id} listing={listing} profile={profile} onPhotoError={onPhotoError} onClick={setSelectedId} />
+              ))}
+            </div>
+          </section>
         )}
       </div>
 

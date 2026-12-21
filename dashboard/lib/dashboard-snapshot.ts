@@ -2,7 +2,7 @@ import type { ListingBase } from './types';
 
 export type PurchasePage = {
   revision?: string; rankingUnavailable?: boolean;
-  listings: ListingBase[]; total: number; inventoryTotal: number; nextOffset: number | null;
+  listings: ListingBase[]; total: number; inventoryTotal: number | null; nextOffset: number | null;
 };
 export type DashboardSnapshot<T = PurchasePage> = { page: T; loadedAt: number };
 export const DEFAULT_MAP_QUERY = 'sort=score_desc&rate=3.8';
