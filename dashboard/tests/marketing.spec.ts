@@ -57,6 +57,22 @@ test('German campaign links keep the language, canonical URLs and source distinc
   await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp');
 });
 
+test('visitors can check sources and compare costs before the paid offer in either language', async ({ page }) => {
+  for (const [path, sources, free] of [
+    ['/', 'Browse by source', 'Free search · No account needed'],
+    ['/de', 'Nach Quelle suchen', 'Kostenlos ohne Konto'],
+  ]) {
+    await page.goto(path);
+    await expect(page.locator('#search')).toContainText(free);
+    const links = page.getByRole('navigation', { name: sources });
+    await expect(links.getByRole('link', { name: 'Willhaben' })).toHaveAttribute('href', '/dashboard?sources=willhaben');
+    await expect(links.getByRole('link', { name: 'MyGEWO' })).toHaveAttribute('href', '/coop');
+    const report = page.getByRole('link', { name: path === '/' ? 'Report a listing error' : 'Fehler melden' });
+    await expect(report).toHaveAttribute('href', path === '/' ? '/legal#contact' : '/legal?lang=de#contact');
+    expect((await report.boundingBox())!.y).toBeLessThan((await page.locator('#access').boundingBox())!.y);
+  }
+});
+
 test('a German waitlist signup requests the localized confirmation and reports the campaign once', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost') || !!process.env.STRIPE_SECRET_KEY, 'isolated waitlist only');
   const dbClient = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
@@ -66,9 +82,9 @@ test('a German waitlist signup requests the localized confirmation and reports t
   try {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/de?utm_source=' + source);
-    await expect(page.getByRole('button', { name: 'Zur Warteliste' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('search')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.beta-rate')).toHaveText('19 € pro Monat');
-    await expect(page.locator('.beta-form')).toContainText('ohne Reservierung');
+    await expect(page.locator('.beta-form')).toContainText('Kostenlos und ohne Reservierung. Mit dem Eintrag schließt du kein Abo ab.');
     await expect(page.locator('script[type="application/ld+json"]')).not.toContainText('"price":19');
     await page.getByLabel('E-Mail-Adresse', { exact: true }).fill(email);
     await page.getByRole('button', { name: 'Zur Warteliste' }).click();
@@ -102,7 +118,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     const { insertedIds } = await listings.insertMany([
       flat, { ...flat, price_total: 944.06, own_funds: 18037.50, bezirk: '1110' },
       { ...flat, price_total: 1140, own_funds: 0, bezirk: '1150' },
-      { ...flat, image_url: ' ' }, { ...flat, listing_status: 'taken' }, { ...flat, own_funds: null },
+      { ...flat, image_url: ' ', bautraeger: 'FixtureBau' }, { ...flat, listing_status: 'taken' }, { ...flat, own_funds: null },
       { ...flat, coop_kind: 'private_transfer', transfer_status: 'reserved' },
       { ...flat, coop_kind: 'private_transfer' },
     ].map((row, i) => ({ ...row, url: 'https://fixture.invalid/' + fixture + '/' + i })));
@@ -114,6 +130,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     const links = compare.locator('tbody a');
     // The newest offer with the same costs wins even when it lacks a photo.
     await expect(links.first()).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[3]);
+    await expect(links.first()).toContainText('FixtureBau');
     await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[1]);
     await compare.getByRole('button').click();
     await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[2]);
@@ -127,6 +144,8 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await listings.updateMany({ fixture }, { $set: { url_is_valid: false } });
     await page.reload();
     await expect(compare.locator('table')).toHaveCount(0);
+    await expect(compare).toContainText('Finanzierungsbeitrag');
+    await expect(page.getByTestId('active-count')).toHaveCount(0);
     await expect(page.getByText('Fiktives Beispiel')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Zur Wohnung' })).toHaveCount(0);
   } finally {

@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import { districts } from '@/lib/district-names';
+import { useDistrictPaths } from './useDistrictPaths';
 
-type Flat = { postcode: string; rent: number; funds: number; rooms: number; area: number; id: string };
+type Flat = { postcode: string; rent: number; funds: number; rooms: number; area: number; id: string; provider?: string };
 const sample = { postcode: '1020', rent: 845, funds: 7600, rooms: 3, area: 74 };
 
 function format(de: boolean) {
@@ -25,6 +26,7 @@ export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean 
   const { money, district, size } = format(de);
   const home = flat ?? sample;
   const { postcode, rent, funds } = home;
+  const paths = useDistrictPaths(postcode);
   const budget = money((Math.floor(rent / 100) + 1) * 100);
   return (
     <div className="pro-example" aria-label={de ? 'Pro-Beispiele' : 'Pro examples'} role="group">
@@ -42,6 +44,10 @@ export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean 
           {de ? 'MCP fragen' : 'Ask via MCP'}
         </button>
       </div>
+      <div className="example-foot">
+        <span>{flat ? (de ? 'Beispiel mit Inserat' : 'Listing example') : (de ? 'Fiktives Beispiel' : 'Illustrative example')}</span>
+        {flat && <a href={'/dashboard/listings/' + flat.id}>{de ? 'Zur Wohnung' : 'View this flat'} <span aria-hidden="true">↗</span></a>}
+      </div>
       <div className="example-body" aria-live="polite">
         {ask ? <>
           <p>{de ? `„Wie hoch ist der Beitrag bei einer Miete unter ${budget} in ${postcode}?“`
@@ -49,17 +55,21 @@ export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean 
           <span>{de ? `Bei ${money(rent)} Monatsmiete liegt der Finanzierungsbeitrag für diese Wohnung bei ${money(funds)}.`
             : `One match at ${money(rent)}/month lists a ${money(funds)} contribution.`}</span>
         </> : <>
-          <p>{postcode} {district(postcode)}</p>
-          <span>{size(home)}</span>
+          <div className="example-district">
+            <div>
+              <p>{postcode} {district(postcode)}</p>
+              <span>{size(home)}{flat?.provider && ' · ' + flat.provider}</span>
+            </div>
+            {!!paths?.length && <svg viewBox="-8 -8 1016 794" aria-hidden="true">
+              {paths.map(({ id, d }) => <path key={id} d={d} stroke="var(--p-card)" strokeWidth="7"
+                fill={id === postcode ? 'var(--p-action)' : 'var(--rule)'} />)}
+            </svg>}
+          </div>
           <dl>
             <div><dt>{de ? 'Miete' : 'Monthly rent'}</dt><dd>{money(rent)}<small>{de ? '/Monat' : '/month'}</small></dd></div>
             <div><dt>{de ? 'Finanzierungsbeitrag' : 'Upfront contribution'}</dt><dd>{money(funds)}</dd></div>
           </dl>
         </>}
-      </div>
-      <div className="example-foot">
-        <span>{flat ? (de ? 'Beispiel mit Inserat' : 'Listing example') : (de ? 'Fiktives Beispiel' : 'Illustrative example')}</span>
-        {flat && <a href={'/dashboard/listings/' + flat.id}>{de ? 'Zur Wohnung' : 'View this flat'} <span aria-hidden="true">↗</span></a>}
       </div>
     </div>
   );
@@ -90,11 +100,18 @@ export function CostComparison({ flats, german: de }: { flats: Flat[]; german: b
     .sort(([a, b], [c, d]) => (b.rent - a.rent) - (d.rent - c.rent));
   const pair = pairs[index] ?? pairs[0];
   const heading = de ? 'Miete und Finanzierungsbeitrag' : 'Rent and upfront costs';
-  if (!pair) return <>
-    <h2>{heading}</h2>
-    <p>{de ? 'Fehlt der Finanzierungsbeitrag im Inserat, frag beim Bauträger nach. Eine fehlende Angabe bedeutet nicht, dass die Wohnung beitragsfrei ist.'
-      : 'Look for “Finanzierungsbeitrag” in the listing. If the amount is missing, ask the provider how much you’ll need upfront.'}</p>
-  </>;
+  if (!pair) return <div className="cost-pair">
+    <div>
+      <h2>{de ? 'Miete und Einzugskosten' : 'What does a co-op cost?'}</h2>
+      <p>{de ? 'Vergleiche bei Genossenschaftswohnungen die Monatsmiete und den Betrag, den du beim Einzug brauchst. Fehlt eine Angabe, frag beim Bauträger nach.'
+        : 'Check both the monthly rent and how much you need at move-in. If the listing leaves out a cost, ask the provider.'}</p>
+    </div>
+    <dl className="cost-guide">
+      <div><dt>Monatsmiete</dt><dd>{de ? 'Die laufende Miete' : 'Rent you pay each month'}</dd></div>
+      <div><dt>Finanzierungsbeitrag</dt><dd>{de ? 'Einmaliger Beitrag an den Bauträger' : 'Upfront contribution to the provider'}</dd></div>
+      <div><dt>Ablöse</dt><dd>{de ? 'Etwa für eine Küche vom Vormieter' : 'Payment to a previous tenant, for example for a fitted kitchen'}</dd></div>
+    </dl>
+  </div>;
 
   const rentGap = money(pair[1].rent - pair[0].rent);
   const fundsGap = money(Math.abs(pair[1].funds - pair[0].funds));
@@ -118,8 +135,8 @@ export function CostComparison({ flats, german: de }: { flats: Flat[]; german: b
         </tr></thead>
         <tbody>{pair.map(flat => <tr key={flat.id}>
           <th scope="row">
-            <a href={'/dashboard/listings/' + flat.id}>{district(flat.postcode)} <span aria-hidden="true">↗</span>
-              <small>{size(flat)}</small>
+            <a href={'/dashboard/listings/' + flat.id}>{flat.postcode} {district(flat.postcode)}&nbsp;<span aria-hidden="true">↗</span>
+              <small>{size(flat)}{flat.provider && ' · ' + flat.provider}</small>
             </a>
           </th>
           <td>{money(flat.rent)}</td><td>{money(flat.funds)}</td>

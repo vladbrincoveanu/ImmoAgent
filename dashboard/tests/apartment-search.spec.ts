@@ -67,7 +67,7 @@ test('landing fits small phones, tablets and desktops and preserves alert confir
   await expect(page.getByText(/Alert confirmed/)).toBeVisible();
   for (const width of [320, 390, 768, 820, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(page.getByRole('link', { name: 'Explore Pro' })).toBeInViewport();
+    await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Search listings' })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
