@@ -29,7 +29,7 @@ function database(homes: Document[], market: Document[]) {
     if (!ids) return market.filter(ad => stages[0].$match.bezirk?.$in.some((code: unknown) =>
       code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk));
     const found = homes.filter(ad => ids.includes(ad._id));
-    return stages.at(-1)!.$group ? [{ homes: found.map(ad => ({ id: ad._id })) }] : found;
+    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), by: [] }] : found;
   } }) };
   return { collection: () => collection } as unknown as Db;
 }
