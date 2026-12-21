@@ -19,6 +19,7 @@ import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { Neighbourhood } from './Neighbourhood';
 import { NearbyMap } from './NearbyMap';
 import { ListingMarket } from './ListingMarket';
+import { ShareSearch } from './ShareSearch';
 import { PriceHistory } from './PriceHistory';
 import { providerLink, sourceLink } from '@/lib/listing-link';
 import { Availability, Icon, ListingSummary, PropertyFacts, EquityDetails, LocalDistances } from './PropertyFacts';
@@ -117,6 +118,7 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
               <Icon path="M4 5h16v14H4zM4 9h16M8 9v10" />
               <span>Full page</span>
             </a>
+            <ShareSearch pathname={'/dashboard/listings/' + id} listing />
             {source && <AskMuse source={source} kind={builder ? 'coop' : rental ? 'transfer' : 'sale'}
               coopPath={builder ? '/dashboard/listings/' + id : undefined}
               district={listing.bezirk} rooms={listing.rooms} area={listing.area_m2}

@@ -100,7 +100,7 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(overview.getByRole('link', { name: 'Back to co-ops' })).toHaveAttribute('href', '/coop');
   await checkOverview(page, overview);
   await page.setViewportSize({ width: 390, height: 844 });
-  await main.getByRole('button', { name: 'Copy public link' }).click();
+  await main.getByRole('button', { name: 'Share listing' }).click();
   await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
   await overview.getByRole('button', { name: 'Ask Muse' }).click();

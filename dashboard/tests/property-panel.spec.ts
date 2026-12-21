@@ -207,6 +207,34 @@ test('sharing a provider homepage identifies the selected flat and handles cance
   await expect(ask).toBeFocused();
 });
 
+test('Share copies a clean listing link with a mouse and opens the share sheet on a phone', async ({ page, browser, baseURL }) => {
+  const link = 'https://immo-wien.xyz/dashboard/listings/' + home._id;
+  await fixtures(page);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
+  await page.getByRole('button', { name: home.title }).click();
+  const panel = page.getByRole('dialog', { name: 'Property details' });
+  await panel.getByRole('button', { name: 'Share listing' }).click();
+  await expect(panel.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+
+  const phone = await browser.newPage({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 320, height: 568 } });
+  await fixtures(phone);
+  const shares: ShareData[] = [];
+  await phone.exposeFunction('captureShare', (data: ShareData) => { shares.push(data); });
+  await phone.addInitScript(() => {
+    navigator.share = data => (window as typeof window & { captureShare(data?: ShareData): Promise<void> }).captureShare(data);
+  });
+  await phone.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
+  await phone.getByRole('button', { name: home.title }).tap();
+  const toolbar = phone.getByRole('dialog', { name: 'Property details' }).locator('header');
+  await expect(toolbar.getByRole('link', { name: 'Original listing' })).toBeInViewport({ ratio: 1 });
+  expect(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await toolbar.getByRole('button', { name: 'Share listing' }).tap();
+  await expect.poll(() => shares.map(share => share.url)).toEqual([link]);
+  await phone.close();
+});
+
 test('a broken listing photo falls back to the same image in the summary and viewer', async ({ page }) => {
   await fixtures(page);
   await page.route(path, route => route.fulfill({ json: {
