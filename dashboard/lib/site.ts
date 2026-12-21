@@ -7,6 +7,7 @@ export const proName = `${brand} Pro`;
 export const site = identity.site;
 export const capacity = 50;
 export const monthlyEuro = 19;
+export const freeMcpQueries = 20;
 
 export function pageInfo(path: string, title: string, description: string): Metadata {
   const brandedTitle = `${title} · ${brand}`;

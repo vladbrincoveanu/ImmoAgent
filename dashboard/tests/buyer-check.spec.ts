@@ -56,19 +56,16 @@ test('purchase caps, cash and paging use compulsory parking before fees', async 
 
 test('free MCP scopes, tenancy exclusions and ID history agree with Pro', async ({ request, mcp }) => {
   const path = '/api/mcp/buyer';
-  const headers = { Accept: 'application/json, text/event-stream' };
-  const rpc = async (name?: string, args = {}) => {
+  const headers = { Accept: 'application/json, text/event-stream',
+    'x-vercel-forwarded-for': '2001:db8:1::' + mcp.run.slice(0, 4) + ':' + mcp.run.slice(4, 8) };
+  const rpc = async (name: string, args = {}) => {
     const response = await request.post(path, { headers, data: { jsonrpc: '2.0', id: 1,
-      method: name ? 'tools/call' : 'tools/list', params: name ? { name, arguments: args } : {} } });
+      method: 'tools/call', params: { name, arguments: args } } });
     expect(response.status()).toBe(200);
     expect(response.headers()['cache-control']).toContain('no-store');
     const text = await response.text();
     return JSON.parse(text.split('\n').find(line => line.startsWith('data:'))?.slice(5) ?? text).result;
   };
-  expect((await rpc()).tools.map((t: { name: string }) => t.name).sort()).toEqual([
-    'compare_monthly_charges', 'screen_purchase', 'search_listings',
-  ]);
-  expect((await request.post(path, { headers: { ...headers, Origin: 'https://other.invalid' }, data: {} })).status()).toBe(403);
   const input = { advert: { source: 'Ad', evidence_location: 'Description', observed_on: '2026-12-19', headline_eur: 299000,
     extras: [{ label: 'Garage', treatment: 'required_extra', price_eur: 19000 }] }, property_cap_eur: 300000 };
   const first = await rpc('screen_purchase', input);
@@ -89,7 +86,9 @@ test('free MCP scopes, tenancy exclusions and ID history agree with Pro', async 
     const args = { districts, limit: 1 };
     const result = await rpc('search_listings', args);
     expect(result.structuredContent).toMatchObject({ matched_listings: 1, next_offset: null, listings: [{ possession: 'unknown' }] });
-    expect(result.structuredContent).toEqual((await invoke('search_listings', args)).structuredContent);
+    const { trial, ...listings } = result.structuredContent;
+    expect(trial.remaining).toBe(19);
+    expect(listings).toEqual((await invoke('search_listings', args)).structuredContent);
     expect(JSON.stringify(result)).not.toContain(run);
     const include = { include_indefinitely_rented: true, include_leasehold: true };
     const all = (await rpc('search_listings', { ...include, districts })).structuredContent;

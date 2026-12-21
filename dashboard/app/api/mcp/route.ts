@@ -2,11 +2,10 @@ import { registerBuyerTools, report } from '@/lib/mcp/buyer-tools';
 import { brand } from '@/lib/site';
 import { McpServer, createMcpHandler, isJSONRPCNotification, isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server';
 import type { Db } from 'mongodb';
-import { insightFilters, marketInsights } from '@/lib/mcp/market-insights';
 import { feedbackInput, submitFeedback } from '@/lib/mcp/feedback';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { maxRequestBodySize, mcpAccess, retrySeconds } from '@/lib/mcp/request';
-import { benchmark, comparable, compare, historyFilter, marketHistory, mcpMarket, reductions, coopSearchFilters, searchCoops, rentFilters, saleFilters, searchListings } from '@/lib/mcp/market';
+import { compare, coopSearchFilters, mcpMarket, rentFilters, searchCoops } from '@/lib/mcp/market';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,19 +36,7 @@ function createServer(db: Db, keyHash: string, includeDerStandard: boolean) {
   const market = mcpMarket(db, includeDerStandard);
   const server = new McpServer({ name: 'immo-scouter-vienna', title: brand, version: '1.0.0' });
   const areaInfo = ' Where a location is available, compare nearby transit, parks, pharmacies, public primary schools and playgrounds. Distances are straight-line estimates.';
-  registerBuyerTools(server, input => searchListings(market, input));
-  server.registerTool('compare_districts', {
-    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and advertised U-Bahn walks by postcode. Omit districts for all Vienna. Check sample sizes and rent assumptions. Default exclusions cover open-ended tenancies and leased land. Optional financing assumes the purchase package as value and cash-paid charges.',
-    inputSchema: saleFilters, annotations,
-  }, input => report(compare(market, input)));
-  server.registerTool('benchmark_apartment', {
-    description: 'Compare one asking price with apartments in the same Vienna district within 15% of its floor area.',
-    inputSchema: comparable, annotations,
-  }, input => report(benchmark(market, input)));
-  server.registerTool('price_cuts', {
-    description: 'Find the largest reductions from the previous recorded asking price among active Vienna apartments for sale. listings_with_previous_price shows the size of the comparison sample.',
-    inputSchema: saleFilters, annotations,
-  }, input => report(reductions(market, input)));
+  registerBuyerTools(server, read => report(read(market)));
   server.registerTool('search_coops', {
     description: 'Find individual Vienna co-op flats with links, lowest rent first. Set source to builder for developer offers or private_transfer for tenant transfers. Use provider_url when available to visit the provider directly. It may open a shared offer list. Transfers with unknown rent appear last unless a rent cap excludes them. Filter by district, rent, upfront contribution, rooms and size. Pass next_offset back as offset with the same filters until null.' + areaInfo,
     inputSchema: coopSearchFilters, annotations,
@@ -58,14 +45,6 @@ function createServer(db: Db, keyHash: string, includeDerStandard: boolean) {
     description: 'Compare monthly rents and upfront contributions for Vienna co-op flats. Choose builder listings or private transfers.',
     inputSchema: rentFilters, annotations,
   }, input => report(compare(market, input)));
-  server.registerTool('market_insights', {
-    description: 'Read the Vienna Market dashboard for the whole city or one postcode. Current asking prices, monthly opening asks, price cuts, time online, and buyer timing signals for the last 12 complete months plus the month in progress.',
-    inputSchema: insightFilters, annotations,
-  }, input => report(marketInsights(market, input)));
-  server.registerTool('district_history', {
-    description: 'Monthly recorded removals, time on market and final asking prices in a Vienna district. The current month is partial. Zero records can mean missing coverage. Removal does not confirm a sale.',
-    inputSchema: historyFilter, annotations,
-  }, input => report(marketHistory(market, input)));
   server.registerTool('send_feedback', {
     description: `Send a private message to ${brand} about a listing, bug or feature. Only call when the user explicitly asks to send feedback. Never include chat history or API keys. Up to five distinct messages per key per UTC hour.`,
     inputSchema: feedbackInput,

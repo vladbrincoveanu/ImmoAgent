@@ -23,7 +23,7 @@ export async function temporaryKey(db: Db, id: string, expires: Date, timeout?: 
   return current?.key;
 }
 
-export function platformAddress(request: Request) {
+export function platformAddress(request: Pick<Request, 'headers'>) {
   return request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip');
 }
 
