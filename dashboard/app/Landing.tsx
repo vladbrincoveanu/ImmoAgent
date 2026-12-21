@@ -1,15 +1,19 @@
 import { LegalLinks } from '@/components/LegalLinks';
 import { cookies } from 'next/headers';
+import { after } from 'next/server';
+import { Suspense } from 'react';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
 import { AreaProof } from '@/components/AreaProof';
 import { ListingProof } from '@/components/ListingProof';
+import { ScrollToHash } from '@/components/ScrollToHash';
 import { BetaOffer } from '@/components/BetaOffer';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
 import { builderOfferStages, coopInventoryStages } from '@/lib/coop-query';
-import { landingSale } from '@/lib/landing-sale';
+import { purchaseTabs } from '@/lib/default-tab-cache';
+import { landingSale, purchaseCount } from '@/lib/landing-sale';
 import { COLLECTIONS } from '@/lib/listing-queries';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
@@ -38,15 +42,37 @@ export function landingMetadata(de: boolean) {
   };
 }
 
+// Counting each home once reads the whole market and takes seconds. Reuse the figure and refresh it hourly in the background.
+async function activeListings() {
+  const db = getDb();
+  if (!db) return null;
+  const listings = db.collection(COLLECTIONS.LISTINGS);
+  return purchaseTabs.read<number>('landing-count', async () => {
+    const [purchases, coops] = await Promise.all([
+      purchaseCount(listings),
+      listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 10_000 }).next(),
+    ]);
+    return purchases + (coops?.total ?? 0);
+  }, { revalidate: 3600, maxAgeMs: Infinity }).then(({ page }) => page).catch(() => null);
+}
+
+async function ActiveCount({ de }: { de: boolean }) {
+  const count = activeListings();
+  // An open response delays the jump to #compare from our emails. Finish a slow count for the next visitor.
+  after(() => count);
+  const total = await Promise.race([count, new Promise<null>(resolve => setTimeout(resolve, 1000, null))]);
+  return total ? <span>
+    <span data-testid="active-count">{total.toLocaleString(de ? 'de-AT' : 'en')}</span>{' '}
+    {de ? (total === 1 ? 'Angebot' : 'Angebote') : (total === 1 ? 'active listing' : 'active listings')}
+  </span> : null;
+}
+
 async function inventoryPreview() {
   const db = getDb();
-  if (!db) return { total: null, flats: [], updated: undefined, home: undefined };
+  if (!db) return { flats: [], updated: undefined, home: undefined };
   const listings = db.collection(COLLECTIONS.LISTINGS);
-  // A slow count shouldn't replace the real examples with a fictional listing.
-  const [{ purchases, home }, coops, rows, scan] = await Promise.all([
+  const [home, rows, scan] = await Promise.all([
     landingSale(listings),
-    listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 2000 })
-      .next().then(row => row?.total ?? 0).catch(() => null),
     listings.aggregate([...builderOfferStages(),
       { $match: { price_total: { $gt: 0 }, own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } } },
       { $sort: { processed_at: -1, _id: -1 } }, { $limit: 24 },
@@ -62,8 +88,7 @@ async function inventoryPreview() {
     .map(row => ({ postcode: String(row.bezirk), rent: row.price_total, funds: row.own_funds,
       rooms: row.rooms, area: row.area_m2, id: String(row._id),
       provider: typeof row.bautraeger === 'string' ? row.bautraeger.trim() : '' }));
-  return { total: purchases == null || coops == null ? null : purchases + coops, flats,
-    updated: scan?.finished_at as Date | undefined, home };
+  return { flats, updated: scan?.finished_at as Date | undefined, home };
 }
 
 export type LandingProps = {
@@ -71,31 +96,12 @@ export type LandingProps = {
 };
 
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
-  const db = getDb();
-  const [{ confirmed, utm_source }, { total, flats, updated, home }, member, availability] = await Promise.all([
-    searchParams, inventoryPreview(), db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
-  ]);
+  const { confirmed, utm_source } = await searchParams;
   const lang = de ? 'de-AT' : 'en';
   const mcpLink = campaignLink('/mcp', utm_source);
-  const sourceLabel = de ? 'Nach Quelle suchen' : 'Browse by source';
-  // A scan looks for new listings; it does not refresh every one, so the label names the scan.
-  // A scan older than a day is no proof of freshness, so the page says nothing.
-  const minutes = updated ? (Date.now() - updated.getTime()) / 60000 : Infinity;
-  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'always' });
-  const ago = minutes < 59.5 ? relative.format(-Math.max(1, Math.round(minutes)), 'minute')
-    : minutes < 1440 && relative.format(-Math.round(minutes / 60), 'hour');
   const contact = de ? '/legal?lang=de#contact' : '/legal#contact';
-  const canBuy = availability.checkout && !!availability.remaining;
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
-        '@context': 'https://schema.org', '@type': 'WebApplication', name: brand,
-        url: site + (de ? '/de' : '/'), applicationCategory: 'LifestyleApplication', operatingSystem: 'Any',
-        description: landingMetadata(de).description, offers: [
-          { '@type': 'Offer', name: de ? 'Wohnungssuche' : 'Search', price: 0, priceCurrency: 'EUR' },
-          ...(canBuy ? [{ '@type': 'Offer', name: proName, price: monthlyEuro, priceCurrency: 'EUR', url: site + '/mcp' }] : []),
-        ],
-      }) }} />
       {!de && <ConfirmBanner status={confirmed} />}
       <main id="top" tabIndex={-1} className="home" lang={lang}>
         <section className="free-search" id="search">
@@ -115,10 +121,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
                   <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.75" />
                 </svg>
                 {de ? '23 Bezirke' : '23 districts'}
-                {total != null && total > 0 && <span>
-                  <span data-testid="active-count">{total.toLocaleString(lang)}</span>{' '}
-                  {de ? (total === 1 ? 'Angebot' : 'Angebote') : (total === 1 ? 'active listing' : 'active listings')}
-                </span>}
+                <Suspense fallback={null}><ActiveCount de={de} /></Suspense>
                 <span className="search-terms">{de ? 'Kostenlos ohne Konto · Ergebnisse auf Englisch' : 'Free search · No account needed'}</span>
               </p>
               <a href={campaignLink(de ? '/' : '/de', utm_source)} hrefLang={de ? 'en' : 'de-AT'} lang={de ? 'en' : 'de-AT'}>
@@ -131,6 +134,46 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <ApartmentSearch german={de} />
           </div>
         </section>
+        {/* Search must not wait for the database. */}
+        <Suspense fallback={<div style={{ minHeight: '100vh' }} />}>
+          <LandingDetails de={de} lang={lang} mcpLink={mcpLink} contact={contact} />
+        </Suspense>
+      </main>
+      <footer className="home-footer" lang={lang}>
+        <div className="wrap">
+          <a href={mcpLink}>{de ? 'Pro und Preise' : 'Pro & pricing'}</a>
+          <a href={contact}>{de ? 'Kontakt' : 'Contact'}</a>
+          <LegalLinks de={de} />
+          <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">{de ? 'Foto von Hervé Papaux auf Unsplash' : 'Photo by Hervé Papaux on Unsplash'}</a>
+        </div>
+      </footer>
+    </>
+  );
+}
+
+async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lang: string; mcpLink: string; contact: string }) {
+  const db = getDb();
+  const [{ flats, updated, home }, member, availability] = await Promise.all([
+    inventoryPreview(), db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
+  ]);
+  const sourceLabel = de ? 'Nach Quelle suchen' : 'Browse by source';
+  // A scan looks for new listings; it does not refresh every one, so the label names the scan.
+  // A scan older than a day is no proof of freshness, so the page says nothing.
+  const minutes = updated ? (Date.now() - updated.getTime()) / 60000 : Infinity;
+  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'always' });
+  const ago = minutes < 59.5 ? relative.format(-Math.max(1, Math.round(minutes)), 'minute')
+    : minutes < 1440 && relative.format(-Math.round(minutes / 60), 'hour');
+  const canBuy = availability.checkout && !!availability.remaining;
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        '@context': 'https://schema.org', '@type': 'WebApplication', name: brand,
+        url: site + (de ? '/de' : '/'), applicationCategory: 'LifestyleApplication', operatingSystem: 'Any',
+        description: landingMetadata(de).description, offers: [
+          { '@type': 'Offer', name: de ? 'Wohnungssuche' : 'Search', price: 0, priceCurrency: 'EUR' },
+          ...(canBuy ? [{ '@type': 'Offer', name: proName, price: monthlyEuro, priceCurrency: 'EUR', url: site + '/mcp' }] : []),
+        ],
+      }) }} />
         {home ? <ListingProof key={home.sale.id} sale={home.sale} german={de} /> : (
           <section className="wrap buyer-intro">
             <h2>{de ? 'Was kostet dich der Kauf?' : 'What would it cost to buy?'}</h2>
@@ -240,15 +283,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             </details>
           </div>
         </section>
-      </main>
-      <footer className="home-footer" lang={lang}>
-        <div className="wrap">
-          <a href={mcpLink}>{de ? 'Pro und Preise' : 'Pro & pricing'}</a>
-          <a href={contact}>{de ? 'Kontakt' : 'Contact'}</a>
-          <LegalLinks de={de} />
-          <a href="https://unsplash.com/photos/a-row-of-buildings-RenuI5e1fX4">{de ? 'Foto von Hervé Papaux auf Unsplash' : 'Photo by Hervé Papaux on Unsplash'}</a>
-        </div>
-      </footer>
+        <ScrollToHash />
     </>
   );
 }

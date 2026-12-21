@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './streamed-page';
 import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { test, expect } from './streamed-page';
 import { MongoClient, ObjectId, type Document } from 'mongodb';
 import { site } from '../lib/site';
 

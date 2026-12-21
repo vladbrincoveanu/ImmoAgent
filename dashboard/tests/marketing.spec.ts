@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './streamed-page';
 import { MongoClient } from 'mongodb';
 import { randomBytes } from 'node:crypto';
 
@@ -142,6 +142,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await listings.updateMany({ fixture }, { $set: { url_is_valid: false } });
+    expect((await page.request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
     await page.reload();
     await expect(compare.locator('table')).toHaveCount(0);
     await expect(compare).toContainText('Finanzierungsbeitrag');

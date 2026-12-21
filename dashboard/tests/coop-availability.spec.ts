@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './streamed-page';
 import { MongoClient } from 'mongodb';
 
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';

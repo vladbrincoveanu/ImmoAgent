@@ -19,6 +19,16 @@ test.describe('Dashboard Smoke Tests', () => {
     expect(serverErrors.length).toBe(0);
   });
 
+  test('the logo opens the landing page', async ({ page }) => {
+    for (const [from, home] of [['/dashboard?district=1220', '/'], ['/de/genossenschaftswohnungen', '/de']]) {
+      await page.goto(from);
+      await page.getByRole('link', { name: 'Immo-Wien', exact: true }).click();
+      await expect(page).toHaveURL(home);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(home === '/de' ? 'Finde dein Zuhause in Wien.' : 'Find a home in Vienna.');
+      await expect(page.locator('#compare')).toBeAttached();
+    }
+  });
+
   test('dashboard listing page renders header and filter bar', async ({ page }) => {
     const serverErrors: string[] = [];
     page.on('response', response => {
