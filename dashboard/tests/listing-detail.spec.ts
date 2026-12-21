@@ -246,6 +246,15 @@ test('one result links publisher histories without inventing cuts between sites'
   await page.goto('/dashboard/listings/' + id);
   await expect(page.getByRole('region', { name: 'Willhaben price history' })).toContainText('€460,000');
   await expect(page.getByRole('region', { name: 'Tips Immobilien price history' })).toContainText('Off market');
+  const chart = page.getByRole('img', { name: 'Willhaben asking price over time' });
+  await expect(chart.locator('title').last()).toContainText('€420,000');
+  // The end dot covers a recent period, so hovering the dot must still name the price.
+  expect(await chart.locator('circle').evaluate(el => {
+    el.scrollIntoView({ block: 'center' });
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+      ?.closest('g')?.querySelector('title')?.textContent;
+  })).toContain('€420,000');
   await expect(page.getByRole('link', { name: /derStandard/ })).toHaveAttribute('href', url + '/second');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

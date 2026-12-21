@@ -31,3 +31,8 @@
 .history li strong { white-space: nowrap; font-weight: 500; }
 .history li:first-child strong { font-weight: 650; }
 .history .cut { color: var(--p-positive); font-weight: 500; }
+.history .chart { display: block; width: calc(100% - 64px); height: 140px; margin: 8px 4px 8px 60px; overflow: visible; }
+.chart text { fill: var(--p-muted); font-size: 13px; }
+.chart circle { fill: var(--p-ink); }
+.grid { stroke: var(--rule); }
+.line { stroke: var(--p-ink); stroke-width: 2; stroke-linecap: round; }
