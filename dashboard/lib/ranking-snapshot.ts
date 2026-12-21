@@ -32,7 +32,9 @@ const period = 2 * 3600;
 const accepted = 4;
 const currentPeriod = () => Math.floor(Date.now() / 1000 / period);
 const entry = (district: string, number: number, load: () => Promise<string>) =>
-  unstable_cache(async () => load(), ['ranking-market', district, String(number)], { revalidate: 2 * accepted * period })();
+  // Next adds the callback's source to the key. A bound function's source never changes,
+  // so the market survives a deployment that compiles this file differently.
+  unstable_cache(load.bind(null), ['ranking-market', district, String(number)], { revalidate: 2 * accepted * period })();
 
 // Production MongoDB limits each connection to about 100 KB/s. A search cannot download
 // the market itself, so without a prepared one it uses the standard order at once.

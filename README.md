@@ -221,7 +221,7 @@ Project/
 
 Warming leaves the freshness limits intact. A quiet tab can still revalidate between runs. Tenant transfers keep their 30-second limit.
 
-The same job prepares the market for location scores, one entry per district. Each search adds the buyer's own area preferences, then checks the current ads. It keeps an entry for up to six hours. A new home joins the location ranking on the next run. Searches limited to certain websites, or including prices on request, still read the market live and can fall back to the standard order.
+The same job prepares the market for location scores, one entry per district. Each search adds the buyer's own area preferences, then checks the current ads. Searches accept a market for up to eight hours and never load one themselves. Until the first run they use the standard order. A new home joins the location ranking with the next two-hour period's run. Searches limited to certain websites, or including prices on request, still read the market live and can fall back to the standard order.
 
 ## Dashboard accounts
 
