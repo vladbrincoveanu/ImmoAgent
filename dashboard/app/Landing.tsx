@@ -61,7 +61,7 @@ async function inventoryPreview() {
       { price_total: { $gt: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 }, address: { $type: 'string' } }] },
     // Newest ids first: the id index finds 40 recent homes without sorting the whole market.
     { sort: { _id: -1 }, limit: 40, timeoutMS: 2000,
-      projection: { bezirk: 1, address: 1, title: 1, coordinates: 1, coordinate_source: 1, price_total: 1, rooms: 1, area_m2: 1 } })
+      projection: { bezirk: 1, address: 1, title: 1, coordinates: 1, coordinate_source: 1, price_total: 1, rooms: 1 } })
       .toArray().catch(() => []),
   ]);
   // Only a verified entrance has distances worth quoting on the front page.
@@ -69,7 +69,7 @@ async function inventoryPreview() {
   for (const row of sales) {
     const { coordinate_source, entrance_label, transit, places } = listingWithArea(row, { map: true });
     if (coordinate_source !== 'exact' || !entrance_label || !transit || !places?.supermarket) continue;
-    home = { id: String(row._id), label: entrance_label, rooms: row.rooms, area: row.area_m2, price: row.price_total, transit, places };
+    home = { id: String(row._id), label: entrance_label, rooms: row.rooms, price: row.price_total, transit, places };
     break;
   }
   const flats = rows.filter(row => /^1(0[1-9]|1\d|2[0-3])0$/.test(row.bezirk)

@@ -90,6 +90,7 @@
 .area-facts { margin-top: 24px; }
 .area-facts div { padding-block: 10px 14px; }
 .area-facts a, .area-example figcaption a { font-size: 20px; font-weight: 540; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.area-facts a { display: inline-block; padding-top: 9px; }
 .area-facts dd { color: var(--p-muted); font-size: 17px; line-height: 1.5; max-width: 54ch; text-wrap: pretty; }
 .area-example figcaption, .area-example p { margin: 8px 14px; }
 .area-example :is(small, figcaption span, dt, p) { color: var(--p-muted); font-size: 15px; }
