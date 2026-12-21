@@ -146,6 +146,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await expect(compare.locator('table')).toHaveCount(0);
     await expect(compare).toContainText('Finanzierungsbeitrag');
     await expect(page.getByTestId('active-count')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Suchauftrag', exact: true }).click();
     await expect(page.getByText('Fiktives Beispiel')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Zur Wohnung' })).toHaveCount(0);
   } finally {

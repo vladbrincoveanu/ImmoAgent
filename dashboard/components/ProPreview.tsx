@@ -22,38 +22,37 @@ function format(de: boolean) {
 }
 
 export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean }) {
-  const [ask, setAsk] = useState(false);
+  const [ask, setAsk] = useState(true);
   const { money, district, size } = format(de);
   const home = flat ?? sample;
   const { postcode, rent, funds } = home;
   const paths = useDistrictPaths(postcode);
-  const budget = money((Math.floor(rent / 100) + 1) * 100);
   return (
     <div className="pro-example" aria-label={de ? 'Pro-Beispiele' : 'Pro examples'} role="group">
       <div className="example-modes">
-        <button type="button" aria-pressed={!ask} onClick={() => setAsk(false)}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21h4" />
-          </svg>
-          {de ? 'Suchauftrag' : 'Co-op alert'}
-        </button>
         <button type="button" aria-pressed={ask} onClick={() => setAsk(true)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/>
           </svg>
           {de ? 'MCP fragen' : 'Ask via MCP'}
         </button>
+        <button type="button" aria-pressed={!ask} onClick={() => setAsk(false)}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21h4" />
+          </svg>
+          {de ? 'Suchauftrag' : 'Co-op alert'}
+        </button>
       </div>
       <div className="example-foot">
-        <span>{flat ? (de ? 'Beispiel mit Inserat' : 'Listing example') : (de ? 'Fiktives Beispiel' : 'Illustrative example')}</span>
-        {flat && <a href={'/dashboard/listings/' + flat.id}>{de ? 'Zur Wohnung' : 'View this flat'} <span aria-hidden="true">↗</span></a>}
+        <span>{ask ? (de ? 'Beispielfrage zum Kauf' : 'Example buyer prompt') : flat ? (de ? 'Beispiel mit Inserat' : 'Listing example') : (de ? 'Fiktives Beispiel' : 'Illustrative example')}</span>
+        {!ask && flat && <a href={'/dashboard/listings/' + flat.id}>{de ? 'Zur Wohnung' : 'View this flat'} <span aria-hidden="true">↗</span></a>}
       </div>
       <div className="example-body" aria-live="polite">
         {ask ? <>
-          <p>{de ? `„Wie hoch ist der Beitrag bei einer Miete unter ${budget} in ${postcode}?“`
-            : `“What’s the upfront contribution for a co-op under ${budget} in ${postcode}?”`}</p>
-          <span>{de ? `Bei ${money(rent)} Monatsmiete liegt der Finanzierungsbeitrag für diese Wohnung bei ${money(funds)}.`
-            : `One match at ${money(rent)}/month lists a ${money(funds)} contribution.`}</span>
+          <p>{de ? '„Welche Wohnungen in 1020 mit mindestens zwei Zimmern kosten inklusive Pflichtstellplatz höchstens 400.000 €?“'
+            : '“Find apartments for sale in 1020 with at least two rooms for up to €400,000 including required parking.”'}</p>
+          <span>{de ? '„Zeig mir die Links und markiere vermietete Wohnungen. Welche Preise sind gesunken?“'
+            : '“Show the links and flag tenancies. Which asking prices have dropped?”'}</span>
         </> : <>
           <div className="example-district">
             <div>

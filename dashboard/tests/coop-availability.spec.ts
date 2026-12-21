@@ -124,8 +124,10 @@ test('a reservation only hides private transfers on shared listing routes', asyn
 
 test('the Pro example never presents a private transfer fee as rent', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.pro-example')).toContainText('€900/month');
-  await expect(page.locator('.pro-example')).not.toContainText('€19,000');
+  const examples = page.getByRole('group', { name: 'Pro examples' });
+  await examples.getByRole('button', { name: 'Co-op alert' }).click();
+  await expect(examples).toContainText('€900/month');
+  await expect(examples).not.toContainText('€19,000');
 });
 
 test('taken co-op rows remain included in Pro availability statistics', async ({ page, context, baseURL }) => {

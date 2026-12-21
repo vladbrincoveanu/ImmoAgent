@@ -15,17 +15,17 @@ import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
 import { listingWithArea } from '@/lib/nearby-places';
 import { currentPurchase, purchaseStages } from '@/lib/purchase-quality';
-import { brand, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
+import { brand, freeMcpQueries, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
 import { SOURCE_LABELS } from '@/lib/utils';
 import './mcp/mcp.css';
 import './home.css';
 
 export function landingMetadata(de: boolean) {
   const meta = de
-    ? pageInfo('/de', 'Genossenschaftswohnungen in Wien | Miete und Finanzierungsbeitrag',
-      `Vergleiche Miete und Finanzierungsbeitrag kostenlos. Mit ${proName} bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram.`)
-    : pageInfo('/', 'Vienna co-op apartments | Compare rent and upfront costs',
-      `Compare Vienna co-op rents and upfront contributions for free on the web or via MCP. ${proName} includes all MCP results and email or Telegram alerts.`);
+    ? pageInfo('/de', 'Wohnungen in Wien | Kaufpreise und Lage vergleichen',
+      `Vergleiche Kaufpreise und Lage von Wiener Wohnungen. Mit MCP kannst du ${freeMcpQueries} Abfragen zu Kaufangeboten und Preisentwicklungen kostenlos testen.`)
+    : pageInfo('/', 'Vienna apartments | Compare asking prices and locations',
+      `Search Vienna apartments for sale, compare asking prices and check nearby transit. Try ${freeMcpQueries} free MCP queries on listings and market trends.`);
   const image = {
     url: de ? '/immo-wien-de.png' : '/immo-wien-en.png', width: 1200, height: 630,
     alt: de ? 'Wohnungsalarm für Wien. Miete und Finanzierungsbeitrag kostenlos vergleichen.'
@@ -166,7 +166,6 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
               <a href={de ? withoutFunds.de : withoutFunds.en}>{de ? 'Wohnungen ohne Eigenmittel' : 'Co-ops with no upfront contribution'} <span aria-hidden="true">↗</span></a>
               <a href="/coop">{de ? 'Angebote vom Bauträger' : 'Browse co-ops free'} <span aria-hidden="true">↗</span></a>
               <a href="/coop/private">{de ? 'Private Weitergaben' : 'Private transfers'} <span aria-hidden="true">↗</span></a>
-              {!member && <a href={mcpLink + '#connect'}>{de ? 'MCP kostenlos testen' : 'Try MCP for free'} <span aria-hidden="true">↗</span></a>}
               <a href="https://www.reddit.com/r/ImmoWien/comments/1yppvbk/" rel="noreferrer">
                 {de ? 'Unser Beispiel aus Liesing auf r/ImmoWien' : 'Our Liesing example on r/ImmoWien'} <span aria-hidden="true">↗</span>
               </a>
@@ -179,10 +178,13 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
               {member ? (de ? 'MCP verbinden' : 'Connect MCP') : (de ? 'Pro im Detail (EN)' : 'Explore Pro & MCP')}
               <span aria-hidden="true">↗</span>
             </a>
-            <h2>{de ? 'Wohnungsalarm für dein Budget' : 'Get co-op alerts for your budget'}</h2>
+            <h2>{de ? 'Mit KI nach Eigentumswohnungen suchen' : 'Find homes to buy with your assistant'}</h2>
             <p className="pro-lead">{de
-              ? 'Lege für Genossenschaftswohnungen eigene Grenzen für Miete und Finanzierungsbeitrag fest. Immo-Wien Pro schickt dir neue Angebote von Bauträgern und private Weitergaben per E-Mail oder Telegram.'
-              : 'Set separate limits for monthly rent and the upfront contribution. Immo-Wien Pro sends new provider listings and private transfers by email or Telegram.'}</p>
+              ? 'Vergleiche Kaufpreise, finde Preissenkungen und prüfe, ob ein Stellplatz extra kostet. Pro umfasst auch Suchaufträge für Genossenschaftswohnungen.'
+              : 'Compare asking prices, find price cuts and check whether parking costs extra. Pro also includes co-op alerts.'}</p>
+            {!member && <a className="beta-link" href={mcpLink + '#connect'}>
+              {de ? 'MCP kostenlos testen' : 'Try MCP for free'} · {freeMcpQueries} {de ? 'Abfragen' : 'queries'} <span aria-hidden="true">↗</span>
+            </a>}
             {member ? <a className="beta-button" href="/alerts">{de ? 'Meine Suchaufträge' : 'Manage my alerts'}</a>
               : <BetaOffer {...availability} compact german={de} />}
           </div>
@@ -212,8 +214,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <details>
               <summary>{de ? 'Brauche ich einen KI-Assistenten für Suchaufträge?' : 'Do I need an AI assistant for alerts?'}</summary>
               <p>{de
-                ? 'Nein. E-Mail und Telegram funktionieren ohne KI. Mit MCP kannst du kostenlos nach Genossenschaftswohnungen suchen. Pro zeigt dir alle Treffer und vergleicht die Bezirke.'
-                : 'No. Alerts work by email or Telegram. Your assistant can search co-ops for free through MCP. Pro lets you see all matches and compare districts.'}{' '}
+                ? 'Nein. E-Mail und Telegram funktionieren ohne KI. Für die Suche nach Eigentumswohnungen kannst du deinen KI-Assistenten über MCP verbinden.'
+                : 'No. Alerts work by email or Telegram. You can connect an assistant through MCP to search apartments for sale and compare districts.'}{' '}
                 <a className="beta-link" href={mcpLink + '#connect'}>{de ? 'MCP einrichten (Englisch)' : 'MCP setup guide'}</a>
               </p>
             </details>

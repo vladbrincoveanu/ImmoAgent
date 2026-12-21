@@ -14,10 +14,10 @@ test('pricing and contact are discoverable from free search, with public canonic
   await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp?utm_source=launch');
   await expect(page.getByRole('link', { name: 'Contact', exact: true })).toHaveAttribute('href', '/legal#contact');
   await page.getByRole('button', { name: 'Ask via MCP' }).click();
-  await expect(page.getByText(/One match at/)).toBeVisible();
+  await expect(page.getByText(/apartments for sale in 1020/)).toBeVisible();
   await page.getByRole('link', { name: 'Explore Pro' }).click();
   await expect(page).toHaveURL(/mcp\?utm_source=launch/);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Co-op alerts');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Vienna homes for sale');
   await expect(page.locator('.pro-plan h2')).toHaveText('Immo-Wien Pro');
   await expect(page.locator('.pro-plan')).not.toContainText(/\bbeta\b/i);
   await expect(page.locator('.beta-rate')).toHaveText('€19 / month');
@@ -49,7 +49,7 @@ test('waitlist records first-touch interest once, protected report and closed ch
     await page.locator('#access summary').click();
     await page.locator('textarea').fill('Compare rent');
     await page.getByRole('button', { name: 'Join waitlist', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('on the waitlist');
+    await expect(page.locator('#access').getByRole('status')).toContainText('on the waitlist');
     const signup = await db.collection('upgrade_requests').findOne({ email });
     expect(signup?.mail.receipt).toMatchObject({ status: 'pending', attempts: 0, due: expect.any(Date) });
     expect(signup?.mail.owner).toEqual(signup?.mail.receipt);
@@ -332,11 +332,13 @@ test('the homepage accepts a campaign signup and previews an actual co-op when a
     });
     await page.goto('/?utm_source=' + source);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a Vienna apartment and see what’s around it.');
-    await expect(page.getByRole('heading', { level: 2, name: /co-op alerts/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: /homes to buy/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Co-op alert' }).click();
     await expect(page.getByRole('group', { name: 'Pro examples' })).toContainText('€765.25/month');
     await expect(page.getByRole('link', { name: 'View this flat' })).toHaveAttribute('href', '/dashboard/listings/' + insertedId);
     await page.getByRole('button', { name: 'Ask via MCP' }).click();
-    await expect(page.getByText(/One match at/)).toContainText('€13,000');
+    await expect(page.getByText(/apartments for sale in 1020/)).toContainText('€400,000');
+    await expect(page.getByRole('link', { name: 'View this flat' })).toHaveCount(0);
     await page.getByLabel('Email address').fill(email);
     await page.getByRole('button', { name: 'Join waitlist' }).click();
     await expect(page.getByRole('status')).toContainText('on the waitlist');

@@ -3,7 +3,7 @@ import { currentListingById } from '@/lib/purchase-quality';
 import { purchaseFacts } from '@/lib/purchase-listing-query';
 import { financingParams } from '@/lib/financing';
 import { documentRequest, reviewPrice } from '@/lib/buyer-check';
-import { pageInfo, site } from '@/lib/site';
+import { freeMcpQueries, pageInfo, site } from '@/lib/site';
 import { Watchlist } from './Watchlist';
 import { Calculator, Comparison, Pilot } from './Checks';
 import styles from './buyer.module.css';
@@ -39,7 +39,7 @@ export default async function BuyerCheck({ searchParams }: {
       </div>
       <div id="assistant">
         <h2>Use your assistant</h2>
-        <p>Add this free MCP URL with no sign-in where your plan and workspace allow custom connections.</p>
+        <p>Try {freeMcpQueries} live buyer queries per network address without a key. This URL shares the <a href="/mcp#connect">MCP trial</a>. After that, <a href="/mcp#access">continue with Pro</a>. The two calculators stay free.</p>
         <code>{site}/api/mcp/buyer</code>
         <p><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude setup</a>
           {' · '}<a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">ChatGPT setup</a></p>

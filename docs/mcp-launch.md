@@ -1,12 +1,12 @@
 # Immo-Wien Pro
 
-For free apartment search, price and document checks in Claude or ChatGPT, see the [buyer check](buyer-check.md).
+[Try 20 buyer queries](#free-buyer-trial) for Vienna apartments for sale. See the [buyer check](buyer-check.md) for the free price and document calculators.
 
 ## First customers in Vienna
 
 For r/ImmoWien, use the [bilingual welcome post and first comparison](marketing/reddit.md). The comparison links directly to the housing providers.
 
-Start with people actively looking for a Genossenschaftswohnung who have a ceiling on both monthly rent and the Finanzierungsbeitrag. Offer to check one search for free. Someone who wants to keep checking those two limits can subscribe to alerts for €19 a month. The subscription includes full MCP access. Anyone can try the [free co-op search](#free-co-op-search).
+Start with buyers comparing apartments across districts. Show how to search within a purchase budget, check compulsory parking and compare asking prices with similar properties. The Pro subscription includes ongoing MCP access and co-op alerts for €19 a month.
 
 ### First post for a Vienna housing group
 
@@ -120,17 +120,9 @@ Post
 
 ### MCP users
 
-> “Find Vienna co-ops from housing providers with rent up to €950 a month and an upfront contribution up to €10,000. Show me the listing links and the contribution for each flat.”
+> “Find apartments for sale in Vienna with at least three rooms for up to €400,000 including mandatory parking. Show the links, price per square metre and any disclosed tenancy.”
 >
-> I ran that search through Immo-Wien’s MCP server on 13 December 2026. Two flats met both limits.
->
-> Donaustadt · 2 rooms · €630.18/month · €6,662.91 upfront
->
-> Favoriten · 3 rooms · €878.03/month · €9,569.12 upfront
->
-> I built Immo-Wien so you can run searches like this from your own assistant. A flat with no published contribution won’t show up under a contribution limit. You can also search private transfers separately.
->
-> Try MCP for free with up to three current listings per search. Pro includes all matches, market comparisons and email or Telegram alerts for €19/month. You can cancel in your account.
+> Search current sale listings from your assistant. Check a flat’s asking-price history, compare districts and look for price cuts. You get 20 free data queries per network address. Each page, lookup or report uses one. Continue with Pro for €19/month if you want more.
 >
 > [Try a free MCP search](https://immo-wien.xyz/mcp?utm_source=mcp_vienna#connect)
 
@@ -251,11 +243,15 @@ The command refuses to print the key to a terminal. The server stores only its S
 
 ## Connect a client
 
-### Free co-op search
+### Free buyer trial
 
-Run a [live search](https://immo-wien.xyz/mcp#connect) or add `https://immo-wien.xyz/api/mcp/demo` as a remote Streamable HTTP server with no authentication. No account, payment or key is required. Ask “Find Vienna co-ops up to €950 a month. Show me the listing links and upfront contributions.”
+Run a [live search](https://immo-wien.xyz/mcp#connect) or connect `https://immo-wien.xyz/api/mcp/demo` over Streamable HTTP without credentials. This replaces the old co-op demo. Existing clients can refresh their tool list. The buyer URL `/api/mcp/buyer` uses the same server and budget.
 
-The free server offers only `search_coops`. Choose `builder` (default) or `private_transfer`. The same filters and source restrictions as a standard Pro search apply. Each search returns up to three matches, lowest rent first. `matched_listings` counts all matches. The free server accepts `limit` from 1 to 3 and only the first page (`offset` 0, `next_offset` null). On Vercel the limit is 120 requests per IP address per hour, including connection setup.
+Ask “Find Vienna apartments for sale under €400,000 including compulsory parking. Show listing links and flag tenancies.” Use `search_listings` for current offers, paging and details by ID. The trial also includes `price_cuts`, `compare_districts`, `benchmark_apartment`, `district_history` and `market_insights`, with the same source restrictions as a standard Pro account.
+
+Each network address gets 20 successful data queries in total, shared across the two public URLs and the web trial. Searches with no matches, additional pages and lookups each count once. Setup, invalid inputs, failed data reads and the two manual calculators do not count. A hosted assistant can use a different address from your browser or share one with other users. A separate abuse limit on Vercel covers 120 public requests per address per hour, including setup.
+
+Check `trial.remaining` before fetching another page. If you see `query_in_progress`, wait for the pending search to finish before retrying. After query 20, further data calls return an MCP tool error with `error: "payment_required"` and `trial.upgrade_url`. Visit [Pro](https://immo-wien.xyz/mcp#access) and switch to the authenticated URL below. The public endpoints ignore credentials. No tool starts a charge.
 
 ### Pro access
 

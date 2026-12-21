@@ -4,7 +4,9 @@
 
 ## Connect an assistant
 
-Add `https://immo-wien.xyz/api/mcp/buyer` as a remote MCP server with no sign-in. Follow the [Claude connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) or [ChatGPT custom MCP guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) for eligible plans and workspace permissions. Pro users can use the same tools with their existing key. The public endpoint ignores account credentials and excludes restricted sources. The public limit on Vercel is 120 requests per hour per network address. Calls and retries never start checkout.
+Add `https://immo-wien.xyz/api/mcp/buyer` as a remote MCP server with no sign-in. Follow the [Claude connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) or [ChatGPT custom MCP guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) for eligible plans and workspace permissions. Pro users can use the same tools with their existing key. The public endpoint ignores credentials and excludes restricted sources.
+
+The [buyer trial](mcp-launch.md#free-buyer-trial) includes 20 data queries per network address across the browser trial and both free MCP URLs. Searches, pages, individual listing lookups, district comparisons, benchmarks, price cuts and market reports use one query each. Check `trial.remaining` before the next request. Connecting and using the two manual calculators stay free. After 20 queries, [subscribe to Pro](https://immo-wien.xyz/mcp#access) and connect to `https://immo-wien.xyz/api/mcp` with your Pro key to continue. Calls and retries never start checkout.
 
 Try asking your assistant to do the following.
 

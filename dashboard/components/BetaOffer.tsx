@@ -59,7 +59,7 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
           <label><span className={compact ? 'sr-only' : undefined}>{de ? 'E-Mail-Adresse' : 'Email address'}</span><input name="email" type="email" required autoComplete="email" placeholder={de ? 'Deine E-Mail-Adresse' : 'Your email address'} maxLength={254} /></label>
           {!compact && <details>
             <summary>What would you like to find? (optional)</summary>
-            <textarea name="interest" maxLength={320} aria-label="What would you like to find?" rows={2} placeholder="Compare co-op costs near the U3" />
+            <textarea name="interest" maxLength={320} aria-label="What would you like to find?" rows={2} placeholder="Find apartments for sale near the U3" />
           </details>}
         </>}
         <button className="beta-button" onClick={onClick} disabled={busy}>{de
