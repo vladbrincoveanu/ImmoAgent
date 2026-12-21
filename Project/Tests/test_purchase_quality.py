@@ -2037,6 +2037,35 @@ def test_top5_uses_the_verified_living_area_only_for_the_matching_weighted_measu
     assert handler.get_top_listings(profile=None, exclude_recently_sent=False)[0]['area_m2'] == 140.34
 
 
+@pytest.mark.parametrize('evidence, expected', [
+    ({'property_id': 'derstandard:15279293'}, 94.38),
+    ({'purchase_description': '94,38 m² Wohnnutzfläche • 7,54 m² Freifläche'}, 94.38),
+    ({'description': 'Wohnfläche 94,38 m²', 'free_area_m2': 7.54}, 94.38),
+    ({'description': 'Balkon: 7,54 m²\nWohnfläche: 94,38 m²\nGewichtete Wohnfläche: 98,15 m²'}, 94.38),
+    ({'description': 'Balkon – 7,54 m²\nWohnfläche 94,38 m²\nGewichtete Wohnfläche: 98,15 m²'}, 94.38),
+    ({'description': 'Kellerabteil: 7,54 m² Wohnfläche 94,38 m² | Gewichtete Fläche 98,15 m²'}, 94.38),
+    ({'description': 'Wohnfläche: 86,20 m² | Laut Nutzwertgutachten: 94,38 m² Wohnfläche | Gewichtete Fläche: 98,15 m²'}, 98.15),
+    ({'description': 'Wohnfläche: 94,38 m²\nBalkon: 7,54 m²'}, 94.38),
+    ({'description': 'Wohnfläche: 90.15 m2, Terrasse (32 m²)'}, 90.15),
+    ({'description': 'Gewichtete Fläche 98,15 m² | Wohnfläche 86,20 m²'}, 86.20),
+    ({'description': 'Nutzfläche: 94,38 m², Balkon 7,54 m²'}, 98.15),
+    ({'description': '94,38 m² Wohnfläche, 7,54 m² Keller'}, 98.15),
+    ({'description': '94,38 m² Wohnfläche, 8 m² Terrasse'}, 98.15),
+    ({'description': 'Wohnfläche: 94,38 m². Gewichtete Wohnfläche: 99 m². Balkon: 7,54 m²'}, 98.15),
+    ({'description': 'Wohnfläche 94,38 m² oder Wohnfläche 80 m², Terrasse 7,54 m²'}, 98.15),
+    ({'description': 'Wohnungen von 56 bis 94,38 m² Wohnfläche, 7,54 m² Balkon'}, 98.15),
+    ({'description': '94,38 m² Wohnfläche, 7,54 m² Balkon', 'is_genossenschaft': True}, 98.15),
+])
+def test_purchase_living_area_needs_agreeing_unit_evidence(evidence, expected):
+    from Application.purchase_ranking import with_verified_living_area
+
+    ad = dict(area_m2=98.15, price_total=790700, price_per_m2=790700 / 98.15, **evidence)
+    home = with_verified_living_area(ad)
+    assert home['area_m2'] == expected
+    assert home['price_per_m2'] == pytest.approx(790700 / expected)
+    assert ad['area_m2'] == 98.15
+
+
 def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     from Application.helpers.geocoding import geocode_listing
     from Integration.telegram_bot import TelegramBot

@@ -658,7 +658,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                                 if existing_by_fingerprint.get(field) is not None
                             }
                         update_payload.update(purchase_tenure_fields(existing_by_fingerprint, vars(listing)))
-                        for field in ('processed_at', 'title', 'description', *disclosures,
+                        for field in ('processed_at', 'title', 'description', 'purchase_area', *disclosures,
                                       'scores', 'scores_version', 'scores_updated_at', 'score', 'price_per_m2', 'year_built',
                                       'floor_level', 'lift_present', 'condition', 'building_condition',
                                       'heating', 'heating_type', 'energy_carrier',

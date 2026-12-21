@@ -107,7 +107,11 @@ Use matched current offers within 15% of floor area, with the same room count an
 
 ### Verified living areas
 
-When an ad lists a weighted area, [verified living areas](verified-living-areas.json) records the developer's unit page, verification date and both measurements. Purchase search and Top 5 use the living area and recalculate the price per m² only when the property ID or publisher URL matches and the ad still reports that weighted area. The original observation stays intact.
+Purchase search and Top 5 apply the same [measurement rules](living-area-rules.json) after selecting the current ad and before checking size, price per m² and comparable homes. They keep the publisher's observation for identity, history and price checks.
+
+An ad must disclose a single smaller living area. The reported weighted size must match either an explicit weighted figure or that living area plus 25% or 50% of a separately disclosed outdoor area, allowing rounding to 0.01 m². Willhaben also supplies structured usable and outdoor sizes. The importer keeps a corroborated pair in `purchase_area` because the stored description can be just the headline. A balcony alone cannot supply a missing living area. Ranges, conflicting living areas and unsupported differences leave the ad unchanged.
+
+For incomplete ads, [verified living areas](verified-living-areas.json) records the unit source, date and both sizes. A verified measurement takes priority only for the matching property ID or publisher URL while the ad still reports that weighted size. LUMA's developer pages give the unit sizes directly. Tops 24 and 28 use the publisher's unit details and the matching balcony breakdown.
 
 ### Property address sources
 
