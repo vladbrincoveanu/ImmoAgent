@@ -248,6 +248,7 @@
   .toolbar { padding: calc(8px + env(safe-area-inset-top)) var(--pad) 8px; gap: 8px; font-size: .875rem; }
   .toolbar .fullPage { min-width: 44px; justify-content: center; }
   .toolbar .fullPage span { display: none; }
+  .toolbar :global(.share-search) { min-width: 44px; padding: 0; font-size: 0; gap: 0; }
   .toolbar .primary { padding: 0 12px; gap: 5px; }
   .source { font-size: .875rem; }
   .section [data-testid="address-detail"] a { display: flex; align-items: center; }
@@ -259,12 +260,13 @@
 @media (max-width: 450px) {
   .toolbar button:first-child { justify-content: center; }
   .toolbar button:first-child span { display: none; }
+  .toolbar button[aria-haspopup] { flex: none; }
+  .toolbar :is(button[aria-haspopup], .primary) svg { display: none; }
 }
 @media (max-width: 375px) {
   .dialog { --pad: 14px; }
   .toolbar { gap: 2px; }
   .toolbar button[aria-haspopup] { padding-inline: 6px; }
-  .toolbar button[aria-haspopup] svg { display: none; }
   .photo { height: min(28dvh, 52vw); }
   .toolbar .primary { padding: 0 8px; }
   .specs { font-size: .875rem; column-gap: 12px; }

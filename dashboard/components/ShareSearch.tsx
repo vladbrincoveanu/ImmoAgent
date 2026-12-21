@@ -20,8 +20,7 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
   }, [copied]);
 
   if (!directoryLanguage && !listing && !['/dashboard', '/dashboard/map', '/coop', '/coop/private'].includes(pathname)) return null;
-  const prompt = german ? 'Seitenlink kopieren' : 'Copy public link';
-  const label = german ? 'Seite teilen' : directoryLanguage ? 'Share page' : prompt;
+  const label = german ? 'Seite teilen' : directoryLanguage ? 'Share page' : listing ? 'Share listing' : 'Share search';
   const success = german ? 'Link kopiert' : 'Link copied';
 
   async function copy() {
@@ -32,7 +31,8 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
     for (const [name, value] of new URLSearchParams(window.location.search)) {
       if (value && allowed.includes(name)) url.searchParams.append(name, value);
     }
-    if (directoryLanguage && navigator.share) {
+    // A phone's share sheet reaches chats directly. With a mouse, copying is one click.
+    if (navigator.share && (directoryLanguage || window.matchMedia('(pointer: coarse)').matches)) {
       try {
         await navigator.share({ title: document.title, url: url.href });
         return;
@@ -44,7 +44,7 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
       await navigator.clipboard.writeText(url.href);
       setCopied(true);
     } catch {
-      window.prompt(prompt, url.href);
+      window.prompt(german ? 'Seitenlink kopieren' : 'Copy public link', url.href);
     }
   }
 

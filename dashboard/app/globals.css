@@ -132,8 +132,9 @@ html { scroll-padding-top: var(--nav); }
 .wordmark svg { color: var(--p-action); }
 .site-header nav { gap: 24px; }
 .share-search {
-  display: flex; gap: 7px; align-items: center; min-height: 44px; min-width: 77px;
-  font-weight: 500; color: var(--p-muted);
+  display: flex; gap: 7px; align-items: center; justify-content: center; min-height: 44px; min-width: 102px;
+  padding-inline: 12px; border: 1px solid var(--rule); border-radius: 8px;
+  font-weight: 500; color: var(--p-ink);
 }
 .share-search:hover { color: var(--p-action); }
 .site-header nav a[aria-current] svg { color: var(--p-action); }
@@ -183,7 +184,7 @@ html { scroll-padding-top: var(--nav); }
 
 @media (min-width: 861px) and (max-width: 1090px) {
   .site-header nav a svg, .share-search svg { display: none; }
-  .share-search { min-width: 52px; }
+  .share-search { min-width: 76px; }
 }
 @media (max-width: 720px) {
   :root { --nav: 64px; --gut: 20px; }
