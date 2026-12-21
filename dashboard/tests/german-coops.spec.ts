@@ -44,8 +44,10 @@ test('German and English rental pages share the same eligibility, deduplication 
   const path = (i: number) => '/dashboard/listings/' + rows[i]._id;
   try {
     await listings.insertMany(rows);
-    const xml = await (await request.get('/sitemap.xml')).text();
-    for (const slug of [directory, district, zero, en, enDistrict, enZero, path(0), path(1), path(2)]) {
+    const pages = await (await request.get('/sitemap-pages.xml')).text();
+    for (const slug of [directory, zero, en, enZero]) expect(pages).toContain('<loc>' + site + slug + '</loc>');
+    const xml = await (await request.get('/sitemap-rentals.xml')).text();
+    for (const slug of [district, enDistrict, path(0), path(1), path(2)]) {
       expect(xml).toContain('<loc>' + site + slug + '</loc>');
     }
     for (const row of rows.slice(3)) expect(xml).not.toContain(String(row._id));
@@ -144,7 +146,7 @@ test('German and English rental pages share the same eligibility, deduplication 
     await expect(page.getByRole('heading', { name: /Alternatives/ })).toBeVisible();
     await page.goto(zero);
     await expect(page.locator('main')).toContainText('Derzeit nennt kein Inserat ausdrücklich 0 €');
-    expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(0));
+    expect(await (await request.get('/sitemap-rentals.xml')).text()).not.toContain(path(0));
     await listings.updateOne({ _id: rows[4]._id }, { $set: {
       own_funds: null, contribution_estimate_eur: { min: 0, max: 2500 },
     } });
@@ -155,14 +157,14 @@ test('German and English rental pages share the same eligibility, deduplication 
     await page.goto(enZero);
     await expect(page.locator('main a[href="' + path(1) + '"]')).toHaveCount(0);
     await listings.updateOne({ _id: rows[4]._id }, { $set: { transfer_status: 'reserved', transfer_checked_at: new Date() } });
-    expect(await (await request.get('/sitemap.xml')).text()).not.toContain(path(1));
+    expect(await (await request.get('/sitemap-rentals.xml')).text()).not.toContain(path(1));
     await listings.updateMany({ run }, { $set: { listing_status: 'taken' } });
     await page.goto(district);
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
     await page.goto(enDistrict);
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
     await expect(page.locator('link[hreflang]')).toHaveCount(0);
-    const sparse = await (await request.get('/sitemap.xml')).text();
+    const sparse = await (await request.get('/sitemap-rentals.xml')).text();
     expect(sparse).not.toContain(district);
     expect(sparse).not.toContain(enDistrict);
   } finally {

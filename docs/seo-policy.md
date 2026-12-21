@@ -71,7 +71,7 @@ The following are release criteria. The live site still has gaps listed below. K
 | Filters, sort, campaigns, map position, personal searches | Link publicly to stable pages. Canonicalize equivalent variants to the clean URL. Keep materially different ad hoc results out of the index and sitemap. Avoid crawlable permutations. Preserve bookmarks and Back behaviour. |
 | Account, billing, member tools, admin, private Market and shortlist | Require access checks for private data. Exclude from the sitemap and use `noindex` on accessible entry screens. Keep the [local shortlist pilot](shortlist-local.md) out of public promises. Keep APIs outside discovery. |
 
-Use the [shared listing rules](../dashboard/lib/indexable-listings.ts) in HTML, metadata, internal links and the [sitemap](../dashboard/app/sitemap.ts).
+Use the [shared listing rules](../dashboard/lib/indexable-listings.ts) in HTML, metadata, internal links and the [rental](../dashboard/app/sitemap-rentals.xml/route.ts) and [purchase](../dashboard/app/sitemap-purchases.xml/route.ts) sitemaps.
 
 - **Co-ops** require an observation or positive availability check within seven days. Use the monthly rent field for transfers and group alternate links by provider ID or source URL. A missing photo alone does not disqualify a rental.
 - **Purchases** require a photo and a fresh asking price observed within seven days. Apply the [sale and grouping rules](../dashboard/lib/purchase-quality.ts). The sitemap groups reposts, while [detail metadata](../dashboard/app/dashboard/listings/%5Bid%5D/page.tsx) checks the individual ad. Test two copies of the same unit and ensure only the chosen representative claims a canonical URL. Never merge homes on price alone.
@@ -97,7 +97,7 @@ Three routes need attention. Check the rendered pages and existing traffic befor
 - [Map](https://immo-wien.xyz/dashboard/map) showed a loading message. Give it a public district summary and a list alternative, or keep it as a tool outside search.
 - [Alerts](https://immo-wien.xyz/alerts) checked membership. Keep the public explanation on the landing pages and reserve the management route for users unless it offers a useful signed-out experience of its own.
 
-Track counts separately for stable pages, districts, rentals and purchases. The generator can return a partial 200 sitemap on a query failure. Alert on a missing family and investigate the logs. Split into [separate sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) for reporting and failure isolation before the current 45,000-purchase cap discards eligible URLs.
+The [static sitemap index](../dashboard/app/sitemap.xml/route.ts) points to three files. Check each file's status and URL count separately. The public pages file needs no database. The rentals file includes the eligible districts in both languages and the purchase file groups reposts. Investigate `[sitemap]` errors in Vercel if a file stops refreshing. Split purchases into additional files before the 45,000-ad cap discards eligible URLs.
 
 ## How to earn repeat visits and links
 

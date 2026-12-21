@@ -25,7 +25,7 @@ test('pricing and contact are discoverable from free search, with public canonic
   await expect(page.getByText('POST https://immo-wien.xyz/api/mcp/feedback')).toBeVisible();
   await expect(page.getByText('send_feedback', { exact: true })).toBeVisible();
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz/mcp');
-  const xml = await (await request.get('/sitemap.xml')).text();
+  const xml = await (await request.get('/sitemap-pages.xml')).text();
   expect(xml).toContain('/mcp</loc>');
   expect(xml).not.toMatch(/\/admin|\/api|\/account/);
   expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: https://immo-wien.xyz/sitemap.xml');
