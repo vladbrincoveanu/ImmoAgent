@@ -39,10 +39,10 @@ export function landingMetadata(de: boolean) {
 
 async function inventoryPreview() {
   const db = getDb();
-  if (!db) return { total: null, flats: [] };
+  if (!db) return { total: null, flats: [], updated: undefined };
   const listings = db.collection(COLLECTIONS.LISTINGS);
   // A slow count shouldn't replace the real examples with a fictional listing.
-  const [purchases, coops, rows] = await Promise.all([
+  const [purchases, coops, rows, scan] = await Promise.all([
     listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
       .next().then(row => row?.total ?? 0).catch(() => null),
     listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 2000 })
@@ -52,6 +52,9 @@ async function inventoryPreview() {
       { $sort: { processed_at: -1, _id: -1 } }, { $limit: 24 },
       { $project: { bezirk: 1, price_total: 1, own_funds: 1, rooms: 1, area_m2: 1, bautraeger: 1 } },
     ], { timeoutMS: 2000 }).toArray().catch(() => []),
+    db.collection('scan_runs').find({ ok: true, finished_at: { $type: 'date' } },
+      { sort: { finished_at: -1 }, limit: 1, projection: { _id: 0, finished_at: 1 }, timeoutMS: 2000 })
+      .next().catch(() => null),
   ]);
   const flats = rows.filter(row => /^1(0[1-9]|1\d|2[0-3])0$/.test(row.bezirk)
     && /^[a-f0-9]{24}$/.test(String(row._id))
@@ -59,7 +62,8 @@ async function inventoryPreview() {
     .map(row => ({ postcode: String(row.bezirk), rent: row.price_total, funds: row.own_funds,
       rooms: row.rooms, area: row.area_m2, id: String(row._id),
       provider: typeof row.bautraeger === 'string' ? row.bautraeger.trim() : '' }));
-  return { total: purchases == null || coops == null ? null : purchases + coops, flats };
+  return { total: purchases == null || coops == null ? null : purchases + coops, flats,
+    updated: scan?.finished_at as Date | undefined };
 }
 
 export type LandingProps = {
@@ -68,12 +72,18 @@ export type LandingProps = {
 
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
   const db = getDb();
-  const [{ confirmed, utm_source }, { total, flats }, member, availability] = await Promise.all([
+  const [{ confirmed, utm_source }, { total, flats, updated }, member, availability] = await Promise.all([
     searchParams, inventoryPreview(), db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
   ]);
   const lang = de ? 'de-AT' : 'en';
   const mcpLink = campaignLink('/mcp', utm_source);
   const sourceLabel = de ? 'Nach Quelle suchen' : 'Browse by source';
+  // A scan looks for new listings; it does not refresh every one, so the label names the scan.
+  // A scan older than a day is no proof of freshness, so the page says nothing.
+  const minutes = updated ? (Date.now() - updated.getTime()) / 60000 : Infinity;
+  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'always' });
+  const ago = minutes < 59.5 ? relative.format(-Math.max(1, Math.round(minutes)), 'minute')
+    : minutes < 1440 && relative.format(-Math.round(minutes / 60), 'hour');
   const contact = de ? '/legal?lang=de#contact' : '/legal#contact';
   const canBuy = availability.checkout && !!availability.remaining;
   return (
@@ -120,6 +130,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
           </div>
         </section>
         <nav className="wrap listing-sources" aria-label={sourceLabel}>
+          {ago && <time dateTime={updated!.toISOString()}>{de ? 'Letzte Suche nach neuen Angeboten ' : 'Last scan for new listings '}{ago}</time>}
           <span>{sourceLabel}</span>
           {['willhaben', 'derstandard', 'immo_kurier', 'wohnnet', 'findmyhome'].map(source =>
             <a key={source} href={'/dashboard?sources=' + source}>{SOURCE_LABELS[source]} <span aria-hidden="true">↗</span></a>)}

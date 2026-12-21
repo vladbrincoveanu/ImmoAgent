@@ -110,6 +110,32 @@ test('landing page shows non-zero active listings for producer-shaped rows', asy
   expect(expectedActive).toBeGreaterThan(0);
 });
 
+test('the source links say when listings were last scanned', async ({ page }) => {
+  const runs = client!.db('immo').collection('scan_runs');
+  const finished = new Date(Date.now() - 5 * 60000);
+  await runs.insertMany([
+    { fixture: FIXTURE_ID, started_at: new Date(finished.getTime() - 60000), finished_at: finished, kind: 'landing', ok: true },
+    // A failed run is no proof that listings are current.
+    { fixture: FIXTURE_ID, started_at: finished, finished_at: new Date(), kind: 'landing', ok: false },
+  ]);
+  try {
+    await page.goto('/');
+    const sources = page.getByRole('navigation', { name: 'Browse by source' });
+    await expect(sources.locator('time')).toHaveText(/^Last scan for new listings [5-9] minutes ago$/);
+    await expect(sources.locator('time')).toHaveAttribute('datetime', finished.toISOString());
+    await page.goto('/de');
+    await expect(page.getByRole('navigation', { name: 'Nach Quelle suchen' }).locator('time')).toHaveText(/^Letzte Suche nach neuen Angeboten vor [5-9] Minuten$/);
+
+    // After a day without a successful scan the page makes no freshness claim.
+    await runs.updateMany({ fixture: FIXTURE_ID, ok: true }, { $set: { finished_at: new Date(Date.now() - 25 * 3600000) } });
+    await page.goto('/');
+    await expect(sources).toBeVisible();
+    await expect(sources.locator('time')).toHaveCount(0);
+  } finally {
+    await runs.deleteMany({ fixture: FIXTURE_ID });
+  }
+});
+
 test('the homepage skips repeated costs throughout the comparison rotation', async ({ page }) => {
   await page.goto('/#compare');
   const next = page.getByRole('button', { name: 'Compare another pair' });
