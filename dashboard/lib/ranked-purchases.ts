@@ -1,11 +1,15 @@
 import requestPatterns from '../data/price-on-request.json';
 import { createHash } from 'node:crypto';
-import type { Db, Document, WithId } from 'mongodb';
+import { ObjectId, type Db, type Document, type WithId } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore } from './validators';
-import { purchaseScorer, type RankingPreferences } from './purchase-ranking';
-import { purchaseInventoryStages, purchaseSearchStages } from './purchase-quality';
-import { listingOrder, sourceStages } from './purchase-listing-query';
+import { areaPreference, purchaseScorer, total, type RankingPreferences } from './purchase-ranking';
+import { currentPurchase, livingAreaStages, purchaseInventoryStages, purchaseSearchStages } from './purchase-quality';
+import { listingOrder, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
+import { packageStages } from './purchase-package';
+import { commissionFreeExpression } from './commission-free';
+import { districts, rankingMarket, UNKNOWN_DISTRICT, warmRankingMarkets } from './ranking-snapshot';
+import { indefinitelyRented, leasedLand } from './tenure-patterns';
 import { priceCheck, priceProject, type PriceContext } from './price-check';
 
 // Keep photos and price histories out of the market. The original ad text supplies tenure disclosures.
@@ -102,6 +106,31 @@ async function marketRows(db: Db, districtMatch: Document[], signal: AbortSignal
     ...purchaseInventoryStages(new URLSearchParams()), { $project: projection }], { signal, batchSize }).toArray();
 }
 
+// The scorer only reads ad text for these disclosures, and few ads contain one.
+// Leave out the rest: text is most of the market's size.
+const disclosures = [indefinitelyRented, leasedLand, requestMarker];
+const disclosed = (field: string) => ({ $cond: [
+  { $and: [{ $eq: [{ $type: '$' + field }, 'string'] },
+    { $or: disclosures.map(regex => ({ $regexMatch: { input: '$' + field, regex } })) }] },
+  '$' + field, '$$REMOVE',
+] });
+const marketProjection = { ...Object.fromEntries(Object.entries(projection).filter(([field]) => field !== 'url')),
+  commission_free: commissionFreeExpression(),
+  description: disclosed('description'), purchase_description: disclosed('purchase_description') };
+
+async function loadMarket(db: Db, district: string, signal: AbortSignal) {
+  const match = district === UNKNOWN_DISTRICT
+    ? [{ $match: { $nor: districts.flatMap(d => districtStages(d === UNKNOWN_DISTRICT ? null : d).map(s => s.$match)) } }]
+    : districtStages(district);
+  const ads = await db.collection('listings').aggregate([...match, ...purchaseInventoryStages(new URLSearchParams()),
+    { $project: marketProjection }], { signal, batchSize: 1000 }).toArray();
+  const homes = ads.map(ad => ({ ...rankingInput(ad), _id: String(ad._id), processed_at: Number(ad.processed_at) } as Document));
+  const rows = homes.map(home => Object.fromEntries(Object.entries(home).filter(([field, value]) => value != null && field !== 'project')));
+  return { rows, prices: marketPrices(homes) };
+}
+
+export const warmRankings = (db: Db) => warmRankingMarkets(db, loadMarket);
+
 // Use the very same observations for the ranking, discount filter and project
 // warnings. A second query could pick up a newer price while ranking is in flight.
 function marketPrices(market: Document[]): PriceContext {
@@ -131,12 +160,96 @@ function marketPrices(market: Document[]): PriceContext {
 
 export async function listingRanking(db: Db, row: Document, preferences: RankingPreferences = {}) {
   const ad = rankingInput(row, preferences.addresses?.[String(row._id)]);
-  const inventory = ad.bezirk ? await withRankingDeadline(signal => marketRows(db, districtStages(ad.bezirk), signal)) : [];
-  if (!inventory) return undefined;
-  return purchaseScorer(inventory.map(item => rankingInput(item)), preferences)(ad);
+  const market = await withRankingDeadline(signal => rankingMarket(db, ad.bezirk ?? UNKNOWN_DISTRICT, loadMarket, signal));
+  return market && purchaseScorer(market.rows, preferences)(ad);
 }
 
 export async function rankedPurchases(db: Db, params: URLSearchParams, selection: Document[],
+  preferences: RankingPreferences, offset: number, limit: number, signal: AbortSignal) {
+  // A website filter can pick another ad for the same home, and enquiries have no market price.
+  // Neither is in the shared snapshot.
+  if (sourceStages(params).length || params.get('include_price_on_request') === 'true') {
+    return liveRankedPurchases(db, params, selection, preferences, offset, limit, signal);
+  }
+  const district = validateDistrict(params.get('district'));
+  const markets = await Promise.all((district ? [district] : districts).map(async name =>
+    ({ name, ...await rankingMarket(db, name, loadMarket, signal) })));
+  signal.throwIfAborted();
+  const context: PriceContext = { zones: markets.flatMap(m => m.prices.zones ?? []), projects: markets.flatMap(m => m.prices.projects ?? []) };
+  const check = priceCheck(context);
+  const minimum = validateMinScore(params.get('min_score'));
+  const below = Math.min(100, Number(params.get('below_avg_pct')));
+  const commissionFree = params.get('commission_free') === 'true';
+  const candidates = markets.flatMap(({ name, rows, scores }) => {
+    const rescore = purchaseScorerOnce(rows, preferences);
+    return rows.flatMap((row, i) => {
+      const address = preferences.addresses?.[row._id];
+      const { base, graetzl } = scores[i];
+      const score = address ? rescore(rankingInput(row, address)).score
+        : total(base + (areaPreference(preferences, name, graetzl).preference ?? 0));
+      if (row.price_on_request || score < minimum || commissionFree && !row.commission_free) return [];
+      if (below > 0 && (check(row).price_vs_avg_pct ?? Infinity) > -below) return [];
+      return [{ id: row._id as string, name, score, price: row.price_total as number, seen: row.processed_at as number }];
+    });
+  });
+  const order = listingOrder(params);
+  if (order.score) candidates.sort((a, b) => b.score - a.score || b.seen - a.seen || a.id.localeCompare(b.id));
+  // A cached first page must never be extended with a different ranking.
+  const revision = createHash('sha256').update(JSON.stringify([context.zones, candidates.map(c => [c.id, c.score, c.price])])).digest('hex');
+
+  // Check the buyer's filters against the current ads. Read only IDs first, then download this page.
+  const listings = db.collection('listings');
+  // Reading sizes and parking terms from every ad takes seconds citywide. The market
+  // passed the same price checks, so only do it where the search or page uses the result.
+  const area = !!Number(params.get('min_area')) || !!order.area_m2;
+  const [filter, ...budget] = selection;
+  const eligible = (homes: { id: string }[], facts = { area, parking: !!order.package_eur || !!budget.length }) => [
+    { $match: { _id: { $in: homes.map(home => new ObjectId(home.id)) } } },
+    { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
+    ...(facts.area ? livingAreaStages : []), { $match: { $and: purchasePricePerSqmConditions() } },
+    filter, ...(facts.parking ? packageStages() : []), ...budget,
+  ];
+  // One pass finds the matches, their number and their order. Split it, because the limit is per connection.
+  const field = Object.keys(order).find(key => key !== '_unpriced')!;
+  const size = Math.ceil(candidates.length / 6);
+  const parts = await Promise.all(Array.from({ length: size && 6 }, (_, i) =>
+    listings.aggregate<{ homes: { id: ObjectId; by?: number | Date | null }[] }>([
+      ...eligible(candidates.slice(i * size, (i + 1) * size)),
+      { $group: { _id: null, homes: { $push: { id: '$_id', ...(order.score ? {} : { by: '$' + field }) } } } },
+    ], { signal }).toArray()));
+  const found = new Map(parts.flat().flatMap(part => part.homes.map(home => [String(home.id), home.by])));
+  const matches = candidates.filter(home => found.has(home.id));
+  if (!order.score) {
+    // Ads whose total price is unclear come last, as in the standard list.
+    const by = (home: { id: string }) => found.get(home.id) == null ? Infinity : Number(found.get(home.id)) * order[field];
+    matches.sort((a, b) => (by(a) === by(b) ? 0 : by(a) - by(b)) || a.id.localeCompare(b.id));
+  }
+  const page = matches.slice(offset, offset + limit).map(home => home.id);
+  const loaded = (await Promise.all(Array.from({ length: Math.ceil(page.length / 10) }, (_, i) =>
+    listings.aggregate<WithId<Document>>([...eligible(page.slice(i * 10, i * 10 + 10).map(id => ({ id })), { area: true, parking: true }),
+      { $project: resultProjection }], { signal }).toArray()))).flat();
+  signal.throwIfAborted();
+  const byId = new Map(loaded.map(row => [String(row._id), { row, ad: rankingInput(row) }]));
+  const scorers = new Map(markets.map(({ name, rows }) => [name,
+    purchaseScorerOnce(rows.map(row => byId.get(row._id)?.ad ?? row), preferences)]));
+  const names = new Map(candidates.map(home => [home.id, home.name]));
+  const rows: WithId<Document>[] = page.flatMap(id => {
+    const live = byId.get(id);
+    if (!live) return [];
+    const address = preferences.addresses?.[id];
+    const ranking = scorers.get(names.get(id)!)!(address ? rankingInput(live.row, address) : live.ad);
+    return [{ ...live.row, bezirk: ranking.district, ranking }];
+  });
+  return { ...context, rows, revision, count: [{ n: matches.length }] };
+}
+
+// Describing a whole district takes longer than scoring a home. Skip districts this page doesn't need.
+function purchaseScorerOnce(rows: Document[], preferences: RankingPreferences) {
+  let score: ReturnType<typeof purchaseScorer> | undefined;
+  return (ad: Document) => (score ??= purchaseScorer(rows, preferences))(ad);
+}
+
+async function liveRankedPurchases(db: Db, params: URLSearchParams, selection: Document[],
   preferences: RankingPreferences, offset: number, limit: number, signal: AbortSignal) {
   const districtMatch = districtStages(validateDistrict(params.get('district')));
   const sources = sourceStages(params);

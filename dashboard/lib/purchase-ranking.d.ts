@@ -26,3 +26,6 @@ export type Ranking = {
 };
 
 export function purchaseScorer(market: Document[], preferences?: RankingPreferences): (ad: Document) => Ranking;
+export function areaPreference(preferences: RankingPreferences, district: string, graetzl: number | null):
+  { exception?: number; preference: number | null };
+export function total(points: number): number;

@@ -7,7 +7,7 @@ function request(url, options) {
   return fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30_000), ...options });
 }
 
-async function warmMarket() {
+async function warmMarket(query = '') {
   const identity = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
   identity.searchParams.set('audience', market);
   const response = await request(identity, {
@@ -15,7 +15,9 @@ async function warmMarket() {
   });
   if (!response.ok) throw new Error('GitHub identity HTTP ' + response.status);
   const { value } = await response.json();
-  const result = await request(market, { method: 'POST', headers: { authorization: 'Bearer ' + value } });
+  const result = await request(market + query, {
+    method: 'POST', headers: { authorization: 'Bearer ' + value }, signal: AbortSignal.timeout(65_000),
+  });
   if (result.status !== 204) throw new Error('Market warm-up HTTP ' + result.status);
 }
 
@@ -53,5 +55,6 @@ await Promise.all([
   warm('/dashboard/map', () => warmPage('/dashboard/map')),
   warm('/coop', () => warmPage('/coop', 'data-testid="coop-count"')),
   warm('/coop/private', () => warmPage('/coop/private', 'data-testid="private-count"')),
-  warm('Market report', warmMarket),
+  warm('Market report', () => warmMarket()),
+  warm('Personal ranking', () => warmMarket('?ranking')),
 ]);
