@@ -23,7 +23,7 @@ export function timestamp(value: unknown, now: number) {
   return ms >= 1e12 && ms <= now ? ms : null;
 }
 
-function median(values: number[]) {
+export function median(values: number[]) {
   if (!values.length) return null;
   values.sort((a, b) => a - b);
   const mid = Math.floor(values.length / 2);
