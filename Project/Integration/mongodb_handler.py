@@ -56,6 +56,10 @@ _PROFILE_SNAPSHOT = {
 LISTING_DELIVERY_CHANNELS = {"vienna", "coop", "private_coop"}
 NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
 
+# Large getMore responses timed out on the scheduled inventory reads. Limit the
+# number of ads per response while still consuming the entire cursor.
+_SNAPSHOT_BATCH_SIZE = 100
+
 
 def partial_retry_limit() -> int:
     """Keep the per-source budget small even when draining a backlog."""
@@ -781,7 +785,7 @@ class MongoDBHandler:
                        ' betriebskosten_estimated betriebskosten betriebskosten_breakdown')
         else:
             fields += ' relist_events.delisted_at'
-        return list(self.collection.find(query, {k: 1 for k in fields.split()}))
+        return list(self.collection.find(query, {k: 1 for k in fields.split()}, batch_size=_SNAPSHOT_BATCH_SIZE))
 
     def group_purchases(self, *, apply=False):
         rows = self.sale_snapshots()
@@ -821,7 +825,7 @@ class MongoDBHandler:
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
             "availability_checked_at": 1, "price_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
-        }))
+        }, batch_size=_SNAPSHOT_BATCH_SIZE))
 
     @staticmethod
     def _legacy_hwb_filter(source: str) -> Dict:
