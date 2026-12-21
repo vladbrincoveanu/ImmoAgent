@@ -110,6 +110,12 @@ test('free setup and live search work on a phone without an account or key', asy
   await expect(table).toContainText('Unknown');
   await expect(table).toContainText('€8,200.50');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await guide.getByLabel('Listing source').selectOption('private_transfer');
+  await expect(table).toHaveCount(0);
+  await expect(guide.locator('blockquote')).toContainText('private co-op transfers in 1020');
+  await submit.click();
+  await expect(table).toContainText('€720');
+  await expect(table.getByRole('link')).toHaveCount(1);
   await rent.fill('500');
   await expect(table).toHaveCount(0);
   await submit.click();

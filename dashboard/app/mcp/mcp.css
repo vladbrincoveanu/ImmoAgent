@@ -151,6 +151,7 @@
   margin-bottom: 16px;
 }
 .mcp-sample label { font-size: .9375rem; font-weight: 500; }
+.mcp-sample label:first-child { grid-column: 1 / -1; }
 .mcp-sample :is(input, select) {
   display: block;
   width: 100%;
