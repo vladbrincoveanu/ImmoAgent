@@ -82,6 +82,7 @@
 .choice strong { display: block; font-size: 1.125rem; font-weight: 550; line-height: 1.25; }
 .choice span { color: var(--p-muted); font-size: .8125rem; }
 .choice a { color: var(--p-positive); }
+.hint { margin-bottom: 8px; font-size: .875rem; }
 .options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .options button {
   justify-content: center;

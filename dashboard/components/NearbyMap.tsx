@@ -111,6 +111,7 @@ export function NearbyMap({ listing, mapHref }: { listing: Listing; mapHref?: st
   }, [layer, home, active, overview]);
 
   if (!home) return null;
+  const origin = exact ? 'entrance' : source === 'street' ? 'street midpoint' : 'approximate pin';
   const directions = active && (exact || source === 'publisher') && new URLSearchParams({
     api: '1', origin: pair(home).join(','), destination: pair(active.point).join(','), travelmode: 'walking',
   });
@@ -137,14 +138,16 @@ export function NearbyMap({ listing, mapHref }: { listing: Listing; mapHref?: st
           <div>
             <span>{active === points[0] && 'Closest stop · '}{active.title}</span>
             <strong>{active.name}</strong>
-            <span>{displayDistance(active.distance, !exact)} straight line from {exact ? 'entrance' :
-              source === 'street' ? 'street midpoint' : 'approximate pin'}</span>
+            <span>{displayDistance(active.distance, !exact)} straight line from {origin}</span>
           </div>
           {directions && <a target="_blank" rel="noopener noreferrer"
             href={'https://www.google.com/maps/dir/?' + directions}>
-            {exact ? 'Walking directions' : 'Walk from approximate pin'} ↗
+            Walking minutes in Google Maps ↗
           </a>}
         </div>
+        <p className={styles.hint}>{directions
+          ? `Pick a place, then open Google Maps in a new tab to see the walking minutes from the ${origin}.`
+          : 'Pick a place to see how far away it is.'}</p>
         <div role="group" aria-label="Nearest places" className={styles.options}>
           {points.map(({ kind }) => <button key={kind} type="button" aria-pressed={kind === active.kind}
             onClick={() => {

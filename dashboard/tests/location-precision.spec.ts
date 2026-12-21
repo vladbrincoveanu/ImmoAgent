@@ -317,7 +317,7 @@ test('list, details and map recheck a project address without upgrading neighbou
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/dashboard/listings/' + ids[0]);
     const nearby = page.getByRole('region', { name: 'Location map' });
-    await expect(nearby.getByRole('link', { name: /Walking directions/ }))
+    await expect(nearby.getByRole('link', { name: /Walking minutes in Google Maps/ }))
       .toHaveAttribute('href', /origin=48.223746%2C16.306636&/);
     await page.goto('/dashboard/map?district=1170&focus=' + ids[0]);
     await expect(page.getByTestId('selected-card')).toContainText(label);
