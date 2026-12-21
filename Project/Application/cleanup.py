@@ -19,6 +19,7 @@ from Domain.brand import BROWSER_AGENT
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
 from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds, willhaben_advert_details
 from Application.scraping.energy_certificate import PURCHASE_DETAIL
+from Application.scraping.upfront_costs import upfront_costs
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,26 @@ def probe_listing(row, http, timeout, *, detail=False):
         return 'unknown'
 
 
+def provider_costs(row, http, timeout):
+    """Read a co-op provider's page after the availability check. None leaves the saved costs alone."""
+    url = row['builder_url']
+    try:
+        response = http.get(url, stream=True, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout)
+        try:
+            if _response_state(url, response, None) != 'reachable':
+                return None
+            chunk = bytearray()
+            for data in response.iter_content(16384):
+                chunk.extend(data)
+                if len(chunk) >= 1024 * 1024:
+                    break
+        finally:
+            response.close()
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+    return upfront_costs(chunk.decode('utf-8', errors='ignore'), row.get('price_total'))
+
+
 def willhaben_detail_state(content, wh):
     soup = BeautifulSoup(content, 'html.parser', parse_only=SoupStrainer('script', id='__NEXT_DATA__'))
     advert = willhaben_advert_details(soup)
@@ -312,6 +333,10 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                         host_stopped = True
                         break
                     batch.append((row, state, datetime.now(timezone.utc)))
+                    # Only MyGEWO rows have a provider page. Portal rentals keep their own rate limits.
+                    if state == 'reachable' and row.get('is_genossenschaft') and row.get('builder_url'):
+                        if costs := provider_costs(row, session, 8):
+                            counts['costs'] += mongo_handler.record_provider_costs(row, costs)
                     counts['checked'] += 1
                     counts[state] += 1
                     failures = failures + 1 if state == 'unknown' else 0

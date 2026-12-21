@@ -12,6 +12,7 @@ import { AREA_BUCKETS, CAPITAL_BUCKETS, FEATURE_OPTIONS, RENT_BUCKETS, ROOM_BUCK
 import { coopOffers, coopSort, type CoopSort } from '@/lib/coop-sort';
 import { coopBaseQuery, monthlyRent, upfrontContribution } from '@/lib/coop-query';
 import { comparableLabel } from '@/lib/contribution';
+import { lastChecked, moveInCosts } from '@/lib/move-in-costs';
 import { detailPhotos } from '@/lib/listing-photo';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { CoopSearch } from '@/components/CoopSearch';
@@ -154,6 +155,8 @@ async function getCoopListings(
         price_total: monthlyRent(d.price_total),
         own_funds: upfrontContribution(d.own_funds),
         comparableFunds: comparableLabel(d),
+        extraCosts: moveInCosts(d).extra,
+        checked: lastChecked(d)?.date,
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: providerLink(d.builder_url, d.url),
         image_url: photo ?? null,

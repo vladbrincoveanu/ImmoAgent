@@ -4,6 +4,7 @@ import { ACTIVE_LISTING_QUERY, COLLECTIONS } from './listing-queries';
 import { coopInventoryStages, MIN_LIVABLE_AREA_M2, monthlyRent, privateTransferRent, upfrontContribution } from './coop-query';
 import type { Language, Rental } from './coop-directory';
 import { comparableLabel, estimateLabel, originalShareLabel } from './contribution';
+import { lastChecked, moveInCosts } from './move-in-costs';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import { listingPhoto, PHOTO_QUERY } from './listing-photo';
 
@@ -59,6 +60,7 @@ export async function indexableRentals(db: Db, postcode?: string, language: Lang
     image_url: 1, minio_image_path: 1,
     first_scraped_at: 1, processed_at: 1, transfer_checked_at: 1, transfer_status: 1,
     availability_result: 1, availability_checked_at: 1,
+    deposit_eur: 1, deposit_months: 1, abloese_eur: 1, provider_checked_at: 1, provider_terms_checked_at: 1,
   }).toArray();
   const transferLabel = language === 'de' ? 'Private Weitergabe' : 'Private transfer';
   const providerLabel = language === 'de' ? 'Bauträger' : 'Housing provider';
@@ -88,6 +90,7 @@ export async function indexableRentals(db: Db, postcode?: string, language: Lang
       estimatedFunds: transfer ? estimateLabel(row.contribution_estimate_eur, language) : null,
       originalFunds: transfer ? originalShareLabel(row.original_contribution_eur, language) : null,
       comparableFunds: comparableLabel(row, language),
+      extraCosts: moveInCosts(row, language).extra, checked: lastChecked(row, language)?.date,
     });
   }
   return Array.from(units.values()).sort((a, b) => a.rent - b.rent);

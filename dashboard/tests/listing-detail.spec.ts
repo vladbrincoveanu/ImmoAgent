@@ -53,10 +53,11 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   };
   const { insertedIds } = await homes.insertMany([
     { ...home, url: index, minio_image_path: '/vienna-small.webp', lift_present: true, floor: 0,
-      special_features: ['Balkon'], free_area_m2: 5.2, kitchen_included: false },
+      special_features: ['Balkon'], free_area_m2: 5.2, kitchen_included: false,
+      deposit_eur: 4028.1, abloese_eur: 9817, provider_checked_at: new Date('2026-12-21T12:00:00Z') },
     { ...home, url: url + '/no-photo', image_url: 'https://mygewo.at/data/pub/prospect/img/interessentenweb_slider_1.png' },
     { run, url: url + '/transfer', bezirk: '1100', is_genossenschaft: true,
-      coop_kind: 'private_transfer', price_total: 26000, coordinate_source: 'publisher',
+      coop_kind: 'private_transfer', price_total: 26000, abloese_eur: 25000, coordinate_source: 'publisher',
       coordinates: { lat: 48.17, lon: 16.36 }, image_url: '/missing-photo.jpg' },
   ]);
   await page.route('**/missing-photo.jpg', route => route.fulfill({ status: 404 }));
@@ -96,7 +97,12 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(dashboard).toHaveAttribute('href', '/dashboard');
   await expect(overview).toContainText('01.02.2027');
   await expect(overview).toContainText('€10.34');
-  await expect(overview).toContainText('No purchase option');
+  await expect(overview).toContainText('+ €4,028.10 deposit · + €9,817 Ablöse');
+  const row = (label: string) => main.getByText(label, { exact: true }).locator('..');
+  await expect(row('Deposit')).toContainText('€4,028.10');
+  await expect(row('Improvements (Investitionsablöse)')).toContainText('€9,817');
+  await expect(row('Last checked')).toContainText('21 Dec 2026 · provider’s page');
+  await expect(row('Purchase option')).toContainText('No');
   await expect(overview.getByRole('link', { name: 'Back to co-ops' })).toHaveAttribute('href', '/coop');
   await checkOverview(page, overview);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -121,6 +127,8 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   }
 
   await page.goto('/dashboard/listings/' + insertedIds[1]);
+  await expect(row('Deposit')).toContainText('Unknown. Ask the provider.');
+  await expect(main.getByText('Last checked')).toHaveCount(0);
   const aerial = main.getByRole('button', { name: 'Enlarge aerial view' });
   await expect(aerial).toContainText('Aerial view · Stadt Wien');
   await expect(main.getByTestId('directions-link')).toHaveAttribute('href', /query=48\.1727\d*,16\.3645/);
@@ -147,6 +155,8 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await checkOverview(page, overview);
 
   await page.goto('/dashboard/listings/' + insertedIds[2]);
+  await expect(row('Payment to outgoing tenant (Ablöse)')).toContainText('€25,000');
+  await expect(row('Deposit')).toContainText('Unknown. Check the ad.');
   await expect(overview.getByRole('heading', { level: 1 })).toHaveText('Apartment in Favoriten');
   await expect(main.getByText('Rent on request')).toBeVisible();
   await expect(main.getByText('Not disclosed')).toBeVisible();
@@ -190,12 +200,15 @@ test('long district and street names keep the provider fallback reachable in lan
     run, url: 'https://?' + run, builder_url: url, bautraeger: 'LebenswertWohnen',
     address: 'Benedikt-Schellinger-Gasse 2, 1150 Wien', bezirk: '1150',
     is_genossenschaft: true, coop_kind: 'mygewo', buyable: false, rooms: 2, area_m2: 55,
-    price_total: 600, own_funds: 13000, first_seen_at: Date.now(), image_url: '/vienna-small.webp',
+    price_total: 600, own_funds: 13000, first_seen_at: Date.now(), provider_checked_at: new Date('2026-12-21T12:00:00Z'),
+    deposit_months: 3, image_url: '/vienna-small.webp',
   });
   await page.goto('/dashboard/listings/' + insertedId);
   const overview = page.getByRole('region', { name: 'Listing overview' });
   await expect(overview).toContainText('Rudolfsheim-Fünfhaus');
   await expect(overview).toContainText('Verified entrance');
+  await expect(overview).toContainText('+ 3 months’ rent deposit');
+  await expect(overview.getByText('Last checked').locator('..')).toContainText('21 Dec 2026');
   await expect(overview.getByRole('link', { name: 'Visit provider' })).toHaveAttribute('href', url);
   await checkOverview(page, overview);
 });

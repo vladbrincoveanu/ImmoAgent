@@ -8,6 +8,7 @@ import { locationLabel } from '@/lib/location-label';
 import type { ListingDetail as Property } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution';
+import { lastChecked, moveInCosts } from '@/lib/move-in-costs';
 import { GalleryControls, ListingPhoto, useGallery } from './ListingPhoto';
 import { PriceDropBadge, TimeOnMarketBadge } from './MarketBadges';
 import styles from './ListingDetail.module.css';
@@ -66,6 +67,8 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
   const place = listing.entrance_label || listing.street_label || [bezirk, district].filter(Boolean).join(' ');
   const priced = price != null && price > 0;
   const comparable = rental ? comparableLabel(listing) : null;
+  const extra = rental ? moveInCosts(listing).extra : null;
+  const checked = rental ? lastChecked(listing) : null;
   return (
     <div className={styles.summary}>
       <Photo gallery={listing.photos ?? []} fallback={detailPhotos({ image_url, minio_image_path })} title={title} />
@@ -100,7 +103,9 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
           <div><dt>Upfront contribution</dt><dd>{listing.own_funds != null && listing.own_funds >= 0
             ? formatPrice(listing.own_funds) : estimateLabel(listing.contribution_estimate_eur)
               ?? originalShareLabel(listing.original_contribution_eur) ?? comparable?.amount ?? 'Not disclosed'}
-            {comparable && <span><br />{comparable.basis}</span>}</dd></div>
+            {comparable && <span><br />{comparable.basis}</span>}
+            {extra && <span><br />{extra}</span>}</dd></div>
+          {checked && <div><dt>Last checked</dt><dd>{checked.date}</dd></div>}
           {listing.available_from && <div><dt>Available from</dt><dd>{listing.available_from}</dd></div>}
         </dl>}
       </div>

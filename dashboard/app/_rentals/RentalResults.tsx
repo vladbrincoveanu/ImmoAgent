@@ -66,11 +66,13 @@ export function RentalResults({ homes, fixed, language }: { homes: Rental[]; fix
           <div className={styles.facts}>
             <strong>{h.street || h.provider} <span>· {h.postcode} {de ? 'Wien' : 'Vienna'}</span></strong>
             <span>{quantity(h.rooms, language)} {de ? 'Zimmer' : h.rooms === 1 ? 'room' : 'rooms'} · {quantity(h.area, language)} m²{h.street && ' · ' + h.provider}</span>
+            {h.checked && <span>{de ? 'Geprüft am' : 'Checked'} {h.checked}</span>}
           </div>
           <div><span>{de ? 'Miete pro Monat' : 'Monthly rent'}</span><strong>{euros(h.rent, language)}</strong></div>
           <div><span>{de ? 'Eigenmittel' : 'Upfront contribution'}</span>
             <strong>{h.funds === null ? h.estimatedFunds ?? h.originalFunds ?? h.comparableFunds?.amount ?? (de ? 'Keine Angabe' : 'Not stated') : euros(h.funds, language)}</strong>
-            {h.comparableFunds && <span className={styles.basis}>{h.comparableFunds.basis}</span>}</div>
+            {h.comparableFunds && <span className={styles.basis}>{h.comparableFunds.basis}</span>}
+            {h.extraCosts && <span className={styles.basis}>{h.extraCosts}</span>}</div>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 12h16m-7-7 7 7-7 7" />

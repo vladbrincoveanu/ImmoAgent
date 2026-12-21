@@ -20,7 +20,7 @@ from Integration.mongodb_handler import MongoDBHandler
 DETAIL = re.compile(TRANSFER_DETAIL)
 
 
-def inspect_transfer(session, url, *, retry_after=None, references=()):
+def inspect_transfer(session, url, *, retry_after=None, references=(), costs=None):
     """Return status, monthly rent and upfront contribution for this exact ad."""
     match = DETAIL.fullmatch(url or '')
     if not match:
@@ -66,6 +66,8 @@ def inspect_transfer(session, url, *, retry_after=None, references=()):
         # Re-evaluate old matches without expiring an otherwise live rental.
         return 'not_transfer', None, None
     rent = WillhabenScraper.extract_monthly_rent(soup, advert)
+    if costs is not None:
+        costs['abloese'] = WillhabenScraper.extract_abloese(advert)
     return status, rent, WillhabenScraper.extract_transfer_contribution(
         advert, soup=soup, rent=rent if status == 'active' else None, references=references)
 
@@ -91,8 +93,10 @@ def refresh(handler, session, *, apply=False):
     for row in snapshots:
         if stats['checked']:
             time.sleep(1)
+        costs = {}
         try:
-            status, rent, contribution = inspect_transfer(session, row['url'], retry_after=retry_after, references=references)
+            status, rent, contribution = inspect_transfer(session, row['url'], retry_after=retry_after,
+                                                         references=references, costs=costs)
         except (requests.RequestException, ValueError, AttributeError, TypeError):
             status, rent, contribution = 'unavailable', None, None
         stats['checked'] += 1
@@ -116,7 +120,7 @@ def refresh(handler, session, *, apply=False):
         elif contribution is not None:
             stats[f'{status}_with_contribution'] += 1
         if apply:
-            updated = handler.record_transfer_check(row, status, rent, contribution)
+            updated = handler.record_transfer_check(row, status, rent, contribution, **costs)
             stats['updated' if updated else 'changed_since_read'] += 1
     # Do not replay an observation over a concurrent update. The next pass
     # reads both the saved record and the publisher's page again.

@@ -250,6 +250,12 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
                   'transfer_status', 'transfer_checked_at', 'property_id', 'price_checked_at'):
         if field in existing:
             replacement[field] = existing[field]
+    # Costs read beside one rent say nothing about the next. A transfer re-scrape brings its own Ablöse.
+    if (not reactivate and existing.get('coop_kind') != 'private_transfer'
+            and existing.get('price_total') == incoming.get('price_total')):
+        for field in ('deposit_eur', 'deposit_months', 'abloese_eur', 'provider_checked_at'):
+            if field in existing:
+                replacement[field] = existing[field]
     if not replacement.get('agency_name') and existing.get('agency_name'):
         replacement['agency_name'] = existing['agency_name']
     changes = handle_fingerprint_match(existing, incoming, reactivate=reactivate)
@@ -849,6 +855,8 @@ class MongoDBHandler:
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
             "availability_checked_at": 1, "price_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
+            # Only co-op checks compare the rent. Keep it out of the much larger purchase rows.
+            "price_total": {"$cond": [{"$eq": ["$is_genossenschaft", True]}, "$price_total", "$$REMOVE"]},
         }, batch_size=_SNAPSHOT_BATCH_SIZE))
 
     @staticmethod
@@ -922,11 +930,13 @@ class MongoDBHandler:
             "coop_kind": "private_transfer", "listing_status": {"$ne": "taken"},
             "url_is_valid": {"$ne": False}, "url": {"$regex": rf"\A{TRANSFER_DETAIL}\z"},
         }, {"url": 1, "processed_at": 1, "transfer_checked_at": 1, "monthly_rent_eur": 1, "own_funds": 1,
-            "contribution_estimate_eur": 1, "original_contribution_eur": 1, "comparable_contribution": 1})
+            "contribution_estimate_eur": 1, "original_contribution_eur": 1, "comparable_contribution": 1,
+            "abloese_eur": 1})
             .sort([("transfer_checked_at", 1), ("_id", 1)]).limit(250))
 
     def record_transfer_check(self, row: Dict, status: str, rent: Optional[float],
-                              contribution: Optional[float | ContributionEstimate | OriginalContribution | ComparableContribution] = None) -> bool:
+                              contribution: Optional[float | ContributionEstimate | OriginalContribution | ComparableContribution] = None,
+                              abloese: Optional[float] = None) -> bool:
         """Only change the observed version. Never replace a listing or its delivery ledger."""
         if status not in ("active", "sold", "expired", "reserved", "not_transfer"):
             raise ValueError("Unconfirmed transfer status")
@@ -948,6 +958,10 @@ class MongoDBHandler:
             if isinstance(contribution, bool) or not math.isfinite(contribution) or contribution < 0:
                 raise ValueError("Invalid contribution")
             fields["own_funds"] = contribution
+        if abloese is not None:
+            fields["abloese_eur"] = abloese
+        elif status in ("active", "not_transfer") and row.get("abloese_eur") is not None:
+            fields["abloese_eur"] = None
         if status in ("active", "not_transfer") or contribution is not None:
             # Replace the previous disclosure as a unit, including a withdrawn quote.
             for key in ("own_funds", "contribution_estimate_eur", "original_contribution_eur", "comparable_contribution"):
@@ -999,6 +1013,14 @@ class MongoDBHandler:
             query.update(listing_status={'$ne': 'taken'}, coop_kind={'$ne': 'private_transfer'})
             operations.append(pymongo.UpdateOne(query, {'$set': fields}))
         return self.collection.bulk_write(operations, ordered=False).modified_count
+
+    def record_provider_costs(self, row: Dict, costs: Dict) -> int:
+        """Costs confirmed on the provider's page for the rent we read there. A new rent needs a new check."""
+        return self.collection.update_one({
+            "_id": row["_id"], "is_genossenschaft": True, "coop_kind": {"$ne": "private_transfer"},
+            "listing_status": {"$ne": "taken"},
+            **{key: row.get(key) for key in ("url", "builder_url", "price_total")},
+        }, {"$set": {**costs, "provider_checked_at": datetime.now(timezone.utc)}}).modified_count
 
     def mark_listing_taken(self, url: str, *, checked_at: Optional[datetime] = None,
                            expected_processed_at=...) -> bool:

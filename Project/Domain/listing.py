@@ -119,6 +119,8 @@ class Listing:
     first_seen_at:          Optional[str]   = None   # ISO8601; earliest date the source recorded this unit (mygewo: `first_seen`) — proxy for a "posted" date, not the Bauträger's own publish date
     unit_fingerprint:        Optional[str]   = None   # cross-source dedup key; see compute_unit_fingerprint
     ubahn_walk_source: Optional[str] = None
+    # Advertised payment to the outgoing tenant, or the provider's Investitionsablöse.
+    abloese_eur: Optional[float] = None
     # Private transfers historically stored one-off fees in price_total.
     monthly_rent_eur: Optional[float] = None
     # True only for an explicitly labelled HWB class in the source advert.
