@@ -62,6 +62,7 @@ class Listing:
     total_monthly_cost: Optional[float] = None
     infrastructure_distances: Dict[str, Any] = field(default_factory=dict)
     image_url: Optional[str] = None
+    image_urls: Optional[List[str]] = None  # Saved to listing_photos, never on the listing itself.
     structured_analysis: Optional[Dict[str, Any]] = field(default_factory=dict)
     sent_to_telegram: bool = False
     processed_at: Optional[float] = None

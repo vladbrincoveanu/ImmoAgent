@@ -249,3 +249,39 @@ test('one result links publisher histories without inventing cuts between sites'
   await expect(page.getByRole('link', { name: /derStandard/ })).toHaveAttribute('href', url + '/second');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
+
+test('the full page and its API show the stored gallery and keep every control on screen', async ({ page, request, data }) => {
+  const { homes, run } = data;
+  const path = '/immobilien/wohnung-' + run.replaceAll('-', '').toUpperCase();
+  const photos = [1, 2, 3].map(n => `https://photos.invalid/${run}/${n}.webp`);
+  await page.route('https://photos.invalid/**', r => r.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' }));
+  const { insertedId } = await homes.insertOne({
+    run, url: 'https://immo.sn.at' + path, source_enum: 'immo_sn', title: 'Helle Wohnung mit Balkon', bezirk: '1210',
+    address: '1210 Wien', price_total: 349500, area_m2: 62.5, rooms: 2, image_url: '/vienna-small.webp',
+    processed_at: Math.floor(Date.now() / 1000), url_is_valid: true,
+  });
+  // This paper prints one photo. Its sister paper has the ad's gallery.
+  const galleries = homes.db.collection<{ _id: string; photos: string[] }>('listing_photos');
+  const _id = 'https://immobilien.nachrichten.at' + path;
+  await galleries.insertOne({ _id, photos });
+  try {
+    expect((await (await request.get('/api/listings/' + insertedId)).json()).photos).toEqual(photos);
+    await page.goto('/dashboard/listings/' + insertedId);
+    const main = page.getByRole('main');
+    const overview = main.getByRole('region', { name: 'Listing overview' });
+    const image = overview.getByRole('img', { name: /^Listing image/, includeHidden: true });
+    await expect(image).toHaveAttribute('src', photos[0]);
+    await checkOverview(page, overview);
+    await overview.getByRole('button', { name: 'Previous photo' }).click();
+    await expect(image).toHaveAttribute('src', photos[2]);
+    await expect(overview.getByRole('status').filter({ hasText: 'Photo 3 / 3' })).toBeVisible();
+    await overview.getByRole('button', { name: 'Enlarge listing photo' }).click();
+    const viewer = page.getByRole('dialog', { name: /^Listing photo/ });
+    await page.keyboard.press('ArrowRight');
+    await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[0]);
+    await viewer.getByRole('button', { name: 'Next photo' }).click();
+    await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[1]);
+  } finally {
+    await galleries.deleteOne({ _id });
+  }
+});

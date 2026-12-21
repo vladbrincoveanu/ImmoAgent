@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 
 from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
+from Application.scraping.ad_photos import ad_photos, secure
 from Application.scraping.energy_certificate import verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
 from Application.scraping.purchase_quality import (
@@ -75,9 +76,7 @@ def parse_ad(source, url, soup):
             area = fields.get('Fläche', '')
             slide = soup.select_one('#objektdetailContainer img.sliderGal[src]')
             if slide:
-                photo = urljoin(url, slide['src'])
-                if photo.startswith('http://media01.immformer.com/immformer/MediaService?'):
-                    photo = photo.replace('http:', 'https:', 1)
+                photo = secure(urljoin(url, slide['src']))
         else:
             if fields.get('Objektart') != 'Wohnung':
                 return None
@@ -107,6 +106,7 @@ def parse_ad(source, url, soup):
         year_built=int(year) if re.fullmatch(r'(?:1[5-9]|20)\d{2}', year) else None,
         condition=fields.get('Zustand'),
         image_url=photo if photo and photo.startswith('https://') else None,
+        image_urls=ad_photos(source, soup, url),
         description=description[:4000], processed_at=time.time(),
         maklerprovision_pct=extract_maklerprovision_pct((f'provision: {fee}' if fee else description).lower()),
         energy_class=certificate.energy_class, hwb_class_verified=certificate.energy_class is not None,

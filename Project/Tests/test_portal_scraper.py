@@ -12,6 +12,7 @@ from pymongo import ReturnDocument
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Application import main
+from Application.scraping.ad_photos import ad_photos
 from Application.rating_calculator import calculate_floor_level, calculate_potential_growth_rating
 from Application.scraping.field_extractors import apply_bank_score
 from Application.scraping.portal_scraper import PortalScraper, number, parse_ad
@@ -346,3 +347,25 @@ def test_common_buyer_limits_are_inclusive():
     assert not scraper.meets_criteria(home)
     home.rooms, home.bezirk = 3, '1220'
     assert not scraper.meets_criteria(home)
+
+
+@pytest.mark.parametrize('source,url,page,expected', [
+    ('immo_kurier', 'https://www.dibeo.at/expose/1', '<bb-thumbnails>' + ''.join(
+        f'<picture><source type="image/webp" srcset="https://asset.dibeo.at/{n}/tiny-webp/a.webp">'
+        f'<source type="image/jpeg" srcset="https://asset.dibeo.at/{n}/tiny-jpeg/a.jpeg"></picture>' for n in (1, 2, 1))
+     + '</bb-thumbnails>', ['https://asset.dibeo.at/1/big-webp/a.webp', 'https://asset.dibeo.at/2/big-webp/a.webp']),
+    ('wohnnet', 'https://www.wohnnet.at/immobilien/a-1', '<div id="imageSlideShow">'
+     '<img src="https://api.wohnnet.at/v1/images/?path=/bilder/a.jpg&amp;width=687"></div><img src="/logo.png?path=/logo.png">',
+     ['https://www.wohnnet.at/bilder/a.jpg']),
+    ('findmyhome', 'https://www.findmyhome.at/1', '<div id="objektdetailContainer"><img class="sliderGal" src="//media.findmyhome.at/a.jpg">'
+     '<img class="sliderGal" src="http://media01.immformer.com/immformer/MediaService?id=1"></div>',
+     ['https://media.findmyhome.at/a.jpg', 'https://media01.immformer.com/immformer/MediaService?id=1']),
+    ('tips', 'https://immobilien.tips.at/a', """<div class="photo-gallery" data-items='[{"src":"https://cmcdn.de/a;"},{"src":"https://cmcdn.de/b;"}]'></div>""",
+     ['https://cmcdn.de/a;', 'https://cmcdn.de/b;']),
+    ('ohne_makler', 'https://www.ohne-makler.at/immobilie/1/', '<a class="glightbox" data-glightbox="type: image;" href="https://x.net/?exp=1"></a>' * 2,
+     ['https://www.ohne-makler.at/immobilie/1/picture/0/full.jpg', 'https://www.ohne-makler.at/immobilie/1/picture/1/full.jpg']),
+    ('immo_sn', 'https://immo.sn.at/a', '<div class="photo-gallery"><img src="https://cmcdn.de/a"></div>', []),
+    ('tips', 'https://immobilien.tips.at/a', '<div class="photo-gallery" data-items="broken"></div>', []),
+])
+def test_gallery_keeps_each_photo_once_in_the_publishers_order(source, url, page, expected):
+    assert ad_photos(source, BeautifulSoup(page, 'html.parser'), url) == expected

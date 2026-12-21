@@ -1,0 +1,30 @@
+/* Only the buttons take clicks, so the photo underneath still opens. */
+.controls { position: absolute; inset: 0; pointer-events: none; }
+.controls button {
+  position: absolute;
+  top: calc(50% - 22px);
+  left: 10px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--p-card);
+  color: var(--p-ink);
+  box-shadow: 0 2px 6px #1717162b;
+  pointer-events: auto;
+}
+.controls button + button { left: auto; right: 10px; }
+.controls button:hover { background: var(--p-surface); }
+.controls > span {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgb(23 23 22 / .82);
+  color: white;
+  font-size: .8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}

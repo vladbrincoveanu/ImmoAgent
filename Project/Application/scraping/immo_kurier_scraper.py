@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 from Domain.listing import Listing
 from Application.helpers.vienna_addresses import match_address
 from Application.helpers.listing_validator import validated_detail_url
+from Application.scraping.ad_photos import ad_photos
 from Application.scraping.portal_scraper import number, text
 from Application.scraping.purchase_identity import advert_id
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
@@ -257,6 +258,7 @@ class ImmoKurierScraper(PurchaseScraper):
                 energy_carrier=self.extract_energy_carrier(soup),
                 available_from=self.extract_available_from(soup),
                 image_url=self.extract_image_url(soup),
+                image_urls=ad_photos('immo_kurier', soup, url),
                 processed_at=time.time(),
                 source_enum=Source.IMMO_KURIER
             )

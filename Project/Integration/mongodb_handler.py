@@ -589,6 +589,7 @@ class MongoDBHandler:
         "inserted" | "updated" | "duplicate" | "invalid" | "error"."""
         listing_data = dict(listing)
         listing_data.pop('validated_url', None)
+        photos = listing_data.pop('image_urls', None)
         start_history(listing_data)
         if self.collection is None:
             return "error"
@@ -596,6 +597,7 @@ class MongoDBHandler:
         if not valid:
             logging.info(f"🚫 coop upsert skipped — {reason}")
             return "invalid"
+        self.save_photos({listing_data.get('url'): photos})
         try:
             geocode_listing(listing_data)
             # Cross-source dedup (Willhaben ↔ Bauträger-direct for one unit).
@@ -795,6 +797,16 @@ class MongoDBHandler:
             # getMore cannot be retried on a lost cursor. Discard the partial read before any writes.
             logger.warning("Retrying sale snapshot for %s", source or "all publishers")
             return read()
+
+    def save_photos(self, galleries: Dict[str, Optional[List[str]]]) -> None:
+        """Keep whole galleries out of the documents every search scans. A failure never costs a listing save."""
+        writes = [pymongo.UpdateOne({'_id': url}, {'$set': {'photos': photos}}, upsert=True)
+                  for url, photos in galleries.items() if photos]
+        try:
+            for start in range(0, len(writes), 250):
+                self.db['listing_photos'].bulk_write(writes[start:start + 250], ordered=False)
+        except PyMongoError as error:
+            logging.error('Could not save photo galleries (%s)', type(error).__name__)
 
     def save_price_day(self, summary):
         self.db['sale_price_days'].replace_one({'_id': summary['_id']}, summary, upsert=True)

@@ -204,8 +204,9 @@ class DerStandardScraper(PurchaseScraper):
             enquiry = any(re.fullmatch(r'(?:(?:Kauf)?preis\s+)?(?:auf Anfrage|nach Vereinbarung)', str(value).strip(), re.I)
                           for value in (offer.get('price'), details.get('Kaufpreis')))
             year = details.get('Baujahr') or home.get('yearBuilt')
-            photos = data.get('image') or []
-            photo = photos if isinstance(photos, str) else next(iter(photos), None)
+            photos = data.get('image')
+            photos = [p for p in (photos if isinstance(photos, list) else [photos]) if isinstance(p, str)]
+            photo = next(iter(photos), None)
             # The signed JSON-LD rendition can return 403. Use the publisher's
             # share URL only when it names the very same gallery asset.
             preview = soup.find('meta', property='og:image')
@@ -227,6 +228,7 @@ class DerStandardScraper(PurchaseScraper):
                 'fgee_value': number(details.get('Gesamtenergieeffizienz-Faktor (fGEE)')),
                 'year_built': int(year) if re.fullmatch(r'\d{4}', str(year)) else None,
                 'image_url': photo,
+                'image_urls': [p for p in [photo, *photos[1:]] if p and p.startswith('https://')],
             }
         return None
 
@@ -785,6 +787,7 @@ class DerStandardScraper(PurchaseScraper):
                 listing.energy_carrier = property_data.get('energy_carrier', '')
                 listing.available_from = property_data.get('available_from', '')
                 listing.image_url = property_data.get('image_url', '')
+                listing.image_urls = property_data.get('image_urls')
                 listing.floor = property_data.get('floor', '')
                 listing.heating = property_data.get('heating', '')
                 valid, reason = is_valid_listing_data(vars(listing), require_purchase_fields=True)

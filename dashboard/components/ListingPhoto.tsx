@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { isPhotoUrl } from '@/lib/listing-photo';
+import styles from './ListingPhoto.module.css';
 
 export type PhotoErrorHandler = (src: string) => void;
 
@@ -25,6 +26,52 @@ export function usePhotographedListings<T extends { image_url: string | null }>(
     row.image_url != null
   ), [listings]);
   return { listings: photographed, onPhotoError };
+}
+
+// Browse the publisher's gallery, or show the ad's single photo when there is none.
+export function useGallery(gallery: string[], fallback: string[]) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const [selected, setSelected] = useState(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const works = (src: string) => !failed.includes(src);
+  const found = gallery.filter(works);
+  const photos = found.length ? found : fallback.filter(works).slice(0, 1);
+  const count = photos.length;
+  const index = Math.min(selected, Math.max(count - 1, 0));
+  const step = (by: number) => setSelected((index + by + count) % count);
+
+  return {
+    src: photos[index] as string | undefined, index, count, step,
+    onPhotoError: (src: string) => setFailed(previous => [...previous, src]),
+    swipe: count > 1 ? {
+      onTouchStart: (event: TouchEvent) => {
+        const { clientX: x, clientY: y } = event.touches[0];
+        // Dragging a zoomed photo pans it.
+        touch.current = event.touches.length === 1 && window.visualViewport?.scale === 1 ? { x, y } : null;
+      },
+      onTouchEnd: (event: TouchEvent) => {
+        if (!touch.current) return;
+        const x = event.changedTouches[0].clientX - touch.current.x;
+        const y = event.changedTouches[0].clientY - touch.current.y;
+        touch.current = null;
+        if (Math.abs(x) > 40 && Math.abs(x) > 2 * Math.abs(y)) step(x < 0 ? 1 : -1);
+      },
+    } : {},
+  };
+}
+
+export function GalleryControls({ index, count, step }: Pick<ReturnType<typeof useGallery>, 'index' | 'count' | 'step'>) {
+  if (count < 2) return null;
+  return (
+    <div className={styles.controls}>
+      {([['Previous photo', -1, 'm15 5-7 7 7 7'], ['Next photo', 1, 'm9 5 7 7-7 7']] as const).map(([label, by, path]) =>
+        <button key={label} type="button" aria-label={label} onClick={() => step(by)}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+        </button>)}
+      <span role="status"><span className="sr-only">Photo </span>{index + 1} / {count}</span>
+    </div>
+  );
 }
 
 // Some providers only supply a small floor plan. Keep those legible and uncropped.

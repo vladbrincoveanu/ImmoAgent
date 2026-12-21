@@ -1,7 +1,7 @@
 import { purchaseFacts } from '@/lib/purchase-listing-query';
 import { propertyPrices } from '@/lib/property-prices';
 import { currentListingById, walkMinutes } from '@/lib/purchase-quality';
-import { listingPhoto } from '@/lib/listing-photo';
+import { listingPhoto, photoGallery } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { privateTransferRent } from '@/lib/coop-query';
 import { getDb, ObjectId } from '@/lib/mongodb';
@@ -46,6 +46,7 @@ export async function GET(
     }
     // Override the score field to reflect the active profile
     result['image_url'] = listingPhoto(listing);
+    result['photos'] = await photoGallery(db, listing.url);
     result['price_sources'] = await propertyPrices(db, listing);
     if (listing.coop_kind === 'private_transfer') result['price_total'] = privateTransferRent(listing);
     result['ubahn_walk_minutes'] = walkMinutes(listing);

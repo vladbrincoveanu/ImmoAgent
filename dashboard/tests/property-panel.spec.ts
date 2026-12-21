@@ -431,3 +431,40 @@ test('the co-op panel links directly to the provider and never compares rent wit
   await expect(panel.getByRole('link', { name: 'Visit provider' })).toHaveAttribute('href', provider);
   await expect(panel.locator('a[href*="mygewo.at"]')).toHaveCount(0);
 });
+
+test('the panel browses every photo by button, key and swipe, and skips broken ones', async ({ page }) => {
+  await fixtures(page);
+  await page.route('**/gallery/*.webp', r => r.request().url().includes('broken')
+    ? r.fulfill({ status: 404 }) : r.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' }));
+  await page.route(new RegExp('/api/listings/' + home._id + '(?:\\?.*)?$'), r => r.fulfill({ json: {
+    ...home, photos: ['/gallery/1.webp', '/gallery/broken.webp', '/gallery/2.webp', '/gallery/3.webp'] } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard?ltv=90');
+  await page.getByRole('button', { name: home.title }).click();
+  const panel = page.getByRole('dialog', { name: 'Property details' });
+  const enlarge = panel.getByRole('button', { name: 'Enlarge photo' });
+  const shown = enlarge.locator('img');
+  await expect(shown).toHaveAttribute('src', '/gallery/1.webp');
+  await expect(panel.getByRole('status').filter({ hasText: 'Photo 1 / 4' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Next photo' }).click();
+  await expect(shown).toHaveAttribute('src', '/gallery/2.webp');
+  await expect(panel.getByRole('status').filter({ hasText: 'Photo 2 / 3' })).toBeVisible();
+  await shown.evaluate(image => {
+    const at = (clientX: number) => [new Touch({ identifier: 1, target: image, clientX, clientY: 100 })];
+    image.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: at(300), changedTouches: at(300) }));
+    image.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: at(120) }));
+  });
+  await expect(shown).toHaveAttribute('src', '/gallery/3.webp');
+
+  await enlarge.click();
+  const viewer = page.getByRole('dialog', { name: 'Property photo' });
+  await expect(viewer.getByRole('button', { name: 'Close photo' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.locator('img')).toHaveAttribute('src', '/gallery/1.webp');
+  await page.keyboard.press('Shift+Tab');
+  await expect(viewer.getByRole('button', { name: 'Next photo' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(viewer.getByRole('button', { name: 'Close photo' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(shown).toHaveAttribute('src', '/gallery/1.webp');
+});

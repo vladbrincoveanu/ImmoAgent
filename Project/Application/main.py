@@ -546,6 +546,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             listing = normalize_listing_schema(listing)
             listing_dict = asdict(listing)
             listing_dict.pop('validated_url', None)
+            listing_dict.pop('image_urls', None)
             # Store an array, but merge refreshes from the original observation
             # so an omitted list remains distinct from an explicitly empty one.
             listing_dict['special_features'] = listing_dict.get('special_features') or []
@@ -692,6 +693,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 written[publisher] += 1
                 logging.debug(f"💾 Saved new listing: {listing.title}")
 
+        mongodb_handler.save_photos({listing.url: listing.image_urls for listing in listings})
         logging.info(f"💾 MongoDB save complete: {saved_count} new, {updated_count} updated")
         return saved_count
 

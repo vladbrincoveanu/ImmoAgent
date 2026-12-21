@@ -15,7 +15,7 @@ import { TransitCredit } from '@/components/TransitDistances'
 import { ShareSearch } from '@/components/ShareSearch'
 import { ListingMedia } from './ListingMedia'
 import { listingSearch } from '@/lib/filters'
-import { detailPhotos } from '@/lib/listing-photo'
+import { detailPhotos, photoGallery } from '@/lib/listing-photo'
 import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
@@ -133,7 +133,6 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const provider = builder && company
   const available = typeof listing.available_from === 'string' && listing.available_from.trim()
   const seen = firstSeen(listing.first_seen_at ?? listing.first_scraped_at)
-  const photos = detailPhotos(listing)
   const mapSearch = listingSearch(search, estimate)
   if (builder) mapSearch.set('genossenschaft', 'true')
   else mapSearch.delete('genossenschaft')
@@ -154,6 +153,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const floor = listing.floor
   const profile = buyerProfile(coop ? null : query.profile)
   const db = getDb()
+  const gallery = db ? await photoGallery(db, listing.url) : []
   const ranking = !coop && profile.key === DEFAULT_PROFILE && query.ranking === 'location' && db
     ? await listingRanking(db, listing, (await currentAccount(db, await cookies()))?.ranking) : undefined
   const score = ranking ? null : profileScore(listing, profile.key)
@@ -196,7 +196,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
             district={listing.bezirk} rooms={listing.rooms} area={area} price={listing.price_is_estimated ? null : price} />}
           <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing />
         </div>
-        <ListingMedia key={String(listing._id)} photos={photos} entrance={exact} title={title} />
+        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing)} entrance={exact} title={title} />
         <div className={styles.summary}>
           <div>
             <h1>{title}</h1>
