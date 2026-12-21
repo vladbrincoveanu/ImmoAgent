@@ -216,7 +216,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   ];
   // One pass finds the matches, their number and their order. Split it, because the limit is per connection.
   const field = Object.keys(order).find(key => key !== '_unpriced')!;
-  // Twelve connections and bare IDs took half as long in production as six and wrapped IDs.
+  // Twelve connections and bare IDs were faster in production than six and wrapped IDs.
   const size = Math.ceil(candidates.length / 12);
   const parts = await Promise.all(Array.from({ length: size && 12 }, (_, i) =>
     listings.aggregate<{ ids: ObjectId[]; by: (number | Date | null)[] }>([
