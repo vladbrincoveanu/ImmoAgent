@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect } from './streamed-page';
 import { MongoClient, type Db, type Document } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
 

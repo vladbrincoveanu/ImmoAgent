@@ -51,19 +51,23 @@ function example(rows: Document[], requireChange = false) {
 
 export type SaleExample = NonNullable<ReturnType<typeof example>>['sale'];
 
+/** Counts each property once. Reads the whole market, so cache the result. */
+export async function purchaseCount(listings: Collection): Promise<number> {
+  const row = await listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 10_000 }).next();
+  return row?.total ?? 0;
+}
+
 export async function landingSale(listings: Collection) {
-  // Count each property once, but look for history on every eligible publisher's ad.
+  // Look for history on every eligible publisher's ad.
   // Limit by recency before parsing terms. Keep the recent fallback independent of slow scans.
   const sample = (match: Document, limit: number) => listings.aggregate([
     { $match: { ...currentPurchase(), $and: [PHOTO_QUERY], price_is_estimated: { $ne: true },
       price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 }, address: { $type: 'string' }, ...match } },
     { $sort: { _id: -1 } }, { $limit: limit }, ...livingAreaStages, ...packageStages(), fields,
   ], { timeoutMS: 2000 }).toArray().catch(() => []);
-  const [purchases, changed, recent] = await Promise.all([
-    listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
-      .next().then(row => row?.total ?? 0).catch(() => null),
+  const [changed, recent] = await Promise.all([
     sample({ 'price_history.0': { $exists: true } }, 64),
     sample({}, 40),
   ]);
-  return { purchases, home: example(changed, true) ?? example(recent) };
+  return example(changed, true) ?? example(recent);
 }

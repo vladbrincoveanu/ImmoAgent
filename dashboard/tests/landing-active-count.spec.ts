@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './streamed-page';
 import { MongoClient } from 'mongodb';
 
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
@@ -94,7 +94,9 @@ test.afterAll(async () => {
   }
 });
 
-test('landing page shows non-zero active listings for producer-shaped rows', async ({ page }) => {
+test('landing page shows non-zero active listings for producer-shaped rows', async ({ page, request }) => {
+  const refresh = async () => expect((await request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
+  await refresh();
   // Both co-op feeds accept missing photos. Purchases still require one.
   const expectedActive = await client!.db('immo').collection('listings').countDocuments({
     url_is_valid: { $ne: false },
@@ -108,6 +110,19 @@ test('landing page shows non-zero active listings for producer-shaped rows', asy
   const stat = page.getByTestId('active-count');
   await expect(stat).toHaveText(expectedActive.toLocaleString('en-GB'));
   expect(expectedActive).toBeGreaterThan(0);
+
+  // Counting takes seconds in production, so visits reuse the figure until a refresh.
+  const { insertedId } = await client!.db('immo').collection('listings').insertOne(purchaseRow('counted-later'));
+  try {
+    await page.reload();
+    await expect(stat).toHaveText(expectedActive.toLocaleString('en-GB'));
+    await refresh();
+    await page.reload();
+    await expect(stat).toHaveText((expectedActive + 1).toLocaleString('en-GB'));
+  } finally {
+    await client!.db('immo').collection('listings').deleteOne({ _id: insertedId });
+    await refresh();
+  }
 });
 
 test('the source links say when listings were last scanned', async ({ page }) => {

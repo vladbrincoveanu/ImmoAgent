@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './streamed-page';
 
 test('phone visitors can search apartments from the first screen in either language', async ({ page }) => {
   for (const [path, destination] of [['/', '/dashboard'], ['/de', '/coop']]) {

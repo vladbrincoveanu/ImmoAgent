@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './streamed-page';
 import { MongoClient, type Document } from 'mongodb';
 
 const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
