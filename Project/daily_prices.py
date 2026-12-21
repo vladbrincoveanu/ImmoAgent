@@ -106,19 +106,24 @@ def dibeo_correction(soup, row, ask):
         return None
     summary = summary_fields(soup)
     rooms = next((number(v.removesuffix(' Zimmer')) for v in summary if v.endswith(' Zimmer')), None)
-    if rooms and row.get('rooms') and rooms != row['rooms']:
-        return None
-
+    room_conflict = rooms and row.get('rooms') and rooms != row['rooms']
     area = summary_area(soup)
     stored = row.get('area_m2')
     same_title = text(soup.h1) == row.get('title')
-    if not area or area != stored:
+    if not area or area != stored or room_conflict:
         sizes = [text(label.find_next_sibling(class_='attribute-value')).split(' (')[0]
                  for label in soup.select('.attribute-title') if text(label) == 'Wohnfläche']
         key = advert_id('immo_kurier', row['url'])
         product = next((p for p in ImmoKurierScraper._json_ld_objects(soup)
                         if p.get('@type') == 'Product' and 'immo_kurier:' + str(p.get('sku')) == key), None)
         same_photo = product and row.get('image_url') and product.get('image') == row['image_url']
+        if room_conflict:
+            # Some headlines count rooms differently from the details. Confirm only
+            # an unchanged ask when the same ad and both living-area fields agree.
+            if (ask[0] and current(row) == ask and row.get('title') and same_title and same_photo
+                    and area and area == stored and len(sizes) == 1 and number(sizes[0]) == area):
+                return {'area': area, 'misread': False}
+            return None
         same_address = address.get('value') == row.get('address') and address.get('value') != row['bezirk'] + ' Wien'
         matched = same_title and rooms == row.get('rooms') and product and (same_photo or same_address)
     if not area:
