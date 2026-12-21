@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
+import { proTest } from './pro-fixture';
 
 const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
 const localDatabase = /^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri);
@@ -78,7 +79,7 @@ test('purchase living area uses corroborated measurements across publishers', as
   }
 });
 
-test('commission and HWB filters agree across pagination, the drawer and the map', async ({ request, baseURL, page }) => {
+proTest('commission and HWB filters agree across pagination, the drawer and the map', async ({ request, baseURL, page }) => {
   test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
   const db = await MongoClient.connect(uri);
   const homes = db.db('immo').collection('listings');
@@ -162,7 +163,7 @@ test('commission and HWB filters agree across pagination, the drawer and the map
   }
 });
 
-test('choose websites before grouping reposts on the list, map and insights', async ({ request, baseURL, page }) => {
+proTest('choose websites before grouping reposts on the list, map and insights', async ({ request, baseURL, page }) => {
   test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
   const db = await MongoClient.connect(uri);
   const homes = db.db('immo').collection('listings');

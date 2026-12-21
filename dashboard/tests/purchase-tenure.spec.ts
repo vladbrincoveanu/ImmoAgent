@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
+import { proTest } from './pro-fixture';
 
-test('purchase filters exclude indefinite tenancies and leased land independently before paging', async ({ request, baseURL, page }) => {
+proTest('purchase filters exclude indefinite tenancies and leased land independently before paging', async ({ request, baseURL, page }) => {
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
   test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri), 'local fixtures only');
   const db = await MongoClient.connect(uri);

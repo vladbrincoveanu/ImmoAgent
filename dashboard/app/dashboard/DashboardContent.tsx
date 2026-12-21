@@ -6,7 +6,8 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'next/navigation';
 import { PlaceCredit } from '@/components/Neighbourhood';
 import { TransitCredit } from '@/components/TransitDistances';
-import { MarkOffer } from '@/components/AccountStatus';
+import { MarkOffer, usePro } from '@/components/AccountStatus';
+import { ProResults } from '@/components/ProResults';
 import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
@@ -16,7 +17,7 @@ import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { ListingBase } from '@/lib/types';
 import { financing, financingParams } from '@/lib/financing';
-import { paramsFromFilters, setFinancingParams, setHomeRequirements } from '@/lib/filters';
+import { paramsFromFilters, setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
@@ -80,6 +81,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const { listings, onPhotoError } = usePhotographedListings(candidates);
   const [inventoryTotal, setInventoryTotal] = useState<number | null>(initial?.inventoryTotal ?? null);
   const [nextOffset, setNextOffset] = useState<number | null>(initial?.nextOffset ?? null);
+  const [locked, setLocked] = useState(!!initial?.locked);
+  const pro = usePro();
   // Homes from the previous search, or the shared first page on a direct link.
   const recent = listings.length ? listings
     : (snapshot?.page.listings ?? []).filter((row): row is typeof listings[number] => !!row.image_url);
@@ -94,7 +97,6 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
-  const clientFilter = !!walk || showUnfinanceable;
   const revision = useRef(initial?.revision);
   const pendingRequest = useRef<AbortController | null>(null);
   const fetchListings = useCallback(async (offset = 0, refresh = false, standardScores = false) => {
@@ -117,7 +119,9 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       setFinancingParams(params, { maxEquity, ltv, fees });
       if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
       // Keep the full set of candidates for filters applied only in the browser.
-      if (clientFilter) params.set('limit', '100');
+      if (walk || showUnfinanceable) params.set('limit', '100');
+      if (showUnfinanceable) params.set('unfinanceable', 'true');
+      if (walk) setWalkParams(params, filters);
       // Fill the shorter default page with homes the dashboard can display.
       if (!params.size && sortBy === 'score_desc') params.set('unfinanceable', 'false');
       if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
@@ -135,6 +139,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       revision.current = data.revision;
       setRankingUnavailable(!!data.rankingUnavailable);
       setNextOffset(data.nextOffset ?? null);
+      setLocked(!!data.locked);
       setInventoryTotal(data.inventoryTotal ?? null);
       setListings(previous => {
         const incoming: ListingBase[] = data.listings;
@@ -144,7 +149,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       });
       if (!offset) {
         const wider = !data.listings.length && alternativeSearch(params);
-        setAlternatives(wider && !params.has('unfinanceable') ? [] : null);
+        setAlternatives(wider && params.get('unfinanceable') !== 'false' ? [] : null);
         if (wider) {
           // The original page owns the count, pagination and error state.
           void loadPurchasePage(`/api/listings/top?${wider}`, controller.signal, preferences).then(extra => {
@@ -167,7 +172,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         setLoadingMore(false);
       }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, clientFilter, preferences]);
+  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, walk, showUnfinanceable, preferences]);
 
   useEffect(() => {
     // Load immediately on entry. Group rapid changes (especially price digits)
@@ -187,6 +192,11 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       pendingRequest.current?.abort();
     };
   }, [fetchListings, initial]);
+
+  // The shared first page holds the free homes. Load the rest once Pro is confirmed.
+  useEffect(() => {
+    if (pro && locked) void fetchListings();
+  }, [pro, locked, fetchListings]);
 
   useEffect(() => {
     if (!fetchError || loading) return;
@@ -301,7 +311,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           <>
             {empty && (
               <div className="search-empty" data-testid="dashboard-empty">
-                <h2>{nextOffset !== null ? 'No exact matches so far' : 'No exact matches'}</h2>
+                <h2>{nextOffset !== null || locked ? 'No exact matches so far' : 'No exact matches'}</h2>
                 {nextOffset !== null ? loadMore : minEnergyClass || commissionFree ? <>
                   <p>{minEnergyClass
                     ? 'Homes without a confirmed HWB class are excluded.'
@@ -327,6 +337,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               </div>
             )}
             {!empty && loadMore}
+            {locked && !pro && <ProResults total={inventoryTotal} className="mt-8 rounded-lg border border-border p-5" />}
             {cards.some(({ listing }) => listing.transit) && (
               <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>
             )}

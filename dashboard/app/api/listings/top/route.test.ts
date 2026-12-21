@@ -25,6 +25,10 @@ jest.mock('@/lib/mongodb', () => ({
   getDb: mockGetDb,
 }), { virtual: true });
 
+// Pro sees every result. The free limit has its own tests below.
+const mockMembership = jest.fn();
+jest.mock('@/lib/mcp/alert-access', () => ({ membership: mockMembership }));
+
 import { GET as getTop } from './route';
 
 function request(url: string): NextRequest {
@@ -51,6 +55,7 @@ function conditionsFor(url: string, handler: (request: NextRequest) => Promise<R
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetDb.mockReturnValue(mockDb);
+  mockMembership.mockReturnValue({ reservation: 'pro', accountId: null });
   mockAggregate.mockReturnValue({ toArray: async () => [] });
 });
 
@@ -320,5 +325,47 @@ describe('GET /api/listings/top', () => {
       expect.objectContaining({ is_genossenschaft: { $ne: true } }),
     ]));
     expect(conditions.some((condition) => '$expr' in condition)).toBe(true);
+  });
+});
+
+describe('without Pro', () => {
+  const homes = (n: number, more: object = {}) => Array.from({ length: n }, (_, i) =>
+    ({ _id: 'home' + i, title: 'Flat', price_total: 300000, bezirk: '1010', ...more }));
+  beforeEach(() => { mockMembership.mockReturnValue(null); });
+
+  it('shows the first five results whatever page or size is requested', async () => {
+    mockAggregate.mockReturnValue({ toArray: async () => [{ rows: homes(6), count: [{ n: 41 }] }] });
+    const response = await getTop(request('http://localhost/api/listings/top?district=1010&limit=100&offset=20'));
+    const body = await response.json();
+    expect(body).toMatchObject({ total: 5, inventoryTotal: 41, nextOffset: null, locked: true });
+    expect(body.listings).toHaveLength(5);
+    expect(response.headers.get('cache-control')).toContain('private');
+    const rows = (mockAggregate.mock.calls[0][0] as Document[]).find(stage => stage.$facet)!.$facet.rows;
+    expect(rows).toEqual(expect.arrayContaining([{ $skip: 0 }, { $limit: 6 }]));
+  });
+
+  it('does not offer Pro when every match is already shown', async () => {
+    mockAggregate.mockReturnValue({ toArray: async () => [{ rows: homes(5), count: [{ n: 5 }] }] });
+    const response = await getTop(request('http://localhost/api/listings/top?district=1010'));
+    expect(await response.json()).toMatchObject({ total: 5, locked: false });
+  });
+
+  it('chooses homes within the walking limit before cutting the results', async () => {
+    const near = { address: 'Schottengasse 1, 1010 Wien' };
+    const far = homes(8, { address: 'Taborstraße 20, 1020 Wien', bezirk: '1020' });
+    mockAggregate.mockReturnValue({ toArray: async () => [
+      { rows: [...far, { ...homes(1, near)[0], _id: 'near' }], count: [{ n: 9 }] }] });
+    const response = await getTop(request('http://localhost/api/listings/top?dest_lat=48.2138&dest_lon=16.3637&max_commute=5'));
+    const body = await response.json();
+    expect(body.listings[0]._id).toBe('near');
+    expect(body).toMatchObject({ total: 5, locked: false, inventoryTotal: null });
+  });
+
+  it('limits purchase pins but keeps every co-op', async () => {
+    mockAggregate.mockReturnValue({ toArray: async () => homes(9) });
+    const pins = async (query: string) => (await getMap(request('http://localhost/api/listings/map' + query))).json();
+    expect(await pins('?district=1010')).toMatchObject({ total: 5, locked: true });
+    expect(await pins('?genossenschaft=true')).toMatchObject({ total: 9, locked: false });
+    expect(mockMembership).toHaveBeenCalledTimes(1);
   });
 });

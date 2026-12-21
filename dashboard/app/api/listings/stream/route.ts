@@ -79,13 +79,13 @@ export async function GET(request: NextRequest) {
 
       try {
         changeStream = collection.watch(
-          [{ $match: { operationType: 'insert' } }],
-          { fullDocument: 'updateLookup' }
+          // Everyone can open this stream. Announce a new home without its details.
+          [{ $match: { operationType: 'insert' } }, { $project: { operationType: 1, documentKey: 1 } }]
         );
 
         changeStream.on('change', (change) => {
-          if (change.fullDocument) {
-            send({ type: 'new_listing', data: change.fullDocument });
+          if (change.operationType === 'insert') {
+            send({ type: 'new_listing', data: { _id: change.documentKey._id } });
           }
         });
 

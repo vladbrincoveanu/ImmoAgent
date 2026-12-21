@@ -24,6 +24,9 @@ export function purchasePricePerSqmConditions() {
   ];
 }
 
+// The dashboard's default down payment rule.
+export const usualDownPayment = { $nor: [{ estimated_down_pct: { $gt: 30 }, bank_score_confidence: { $ne: 'low' } }] };
+
 // Only positive disclosures qualify. Missing evidence does not mean a paid fee.
 export function purchaseFacts(row: Document): PurchaseFacts {
   if (row.is_genossenschaft || row.coop_kind === 'private_transfer') return {};

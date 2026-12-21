@@ -14,7 +14,7 @@ import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingLocation } from './listing-location';
 import { listingWithArea } from '@/lib/nearby-places';
 import { builderOfferStages } from '@/lib/coop-query';
-import { listingOrder, profileScoreExpression, purchaseFacts, purchasePreferences, sourceStages } from '@/lib/purchase-listing-query';
+import { listingOrder, profileScoreExpression, purchaseFacts, purchasePreferences, sourceStages, usualDownPayment } from '@/lib/purchase-listing-query';
 
 type ListingDocument = Document;
 
@@ -45,7 +45,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
 
     // Apply the dashboard's default down payment rule before counting and paging.
     if (financeableOnly) {
-      andConditions.push({ $nor: [{ estimated_down_pct: { $gt: 30 }, bank_score_confidence: { $ne: 'low' } }] });
+      andConditions.push(usualDownPayment);
     }
 
     const status = validateStatus(searchParams.get('status'));

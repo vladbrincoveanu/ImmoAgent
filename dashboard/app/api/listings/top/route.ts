@@ -2,8 +2,17 @@ import { error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
 import { rankingPreferences } from '@/lib/ranking-preferences';
 import { NextRequest, NextResponse } from 'next/server';
 import { invalidatePurchasePages, isDefaultPurchasePage } from '@/lib/first-purchase-page';
+import { freeSearch, needsPro } from '@/lib/free-listings';
 import { getDb } from '@/lib/mongodb';
 import { topListings } from '@/lib/top-listings';
+import type { RankingPreferences } from '@/lib/purchase-ranking';
+import type { Db } from 'mongodb';
+
+async function search(db: Db, request: NextRequest, params: URLSearchParams, preferences?: RankingPreferences) {
+  const free = await needsPro(db, request, params) ? freeSearch(params) : null;
+  const { page } = await topListings(db, free?.params ?? params, preferences);
+  return free ? free.page(page) : page;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,10 +21,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
     }
     const { searchParams } = new URL(request.url);
-    const { page } = await topListings(db, searchParams);
+    const page = await search(db, request, searchParams);
     const headers = searchParams.has('refresh') && isDefaultPurchasePage(searchParams)
       ? invalidatePurchasePages() : undefined;
-    return NextResponse.json(page, { headers });
+    return NextResponse.json(page, { headers: { ...privateHeaders, ...headers } });
   } catch (err) {
     console.error('[/api/listings/top]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
@@ -32,8 +41,7 @@ export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   searchParams.set('ranking', 'location');
   try {
-    const { page } = await topListings(db, searchParams, input.data);
-    return NextResponse.json(page, { headers: privateHeaders });
+    return NextResponse.json(await search(db, request, searchParams, input.data), { headers: privateHeaders });
   } catch {
     return error(500, 'Could not rank these listings.');
   }

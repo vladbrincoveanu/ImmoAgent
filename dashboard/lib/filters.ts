@@ -107,6 +107,16 @@ export function setFinancingParams(params: URLSearchParams, filters: Pick<Filter
   if (filters.maxEquity) params.set('max_equity', filters.maxEquity);
 }
 
+// A free search picks its homes on the server, so it needs the walking limit too.
+export function setWalkParams(params: URLSearchParams,
+  filters: Pick<FilterState, 'destLat' | 'destLon' | 'maxCommute' | 'includeUnknownWalk'>) {
+  if (!filters.destLat || !filters.destLon || !filters.maxCommute) return;
+  params.set('dest_lat', filters.destLat);
+  params.set('dest_lon', filters.destLon);
+  params.set('max_commute', filters.maxCommute);
+  if (filters.includeUnknownWalk) params.set('include_unknown_walk', 'true');
+}
+
 export function paramsFromFilters(filters: FilterState): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.minScore && filters.minScore !== '0') params.set('min_score', filters.minScore);

@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { purchases, seedListings } from './listings-fixture';
+import { proTest } from './pro-fixture';
 
 test.describe('standard score pagination', () => {
   seedListings(() => purchases().slice(3).map((ad, i) => ({
     ...ad, bezirk: [2, '02', '1020'][i], price_total: [190000, 193000, 217000][i],
     source_enum: i === 2 ? 'immo_kurier' : 'willhaben',
   })));
-  test('uses the entire district and the displayed discount before paging', async ({ request }) => {
+  proTest('uses the entire district and the displayed discount before paging', async ({ request }) => {
     const response = await request.get('/api/listings/top?ranking=location&standard_scores=1&sources=willhaben' +
       '&district=1020&below_avg_pct=4&sort=price_asc&offset=1&limit=1');
     expect(await response.json()).toMatchObject({ inventoryTotal: 2, nextOffset: null,

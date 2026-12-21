@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 import { error, hash, privateHeaders, profileSeat, sameOrigin, seats } from '@/lib/mcp/access';
-import { profileMembership } from '@/lib/mcp/alert-access';
+import { membership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
 import { historyLimit } from '@/lib/site';
 import { importSearches, savedSearches } from '@/lib/saved-searches';
@@ -17,13 +17,15 @@ export async function GET(req: NextRequest) {
   if (!sameOrigin(req)) return error(403, 'Invalid origin');
   const db = getDb();
   const account = db && await currentAccount(db, req.cookies);
+  const member = db && await membership(db, req.cookies, account);
   return NextResponse.json({
     available: Boolean(db && loginAvailable(req.headers.get('host'))),
     marker: account ? profileMarker(req.cookies) : 'guest',
     initial: account ? Array.from(account.name)[0]?.toUpperCase() : null,
     history: Boolean(account?.history_since),
     marks: Boolean(account?.history_limit),
-    profilePro: Boolean(db && await profileMembership(db, account)),
+    profilePro: Boolean(member?.accountId),
+    pro: Boolean(member),
     admin: account?.admin === true,
   }, { headers: privateHeaders });
 }

@@ -18,7 +18,7 @@ import { COLLECTIONS } from '@/lib/listing-queries';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
-import { brand, freeMcpQueries, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
+import { brand, freeListings, freeMcpQueries, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
 import { SOURCE_LABELS } from '@/lib/utils';
 import './mcp/mcp.css';
 import './home.css';
@@ -216,8 +216,8 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
           <div>
             <h2>{de ? 'Mit KI nach Eigentumswohnungen suchen' : 'Find homes to buy with your assistant'}</h2>
             <p className="pro-lead">{de
-              ? 'Vergleiche Kaufpreise, finde Preissenkungen und prüfe, ob ein Stellplatz extra kostet. Pro umfasst auch Suchaufträge für Genossenschaftswohnungen.'
-              : 'Compare asking prices, find price cuts and check whether parking costs extra. Pro also includes co-op alerts.'}</p>
+              ? 'Vergleiche Kaufpreise, finde Preissenkungen und prüfe, ob ein Stellplatz extra kostet. Pro zeigt dir auf der Website alle Kaufangebote und umfasst Suchaufträge für Genossenschaftswohnungen.'
+              : 'Compare asking prices, find price cuts and check whether parking costs extra. Pro also shows every home for sale on the website and includes co-op alerts.'}</p>
             <div className="pro-links">
               {!member && <a className="beta-link" href={mcpLink + '#connect'}>
                 {de ? 'MCP kostenlos testen' : 'Try MCP for free'} · {freeMcpQueries} {de ? 'Abfragen' : 'queries'} <span aria-hidden="true">↗</span>
@@ -264,8 +264,8 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             <details>
               <summary>{de ? 'Was kostet die Suche?' : 'What can I do for free?'}</summary>
               <p>{de
-                ? 'Du kannst ohne Anmeldung Wohnungen suchen, die Karte nutzen und Suchanfragen speichern. Bei Kaufangeboten sind auch Preisverlauf, Kreditrechner und Bezirksvergleich kostenlos. Die Ergebnisse sind auf Englisch.'
-                : 'Search, use the map and save searches without an account. For homes for sale, price history, loan estimates and the district comparison inside a listing are free too.'}</p>
+                ? 'Du kannst ohne Anmeldung alle Genossenschaftswohnungen durchsuchen, die Karte nutzen und Suchanfragen speichern. Bei Kaufangeboten siehst du je Suche die ' + freeListings + ' besten Treffer, mit Pro alle. Im Inserat sind Preisverlauf, Kreditrechner und Bezirksvergleich kostenlos. Die Ergebnisse sind auf Englisch.'
+                : 'Search all co-op rentals, use the map and save searches without an account. For homes for sale, each search shows the top ' + freeListings + ' results, and Pro shows them all. Price history, loan estimates and the district comparison inside a listing are free.'}</p>
             </details>
             <details>
               <summary>{de ? 'Was passiert, wenn im Inserat ein Betrag fehlt?' : 'What if a listing leaves out a cost?'}</summary>

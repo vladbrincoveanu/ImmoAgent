@@ -4,7 +4,7 @@ import { packageStages, purchaseBudget } from './purchase-package';
 import { priceFacets } from './price-check';
 import { coerceDateExpr } from './mongo-date';
 import { buyerProfile } from './profile';
-import { listingOrder, profileScoreExpression, purchaseMinimums, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from './purchase-listing-query';
+import { listingOrder, profileScoreExpression, purchaseMinimums, purchasePreferences, purchasePricePerSqmConditions, sourceStages, usualDownPayment } from './purchase-listing-query';
 import { ACTIVE_LISTING_QUERY, loadListingById } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
 import { validateDistrict, validateSort } from './validators';
@@ -217,7 +217,8 @@ export function mapSearchStages(params: URLSearchParams, window?: PurchaseWindow
   const coop = params.get('genossenschaft') === 'true';
   const filter: Document = { $and: [
     { title: { $nin: [null, ''] } },
-    ...(coop ? [{ price_total: { $gt: 0 } }] : [PHOTO_QUERY, ...purchasePreferences(params)]),
+    ...(coop ? [{ price_total: { $gt: 0 } }] : [PHOTO_QUERY, ...purchasePreferences(params),
+      ...(params.get('unfinanceable') === 'false' ? [usualDownPayment] : [])]),
   ] };
   const district = validateDistrict(params.get('district'));
   if (district) filter.bezirk = district;
