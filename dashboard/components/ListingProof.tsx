@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { financing, financingQuery } from '@/lib/financing';
 import type { SaleExample } from '@/lib/landing-sale';
+import { priceCuts } from '@/lib/price-cut-paths';
 import { ListingPhoto } from './ListingPhoto';
 
 const ListingDetail = dynamic(() => import('./ListingDetail').then(module => module.ListingDetail), {
@@ -63,6 +64,9 @@ export function ListingProof({ sale, german: de }: { sale: SaleExample; german: 
         </dl>
         {!previous && <p>{de ? 'Keine Preisänderung erfasst' : 'No price changes recorded'}</p>}
       </div>
+      <a className="sale-adjust" href={de ? priceCuts.de : priceCuts.en}>
+        {de ? 'Preissenkungen der letzten zwei Wochen' : 'See price cuts from the past two weeks'} <Arrow />
+      </a>
     </div>
     <div className="sale-home">
       {photo && <figure>

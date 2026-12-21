@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import identity from './brand.json';
 import { directory, withoutFunds } from './coop-directory';
+import { priceCuts } from './price-cut-paths';
 
 export const brand = identity.name;
 export const proName = `${brand} Pro`;
@@ -18,4 +19,4 @@ export function pageInfo(path: string, title: string, description: string): Meta
 }
 
 export const publicPaths = ['/', '/de', ...Object.values(directory), ...Object.values(withoutFunds),
-  '/dashboard', '/dashboard/map', '/dashboard/location', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
+  ...Object.values(priceCuts), '/dashboard', '/dashboard/map', '/dashboard/location', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
