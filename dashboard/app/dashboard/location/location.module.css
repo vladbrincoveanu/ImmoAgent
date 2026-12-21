@@ -22,7 +22,12 @@
 .search p { font-size: 14px; margin-bottom: 8px; }
 .search [role=alert] { color: var(--p-action); }
 .choices { max-height: 145px; overflow: auto; margin-bottom: 8px; }
-.choices button { width: 100%; text-align: left; text-decoration: underline; }
+.choices button {
+  width: 100%; padding: 8px; text-align: left; border-top: 1px solid var(--rule);
+  font-size: 15px; line-height: 1.3; overflow-wrap: anywhere;
+}
+.choices button:hover, .choices button:focus-visible { background: var(--p-surface); }
+.choices span { color: var(--p-muted); font-weight: 400; }
 .profiles, .toolbar { display: flex; border-radius: 10px; padding: 4px; background: var(--p-surface); }
 .profiles button { flex: 1; }
 .profiles button, .toolbar button { font-size: 14px; border-radius: 7px; }

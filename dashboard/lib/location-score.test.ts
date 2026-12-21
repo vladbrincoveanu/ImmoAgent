@@ -1,16 +1,6 @@
 import { expect, test } from '@jest/globals';
-import { findEntrances } from './listing-location';
 import { assess, kinds, profiles, profileKeys, proximity, stations, total } from './location-score';
 import { buildZones } from './location-zones';
-
-test('a location search requires an entrance, honours the postcode and strips unit details', () => {
-  expect(findEntrances('Postgasse 4').map(pin => pin.code).sort()).toEqual(['1010', '1140']);
-  expect(findEntrances('1140 Vienna, Postgasse 4/7, Austria')).toMatchObject([{ label: 'Postgasse 4, 1140 Wien' }]);
-  expect(findEntrances('Postgasse 4, 1130 Wien, Österreich')).toEqual([]);
-  expect(findEntrances('Postgasse, 1010 Wien')).toEqual([]);
-  expect(findEntrances('Linzer Straße 9999, 1140 Wien')).toEqual([]);
-  expect(findEntrances('Linzer Strasse 42')).toMatchObject([{ code: '1140', lat: 48.19343, lon: 16.311162 }]);
-});
 
 test('each profile allocates 100 points and rewards different local services', () => {
   expect(proximity(0, 500)).toBe(100);

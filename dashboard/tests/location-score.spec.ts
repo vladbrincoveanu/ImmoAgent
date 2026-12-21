@@ -60,3 +60,31 @@ test('mobile users can inspect annual station levels and disambiguate addresses'
   await expect(page.getByRole('heading', { name: 'Postgasse 4, 1140 Wien' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
+
+test('Location handles pasted addresses and asks before using an alternative', async ({ page }) => {
+  await page.goto('/dashboard/location');
+  const address = page.getByLabel('Vienna address');
+  const submit = async (value: string) => {
+    await address.fill(value);
+    await address.press('Enter');
+  };
+  const heading = page.getByRole('region', { name: 'Location report' }).getByRole('heading');
+  await submit('Taborstr.20/1/5, A-1020 Wien, Österreich');
+  await expect(heading).toHaveText('Taborstraße 20, 1020 Wien');
+  await submit('Stephansplaz 3');
+  const suggestion = page.getByRole('button', { name: 'Stephansplatz 3, 1010 Wien' });
+  await expect(suggestion).toBeVisible();
+  await expect(heading).toHaveText('Taborstraße 20, 1020 Wien');
+  await suggestion.click();
+  await expect(heading).toHaveText('Stephansplatz 3, 1010 Wien');
+  await submit('Schottengasse 6');
+  await page.getByRole('button', { name: /Schottengasse, 1010 Wien · Street estimate/ }).click();
+  await expect(page.getByText('Street estimate · Innere Stadt')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Uber/ })).toHaveCount(0);
+  await submit('Penzing');
+  await expect(page.getByText('District estimate · Penzing')).toBeVisible();
+  await submit('Hammerschmiedgraben 516/8');
+  await expect(heading).toHaveText('Hammerschmiedgraben 516/8, 1190 Wien');
+  await expect(page.getByRole('link', { name: /Uber/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/location$/);
+});

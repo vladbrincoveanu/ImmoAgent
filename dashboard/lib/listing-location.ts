@@ -235,21 +235,3 @@ export function listingLocation(ad: Ad): Location {
   }
   return { coordinates: district, coordinate_source: 'district' };
 }
-
-// Standalone searches have no listing metadata to disambiguate a street.
-// Require a registered number and return every match when the postcode is absent.
-export function findEntrances(input: string) {
-  if (typeof input !== 'string' || input.length > 200) return [];
-  const address = clean(input).replace(/[, ]+(?:Österreich|Oesterreich|Austria)$/i, '')
-    .replace(/\bVienna\b/gi, 'Wien')
-    .replace(/^Wien[, ]+/i, '').replace(/[, ]+Wien$/i, '');
-  if (!address || !/\d/.test(address)) return [];
-  const code = addressPostcode(address);
-  const postcodes = Object.keys(DISTRICT_CENTROIDS).filter(zip => !code || zip === code);
-  if (!index()) throw new Error('Vienna entrance index unavailable');
-  return postcodes.flatMap(zip => {
-    const pin = matchAddress(address, zip, undefined);
-    if (!pin?.entrance_label || !pin.coordinates) return [];
-    return [{ ...pin.coordinates, code: zip, label: pin.entrance_label }];
-  });
-}

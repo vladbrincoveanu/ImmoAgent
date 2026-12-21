@@ -76,7 +76,8 @@ export default function LocationMap({ zones, pin, example, score, profile, resul
   useEffect(() => {
     if (!map || example) return;
     setMode(current => current === 'air' ? 'heat' : current);
-    map.setView(point(pin), pin.label ? 15 : Math.max(14, map.getZoom()), { animate: false });
+    const level = pin.precision === 'district' ? 12 : pin.precision === 'street' ? 14 : 15;
+    map.setView(point(pin), pin.label ? level : Math.max(14, map.getZoom()), { animate: false });
   }, [map, pin, example]);
 
   useEffect(() => {
