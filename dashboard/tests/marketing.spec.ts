@@ -51,7 +51,7 @@ test('German campaign links keep the language, canonical URLs and source distinc
   await expect(page.getByRole('link', { name: 'Pro im Detail' })).toHaveAttribute('href', '/mcp?utm_source=wien_gruppe');
   await expect(page.getByRole('link', { name: 'Pro Suchaufträge und MCP' })).toHaveAttribute('href', '/mcp?utm_source=wien_gruppe');
   await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/?utm_source=wien_gruppe');
-  expect(await (await request.get('/sitemap.xml')).text()).toContain('<loc>https://immo-wien.xyz/de</loc>');
+  expect(await (await request.get('/sitemap-pages.xml')).text()).toContain('<loc>https://immo-wien.xyz/de</loc>');
   await page.goto('/?utm_source=bad%20campaign');
   await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', '/de');
   await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp');
