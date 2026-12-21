@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { ObjectId, type Document } from 'mongodb';
 import { test as base } from './mcp-fixture';
 import { DISTRICT_CENTROIDS } from '../lib/district-centroids';
+import { maxRanked } from '../lib/mcp/market';
 
 const districts = Object.keys(DISTRICT_CENTROIDS);
 
@@ -192,6 +193,24 @@ test('a stable second page can reach approximate pins and price sorting is indep
   expect((await search({ sort: 'area_desc', limit: 1 })).listings[0]).toEqual(last.listings[1]);
   expect(await search({ min_price_eur: 300001, limit: 25 })).toMatchObject({ matched_listings: 25, next_offset: null });
   expect(await search({ verified_only: true, offset: 25 })).toMatchObject({ matched_listings: 25, listings: [], next_offset: null });
+});
+
+test('a search too large to rank by location still counts and pages every match by price', async ({ market: { add, call } }) => {
+  const ids = await add([
+    ...Array.from({ length: maxRanked + 1 }, (_, i) => ({ price_total: 200000 + i, address: 'Schottengasse 1' })),
+    { price_total: 600 }, { price_total: 900000, listing_status: 'taken' },
+  ]);
+  const search = (args: object) => call('search_listings', { districts: ['1010'], ...args });
+  const first = await search({ limit: 3 });
+  expect(first).toMatchObject({ matched_listings: maxRanked + 1, verified_entrances: null, sort: 'price_asc', next_offset: 3 });
+  expect(first.note).toContain('Choose fewer districts');
+  const next = await search({ limit: 3, offset: first.next_offset });
+  expect([...first.listings, ...next.listings].map((row: Document) => row.listing_id)).toEqual(ids.slice(0, 6).map(String));
+  const last = await search({ sort: 'price_desc', offset: maxRanked });
+  expect(last).toMatchObject({ next_offset: null, sort: 'price_desc', listings: [{ listing_id: String(ids[0]), precision: 'entrance' }] });
+  expect(last.note).not.toContain('Too many');
+  // Location filters need every pin, so they never take the shortcut.
+  expect(await search({ verified_only: true, limit: 1 })).toMatchObject({ verified_entrances: maxRanked + 1, sort: 'precision' });
 });
 
 test('commission disclosures agree on the page and in the citywide filter', async ({ market: { add, call } }) => {
