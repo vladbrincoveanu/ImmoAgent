@@ -60,12 +60,13 @@ test('each profile sees which homes it has viewed or shared, once it turns marks
     await expect(mark('Fixture flat 1')).toHaveText('Viewed');
     await expect(mark('Fixture flat 2')).toHaveCount(0);
 
-    await page.goto('/dashboard/listings/' + await alex.id(flats[1].url));
-    await page.locator('main').getByRole('button', { name: 'Copy public link' }).click();
-    await expect.poll(async () => (await alex.saved())?.recent?.[0].shared_at).toBeTruthy();
+    await card('Fixture flat 2').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Share listing' }).click();
+    await page.getByRole('button', { name: 'Back to dashboard' }).click();
+    await expect(mark('Fixture flat 2')).toHaveText('Shared');
     // Opening it again must not turn "Shared" back into "Viewed".
     const again = page.waitForResponse(res => res.url().endsWith('/api/account/history'));
-    await page.reload();
+    await page.goto('/dashboard/listings/' + await alex.id(flats[1].url));
     expect((await again).status()).toBe(204);
     await page.goto('/dashboard');
     await expect(mark('Fixture flat 2')).toHaveText('Shared');
