@@ -1,4 +1,5 @@
-import { districtStages, normalizeDistrict, rankedPurchases, standardScoreStages, withRankingDeadline } from './ranked-purchases';
+import { districtStages, listingProjection, missedDeadline, normalizeDistrict, rankedPurchases, recentlySlow, rememberSlow,
+  standardScoreStages, withRankingDeadline } from './ranked-purchases';
 import type { RankingPreferences, Ranking } from './purchase-ranking';
 import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, livingAreaStages, purchaseInventoryStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
@@ -68,20 +69,29 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const websites = sourceStages(searchParams);
     const budget = purchaseBudget(searchParams);
     const continueStandard = offset > 0 && searchParams.get('standard_scores') === '1';
-    const rankedPage = ranked && !continueStandard ? await withRankingDeadline(signal =>
+    const refresh = searchParams.has('refresh');
+    // The connection is equally slow for every district.
+    const rankingKey = 'ranking';
+    const rank = ranked && !continueStandard && (refresh || !recentlySlow(rankingKey));
+    const rankedPage = rank ? await withRankingDeadline(signal =>
       rankedPurchases(db, searchParams, [{ $match: { $and: andConditions } }, ...budget],
         preferences ?? {}, offset, limit, signal)) : undefined;
+    if (rank && !rankedPage) rememberSlow(rankingKey);
     // On a slow market read, let MongoDB sort and page the eligible homes.
     // The location scorer normally handles the minimum itself.
     const rankingUnavailable = ranked && !rankedPage;
-    const signal = AbortSignal.timeout(rankingUnavailable ? 15_000 : 10_000);
     // A website filter must not narrow the market. Get the same benchmark
     // before paging when a discount determines which homes even qualify.
     const benchmark = rankingUnavailable && (websites.length || belowAvgPct > 0)
       ? (await db.collection('listings').aggregate<PriceContext>([
           ...districtStages(district), ...purchaseInventoryStages(new URLSearchParams()),
           ...standardScoreStages, { $facet: priceFacets },
-        ], { signal }).toArray())[0] : undefined;
+        ], { signal: AbortSignal.timeout(10_000) }).toArray().catch(error => {
+          // Only a discount search needs the averages to decide which homes qualify.
+          if (belowAvgPct > 0 || !missedDeadline(error)) throw error;
+          return [];
+        }))[0] : undefined;
+    let discounted: Document[] = [];
     if (benchmark && belowAvgPct > 0) {
       // Keep priceCheck's order of operations. Math.round ties go toward +infinity.
       const discounts = benchmark.zones?.map(({ _id, avg_price }) => ({
@@ -90,8 +100,10 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
           0.5 - Math.ceil(belowAvgPct),
         ] },
       }));
-      andConditions.push(discounts?.length ? { $or: discounts } : { _id: { $in: [] } });
+      discounted = [discounts?.length ? { $or: discounts } : { _id: { $in: [] } }];
+      andConditions.push(...discounted);
     }
+    const signal = AbortSignal.timeout(10_000);
     const minimum = rankingUnavailable ? validateMinScore(searchParams.get('min_score')) : 0;
     const buyerFilter = { $match: { $and: [
       ...andConditions,
@@ -103,7 +115,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const deferPackage = !sortBy.package_eur && !budget.length;
     const inventory = genossenschaft ? [...builderOfferStages(), buyerFilter] : purchaseSearchStages(searchParams, {}, deferPackage);
     if (rankingUnavailable) inventory.push(...standardScoreStages);
-    const page = rankedPage ?? (await db.collection('listings').aggregate<PriceContext & {
+    const exactPage = async () => (await db.collection('listings').aggregate<PriceContext & {
       rows: WithId<Document>[]; count: { n: number }[];
     }>([
       // Narrow both feeds before grouping or applying buyer preferences.
@@ -118,23 +130,77 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
           { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit },
           ...loadListingById('_id'),
           ...(rankingUnavailable ? [normalizeDistrict] : []),
-          ...(genossenschaft ? [] : [...livingAreaStages, ...packageStages()]),
+          ...(genossenschaft ? [] : [...livingAreaStages, ...packageStages(), listingProjection]),
         ],
         count: [...selection, { $count: 'n' }],
         ...(!genossenschaft && !websites.length && !benchmark && priceFacets),
       } },
     ], { signal }).toArray())[0];
-    const listings = page?.rows ?? [];
+
+    // Show the best homes without a total or district averages rather than an error.
+    async function quickPage() {
+      const size = offset + limit + 500;
+      const [quick] = await db.collection('listings').aggregate<{ rows: WithId<Document>[]; loaded: { n: number }[] }>([
+        ...districtStages(district), ...websites, ...purchaseSearchStages(searchParams, {}, false, { size, match: discounted }),
+        ...standardScoreStages,
+        { $facet: {
+          rows: [buyerFilter, ...budget, { $sort: { ...sortBy, _id: 1 } }, { $skip: offset }, { $limit: limit + 1 }, listingProjection],
+          loaded: [{ $count: 'n' }],
+        } },
+      ], { signal: AbortSignal.timeout(7_000) }).toArray();
+      const rows = quick.rows.slice(0, limit);
+      // Implausible prices leave a full set of candidates slightly short of its size.
+      const partial = (quick.loaded[0]?.n ?? 0) > size / 2;
+      const more = quick.rows.length > limit || (partial && rows.length > 0);
+      return { rows, partial, nextOffset: more ? offset + rows.length : null };
+    }
+
+    // Without the averages, a discount search cannot tell which homes qualify.
+    const canBeQuick = !genossenschaft && (!(belowAvgPct > 0) || !!benchmark);
+    const exactKey = `exact ${district} ${budget.length > 0}`;
+    type Quick = Awaited<ReturnType<typeof quickPage>>;
+    const fillsPage = (found: Quick) => !found.partial || found.rows.length === limit;
+    let quick: Quick | undefined;
+    let spare: Quick | undefined;
+    let page: Partial<Awaited<ReturnType<typeof exactPage>>> | undefined = rankedPage;
+    if (!page && canBeQuick && !refresh && recentlySlow(exactKey)) {
+      spare = await quickPage().catch(() => undefined);
+      if (spare && fillsPage(spare)) quick = spare;
+    }
+    if (!page && !quick) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // Give the exact search a head start, then use whichever fills the page first.
+      const backup = new Promise<void>(resolve => {
+        if (canBeQuick && !spare) timer = setTimeout(() => quickPage().then(found => {
+          spare = found;
+          if (fillsPage(found)) resolve();
+        }).catch(() => { /* The exact search is still running. */ }), 2_500);
+      });
+      try {
+        await Promise.race([exactPage().then(found => { if (!quick) page = found; }), backup]);
+      } catch (error) {
+        // A strict search may have a few matches among the candidates. They beat an error.
+        if (!missedDeadline(error) || !spare?.rows.length) throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!page && spare) {
+        quick = spare;
+        rememberSlow(exactKey);
+      }
+    }
+    const listings = quick?.rows ?? page?.rows ?? [];
     // The count precedes the final lookup. Subtract only IDs that disappeared
     // from this page, before applying the district-average filter.
-    const counted = page?.count[0]?.n ?? 0;
+    const counted = page?.count?.[0]?.n ?? 0;
     const expectedRows = Math.max(0, Math.min(limit, counted - offset));
     const missingRows = expectedRows - listings.length;
-    const inventoryTotal = counted - missingRows;
-    const nextOffset = offset + listings.length < inventoryTotal ? offset + listings.length : null;
+    const inventoryTotal = quick ? null : counted - missingRows;
+    const nextOffset = quick ? quick.nextOffset
+      : offset + listings.length < counted - missingRows ? offset + listings.length : null;
     // Co-op rents have no district sales benchmark.
     const districts = [...new Set(listings.map(l => l.bezirk).filter(Boolean))];
-    const context = benchmark ?? (!rankedPage && websites.length && districts.length
+    const context = benchmark ?? (!rankedPage && !quick && websites.length && districts.length
       ? (await db.collection('listings').aggregate<PriceContext>(
           districtPriceStages(districts, true), { signal }).toArray())[0]
       : page);

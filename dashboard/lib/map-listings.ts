@@ -1,5 +1,5 @@
 import { priceCheck, type PriceContext } from '@/lib/price-check';
-import { districtPriceStages, mapSearchStages, walkMinutes } from '@/lib/purchase-quality';
+import { districtPriceStages, mapSearchStages, type PurchaseWindow, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { MapListing } from '@/lib/types';
 import { type Db, Document, ObjectId, WithId } from 'mongodb';
@@ -7,6 +7,8 @@ import { validateDistrict, validateLimit, validateObjectId } from '@/lib/validat
 import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
 import { listingWithTransit } from '@/lib/transit';
 import { listingOrder, purchaseFacts } from '@/lib/purchase-listing-query';
+import { listingProjection, missedDeadline } from '@/lib/ranked-purchases';
+import { districts as names } from '@/lib/district-names';
 
 export async function mapListings(db: Db, searchParams: URLSearchParams) {
   const focus = validateObjectId(searchParams.get('focus'));
@@ -18,19 +20,32 @@ export async function mapListings(db: Db, searchParams: URLSearchParams) {
   if (district === null && searchParams.get('district') !== null) {
     console.warn('[/api/listings/map] Invalid district rejected:', searchParams.get('district'));
   }
-  const listings = await db.collection('listings').aggregate<WithId<Document>>([
-    ...mapSearchStages(searchParams),
-    // A link from a later results page should still open its pin. Keep
-    // eligibility, filters and deduplication ahead of the priority sort.
-    ...(focus ? [{ $set: { _focused: { $eq: ['$_id', new ObjectId(focus)] } } }] : []),
-    { $sort: focus ? { _focused: -1, ...sortBy } : sortBy }, { $limit: limit },
-  ]).toArray();
-
+  const coop = searchParams.get('genossenschaft') === 'true';
+  const collection = db.collection('listings');
+  function pins(window?: PurchaseWindow) {
+    return collection.aggregate<WithId<Document>>([
+      ...mapSearchStages(searchParams, window),
+      // A link from a later results page should still open its pin. Keep
+      // eligibility, filters and deduplication ahead of the priority sort.
+      ...(focus ? [{ $set: { _focused: { $eq: ['$_id', new ObjectId(focus)] } } }] : []),
+      { $sort: focus ? { _focused: -1, ...sortBy } : sortBy }, { $limit: limit }, ...(coop ? [] : [listingProjection]),
+    ], { signal: AbortSignal.timeout(10_000) }).toArray();
+  }
   // The map and list share the same district evidence, independent of filters.
-  const districts = Array.from(new Set(listings.map((l) => l.bezirk).filter((d): d is string => typeof d === 'string' && d.length > 0)));
-  const context = districts.length && searchParams.get('genossenschaft') !== 'true'
-    ? (await db.collection('listings').aggregate<PriceContext>(districtPriceStages(districts, true)).toArray())[0]
-    : undefined;
+  // Pins are useful without it, so never hold them back for a slow average.
+  const prices = coop ? undefined : collection.aggregate<PriceContext>(
+    districtPriceStages(district ? [district] : names.map((_, i) => String(1010 + i * 10)), true),
+    { signal: AbortSignal.timeout(5_000) }).toArray().then(rows => rows[0]).catch(() => undefined);
+  let listings = coop ? [] : await pins({ size: limit + 500, focus });
+  // A strict filter may leave too few of the first candidates. Then search the whole inventory.
+  if (listings.length < limit) {
+    try {
+      listings = await pins();
+    } catch (error) {
+      if (!listings.length || !missedDeadline(error)) throw error;
+    }
+  }
+  const context = await prices;
   const check = priceCheck(context);
 
   const result: MapListing[] = listings.map((l: WithId<Document>) => {

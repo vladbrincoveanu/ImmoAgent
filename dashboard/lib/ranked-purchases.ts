@@ -20,6 +20,9 @@ const resultFields = ('package_eur parking_eur parking_treatment stated_package_
   'estimated_down_pct estimated_down_pct_kimv estimated_equity_eur bank_score_confidence ubahn_walk_source ' +
   'ubahn_walk_minutes energy_class hwb_value hwb_class_verified maklerprovision_pct is_provisionsfrei').split(' ');
 const resultProjection = { ...projection, ...Object.fromEntries(resultFields.map(field => [field, 1])) };
+// Production MongoDB sends about 95 KB/s per connection, so whole ads cost more time than the search itself.
+export const listingProjection = { $project: { ...resultProjection, project: '$$REMOVE',
+  score: 1, landmark_hint: 1, is_genossenschaft: 1, coop_kind: 1 } };
 
 // Use the report's complete terms. Short codes like NA also occur within Donaustadt.
 const requestMarker = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:` +
@@ -64,6 +67,17 @@ export const normalizeDistrict = { $set: { bezirk: { $let: {
 } } } };
 export const standardScoreStages = [excludePlaceholderPrices, normalizeDistrict];
 
+export function missedDeadline(error: unknown) {
+  return error instanceof DOMException && error.name === 'TimeoutError' ||
+    error instanceof Error && error.name === 'MongoOperationTimeoutError';
+}
+
+// After a search misses its deadline, do not make the next buyer wait for the same outcome.
+// shortcut: remembered per server process, move it to the database if cold starts keep paying for it.
+const slowUntil = new Map<string, number>();
+export const recentlySlow = (search: string) => (slowUntil.get(search) ?? 0) > Date.now();
+export const rememberSlow = (search: string) => { slowUntil.set(search, Date.now() + 5 * 60_000); };
+
 // A getMore can keep reading a whole batch after cancellation. Bound the
 // transfer as well as the wait, so a slow market read cannot block browsing.
 const batchSize = 128;
@@ -75,8 +89,7 @@ export async function withRankingDeadline<T>(read: (signal: AbortSignal) => Prom
   try {
     return await Promise.race([read(controller.signal), expired]);
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'TimeoutError' ||
-        error instanceof Error && error.name === 'MongoOperationTimeoutError') return undefined;
+    if (missedDeadline(error)) return undefined;
     throw error;
   } finally {
     clearTimeout(timer);

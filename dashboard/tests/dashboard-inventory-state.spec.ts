@@ -70,6 +70,27 @@ test('listing API failure shows retry state instead of empty inventory state', a
   await expect(page.getByTestId('dashboard-empty')).toHaveCount(0);
 });
 
+test('a failed search keeps the previous homes on screen and says they may not match', async ({ page }) => {
+  let fail = false;
+  await page.route('**/api/listings/top**', route => fail
+    ? route.fulfill({ status: 500, json: { error: 'Database error' } })
+    : route.fulfill({ json: { nextOffset: 1, inventoryTotal: null, listings: [
+      { _id: 'home', title: 'Flat by the park', image_url: '/vienna-small.webp', price_total: 375000, bezirk: '1020' }] } }));
+  await page.goto('/dashboard?district=1020');
+  await expect(page.getByRole('button', { name: 'Load more listings · 1 shown' })).toBeVisible();
+  await expect(page.getByTestId('recent-listings')).toHaveCount(0);
+  fail = true;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('dashboard-error')).toBeVisible();
+  const recent = page.getByTestId('recent-listings');
+  await expect(recent).toContainText('may not match your current filters');
+  await expect(recent.locator('.listing-card')).toHaveCount(1);
+  fail = false;
+  await page.getByRole('button', { name: 'Retry loading listings' }).click();
+  await expect(recent).toHaveCount(0);
+  await expect(page.locator('.listing-card')).toHaveCount(1);
+});
+
 test('a permission error is shown immediately without retrying', async ({ page }) => {
   let attempts = 0;
   await page.route('**/api/listings/top**', route => {
