@@ -182,7 +182,7 @@ def probe_listing(row, http, timeout, *, detail=False):
 
 def provider_costs(row, http, timeout):
     """Read a co-op provider's page after the availability check. None leaves the saved costs alone."""
-    url = row.get('builder_url') or row.get('url')
+    url = row['builder_url']
     try:
         response = http.get(url, stream=True, headers=DEFAULT_HEADERS, allow_redirects=True, timeout=timeout)
         try:
@@ -333,7 +333,8 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                         host_stopped = True
                         break
                     batch.append((row, state, datetime.now(timezone.utc)))
-                    if state == 'reachable' and row.get('is_genossenschaft'):
+                    # Only MyGEWO rows have a provider page. Portal rentals keep their own rate limits.
+                    if state == 'reachable' and row.get('is_genossenschaft') and row.get('builder_url'):
                         if costs := provider_costs(row, session, 8):
                             counts['costs'] += mongo_handler.record_provider_costs(row, costs)
                     counts['checked'] += 1

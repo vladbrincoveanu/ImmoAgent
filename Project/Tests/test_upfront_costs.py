@@ -76,10 +76,11 @@ def test_recheck_saves_costs_and_the_next_poll_keeps_them():
             rows.insert_one(dict(flat))
             sale = 'https://test.invalid/sale'
             rows.insert_one(dict(url=sale, price_total=300000, processed_at=time.time()))
+            rows.insert_one(dict(url='https://www.willhaben.at/iad/1', is_genossenschaft=True, price_total=700))
             assert 'price_total' not in next(r for r in handler.active_listing_snapshots() if r['url'] == sale)
             with patch('Application.cleanup.paced_session', paced):
                 assert scheduled_revalidation(handler, delay=0)['costs'] == 1
-            session.get.assert_called_once()  # The sale still gets just a HEAD request.
+            session.get.assert_called_once()  # The sale and the portal rental still get just a HEAD request.
             saved = rows.find_one({'url': url})
             assert saved['deposit_eur'] == 4028.10 and saved['abloese_eur'] is None and saved['provider_checked_at']
 
@@ -97,5 +98,9 @@ def test_recheck_saves_costs_and_the_next_poll_keeps_them():
             assert rows.find_one({'url': url})['provider_checked_at'] == saved['provider_checked_at']
             # The rent changed after we read the page.
             assert handler.record_provider_costs(dict(saved, price_total=600), costs(1)) == 0
+            assert handler._replace_preserving_state(rows.find_one({'url': url}), dict(poll, price_total=700))
+            repriced = rows.find_one({'url': url})
+            assert repriced['price_total'] == 700
+            assert not repriced.get('deposit_eur') and not repriced.get('provider_checked_at')
         finally:
             rows.drop()

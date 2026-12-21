@@ -247,10 +247,15 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
     replacement.update(history_fields(existing, incoming))
     for field in ('listing_status', 'taken_at', 'offline_reason', 'availability_checked_at',
                   'availability_result', 'purchase_reserved', 'price_history', 'times_relisted', 'relist_events',
-                  'transfer_status', 'transfer_checked_at', 'property_id', 'price_checked_at',
-                  'deposit_eur', 'deposit_months', 'abloese_eur', 'provider_checked_at'):
+                  'transfer_status', 'transfer_checked_at', 'property_id', 'price_checked_at'):
         if field in existing:
             replacement[field] = existing[field]
+    # Costs read beside one rent say nothing about the next. A transfer re-scrape brings its own Ablöse.
+    if (not reactivate and existing.get('coop_kind') != 'private_transfer'
+            and existing.get('price_total') == incoming.get('price_total')):
+        for field in ('deposit_eur', 'deposit_months', 'abloese_eur', 'provider_checked_at'):
+            if field in existing:
+                replacement[field] = existing[field]
     if not replacement.get('agency_name') and existing.get('agency_name'):
         replacement['agency_name'] = existing['agency_name']
     changes = handle_fingerprint_match(existing, incoming, reactivate=reactivate)
