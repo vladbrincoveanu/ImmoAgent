@@ -6,7 +6,7 @@ For free apartment search, price and document checks in Claude or ChatGPT, see t
 
 For r/ImmoWien, use the [bilingual welcome post and first comparison](marketing/reddit.md). The comparison links directly to the housing providers.
 
-Start with people actively looking for a Genossenschaftswohnung who have a ceiling on both monthly rent and the Finanzierungsbeitrag. Offer to check one search for free. Someone who wants to keep checking those two limits can subscribe to alerts for €19 a month. MCP access comes with the same subscription.
+Start with people actively looking for a Genossenschaftswohnung who have a ceiling on both monthly rent and the Finanzierungsbeitrag. Offer to check one search for free. Someone who wants to keep checking those two limits can subscribe to alerts for €19 a month. The subscription includes full MCP access. Anyone can try the [free co-op search](#free-co-op-search).
 
 ### First post for a Vienna housing group
 
@@ -130,9 +130,9 @@ Post
 >
 > I built Immo-Wien so you can run searches like this from your own assistant. A flat with no published contribution won’t show up under a contribution limit. You can also search private transfers separately.
 >
-> Pro includes MCP access and email or Telegram alerts for €19/month. You can cancel in your account.
+> Try MCP for free with up to three current listings per search. Pro includes all matches, market comparisons and email or Telegram alerts for €19/month. You can cancel in your account.
 >
-> [Check whether your assistant can connect](https://immo-wien.xyz/mcp?utm_source=mcp_vienna#connect)
+> [Try a free MCP search](https://immo-wien.xyz/mcp?utm_source=mcp_vienna#connect)
 
 ### Short German follow-up for an alert demo
 
@@ -250,6 +250,14 @@ node dashboard/scripts/mcp-owner-key.mjs create --stdout | your-secret-store-com
 The command refuses to print the key to a terminal. The server stores only its SHA-256 digest. A second `create` leaves the existing key intact. Use `rotate --stdout` with the same secure pipeline to replace a lost key and update each client. Run `node dashboard/scripts/mcp-owner-key.mjs revoke` to disable operator access. The old key stops working immediately after either operation.
 
 ## Connect a client
+
+### Free co-op search
+
+Run a [live search](https://immo-wien.xyz/mcp#connect) or add `https://immo-wien.xyz/api/mcp/demo` as a remote Streamable HTTP server with no authentication. No account, payment or key is required. Ask “Find Vienna co-ops up to €950 a month. Show me the listing links and upfront contributions.”
+
+The free server offers only `search_coops`. Choose `builder` (default) or `private_transfer`. The same filters and source restrictions as a standard Pro search apply. Each search returns up to three matches, lowest rent first. `matched_listings` counts all matches. The free server accepts `limit` from 1 to 3 and only the first page (`offset` 0, `next_offset` null). On Vercel the limit is 120 requests per IP address per hour, including connection setup.
+
+### Pro access
 
 Add a remote Streamable HTTP server pointing to `https://immo-wien.xyz/api/mcp`. Use a client with custom headers. Set `Authorization` to `Bearer YOUR_MCP_KEY` using the client's secret store. The endpoint accepts POST requests with up to 16 KiB per body and 60 authenticated requests per minute per key. On HTTP 429, wait the number of seconds in `Retry-After` before retrying. For requests, the JSON-RPC error carries the request ID, code `-32029` and the same delay in `error.data.retry_after_seconds`. Notifications receive the HTTP status and header with an empty body.
 

@@ -23,7 +23,7 @@ export function landingMetadata(de: boolean) {
     ? pageInfo('/de', 'Genossenschaftswohnungen in Wien | Miete und Finanzierungsbeitrag',
       `Vergleiche Miete und Finanzierungsbeitrag kostenlos. Mit ${proName} bekommst du neue Angebote und private Weitergaben per E-Mail oder Telegram.`)
     : pageInfo('/', 'Vienna co-op apartments | Compare rent and upfront costs',
-      `Find a Genossenschaftswohnung in Vienna. Compare co-op rents and upfront contributions for free. ${proName} includes email and Telegram alerts and MCP access.`);
+      `Compare Vienna co-op rents and upfront contributions for free on the web or via MCP. ${proName} includes all MCP results and email or Telegram alerts.`);
   const image = {
     url: de ? '/immo-wien-de.png' : '/immo-wien-en.png', width: 1200, height: 630,
     alt: de ? 'Wohnungsalarm für Wien. Miete und Finanzierungsbeitrag kostenlos vergleichen.'
@@ -138,6 +138,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
               <a href={de ? withoutFunds.de : withoutFunds.en}>{de ? 'Wohnungen ohne Eigenmittel' : 'Co-ops with no upfront contribution'} <span aria-hidden="true">↗</span></a>
               <a href="/coop">{de ? 'Angebote vom Bauträger' : 'Browse co-ops free'} <span aria-hidden="true">↗</span></a>
               <a href="/coop/private">{de ? 'Private Weitergaben' : 'Private transfers'} <span aria-hidden="true">↗</span></a>
+              {!member && <a href={mcpLink + '#connect'}>{de ? 'MCP kostenlos testen' : 'Try MCP for free'} <span aria-hidden="true">↗</span></a>}
               <a href="https://www.reddit.com/r/ImmoWien/comments/1yppvbk/" rel="noreferrer">
                 {de ? 'Unser Beispiel aus Liesing auf r/ImmoWien' : 'Our Liesing example on r/ImmoWien'} <span aria-hidden="true">↗</span>
               </a>
@@ -183,8 +184,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <details>
               <summary>{de ? 'Brauche ich einen KI-Assistenten für Suchaufträge?' : 'Do I need an AI assistant for alerts?'}</summary>
               <p>{de
-                ? 'Nein. E-Mail und Telegram funktionieren ohne KI. Mit MCP kannst du deinen KI-Assistenten auch nach passenden Wohnungen fragen.'
-                : 'No. Alerts work by email or Telegram. You can also connect an AI assistant through MCP to compare listings.'}{' '}
+                ? 'Nein. E-Mail und Telegram funktionieren ohne KI. Mit MCP kannst du kostenlos nach Genossenschaftswohnungen suchen. Pro zeigt dir alle Treffer und vergleicht die Bezirke.'
+                : 'No. Alerts work by email or Telegram. Your assistant can search co-ops for free through MCP. Pro lets you see all matches and compare districts.'}{' '}
                 <a className="beta-link" href={mcpLink + '#connect'}>{de ? 'MCP einrichten (Englisch)' : 'MCP setup guide'}</a>
               </p>
             </details>
