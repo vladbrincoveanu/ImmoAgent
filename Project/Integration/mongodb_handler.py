@@ -785,7 +785,19 @@ class MongoDBHandler:
                        ' betriebskosten_estimated betriebskosten betriebskosten_breakdown')
         else:
             fields += ' relist_events.delisted_at'
-        return list(self.collection.find(query, {k: 1 for k in fields.split()}, batch_size=_SNAPSHOT_BATCH_SIZE))
+
+        def read():
+            return list(self.collection.find(query, {k: 1 for k in fields.split()}, batch_size=_SNAPSHOT_BATCH_SIZE))
+
+        try:
+            return read()
+        except (pymongo.errors.AutoReconnect, pymongo.errors.CursorNotFound):
+            # getMore cannot be retried on a lost cursor. Discard the partial read before any writes.
+            logger.warning("Retrying sale snapshot for %s", source or "all publishers")
+            return read()
+
+    def save_price_day(self, summary):
+        self.db['sale_price_days'].replace_one({'_id': summary['_id']}, summary, upsert=True)
 
     def group_purchases(self, *, apply=False):
         rows = self.sale_snapshots()

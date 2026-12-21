@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -23,10 +23,12 @@ from Application.helpers.utils import estimate_betriebskosten
 from Application.profile_scoring import profile_score_fields
 from Application.sale_statistics import daily_statistics, needs_check, window_start
 from Application.scraping.derstandard_scraper import DerStandardScraper
-from Application.scraping.immo_kurier_scraper import ImmoKurierScraper, dibeo_price, summary_area, summary_fields
+from Application.scraping.immo_kurier_scraper import (
+    ImmoKurierScraper, dibeo_price, purchase_label, summary_area, summary_fields,
+)
 from Application.scraping.portal_scraper import number, parse_ad, text
 from Application.scraping.purchase_identity import advert_id
-from Application.scraping.purchase_quality import PORTALS, detail_link, removed_redirect, timestamp_seconds
+from Application.scraping.purchase_quality import PORTALS, PURCHASE_SOURCES, detail_link, removed_redirect, timestamp_seconds
 from Application.scraping.willhaben_rate import WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Domain.brand import AGENT, SITE
@@ -38,14 +40,19 @@ from Integration.mongodb_handler import (
 from repair_willhaben_prices import catalogue_page, parse_unit
 
 
-SOURCES = ('willhaben', 'immo_kurier', 'derstandard', *PORTALS)
+SOURCES = PURCHASE_SOURCES
+READ_ERRORS = (requests.RequestException, TimeoutException, RuntimeError, ValueError, TypeError, KeyError, AttributeError)
 
 
-def catalogue(scraper):
+def catalogue(scraper, deadline):
     """Use the citywide index for unchanged asks only. Always verify changes on the unit."""
+    if time.monotonic() >= deadline:
+        return {}
     first = catalogue_page(scraper, 1)
     result = {}
     for page in range(1, math.ceil(first['rowsFound'] / first['rowsRequested']) + 1):
+        if time.monotonic() >= deadline:
+            break
         data = first if page == 1 else catalogue_page(scraper, page)
         checked = datetime.now(timezone.utc)
         for ad in data['advertSummaryList']['advertSummary']:
@@ -117,6 +124,13 @@ def dibeo_correction(soup, row, ask):
         product = next((p for p in ImmoKurierScraper._json_ld_objects(soup)
                         if p.get('@type') == 'Product' and 'immo_kurier:' + str(p.get('sku')) == key), None)
         same_photo = product and row.get('image_url') and product.get('image') == row['image_url']
+        # Older imports rounded the headline size even when both area fields have decimals.
+        # Keep the original room count and require the very same offer on its canonical URL.
+        if ((room_conflict or not rooms) and area and stored and stored % 1 == 0 and 0 < abs(area - stored) < 1
+                and len(sizes) == 1 and number(sizes[0]) == area and ask[0] and current(row) == ask
+                and same_title and same_photo and row['url'] == 'https://www.dibeo.at/expose/' + key.split(':')[1]
+                and soup.find('link', rel='canonical', href=row['url'])):
+            return {'area': area, 'misread': False}
         if room_conflict:
             # Some headlines count rooms differently from the details. Confirm only
             # an unchanged ask when the same ad and both living-area fields agree.
@@ -153,6 +167,57 @@ def dibeo_correction(soup, row, ask):
             elif not (rounding or (matched and current(row) == ask)):
                 return None
     return {'area': area, 'misread': current(row) != ask and misread_amount(soup, row, ask)}
+
+
+def dibeo_alias(soup, row, canonical, ask):
+    """Only reconcile a legacy redirect with a separately verified, active copy of this exact ad."""
+    url = canonical['url']
+    if (row['url'] == url or not ask[0] or current(canonical) != ask
+            or any(row.get(k) != canonical.get(k) for k in ('address', 'floor', 'unit_number', 'parent_project_id', 'bezirk'))
+            or not soup.find('link', rel='canonical', href=url) or text(soup.h1) != canonical.get('title')
+            or not canonical.get('image_url') or not dibeo_correction(soup, canonical, ask)):
+        return None
+    products = [p for p in ImmoKurierScraper._json_ld_objects(soup) if p.get('@type') == 'Product']
+    if (len(products) != 1 or str(products[0].get('sku')) != url.rsplit('/', 1)[1]
+            or products[0].get('image') != canonical['image_url']):
+        return None
+    summary = summary_fields(soup)
+    if not summary or summary[-1] != purchase_label(soup):
+        return None
+    sizes = [text(label.find_next_sibling(class_='attribute-value')) for label in soup.select('.attribute-title')
+             if text(label) == 'Wohnfläche']
+    area = summary_area(soup)
+    rooms = next((number(v.removesuffix(' Zimmer')) for v in summary if v.endswith(' Zimmer')), None)
+    if rooms and rooms != canonical.get('rooms'):
+        return None
+    if area:
+        rounded = Decimal(str(area)).quantize(1, ROUND_HALF_UP)
+        if canonical.get('area_m2') not in (area, rounded) or len(sizes) != 1 or number(sizes[0].split(' (')[0]) != area:
+            return None
+        if rooms and [number(n) for n in re.findall(r'\(([\d.,]+) Zimmer\)', sizes[0])] != [rooms]:
+            return None
+    else:
+        # Without a structured size, only retain the old area when the description confirms it.
+        description = text(soup.select_one('.article-description-text'))
+        sizes_in_text = re.findall(r'(\d+(?:,\d+)?)\s*m²\s*Wohnnutzfläche\b', description)
+        if (sizes != ['keine Angabe'] or not rooms or rooms != row.get('rooms') or not row.get('area_m2')
+                or [number(n) for n in sizes_in_text] != [row['area_m2']]):
+            return None
+    image = row.get('image_url') or ''
+    asset = re.match(r'https://asset\.dibeo\.at/\d+/[a-z0-9]{32}/', image)
+    same_photo = image == canonical['image_url'] or (asset and any(
+        n['srcset'].startswith(asset[0]) for n in soup.select('bb-thumbnails picture source[srcset]')))
+    same_title = row.get('title') == canonical['title']
+    if current(row) != ask:
+        if not same_photo or not rooms or (area and not same_title):
+            return None
+    elif not (same_photo or same_title):
+        # A redirect and an unchanged offer can corroborate the price alone.
+        # Never copy physical details between units on that evidence.
+        if (rooms and rooms == row.get('rooms')) or (area and area == row.get('area_m2')):
+            return {}
+        return None
+    return {'area': area, 'rooms': rooms}
 
 
 def misread_amount(soup, row, ask):
@@ -247,10 +312,28 @@ def fetch(session, url):
     return response
 
 
+def wohnnet_card(link, ident, district):
+    """Keep enough evidence to confirm an unchanged ask when the detail redirects."""
+    title = text(link.select_one('p.h4'))
+    if not (link.get('data-id') == link.get('data-stat-id') == ident
+            and title and title == link.get('data-title') == link.get('title')
+            and {'Kauf', 'Wohnung'} <= {text(n) for n in link.select('span.badge')}
+            and district + ' Wien' in text(link)):
+        return None
+    fields = [text(n.parent) for n in link.select('.realty-detail-area-rooms b')]
+    photos = [p for img in link.select('.realty-image img[src]')
+              for p in parse_qs(urlsplit(img['src']).query).get('path', [])]
+    if (len(fields) != 3 or len(photos) != 1 or not fields[0].endswith(' m²') or not fields[1].endswith(' Zimmer')
+            or not fields[2].endswith(' €') or fields[2] != text(link.select_one('.realty-detail-area-rooms .text-right b'))):
+        return None
+    return (urljoin('https://www.wohnnet.at', link['href']), title, photos[0],
+            number(fields[0]), number(fields[1].removesuffix(' Zimmer')), number(fields[2]))
+
+
 def wohnnet_sales(session, district, deadline):
     """Only trust a complete district sale catalogue. Results can move between pages."""
     base = f'https://www.wohnnet.at/immobilien/wohnungen-kaufen/{district}-wien/'
-    ids = set()
+    ads = {}
     total = None
     page = 1
     while time.monotonic() < deadline:
@@ -262,37 +345,50 @@ def wohnnet_sales(session, district, deadline):
         if not heading or (total is not None and number(heading[1]) != total):
             return None
         total = number(heading[1])
-        cards = {m[1] for a in soup.select('section#result a[href]')
-                 if (m := re.fullmatch(r'/immobilien/[^/?#]+-kauf-(?:[^/?#]+-)?([0-9]{7,})/?', a['href']))}
-        if not cards - ids:
+        before = len(ads)
+        for link in soup.select('section#result a[href]'):
+            match = re.fullmatch(r'/immobilien/[^/?#]+-kauf-(?:[^/?#]+-)?([0-9]{7,})/?', link['href'])
+            if match:
+                ident = match[1]
+                ads[ident] = None if ident in ads else wohnnet_card(link, ident, district)
+        if len(ads) == before:
             return None
-        ids.update(cards)
         if not any(re.search(r'[?&]seite=' + str(page + 1) + r'\b', a['href']) for a in soup.select('a[href]')):
-            return ids if len(ids) == total else None
+            return ads if len(ads) == total else None
         page += 1
 
 
-def wohnnet_removed(session, row, response, catalogues, deadline):
+def wohnnet_redirect(session, row, target, catalogues, deadline):
     district = row.get('bezirk')
-    if not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', district or ''):
-        return False
-    target = f'https://www.wohnnet.at/immobilien/wohnungen/{district}-wien/'
-
-    def gone(result):
-        return result.status_code == 301 and urljoin(row['url'], result.headers.get('Location', '')) == target
-
-    if not gone(response) or not gone(fetch(session, row['url'])):
-        return False
+    if not re.fullmatch(r'1(?:0[1-9]|1[0-9]|2[0-3])0', district or '') or target not in {
+        f'https://www.wohnnet.at/immobilien/{kind}/{district}-wien/'
+        for kind in ('wohnungen', 'erdgeschosswohnungen', 'dachgeschosswohnungen')
+    }:
+        return None
+    again = fetch(session, row['url'])
+    if again.status_code != 301 or urljoin(row['url'], again.headers.get('Location', '')) != target:
+        return None
     if district not in catalogues:
-        ids = wohnnet_sales(session, district, deadline)
-        catalogues[district] = ids if ids and ids == wohnnet_sales(session, district, deadline) else None
-    return bool(catalogues[district] and advert_id('wohnnet', row['url']).split(':')[1] not in catalogues[district])
-
-
-def portal_page(session, source, url, *, row=None, catalogues=None, deadline=math.inf):
-    response = fetch(session, url)
-    if source == 'wohnnet' and response.status_code == 301 and wohnnet_removed(session, row, response, catalogues, deadline):
+        first = wohnnet_sales(session, district, deadline)
+        second = first and wohnnet_sales(session, district, deadline)
+        catalogues[district] = (first, second)
+    first, second = catalogues[district]
+    if not first or not second or first.keys() != second.keys():
+        return None
+    ident = advert_id('wohnnet', row['url']).split(':')[1]
+    if ident not in first:
         raise Withdrawn
+    if row.get('price_total') and not row.get('price_on_request') and row.get('rooms') and row.get('area_m2'):
+        area = Decimal(str(row['area_m2'])).quantize(1, ROUND_HALF_UP)
+        photo = urlsplit(row.get('image_url') or '').path
+        if photo and first[ident] == second[ident] == (row['url'], row.get('title'), photo, area,
+                                                      row['rooms'], row['price_total']):
+            return current(row)
+
+
+def portal_page(session, source, url, response=None):
+    if response is None:
+        response = fetch(session, url)
     if response.status_code in (301, 302, 307, 308) and source in PORTALS:
         target = detail_link(source, urljoin(url, response.headers.get('Location', '')), absolute=True)
         if target and target != url and advert_id(source, target) == advert_id(source, url):
@@ -329,13 +425,19 @@ def portal_price(soup, row, url):
             return current(row)
 
 
-def read_portal(session, copies, catalogues, deadline):
+def read_portal(session, copies, catalogues, deadline, *, verified=()):
     row = copies[0]
     source, url = row['source_enum'], row['url']
     if source == 'immo_kurier':
         url = 'https://www.dibeo.at/expose/' + advert_id(source, url).split(':')[1]
     try:
-        soup = portal_page(session, source, url, row=row, catalogues=catalogues, deadline=deadline)
+        response = fetch(session, url)
+        if source == 'wohnnet' and response.status_code == 301:
+            target = urljoin(url, response.headers.get('Location', ''))
+            if not detail_link(source, target, absolute=True):
+                ask = wohnnet_redirect(session, row, target, catalogues, deadline)
+                return ask, None
+        soup = portal_page(session, source, url, response)
     except Withdrawn as event:
         # A synthetic Dibeo shortcut can disappear while the stored detail is live.
         if source != 'immo_kurier' or not event.url or any(r['url'] == event.url for r in copies):
@@ -344,20 +446,28 @@ def read_portal(session, copies, catalogues, deadline):
         soup = portal_page(session, source, url)
     ask = portal_price(soup, row, url) if soup else None
     if source != 'immo_kurier' or not ask:
-        return ask, soup
+        return ask, None
+    corrections = {r['url']: dibeo_correction(soup, r, ask) for r in copies}
+    canonical = next((r for r in verified if r['url'] == url), None)
+    aliases = [r for r in copies if canonical and corrections[r['url']] is None]
     # Confirm a changed ask or area twice before correcting any of the ad's URLs.
     area = summary_area(soup)
-    if any(current(r) != ask or (area and area != r.get('area_m2')) for r in copies):
+    if aliases or any(current(r) != ask or (area and area != r.get('area_m2')) for r in copies):
         try:
             confirmation = portal_page(session, source, url)
         except Withdrawn:
             return None, None
         if (not confirmation or dibeo_price(confirmation, url) != ask
                 or summary_fields(confirmation) != summary_fields(soup)
-                or any(dibeo_correction(soup, r, ask) != dibeo_correction(confirmation, r, ask) for r in copies)):
+                or any(corrections[r['url']] != dibeo_correction(confirmation, r, ask) for r in copies)):
             return None, None
-        soup = confirmation
-    return ask, soup
+        for r in aliases:
+            change = dibeo_alias(soup, r, canonical, ask)
+            if change is not None and change == dibeo_alias(confirmation, r, canonical, ask):
+                redirect = fetch(session, r['url'])
+                if redirect.status_code == 301 and urljoin(r['url'], redirect.headers.get('Location', '')) == url:
+                    corrections[r['url']] = change
+    return ask, corrections
 
 
 class SourcePaused(Exception):
@@ -426,12 +536,13 @@ def current(row):
     return row.get('price_total'), bool(row.get('price_on_request'))
 
 
-def record(mongo, row, ask, checked, apply, confirmed, *, area=None, misread=False, without_area=False):
+def record(mongo, row, ask, checked, apply, confirmed, *, area=None, rooms=None, misread=False, without_area=False):
     if not ask or ask == (None, False):
         return 'unverified'
     if (timestamp_seconds(row.get('price_checked_at')) or 0) > checked.timestamp():
         return 'raced'
-    if current(row) == ask and area in (None, row.get('area_m2')) and not stale_calculations(row):
+    if (current(row) == ask and area in (None, row.get('area_m2')) and rooms in (None, row.get('rooms'))
+            and not stale_calculations(row)):
         confirmed.append((row, checked))
         return 'unchanged'
     # Fetch the full scoring inputs only for real changes. Recheck the snapshot
@@ -442,9 +553,12 @@ def record(mongo, row, ask, checked, apply, confirmed, *, area=None, misread=Fal
             or full.get('is_genossenschaft') or full.get('coop_kind') == 'private_transfer'
             or (timestamp_seconds(full.get('processed_at')) or 0) > checked.timestamp()):
         return 'raced'
-    fields = price_fields(full, ask, checked, area=area, misread=misread, without_area=without_area)
+    inputs = dict(full, rooms=rooms) if rooms is not None else full
+    fields = price_fields(inputs, ask, checked, area=area, misread=misread, without_area=without_area)
     if not fields:
         return 'unverified'
+    if rooms is not None and rooms != full.get('rooms'):
+        fields['rooms'] = rooms
     if apply and not mongo.correct_purchase_price(full, fields):
         return 'raced'
     return 'changed' if current(row) != ask else 'recalculated'
@@ -480,13 +594,20 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
         if len(confirmed) >= 250:
             flush()
 
+    def withdraw(targets, reason):
+        checked = datetime.now(timezone.utc)
+        removed = [(copy, reason, checked) for copy in targets]
+        saved = mongo.record_availability(removed) if apply else len(removed)
+        stats['removed'] += saved
+        stats['raced'] += len(removed) - saved
+
     catalogues = {}
     renderer = None
     try:
         index = {}
         if source == 'willhaben' and ads:
             scraper = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
-            index = catalogue(scraper)
+            index = catalogue(scraper, deadline)
         if source == 'derstandard' and ads:
             renderer = DerStandardScraper(config={'criteria': {}}, mongo=mongo)
             if not renderer.driver:
@@ -523,10 +644,23 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                     elif renderer:
                         offer = read_standard(renderer, row)
                         ask, area = offer or (None, None)
+                    elif source == 'wohnnet':
+                        # A card confirms one exact URL. A later withdrawal can supersede them all.
+                        offers = {}
+                        for copy in copies:
+                            try:
+                                offers[copy['url']], _ = read_portal(session, [copy], catalogues, deadline)
+                            except Withdrawn as event:
+                                if not event.url:
+                                    raise
+                                if event.url == copy['url']:
+                                    offers[copy['url']] = event
+                            except READ_ERRORS:
+                                continue
                     else:
-                        ask, soup = read_portal(session, copies, catalogues, deadline)
+                        verified = [r for r in active[key] if recent and not needs_check(r, start)]
+                        ask, corrections = read_portal(session, copies, catalogues, deadline, verified=verified)
                 except Withdrawn as event:
-                    checked = datetime.now(timezone.utc)
                     if event.url:
                         targets = [r for r in copies if r['url'] == event.url]
                         stats['unverified'] += len(copies) - len(targets)
@@ -535,19 +669,22 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                     else:
                         targets = active[key]
                         stats['total'] += len(targets) - len(copies)
-                    removed = [(copy, event.reason, checked) for copy in targets]
-                    saved = mongo.record_availability(removed) if apply else len(removed)
-                    stats['removed'] += saved
-                    stats['raced'] += len(removed) - saved
+                    withdraw(targets, event.reason)
                     continue
                 except WillhabenPaused:
                     raise
-                except (requests.RequestException, TimeoutException, RuntimeError, ValueError, TypeError, KeyError, AttributeError):
+                except READ_ERRORS:
                     ask = None
                 checked = datetime.now(timezone.utc)
                 for copy in copies:
-                    if source == 'immo_kurier' and ask:
-                        changes = dibeo_correction(soup, copy, ask)
+                    if source == 'wohnnet':
+                        offer = offers.get(copy['url'])
+                        if isinstance(offer, Withdrawn):
+                            withdraw([copy], offer.reason)
+                        else:
+                            save(copy, offer, checked)
+                    elif source == 'immo_kurier' and ask:
+                        changes = corrections[copy['url']]
                         if changes is None:
                             stats['unverified'] += 1
                         else:
@@ -566,28 +703,53 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
 
 def run(mongo, sources, apply, *, recent=False):
     deadline = time.monotonic() + 290 * 60
-    verified = total = 0
     failed = []
     with ThreadPoolExecutor(max_workers=len(sources)) as pool:
-        jobs = {pool.submit(check_source, mongo, source, apply=apply, deadline=deadline, recent=recent): source
-                for source in sources}
-        for job in as_completed(jobs):
-            source = jobs[job]
-            try:
-                stats = job.result()
-            except Exception:
-                logging.exception('Price check failed for %s', source)
-                failed.append(source)
-                continue
-            count = stats['changed'] + stats['recalculated'] + stats['unchanged'] - stats['checkpoint_conflict']
-            count += stats['removed']
-            verified += count
-            total += stats['total'] - stats['unsupported']
-            if stats['blocked'] or stats['timeout'] or (not count and stats['total'] > stats['unsupported']):
-                failed.append(source)
-            print(('::warning::' if count < stats['total'] else '') + f'{source} {dict(stats)}')
-    if failed or (total and verified <= 0):
-        raise SystemExit(f'Incomplete price run. Failed sources {failed}, confirmed {verified} of {total}')
+        # Discovery can refresh even a completely checked source while slower sites finish.
+        # Reread all eligible sources once, sharing the deadline and respecting publisher pauses.
+        for retry in ((False, True) if apply else (False,)):
+            if retry:
+                if time.monotonic() >= deadline:
+                    break
+                print('Checking for missed ads and concurrent imports')
+            jobs = {pool.submit(check_source, mongo, source, apply=apply, deadline=deadline,
+                                recent=recent or retry): source for source in sources if source not in failed}
+            for job in as_completed(jobs):
+                source = jobs[job]
+                try:
+                    stats = job.result()
+                except Exception:
+                    logging.exception('Price check failed for %s', source)
+                    failed.append(source)
+                    continue
+                count = stats['changed'] + stats['recalculated'] + stats['unchanged'] - stats['checkpoint_conflict']
+                count += stats['removed']
+                due = stats['total'] - stats['unsupported']
+                if stats['blocked'] or stats['timeout'] or (not count and due and (retry or not apply)):
+                    failed.append(source)
+                print(('::warning::' if count < due else '') + f'{source} {dict(stats)}')
+    if failed:
+        raise SystemExit(f'Incomplete price run. Failed sources {failed}')
+
+
+def group(mongo, *, apply):
+    for _ in range(2):
+        result = mongo.group_purchases(apply=apply)
+        print(result)
+        if not apply or result['updates'] == result['saved']:
+            return
+    raise SystemExit('Property links still conflicted with imports after a fresh read')
+
+
+def report(mongo, *, apply):
+    """Assess the persisted state of every listing URL, including duplicates of verified homes."""
+    summary = daily_statistics(mongo.sale_snapshots(), datetime.now(timezone.utc))
+    print(summary)
+    if apply:
+        mongo.save_price_day(summary)
+        pending = {s: counts['pending'] for s, counts in summary['sources'].items() if counts.get('pending')}
+        if pending:
+            raise SystemExit(f'Unverified sale ads after reconciliation: {pending}')
 
 
 if __name__ == '__main__':
@@ -601,12 +763,9 @@ if __name__ == '__main__':
     db = MongoDBHandler(uri=os.environ['MONGODB_URI'], maintain_indexes=False)
     try:
         if args.stats:
-            summary = daily_statistics(db.sale_snapshots(), datetime.now(timezone.utc))
-            if args.apply:
-                db.db['sale_price_days'].replace_one({'_id': summary['_id']}, summary, upsert=True)
-            print(summary)
+            report(db, apply=args.apply)
         elif args.group:
-            print(db.group_purchases(apply=args.apply))
+            group(db, apply=args.apply)
         else:
             run(db, [args.source] if args.source else SOURCES, args.apply, recent=args.recent)
     finally:

@@ -3,7 +3,7 @@ name: Daily sale prices
 on:
   schedule:
     - cron: '17 22 * * *'  # 23:17 Vienna in winter, 00:17 in summer
-    - cron: '37 8 * * *'   # Retry missed prices and verify newer imports.
+    - cron: '37 8,14 * * *'  # Retry missed prices and verify newer imports.
   workflow_dispatch:
     inputs:
       apply:
@@ -33,12 +33,12 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      - name: Check active ads and record verified changes
+      - name: Check active ads and reconcile changes during the scan
         id: prices
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
-          RECENT: ${{ github.event.schedule == '37 8 * * *' && '--recent' || '' }}
+          RECENT: ${{ github.event.schedule == '37 8,14 * * *' && '--recent' || '' }}
         run: python -u daily_prices.py $MODE $RECENT
       - name: Link syndicated ads and their price histories
         if: ${{ !cancelled() && steps.prices.outcome != 'skipped' }}
