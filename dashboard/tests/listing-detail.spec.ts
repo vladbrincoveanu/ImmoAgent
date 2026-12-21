@@ -246,6 +246,14 @@ test('one result links publisher histories without inventing cuts between sites'
   await page.goto('/dashboard/listings/' + id);
   await expect(page.getByRole('region', { name: 'Willhaben price history' })).toContainText('€460,000');
   await expect(page.getByRole('region', { name: 'Tips Immobilien price history' })).toContainText('Off market');
+  const chart = page.getByRole('img', { name: 'Willhaben asking price over time' });
+  await expect(chart.locator('title').last()).toContainText('€420,000');
+  // Hovering a period names its price: the transparent target must sit above the grid.
+  expect(await chart.locator('g:has(title)').last().evaluate(el => {
+    el.scrollIntoView({ block: 'center' });
+    const { left, right, top, bottom } = el.querySelector('rect')!.getBoundingClientRect();
+    return el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  })).toBe(true);
   await expect(page.getByRole('link', { name: /derStandard/ })).toHaveAttribute('href', url + '/second');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
