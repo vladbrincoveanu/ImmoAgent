@@ -447,6 +447,7 @@ test('the co-op panel links directly to the provider and never compares rent wit
   const provider = 'https://fixture.invalid/reserve';
   await page.route(path, r => r.fulfill({ json: {
     ...home, is_genossenschaft: true, coop_kind: 'mygewo', price_total: 465.18, own_funds: 13410,
+    deposit_eur: 1395.54, provider_checked_at: '2026-12-21T12:00:00Z',
     url: 'https://mygewo.at/genossenschaftswohnungen/angebot/123', builder_url: provider, bautraeger: 'Housing association',
   } }));
   await page.goto('/dashboard/map?genossenschaft=true');
@@ -456,6 +457,8 @@ test('the co-op panel links directly to the provider and never compares rent wit
   await expect(panel.getByText('€465.18')).toBeVisible();
   await expect(panel.getByTestId('price-drop-badge')).toHaveCount(0);
   await expect(panel.getByText('Housing association')).toBeVisible();
+  await expect(panel.getByText('+ €1,395.54 deposit')).toBeVisible();
+  await expect(panel.getByText('Last checked').locator('..')).toContainText('21 Dec 2026');
   await expect(panel.getByRole('link', { name: 'Visit provider' })).toHaveAttribute('href', provider);
   await expect(panel.locator('a[href*="mygewo.at"]')).toHaveCount(0);
 });

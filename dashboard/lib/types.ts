@@ -170,6 +170,12 @@ export interface ListingDetail extends PurchaseFacts {
   price_per_m2: number | null;
   monatsrate: number | null;
   own_funds: number | null;
+  deposit_eur?: number | null;
+  deposit_months?: number | null;
+  abloese_eur?: number | null;
+  provider_checked_at?: string | null;
+  provider_terms_checked_at?: number | null;
+  transfer_checked_at?: string | null;
   contribution_estimate_eur?: import('./contribution').ContributionEstimate | null;
   original_contribution_eur?: number | null;
   comparable_contribution?: import('./contribution').ComparableContribution | null;

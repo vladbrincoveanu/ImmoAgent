@@ -25,6 +25,8 @@ export type Rental = {
   estimatedFunds?: string | null;
   originalFunds?: string | null;
   comparableFunds?: import('./contribution').ComparableLabel | null;
+  extraCosts?: string | null;
+  checked?: string | null;
 };
 
 // Keep sparse searches available to people following a saved link. Only

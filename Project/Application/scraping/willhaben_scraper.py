@@ -516,6 +516,7 @@ class WillhabenScraper(PurchaseScraper):
             # Monatsrate and other financial details
             listing.monatsrate = self.extract_monatsrate(soup)
             if listing.coop_kind == 'private_transfer':
+                listing.abloese_eur = self.extract_abloese(advert)
                 contribution = self.extract_transfer_contribution(
                     advert, soup=soup, rent=listing.monthly_rent_eur, references=self.contribution_references)
                 if isinstance(contribution, ComparableContribution):
@@ -816,6 +817,15 @@ class WillhabenScraper(PurchaseScraper):
             return None
         price = float(raw.replace(',', '.')) * {'': 1, 'k': 1000, 'm': 1000000}[suffix.lower()]
         return price if price > (0 if rental else 1000) else None
+
+    @classmethod
+    def extract_abloese(cls, advert: Dict) -> Optional[float]:
+        """Willhaben's own Ablöse field. Amounts in the free text can cover just part of the furniture."""
+        for field in advert.get('attributes', {}).get('attribute', []):
+            values = field.get('values')
+            if field.get('name') == 'RENTAL_PRICE/FURNITURE_COST' and isinstance(values, list) and len(values) == 1:
+                return cls._advertised_amount(str(values[0]), rental=True)
+        return None
 
     @classmethod
     def extract_transfer_contribution(cls, advert: Dict, *, soup=None, rent=None, references=()

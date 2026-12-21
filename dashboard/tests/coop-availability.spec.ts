@@ -50,12 +50,14 @@ test.beforeAll(async () => {
     await listings.deleteMany({ url: { $in: FIXTURE_URLS } });
     await listings.insertMany([
       // Only a private transfer can carry a meaningful reservation.
-      doc('developer-active', { transfer_status: 'reserved', processed_at: Date.now() - 1 }),
+      doc('developer-active', { transfer_status: 'reserved', processed_at: Date.now() - 1,
+        deposit_eur: 2700, provider_checked_at: new Date('2026-12-21T12:00:00Z') }),
       doc('developer-taken', { listing_status: 'taken' }),
       doc('private-active', {
         coop_kind: 'private_transfer',
         coop_source: 'willhaben',
         description: `${FIXTURE_LABEL} active private transfer`,
+        abloese_eur: 11200, transfer_status: 'active', transfer_checked_at: new Date('2026-12-21T12:00:00Z'),
       }),
       doc('private-taken', {
         coop_kind: 'private_transfer',
@@ -93,6 +95,8 @@ test('/coop hides taken developer offers but keeps active offers', async ({ page
 
   await expect(page.getByTestId('coop-item')).toHaveCount(1);
   await expect(page.getByTestId('coop-address')).toContainText('developer-active');
+  await expect(page.getByTestId('coop-item')).toContainText('+ €2,700 deposit');
+  await expect(page.getByTestId('coop-item')).toContainText('Checked 21 Dec 2026');
   await expect(page.locator('body')).not.toContainText('developer-taken');
 
   const mapResponse = await page.request.get('/api/listings/map?genossenschaft=true&district=1220');
@@ -110,6 +114,8 @@ test('/coop/private hides taken private transfers but keeps active transfers', a
 
   await expect(page.getByTestId('private-item')).toHaveCount(1);
   await expect(page.getByTestId('private-title')).toContainText('private-active');
+  await expect(page.getByTestId('private-item')).toContainText('+ €11,200 Ablöse');
+  await expect(page.getByTestId('private-item')).toContainText('Checked 21 Dec 2026');
   await expect(page.locator('body')).not.toContainText('private-taken');
   await expect(page.locator('body')).not.toContainText('private-reserved');
 });

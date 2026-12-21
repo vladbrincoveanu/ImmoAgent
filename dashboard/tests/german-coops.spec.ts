@@ -27,12 +27,13 @@ test('German and English rental pages share the same eligibility, deduplication 
   const rows = [
     unit({ address: 'Beispielweg 5, 1220 Wien', own_funds: 0, processed_at: null,
       availability_result: 'reachable', availability_checked_at: new Date(),
+      deposit_eur: 0, abloese_eur: 1000, provider_checked_at: new Date('2026-12-21T12:00:00Z'),
       builder_url: 'https://www.gesiba.at/wohnungen/detail?objektnummer=' + number }),
     unit({ ...transfer, image_url: '', url: ad + 'erste-' + number + '/', own_funds: 0,
       transfer_status: 'reserved', transfer_checked_at: new Date(Date.now() - 86400000) }),
     unit({ price_total: 945, rooms: 3, image_url: null, own_funds: null }),
     unit({ _id: olderDuplicate, image_url: null, builder_url: 'https://gesiba.at/wohnungen/2-zimmer-' + number }),
-    unit({ ...transfer, image_url: null, url: ad + 'zweite-' + number, transfer_status: 'active', transfer_checked_at: new Date() }),
+    unit({ ...transfer, image_url: null, url: ad + 'zweite-' + number, abloese_eur: 25000, transfer_status: 'active', transfer_checked_at: new Date() }),
     unit({ ...transfer, monthly_rent_eur: null }), unit({ ...transfer, transfer_status: 'reserved' }),
     unit({ listing_status: 'taken' }), unit({ buyable: true }), unit({ availability_result: 'removed' }),
     unit({ processed_at: Date.now() - 9 * 86400000 }), unit({ url_is_valid: false }),
@@ -53,7 +54,7 @@ test('German and English rental pages share the same eligibility, deduplication 
     for (const row of rows.slice(3)) expect(xml).not.toContain(String(row._id));
     const reopened = await request.get('/api/listings/' + rows[1]._id);
     expect(reopened.status()).toBe(200);
-    expect(await reopened.json()).toMatchObject({ transfer_status: 'active', own_funds: 2300 });
+    expect(await reopened.json()).toMatchObject({ transfer_status: 'active', own_funds: 2300, abloese_eur: 25000 });
     const html = await (await request.get(district)).text();
     expect(html).toContain('href="' + path(0) + '"');
     expect(html).not.toContain(path(3));
@@ -87,6 +88,7 @@ test('German and English rental pages share the same eligibility, deduplication 
     expect(schema.breadcrumb.itemListElement.at(-1).item).toBe(site + district);
     expect(schema.mainEntity.numberOfItems).toBe(await page.locator('main ul li').count());
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.locator('main a[href="' + path(0) + '"]')).toContainText(/Geprüft am 21\. Dez\. 2026.*\+ €\s1\.000,00 Ablöse/);
     await page.getByLabel('Eigenmittel bis').fill('0');
     await expect(page.locator('main [role=status]')).toHaveText('1 Treffer · 1 über dem Eigenmittellimit · 1 ohne genauen Betrag');
     await expect(page.locator('main a[href="' + path(0) + '"]')).toBeVisible();
@@ -114,6 +116,8 @@ test('German and English rental pages share the same eligibility, deduplication 
     await expect(page.locator('main')).toContainText('Finanzierungsbeitrag');
     await expect(page.locator('main a[href="' + path(0) + '"]')).toContainText('€798.56');
     await expect(page.locator('main a[href="' + path(1) + '"]')).toContainText('Private transfer');
+    await expect(page.locator('main a[href="' + path(1) + '"]')).toContainText('+ €25,000 Ablöse');
+    await expect(page.locator('main a[href="' + path(2) + '"]')).not.toContainText(/deposit|Ablöse|Checked/);
     await expect(page.locator('main a[href="' + path(2) + '"]')).toContainText('Not stated');
     await expect(page.getByRole('link', { name: /See Pro/ })).toHaveAttribute('href', '/?utm_source=gruppe#access');
     const english = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());

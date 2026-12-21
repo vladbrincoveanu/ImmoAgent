@@ -34,6 +34,8 @@ export interface CoopRow {
   estimatedFunds?: string | null;
   originalFunds?: string | null;
   comparableFunds?: import('@/lib/contribution').ComparableLabel | null;
+  extraCosts?: string | null;
+  checked?: string | null;
   bautraeger?: string | null;
   builder_url?: string | null;
   special_features?: string[];
@@ -87,7 +89,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
         )}
         <div className="coop-location">
           {district && <span><span data-testid={prefix + '-district'}>{district}</span> {districtName(district)}</span>}
-          {row.posted && <span>{row.posted}</span>}
+          {row.checked ? <span>Checked {row.checked}</span> : row.posted && <span>{row.posted}</span>}
           <ListingMark id={row.id} />
         </div>
         <div className="coop-price">
@@ -100,6 +102,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
             : row.comparableFunds && <span className="coop-comparable">
               {row.comparableFunds.amount} upfront<br />{row.comparableFunds.basis}
             </span>}
+          {row.extraCosts && <span>{row.extraCosts}</span>}
         </div>
         <div className="coop-facts" data-testid={prefix + '-specs'}>
           <h2 data-testid={transfers ? 'private-title' : 'coop-address'}>{title || 'Co-op flat'}</h2>

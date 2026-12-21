@@ -123,6 +123,7 @@ export function privateTransferStages(keepAliases = false): Document[] {
         contribution_estimate_eur: { $first: '$contribution_estimate_eur' },
         original_contribution_eur: { $first: '$original_contribution_eur' },
         comparable_contribution: { $first: '$comparable_contribution' },
+        abloese_eur: { $first: '$abloese_eur' },
       },
     } },
     { $match: { ...privateCoopQuery(), transfer_status: { $ne: 'sold' },

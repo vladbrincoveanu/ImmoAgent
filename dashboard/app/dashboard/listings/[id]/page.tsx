@@ -26,6 +26,7 @@ import { currentListingById, mapSearchStages } from '@/lib/purchase-quality'
 import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
 import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution'
+import { lastChecked, moveInCosts, shortDate } from '@/lib/move-in-costs'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
 import { indexableListing, indexableRentals } from '@/lib/indexable-listings'
@@ -77,14 +78,6 @@ function money(value: number) {
   return '€' + (Math.round(value * 100) % 100 ? cents : amount).format(value)
 }
 
-function firstSeen(value: unknown) {
-  if (!value) return null
-  const date = typeof value === 'number' ? new Date(value < 1e12 ? value * 1000 : value) : new Date(String(value))
-  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', {
-    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Vienna',
-  }) : null
-}
-
 function yesNo(value: unknown) {
   return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : null
 }
@@ -104,6 +97,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
   const comparable = coop && comparableLabel(listing)
+  const moveIn = coop && moveInCosts(listing)
+  const checked = coop && lastChecked(listing)
+  const unknown = 'Unknown. ' + (transfer ? 'Check the ad.' : 'Ask the provider.')
   const pin = listingWithArea(listing, { map: true })
   const facts = purchaseFacts(listing)
   const query = await searchParams
@@ -132,7 +128,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const company = typeof listing.bautraeger === 'string' ? listing.bautraeger.trim() : ''
   const provider = builder && company
   const available = typeof listing.available_from === 'string' && listing.available_from.trim()
-  const seen = firstSeen(listing.first_seen_at ?? listing.first_scraped_at)
+  const seen = shortDate(listing.first_seen_at ?? listing.first_scraped_at)
   const mapSearch = listingSearch(search, estimate)
   if (builder) mapSearch.set('genossenschaft', 'true')
   else mapSearch.delete('genossenschaft')
@@ -160,7 +156,11 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
     ['Listing title', !generated && !useHeadline && headline],
-    ['First seen', available && seen],
+    ['Deposit', moveIn && (moveIn.deposit ?? unknown)],
+    [transfer ? 'Payment to outgoing tenant (Ablöse)' : 'Improvements (Investitionsablöse)', moveIn && (moveIn.abloese ?? unknown)],
+    ['Last checked', checked && checked.date + ' · ' + checked.source],
+    ['Purchase option', builder && yesNo(listing.buyable)],
+    ['First seen', (available || checked) && seen],
     ['Floor', floor === 0 ? 'Ground floor' : floor],
     ['Lift', yesNo(listing.lift_present)],
     ['Kitchen included', yesNo(listing.kitchen_included)],
@@ -236,21 +236,20 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                     ?? originalShare ?? comparable?.amount ?? <span>Not disclosed</span>}</dd>
                 {comparable && <dd className={styles.note}>{comparable.basis}</dd>}
                 {originalShare && <dd className={styles.note}>Current amount unknown</dd>}
-                {builder && typeof listing.buyable === 'boolean' &&
-                  <dd className={styles.note}>{listing.buyable ? 'Purchase option' : 'No purchase option'}</dd>}
+                {moveIn && moveIn.extra && <dd className={styles.note}>{moveIn.extra}</dd>}
               </div> : perMetre && <div>
                 <dt>Price per m²</dt><dd>{perMetre}</dd>
               </div>}
             </dl>
-            {(provider || score != null || available || seen) && <dl className={styles.facts}>
+            {(provider || score != null || available || checked || seen) && <dl className={styles.facts}>
               {provider && <div>
                 <dt>Provider</dt>
                 <dd>{provider}</dd>
               </div>}
               {score != null && <div><dt>{scoreLabel}</dt><dd>{score}/100</dd></div>}
-              {(available || seen) && <div>
-                <dt>{available ? 'Available from' : 'First seen'}</dt>
-                <dd>{available || seen}</dd>
+              {(available || checked || seen) && <div>
+                <dt>{available ? 'Available from' : checked ? 'Last checked' : 'First seen'}</dt>
+                <dd>{available || (checked ? checked.date : seen)}</dd>
               </div>}
             </dl>}
           </div>
