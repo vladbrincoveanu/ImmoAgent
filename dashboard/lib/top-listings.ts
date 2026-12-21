@@ -1,4 +1,5 @@
-import { districtStages, listingProjection, missedDeadline, normalizeDistrict, rankedPurchases, recentlySlow, rememberSlow,
+import { AsyncResource } from 'node:async_hooks';
+import { districtStages, listingProjection, missedDeadline, normalizeDistrict, rankedPurchases, ranksLive, recentlySlow, rememberSlow,
   standardScoreStages, withRankingDeadline } from './ranked-purchases';
 import type { RankingPreferences, Ranking } from './purchase-ranking';
 import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
@@ -70,13 +71,15 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     const budget = purchaseBudget(searchParams);
     const continueStandard = offset > 0 && searchParams.get('standard_scores') === '1';
     const refresh = searchParams.has('refresh');
-    // The connection is equally slow for every district.
+    // Downloading the market is equally slow for every district. Other searches use the shared
+    // snapshot, so a slow one says nothing about the next.
     const rankingKey = 'ranking';
-    const rank = ranked && !continueStandard && (refresh || !recentlySlow(rankingKey));
+    const live = ranksLive(searchParams);
+    const rank = ranked && !continueStandard && (refresh || !live || !recentlySlow(rankingKey));
     const rankedPage = rank ? await withRankingDeadline(signal =>
       rankedPurchases(db, searchParams, [{ $match: { $and: andConditions } }, ...budget],
         preferences ?? {}, offset, limit, signal)) : undefined;
-    if (rank && !rankedPage) rememberSlow(rankingKey);
+    if (rank && live && !rankedPage) rememberSlow(rankingKey);
     // On a slow market read, let MongoDB sort and page the eligible homes.
     // The location scorer normally handles the minimum itself.
     const rankingUnavailable = ranked && !rankedPage;
@@ -251,7 +254,8 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
   }
 
   if (firstPage && !preferences && !searchParams.has('refresh')) {
-    return firstPurchasePage(limit, financeableOnly, loadPage, ranked);
+    // Next ignores cached values inside another cached call. Load the prepared market outside this one.
+    return firstPurchasePage(limit, financeableOnly, AsyncResource.bind(loadPage), ranked);
   }
 
   return { page: await loadPage(), loadedAt: Date.now() };

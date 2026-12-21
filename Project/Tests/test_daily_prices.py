@@ -64,6 +64,41 @@ def test_publisher_identity_and_cross_site_matches_do_not_chain_across_units():
         'tips', 'https://immobilien.tips.at/immobilien/anderer-titel-HAABCD') == 'newspaper:HAABCD'
 
 
+def test_one_publisher_can_repeat_a_numbered_unit_but_not_merge_lookalike_flats():
+    url = 'https://immobilien.derstandard.at/detail/'
+    first = dict(HOME, _id=1, source_enum='derstandard', url=url + '15329238', title='Nußdorfer Straße 33 I Top 11 I 1090 Wien',
+                 address='Nußdorfer Straße 33, 1090 Wien', bezirk='1090', area_m2=31.87, rooms=1, price_total=199000)
+    second = dict(first, _id=2, url=url + '15351433', title='Nußdorfer Straße 33 I Top 11',
+                  address='Nußdorfer Straße 33/11, 1090 Wien')
+    key = 'derstandard:15329238'
+    assert property_groups([first, second]) == {1: key, 2: key}
+    withdrawn = dict(second, _id=3, url=url + '15310223', listing_status='taken')
+    portal = dict(first, _id=4, source_enum='willhaben', url=URL, address='Wien, 09. Bezirk, Alsergrund')
+    assert property_groups([first, second, withdrawn, portal]) == {1: key, 2: key, 3: key, 4: key}
+    # Developers sell many flats of the same size and price in one building.
+    for other in (dict(second, address='Nußdorfer Straße 33/12, 1090 Wien'), dict(second, price_total=205000),
+                  dict(second, title='Helle Wohnung', address=first['address']), dict(second, floor='3', _id=3)):
+        assert property_groups([dict(first, floor='1'), other]) == {}
+    # Two headlines alone do not number a unit.
+    assert property_groups([first, dict(second, address=first['address'])]) == {}
+    stairs = [dict(second, address=f'Nußdorfer Straße 33/{stair}/11, 1090 Wien', _id=stair, url=f'{url}{stair}') for stair in (1, 2)]
+    assert property_groups(stairs) == {}
+    # A unit field without the staircase, or a staircase named by only one ad, is no match either.
+    assert property_groups([dict(ad, unit_number='11') for ad in stairs]) == {}
+    assert property_groups([dict(stairs[0], title='Stiege 1 Top 11'), dict(first, title='Stiege 2 Top 11')]) == {}
+    # A syndicated copy can omit the unit from its address.
+    title = 'Atemberaubende Aussicht über die Donau im Erstbezug'
+    copy = dict(second, _id=4, source_enum='tips', title=title, address='Nußdorfer Straße 33, 1090 Wien',
+                url='https://immobilien.tips.at/immobilien/aussicht-HAABCD')
+    assert len(set(property_groups([dict(second, title=title), copy]).values())) == 1
+    assert property_groups([dict(second, title=title), dict(copy, price_total=205000)]) == {}
+    # Every repeated ad must agree with the copy, not just the first one.
+    again = dict(second, _id=5, url=url + '15351434', floor='3')
+    groups = property_groups([dict(second, title=title), again, dict(copy, floor='4')])
+    assert groups == {2: 'derstandard:15351433', 5: 'derstandard:15351433'}
+    assert property_groups([dict(second, title=title), dict(copy, address='Nußdorfer Straße 35, 1090 Wien')]) == {}
+
+
 def test_dibeo_requires_a_label_and_the_same_offers_id_and_currency():
     def page(label, url='/expose/123'):
         offer = dict(price=450000, priceCurrency='EUR', url=url)

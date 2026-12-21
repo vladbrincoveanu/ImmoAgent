@@ -1,26 +1,45 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { listingLocation } from './listing-location';
+import { warmRankings } from './ranked-purchases';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
 
+const mockCache = new Map<string, unknown>();
+const mockInside = new AsyncLocalStorage<boolean>();
+// Next never reads the cache for a call nested in another cached function.
+jest.mock('next/cache', () => ({ revalidateTag: jest.fn(), unstable_cache: (load: () => Promise<unknown>, key: string[]) => async () => {
+  if (!mockInside.getStore() && mockCache.has(key.join())) return mockCache.get(key.join());
+  const value = await mockInside.run(true, load);
+  mockCache.set(key.join(), value);
+  return value;
+} }));
+
 // Database fixture supplies the current distinct homes and filtered observations.
 // Only the route data is synthetic. Resolve actual Vienna entrances and run the
 // purchase search, including comparison, preference, minimum and paging.
-function search(homes: Document[], sample: Document[] = [], prefs: RankingPreferences = {}, extra = '',
+function database(homes: Document[], market: Document[]) {
+  const collection = { aggregate: (stages: Document[]) => ({ toArray: async () => {
+    const ids: unknown[] | undefined = stages[0].$match?._id?.$in?.map(String);
+    // The market is grouped by home. Later queries look up its homes by ID.
+    if (!ids) return market.filter(ad => stages[0].$match.bezirk?.$in.some((code: unknown) =>
+      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk));
+    const found = homes.filter(ad => ids.includes(ad._id));
+    return stages.at(-1)!.$group ? [{ homes: found.map(ad => ({ id: ad._id })) }] : found;
+  } }) };
+  return { collection: () => collection } as unknown as Db;
+}
+function search(homes: Document[], sample: Document[] = [], prefs: RankingPreferences | null = {}, extra = '',
   market = [...homes, ...sample]) {
-  const collection = {
-    aggregate: (stages: Document[]) => ({ toArray: async () =>
-      stages.some(stage => stage.$project?.image_url) ? homes : market }),
-  };
-  return topListings({ collection: () => collection } as unknown as Db,
-    new URLSearchParams('ranking=location&sort=score_desc&' + extra), prefs).then(x => x.page);
+  return topListings(database(homes, market), new URLSearchParams('ranking=location&sort=score_desc&' + extra), prefs ?? undefined).then(x => x.page);
 }
 
-const home = (id: number, number = id) => ({ _id: String(id), title: 'Flat ' + id, address: 'Taborstraße ' + number,
+const oid = (id: number) => String(id).padStart(24, '0');
+const home = (id: number, number = id) => ({ _id: oid(id), title: 'Flat ' + id, address: 'Taborstraße ' + number,
   bezirk: '1020', price_total: 400000, rooms: 3, area_m2: 80, work_required: false, parking_included: true });
 function key(h: Document) {
   const point = listingLocation(h).coordinates!;
@@ -48,11 +67,11 @@ describe('location-led purchase search', () => {
     place(b, {}, 201);
     const buyer = { districts: { '1020': 8 }, graetzl: { '203': 0, '201': 12 } };
     const result = await search([a, b, c], [], buyer, 'limit=1&min_score=15');
-    expect(result).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ _id: '10', score: 25.5 }] });
+    expect(result).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ _id: oid(10), score: 25.5 }] });
     const page = await search([a, b, c], [], buyer, 'limit=1&offset=1&min_score=15');
     expect(page.revision).toBe(result.revision);
-    expect(page.listings[0]).toMatchObject({ _id: '11', ranking: { preference: 8, graetzl: null, verified: false } });
-    const corrected = await search([c], [], { ...buyer, addresses: { '11': 'Taborstraße 9' } });
+    expect(page.listings[0]).toMatchObject({ _id: oid(11), ranking: { preference: 8, graetzl: null, verified: false } });
+    const corrected = await search([c], [], { ...buyer, addresses: { [oid(11)]: 'Taborstraße 9' } });
     expect(corrected.revision).not.toBe(page.revision);
     expect(corrected.listings[0].ranking).toMatchObject({ preference: 0, graetzlId: 203, verification: 'Walking route pending' });
     expect(JSON.stringify(corrected)).not.toContain('Taborstraße 9');
@@ -93,7 +112,7 @@ describe('location-led purchase search', () => {
     }
     const [first, second] = await compare();
     expect(first.score! - second.score!).toBeCloseTo(.44);
-    expect((await compare(evidence(a, 'traffic', 'moderate')))[0]._id).toBe('10');
+    expect((await compare(evidence(a, 'traffic', 'moderate')))[0]._id).toBe(oid(10));
     const noise = evidence(a, 'traffic', 'severe');
     const severe = await compare(noise, noise, evidence(a, 'nightlife', 'high'));
     expect(first.score! - severe[1].score!).toBeCloseTo(10);
@@ -113,7 +132,7 @@ describe('location-led purchase search', () => {
     expect(await value(sample(15, 1))).toMatchObject({ scope: 'District', points: 15 });
     expect(await value(sample(8))).toMatchObject({ scope: 'Grätzl', points: 15 });
     const seven = sample(7);
-    for (const other of [{ ...h, _id: 'another-publisher' }, { ...home(20, 9), description: 'Auf Pachtgrund' },
+    for (const other of [{ ...h, _id: oid(99) }, { ...home(20, 9), description: 'Auf Pachtgrund' },
       { ...home(20, 9), available_from: 'unbefristet vermietet' }, { ...home(20, 9), title: 'Preis auf Anfrage' }]) {
       expect((await value([...seven, other])).points).toBeNull();
     }
@@ -128,7 +147,7 @@ describe('location-led purchase search', () => {
     const other = { ...home(3), price_total: 480000, description: 'Besichtigung nach Vereinbarung' };
     const run = (pct: number) => search([flat, enquiry, other], [], {}, 'below_avg_pct=' + pct);
     const first = await run(20);
-    expect(first).toMatchObject({ inventoryTotal: 1, listings: [{ _id: '1', bezirk: '1020', coordinate_source: 'exact', price_vs_avg_pct: -20 }] });
+    expect(first).toMatchObject({ inventoryTotal: 1, listings: [{ _id: oid(1), bezirk: '1020', coordinate_source: 'exact', price_vs_avg_pct: -20 }] });
     expect((await run(21)).inventoryTotal).toBe(0);
     other.price_total = 490000;
     expect((await run(20)).revision).not.toEqual(first.revision);
@@ -140,6 +159,48 @@ describe('location-led purchase search', () => {
     const inventory = [previous, ...sample(15)];
     const page = await search([current], [], {}, 'max_price=400000', inventory);
     expect(page.listings[0]).toMatchObject({ price_total: 320000, ranking: { value: { rate: 4000, points: 30 } } });
+  });
+
+  it('serves every search from the prepared market, but never a home that has since been sold', async () => {
+    const [sold, near, far] = [home(9), home(10), home(11)];
+    place(sold, { metro: walk(3) });
+    place(near, { metro: walk(5) });
+    place(far, {}, 201);
+    process.env.VERCEL = '1';
+    try {
+      // Searches never download the market themselves.
+      expect((await search([near], [], prefs)).rankingUnavailable).toBe(true);
+      const market = [sold, near, far, ...sample(15)];
+      await warmRankings(database([], market));
+      // The market is empty from here on, so any second download would lose these scores.
+      const personal = await search([near, far], [], { graetzl: { '203': 15 } }, 'limit=2', []);
+      expect(personal).toMatchObject({ inventoryTotal: 2, nextOffset: null, listings: [{ _id: near._id }, { _id: far._id }] });
+      expect(personal.listings[1].ranking).toMatchObject({ preference: 8, value: { count: 17, points: 15 } });
+      // The default page has a cache of its own.
+      const shared = await search([near, far], [], null, 'limit=40', []);
+      expect(shared.listings[0].ranking).toMatchObject({ preference: 8, value: { scope: 'Grätzl', count: 16 } });
+      // A withdrawal moves the next page, so the list must restart.
+      const after = await search([far], [], { graetzl: { '203': 15 } }, 'limit=2', []);
+      expect(after.revision).not.toBe(personal.revision);
+    } finally {
+      delete process.env.VERCEL;
+      mockCache.clear();
+    }
+  });
+
+  it('keeps personal scores for other searches after a website filter misses the deadline', async () => {
+    const stuck = { collection: () => ({ aggregate: (stages: Document[]) => ({
+      toArray: () => stages.at(-1)!.$facet ? Promise.resolve([{ rows: [], count: [] }]) : new Promise(() => {}),
+    }) }) } as unknown as Db;
+    jest.useFakeTimers();
+    try {
+      const slow = topListings(stuck, new URLSearchParams('ranking=location&sources=willhaben'), prefs);
+      await jest.advanceTimersByTimeAsync(25_000);
+      expect((await slow).page.rankingUnavailable).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect((await search([home(9)], [], prefs)).listings[0].ranking).toMatchObject({ preference: 15 });
   });
 
   it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {

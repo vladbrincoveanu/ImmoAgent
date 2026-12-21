@@ -181,6 +181,17 @@ function comparison(home, candidates) {
     exceptional: strong && delta <= -15 && rate < lower && !unresolved };
 }
 
+const level = x => [0, 4, 8, 12, 15].includes(x) ? x : undefined;
+
+// The only part of a home's score that differs between buyers.
+function areaPreference(preferences, district, graetzl) {
+  const exception = graetzl ? level(preferences.graetzl?.[graetzl]) : undefined;
+  const known = /^1(0[1-9]|1\d|2[0-3])0$/.test(district);
+  return { exception, preference: exception ?? (known ? level(preferences.districts?.[district]) ?? 8 : null) };
+}
+
+const total = points => Math.max(0, Math.min(100, Number(points.toFixed(8))));
+
 // Market rows are already current, deduplicated and independent of buyer filters.
 // Partition once so citywide ranking only compares like-sized, same-room homes.
 function purchaseScorer(market, preferences = {}) {
@@ -196,10 +207,7 @@ function purchaseScorer(market, preferences = {}) {
   return ad => {
     const home = describe(ad);
     const { district, place } = home;
-    const level = x => [0, 4, 8, 12, 15].includes(x) ? x : undefined;
-    const exception = place.id ? level(preferences.graetzl?.[place.id]) : undefined;
-    const known = /^1(0[1-9]|1\d|2[0-3])0$/.test(district);
-    const preference = exception ?? (known ? level(preferences.districts?.[district]) ?? 8 : null);
+    const { exception, preference } = areaPreference(preferences, district, place.id);
     const access = walks(place.routes);
     const surroundings = environment(ad, place);
     const value = comparison(home, buckets.get(bucket(home)) ?? []);
@@ -209,7 +217,7 @@ function purchaseScorer(market, preferences = {}) {
     const walking = access.reduce((n, route) => n + (route.points ?? 0), 0);
     const location = (preference ?? 0) + walking + surroundings.points;
     const earned = location + (value.points ?? 0) - surroundings.extra;
-    const score = Math.max(0, Math.min(100, Number((earned + fixed).toFixed(8))));
+    const score = total(earned + fixed);
     const confidence = pending >= 26 ? 'low' : pending || value.scope === 'District' || value.unknown.length ||
       access.some(route => route.stepFree === null) ? 'medium' : 'high';
     return { version: 'vienna-1', score, earned, assessed: 75 - pending, pending, neutral, fixed, confidence,
@@ -220,4 +228,4 @@ function purchaseScorer(market, preferences = {}) {
   };
 }
 
-module.exports = { purchaseScorer };
+module.exports = { purchaseScorer, areaPreference, total };
