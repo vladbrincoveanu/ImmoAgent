@@ -31,31 +31,32 @@ def address(row):
 
 
 def door(row):
-    """Return the house, the unit in the address and the unit in the headline."""
-    house, _, unit = re.split(r',|\b1\d{2}0\b', row.get('address') or '')[0].partition('/')
+    """Return the house, the staircase, the numbered unit and the unit in the headline."""
+    house, *unit = re.split(r',|\b1\d{2}0\b', row.get('address') or '')[0].split('/')
+    title = row.get('title') or ''
+    stair = re.search(r'\b(?:stiege|stg\.?)\s*(\w+)', title, re.I)
     # "Top 3-Zimmer" and "Top 15 + 16" do not number one unit.
-    headline = re.search(r'\btop\s*(\d+\w?)\b(?!\s*(?:[-+&/,.]|zi))', row.get('title') or '', re.I)
-    return (normalized(house), normalized(row.get('unit_number')) or normalized(unit),
-            normalized(headline[1]) if headline else '')
+    headline = re.search(r'\btop\s*(\d+\w?)\b(?!\s*(?:[-+&/,.]|zi))', title, re.I)
+    return (normalized(house), normalized(' '.join(unit[:-1])) or normalized(stair and stair[1]),
+            normalized(unit[-1] if unit else row.get('unit_number')), normalized(headline and headline[1]))
 
 
 def same_door(rows):
-    """One of these ads may leave out the unit number, or give only the district."""
-    rows = [row for row in rows if address(row)]
-    houses = {door(row)[0] for row in rows}
-    units = {door(row)[1] for row in rows} - {''}
-    return (len({row.get('price_total') for row in rows}) == 1 and len(houses) == 1 and len(units) == 1
-            and any(char.isdigit() for char in houses.pop()))
+    """One of these ads may leave out the unit number, or give only the district. All must name the same staircase."""
+    doors = [door(row) for row in rows if address(row)]
+    houses, stairs, units, _ = map(set, zip(*doors))
+    return (len({row.get('price_total') for row in rows if address(row)}) == 1
+            and len(houses) == len(stairs) == len(units - {''}) == 1 and any(map(str.isdigit, houses.pop())))
 
 
 def repeated_ads(latest):
     """Pair one publisher's ads for the same numbered unit at the same price. Never infer a unit from its size."""
     groups = defaultdict(list)
     for key, row in latest.items():
-        house, unit, headline = door(row)
+        house, _, unit, headline = door(row)
         facts = [row.get(k) for k in ('bezirk', 'area_m2', 'rooms', 'price_total')]
-        if all(facts) and (unit or headline):
-            groups[(key.split(':')[0], house, (unit or headline).split()[-1], *facts)].append(key)
+        if all(facts) and address(row) and (unit or headline):
+            groups[(key.split(':')[0], house, unit or headline, *facts)].append(key)
     return {key: min(keys) for keys in groups.values()
             if len(keys) > 1 and same_door([latest[k] for k in keys]) and not conflicts([latest[k] for k in keys])
             for key in keys}
@@ -118,6 +119,9 @@ def property_groups(rows):
     # Let one of the repeated ads stand for the home when matching other publishers.
     repeated = repeated_ads({key: row for key, row in latest.items() if active(row)})
     candidates = {evidence: sorted({repeated.get(key, key) for key in keys}) for evidence, keys in candidates.items()}
+    ads_for = defaultdict(list)
+    for key, row in latest.items():
+        ads_for[repeated.get(key, key)].append(row)
     grouped = {}
     members = {}
     # Two distinct live ads from one publisher make that match ambiguous.
@@ -126,7 +130,7 @@ def property_groups(rows):
             continue
         if len({key.split(':')[0] for key in keys}) != len(keys):
             continue
-        if compatible([latest[key] for key in keys], evidence[0]):
+        if compatible([row for key in keys for row in ads_for[key]], evidence[0]):
             members[min(keys)] = keys
             grouped.update(dict.fromkeys(keys, min(keys)))
 

@@ -53,7 +53,6 @@ function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
 }
 
 export const purchaseTabs = tabCache('first-purchase-page');
-export const rankingMarkets = tabCache('ranking-market');
 export const developerOffers = tabCache('coop-offers');
 // Tenant handovers are first come, first served. Keep the oldest usable result under 30 seconds.
 export const privateTransfers = tabCache('coop-transfers', 15, 30_000);

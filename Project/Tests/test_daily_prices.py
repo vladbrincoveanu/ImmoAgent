@@ -83,12 +83,19 @@ def test_one_publisher_can_repeat_a_numbered_unit_but_not_merge_lookalike_flats(
     assert property_groups([first, dict(second, address=first['address'])]) == {}
     stairs = [dict(second, address=f'Nußdorfer Straße 33/{stair}/11, 1090 Wien', _id=stair, url=f'{url}{stair}') for stair in (1, 2)]
     assert property_groups(stairs) == {}
+    # A unit field without the staircase, or a staircase named by only one ad, is no match either.
+    assert property_groups([dict(ad, unit_number='11') for ad in stairs]) == {}
+    assert property_groups([dict(stairs[0], title='Stiege 1 Top 11'), dict(first, title='Stiege 2 Top 11')]) == {}
     # A syndicated copy can omit the unit from its address.
     title = 'Atemberaubende Aussicht über die Donau im Erstbezug'
     copy = dict(second, _id=4, source_enum='tips', title=title, address='Nußdorfer Straße 33, 1090 Wien',
                 url='https://immobilien.tips.at/immobilien/aussicht-HAABCD')
     assert len(set(property_groups([dict(second, title=title), copy]).values())) == 1
     assert property_groups([dict(second, title=title), dict(copy, price_total=205000)]) == {}
+    # Every repeated ad must agree with the copy, not just the first one.
+    again = dict(second, _id=5, url=url + '15351434', floor='3')
+    groups = property_groups([dict(second, title=title), again, dict(copy, floor='4')])
+    assert groups == {2: 'derstandard:15351433', 5: 'derstandard:15351433'}
     assert property_groups([dict(second, title=title), dict(copy, address='Nußdorfer Straße 35, 1090 Wien')]) == {}
 
 

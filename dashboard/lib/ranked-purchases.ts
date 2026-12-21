@@ -175,9 +175,13 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
     return liveRankedPurchases(db, params, selection, preferences, offset, limit, signal);
   }
   const district = validateDistrict(params.get('district'));
-  const markets = await Promise.all((district ? [district] : districts).map(async name =>
-    ({ name, ...await rankingMarket(db, name, loadMarket, signal) })));
+  const markets = (await Promise.all((district ? [district] : districts).map(async name => {
+    const market = await rankingMarket(db, name, loadMarket, signal);
+    return market && { name, ...market };
+  }))).filter(market => market !== undefined);
   signal.throwIfAborted();
+  // A partial market would silently leave out whole districts.
+  if (markets.length < (district ? 1 : districts.length)) return undefined;
   const context: PriceContext = { zones: markets.flatMap(m => m.prices.zones ?? []), projects: markets.flatMap(m => m.prices.projects ?? []) };
   const check = priceCheck(context);
   const minimum = validateMinScore(params.get('min_score'));
@@ -197,8 +201,6 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   });
   const order = listingOrder(params);
   if (order.score) candidates.sort((a, b) => b.score - a.score || b.seen - a.seen || a.id.localeCompare(b.id));
-  // A cached first page must never be extended with a different ranking.
-  const revision = createHash('sha256').update(JSON.stringify([context.zones, candidates.map(c => [c.id, c.score, c.price])])).digest('hex');
 
   // Check the buyer's filters against the current ads. Read only IDs first, then download this page.
   const listings = db.collection('listings');
@@ -227,6 +229,9 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
     const by = (home: { id: string }) => found.get(home.id) == null ? Infinity : Number(found.get(home.id)) * order[field];
     matches.sort((a, b) => (by(a) === by(b) ? 0 : by(a) - by(b)) || a.id.localeCompare(b.id));
   }
+  // A cached first page must never be extended with a different ranking.
+  const revision = createHash('sha256').update(JSON.stringify([context.zones,
+    matches.map(home => [home.id, home.score, home.price, found.get(home.id)])])).digest('hex');
   const page = matches.slice(offset, offset + limit).map(home => home.id);
   const loaded = (await Promise.all(Array.from({ length: Math.ceil(page.length / 10) }, (_, i) =>
     listings.aggregate<WithId<Document>>([...eligible(page.slice(i * 10, i * 10 + 10).map(id => ({ id })), { area: true, parking: true }),

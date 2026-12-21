@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { districtStages, listingProjection, missedDeadline, normalizeDistrict, rankedPurchases, ranksLive, recentlySlow, rememberSlow,
   standardScoreStages, withRankingDeadline } from './ranked-purchases';
 import type { RankingPreferences, Ranking } from './purchase-ranking';
@@ -253,7 +254,8 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
   }
 
   if (firstPage && !preferences && !searchParams.has('refresh')) {
-    return firstPurchasePage(limit, financeableOnly, loadPage, ranked);
+    // Next ignores cached values inside another cached call. Load the prepared market outside this one.
+    return firstPurchasePage(limit, financeableOnly, AsyncResource.bind(loadPage), ranked);
   }
 
   return { page: await loadPage(), loadedAt: Date.now() };

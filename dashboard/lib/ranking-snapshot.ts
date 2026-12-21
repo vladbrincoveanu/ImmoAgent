@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Db, Document } from 'mongodb';
-import { rankingMarkets } from './default-tab-cache';
+import { unstable_cache } from 'next/cache';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import type { PriceContext } from './price-check';
 import { purchaseScorer } from './purchase-ranking';
@@ -24,25 +24,36 @@ async function build(db: Db, district: string, load: Load, signal: AbortSignal):
   return { rows, scores, prices };
 }
 
-const refreshSeconds = 60;
-const maxAgeSeconds = 6 * 3600;
+class NotPrepared extends Error {}
 
-async function read(db: Db, district: string, load: Load, seconds: number): Promise<Market> {
-  const { page } = await rankingMarkets.read('ranking:' + district, async () =>
-    // Simultaneous searches share this load, so one search's deadline must not cancel it.
-    // Large districts exceed Next's 2 MB limit per entry uncompressed.
-    gzipSync(JSON.stringify(await build(db, district, load, AbortSignal.timeout(50_000))), { level: 1 }).toString('base64'),
-  { revalidate: seconds, maxAgeMs: seconds * 1000 });
-  return JSON.parse(gunzipSync(Buffer.from(page, 'base64')).toString());
-}
+// Each two-hourly warm-up writes a new entry, so an unfinished one leaves the last market in place.
+// Entries outlive the oldest one a search accepts. An expired entry would make searches reload it.
+const period = 2 * 3600;
+const accepted = 4;
+const currentPeriod = () => Math.floor(Date.now() / 1000 / period);
+const entry = (district: string, number: number, load: () => Promise<string>) =>
+  unstable_cache(async () => load(), ['ranking-market', district, String(number)], { revalidate: 2 * accepted * period })();
 
-// Production MongoDB limits each connection to about 100 KB/s. A search cannot
-// download the market itself, so the scheduled warm-up does it every two hours.
-export function rankingMarket(db: Db, district: string, load: Load, signal: AbortSignal): Promise<Market> {
+// Production MongoDB limits each connection to about 100 KB/s. A search cannot download
+// the market itself, so without a prepared one it uses the standard order at once.
+export async function rankingMarket(db: Db, district: string, load: Load, signal: AbortSignal): Promise<Market | undefined> {
   // Only the hosted site has a warm-up. Elsewhere read the market live.
-  return process.env.VERCEL ? read(db, district, load, maxAgeSeconds) : build(db, district, load, signal);
+  if (!process.env.VERCEL) return build(db, district, load, signal);
+  const newest = currentPeriod();
+  for (let age = 0; age < accepted; age++) {
+    try {
+      const market = await entry(district, newest - age, async () => { throw new NotPrepared(); });
+      return JSON.parse(gunzipSync(Buffer.from(market, 'base64')).toString());
+    } catch (error) {
+      if (!(error instanceof NotPrepared)) throw error;
+    }
+  }
 }
 
 export async function warmRankingMarkets(db: Db, load: Load) {
-  await Promise.all(districts.map(district => read(db, district, load, refreshSeconds)));
+  const signal = AbortSignal.timeout(50_000);
+  const number = currentPeriod();
+  // Large districts exceed Next's 2 MB limit per entry uncompressed. A retry only loads missing districts.
+  await Promise.all(districts.map(district => entry(district, number, async () =>
+    gzipSync(JSON.stringify(await build(db, district, load, signal)), { level: 1 }).toString('base64'))));
 }
