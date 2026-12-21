@@ -28,7 +28,7 @@ async function load() {
   const db = getDb();
   if (!db) return null;
   const jar = await cookies();
-  const account = await currentAccount(db, jar);
+  const account = await currentAccount(db, jar, { history: true });
   const guest = guestId(jar);
   const id = account?._id ?? guest;
   const recent = account?.recent?.slice(0, 20) ?? [];

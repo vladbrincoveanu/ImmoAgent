@@ -43,7 +43,7 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         if (marker && marker !== next.marker) return location.reload();
         marker = next.marker;
         setStatus(next);
-        if (next.history) void loadMarks(next.marker, controller.signal);
+        if (next.marks) void loadMarks(next.marker, controller.signal);
         else setMarks({});
       } catch {
         if (!controller.signal.aborted) setStatus(null);
@@ -55,8 +55,9 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         const res = await fetch('/api/account/marks', { cache: 'no-store', signal, headers: { 'X-Immo-Profile': marker } });
         if (!res.ok) return;
         const saved = await res.json();
-        // Keep a mark added while this request was on its way.
-        if (!signal.aborted) setMarks(old => added.current === before ? saved : { ...old, ...saved });
+        // Keep marks added while this request was on its way.
+        if (!signal.aborted) setMarks(old => added.current === before ? saved
+          : { ...saved, ...Object.fromEntries(Object.entries(old).filter(([id, mark]) => mark === 'shared' || !saved[id])) });
       } catch { /* Marks are optional. Keep the ones already shown. */ }
     }
     const visible = () => { if (!document.hidden) void refresh(); };
@@ -136,6 +137,7 @@ export function AccountLink({ de, close }: { de: boolean; close: () => void }) {
 export function ListingVisit({ id }: { id: string }) {
   const status = useContext(Context);
   const marker = status?.history && status.marker;
+  const marked = status?.marks;
   const { add } = useContext(Marks);
   const [changed, setChanged] = useState(false);
   useEffect(() => {
@@ -143,12 +145,12 @@ export function ListingVisit({ id }: { id: string }) {
     if (!marker) return;
     let current = true;
     void postVisit(marker, id).then(res => {
-      if (res.ok) add(id, 'viewed');
+      if (res.ok && marked) add(id, 'viewed');
       // Reloading or retrying here could record this visit under a different account.
       if (current && res.status === 409) setChanged(true);
     }).catch(() => {});
     return () => { current = false; };
-  }, [marker, id, add]);
+  }, [marker, marked, id, add]);
   return changed ? <p role="status" className="bg-amber-50 px-4 py-2 text-sm text-amber-950">
     Your session changed. This listing wasn’t added to your history.
   </p> : null;

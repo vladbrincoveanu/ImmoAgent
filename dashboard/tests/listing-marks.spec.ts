@@ -117,6 +117,11 @@ test('history turned on before marks keeps its 20 opened homes and stores no sha
     await post(flats[0].url);
     expect((await alex.saved())?.recent).toHaveLength(20);
     expect((await alex.saved())?.recent?.[0]).toEqual({ id: await alex.id(flats[0].url), viewed_at: expect.any(Date) });
+    // Marks are a new use of this history, so they wait for new consent.
+    await page.goto('/dashboard');
+    await expect(page.locator('.listing-card').filter({ hasText: 'Fixture flat 1' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Turn on marks' })).toBeVisible();
+    await expect(page.getByTestId('listing-mark')).toHaveCount(0);
     await page.goto('/account');
     await page.getByRole('button', { name: 'Turn on marks' }).click();
     await expect(page.getByRole('button', { name: 'Turn on marks' })).toHaveCount(0);

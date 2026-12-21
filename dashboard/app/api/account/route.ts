@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   // Bind forms to the session that rendered them, even after switching accounts in another tab.
   if (!active || !token || data?.get('form') !== profileMarker(req.cookies)) return redirect('?error=session');
   try {
-    const account = await currentAccount(db, req.cookies);
+    const account = await currentAccount(db, req.cookies, { history: action === 'export' });
     if (!account) return redirect('?error=session');
     const { _id, name, email, created_at, last_sign_in, history_since, recent } = account;
     const owner = { _id, ...active };
