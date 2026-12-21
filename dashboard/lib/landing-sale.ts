@@ -1,0 +1,69 @@
+import type { Collection, Document } from 'mongodb';
+import { districts } from './district-names';
+import { sourceLink } from './listing-link';
+import { listingLocation } from './listing-location';
+import { detailPhotos, PHOTO_QUERY } from './listing-photo';
+import { surroundings } from './nearby-places';
+import { priceTimeline } from './property-prices';
+import { purchaseFacts } from './purchase-listing-query';
+import { packageStages } from './purchase-package';
+import { currentPurchase, livingAreaStages, purchaseStages } from './purchase-quality';
+import { SOURCE_LABELS } from './utils';
+
+const fields = { $project: {
+  bezirk: 1, title: 1, address: 1, coordinates: 1, coordinate_source: 1, url: 1, source_enum: 1,
+  image_url: 1, minio_image_path: 1, rooms: 1, area_m2: 1, price_history: 1, price_total: 1,
+  price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1,
+  package_eur: 1, parking_eur: 1, parking_treatment: 1, description: 1, purchase_description: 1,
+  availability_status: 1, special_features: 1, available_from: 1, condition: 1,
+} };
+
+function example(rows: Document[], requireChange = false) {
+  // Prefer an ad that can demonstrate the loan as well as the asking price.
+  rows.sort((a, b) => Number(a.package_eur == null) - Number(b.package_eur == null));
+  for (const row of rows) {
+    const url = sourceLink(row.url);
+    const district = districts[(Number(row.bezirk) - 1010) / 10];
+    if (!url || !district || !/^[a-f0-9]{24}$/.test(String(row._id)) ||
+        ![row.area_m2, row.rooms].every(Number.isFinite) || !Number.isSafeInteger(row.price_total)) continue;
+    const pin = listingLocation(row);
+    if (pin.coordinate_source !== 'exact' || !pin.entrance_label) continue;
+    // Quote this ad's observations together. The inspector also shows other publishers.
+    const history = priceTimeline(row);
+    if (!history || (requireChange && history.asks.at(-2)?.price == null)) continue;
+    const { transit, places } = surroundings(pin, true);
+    if (!transit || !places?.supermarket) continue;
+    const facts = purchaseFacts(row);
+    return {
+      sale: {
+        id: String(row._id), label: pin.entrance_label, district, rooms: Number(row.rooms),
+        condition: typeof row.condition === 'string' ? row.condition.trim() : '',
+        area: Number(row.area_m2), price: Number(row.price_total), photo: detailPhotos(row)[0],
+        source: SOURCE_LABELS[history.source] ?? new URL(url).hostname, url,
+        previous: history.asks.at(-2), current: history.asks.at(-1)!,
+        packagePrice: facts.package_eur, parking: facts.parking_treatment,
+        parkingPrice: facts.parking_eur, possession: facts.possession, leased: facts.leasehold_disclosed,
+      },
+      transit, places,
+    };
+  }
+}
+
+export type SaleExample = NonNullable<ReturnType<typeof example>>['sale'];
+
+export async function landingSale(listings: Collection) {
+  // Count each property once, but look for history on every eligible publisher's ad.
+  // Limit by recency before parsing terms. Keep the recent fallback independent of slow scans.
+  const sample = (match: Document, limit: number) => listings.aggregate([
+    { $match: { ...currentPurchase(), $and: [PHOTO_QUERY], price_is_estimated: { $ne: true },
+      price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 }, address: { $type: 'string' }, ...match } },
+    { $sort: { _id: -1 } }, { $limit: limit }, ...livingAreaStages, ...packageStages(), fields,
+  ], { timeoutMS: 2000 }).toArray().catch(() => []);
+  const [purchases, changed, recent] = await Promise.all([
+    listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
+      .next().then(row => row?.total ?? 0).catch(() => null),
+    sample({ 'price_history.0': { $exists: true } }, 64),
+    sample({}, 40),
+  ]);
+  return { purchases, home: example(changed, true) ?? example(recent) };
+}

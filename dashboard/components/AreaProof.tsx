@@ -49,18 +49,18 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
       <div>
         <h2>{de ? 'Prüf die Gegend, bevor du besichtigst' : 'Check the area before you book a viewing'}</h2>
         <p className="pro-lead">{de
-          ? 'Können wir den Hauseingang einer Wohnung bestätigen, messen wir von dort zu den nächsten Haltestellen, Geschäften, Schulen und Parks. Mit denselben Daten filterst du Wohnungen und vergleichst Gegenden in Wien.'
-          : 'When we can verify a home’s building entrance, we measure from it to the nearest stops, shops, schools and parks. The same data lets you filter homes and compare parts of Vienna.'}</p>
+          ? 'Wie weit ist es zum Einkaufen oder zur Schule? Bei bestätigter Adresse messen wir vom Hauseingang. Ist die Lage nur ungefähr bekannt, zeigen wir das im Inserat an.'
+          : 'How far is the school run or the trip for groceries? We measure from the entrance when we can verify it. If we only know the street or an approximate location, the listing says so.'}</p>
         <dl className="area-facts">
           {facts.map(([href, title, text]) => <div key={href}>
-            <dt><a href={href}>{title} <span aria-hidden="true">↗</span></a></dt>
+            <dt><a href={href}>{title}{'\u00a0'}<span aria-hidden="true">↗</span></a></dt>
             <dd>{text}</dd>
           </div>)}
         </dl>
       </div>
       {rows && <figure className="pro-example area-example">
         <figcaption>
-          <small>{de ? 'Ein aktuelles Kaufangebot' : 'A home listed now'}</small>
+          <small>{de ? 'Rund um diese Wohnung' : 'Around this home'}</small>
           <a href={'/dashboard/listings/' + home.id}>{home.label} <span aria-hidden="true">↗</span></a>
           <span>
             {home.rooms.toLocaleString(lang)} {de ? 'Zimmer' : home.rooms === 1 ? 'room' : 'rooms'} ·{' '}
