@@ -136,6 +136,45 @@ test('the source links say when listings were last scanned', async ({ page }) =>
   }
 });
 
+test('the homepage shows the area data, with a listed home at a verified entrance as the example', async ({ page }) => {
+  test.skip(!client, 'needs MongoDB');
+  const listings = client!.db('immo').collection('listings');
+  const area = page.locator('#area');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a Vienna apartment and see what’s around it.');
+  await expect(area.getByRole('heading', { level: 2 })).toHaveText('Check the area before you book a viewing');
+  await expect(area).toContainText(/[\d,]{3,} supermarkets, \d+ pharmacies/);
+  await expect(area.getByRole('link', { name: 'Air quality on a city map' })).toHaveAttribute('href', '/dashboard/location');
+  await expect(area.getByRole('link', { name: 'Homes within a walk of your destination' }))
+    .toHaveAttribute('href', /^\/dashboard\?dest_name=Stephansplatz.+max_commute=30$/);
+  // The other fixtures give no address, so there is no entrance to measure from.
+  await expect(area.getByRole('figure')).toHaveCount(0);
+
+  const { insertedId } = await listings.insertOne({
+    ...purchaseRow('area'), bezirk: '1100', address: 'Inzersdorfer Straße 60, 1100 Wien', rooms: 3, price_total: 389000,
+  });
+  try {
+    await page.goto('/de');
+    await expect(area.getByRole('heading', { level: 2 })).toHaveText('Prüf die Gegend, bevor du besichtigst');
+    await expect(area.getByRole('figure')).toContainText(/3 Zimmer · 75 m² · €\s?389\.000/);
+    await page.goto('/');
+    const example = area.getByRole('figure');
+    await expect(example).toContainText('3 rooms · 75 m² · €389,000');
+    await expect(example.locator('dl div')).toHaveText(
+      ['U-Bahn', 'Tram', 'Supermarket', 'Primary school', 'Pharmacy', 'Park'].map(label => new RegExp('^' + label + '.+\\d (m|km)$')));
+    for (const width of [320, 375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    const link = example.getByRole('link', { name: 'Inzersdorfer Straße 60, 1100 Wien' });
+    await expect(link).toHaveAttribute('href', '/dashboard/listings/' + insertedId);
+    await link.click();
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Landing fixture area');
+  } finally {
+    await listings.deleteOne({ _id: insertedId });
+  }
+});
+
 test('the homepage skips repeated costs throughout the comparison rotation', async ({ page }) => {
   await page.goto('/#compare');
   const next = page.getByRole('button', { name: 'Compare another pair' });

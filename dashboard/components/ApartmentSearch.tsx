@@ -12,7 +12,15 @@ export function ApartmentSearch({ german: de = false }: { german?: boolean }) {
 
   return (
     <form className="apartment-search" role="search" aria-label={de ? 'Wohnungen' : 'Apartments'}
-      action={renting ? '/coop' : '/dashboard'} method="get">
+      action={renting ? '/coop' : '/dashboard'} method="get"
+      // A field left at "all" stays out of the address, so an empty search opens the plain page.
+      onSubmit={event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const chosen = new URLSearchParams();
+        for (const [name, value] of new FormData(form)) if (value) chosen.set(name, String(value));
+        location.assign(form.action + (chosen.size ? '?' + chosen : ''));
+      }}>
       <label>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z" />

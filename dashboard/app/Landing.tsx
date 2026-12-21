@@ -1,6 +1,7 @@
 import { LegalLinks } from '@/components/LegalLinks';
 import { cookies } from 'next/headers';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
+import { AreaProof, type AreaHome } from '@/components/AreaProof';
 import { BetaOffer } from '@/components/BetaOffer';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
@@ -12,7 +13,8 @@ import { COLLECTIONS } from '@/lib/listing-queries';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
-import { purchaseStages } from '@/lib/purchase-quality';
+import { listingWithArea } from '@/lib/nearby-places';
+import { currentPurchase, purchaseStages } from '@/lib/purchase-quality';
 import { brand, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
 import { SOURCE_LABELS } from '@/lib/utils';
 import './mcp/mcp.css';
@@ -39,10 +41,10 @@ export function landingMetadata(de: boolean) {
 
 async function inventoryPreview() {
   const db = getDb();
-  if (!db) return { total: null, flats: [], updated: undefined };
+  if (!db) return { total: null, flats: [], updated: undefined, home: undefined };
   const listings = db.collection(COLLECTIONS.LISTINGS);
   // A slow count shouldn't replace the real examples with a fictional listing.
-  const [purchases, coops, rows, scan] = await Promise.all([
+  const [purchases, coops, rows, scan, sales] = await Promise.all([
     listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
       .next().then(row => row?.total ?? 0).catch(() => null),
     listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 2000 })
@@ -55,7 +57,21 @@ async function inventoryPreview() {
     db.collection('scan_runs').find({ ok: true, finished_at: { $type: 'date' } },
       { sort: { finished_at: -1 }, limit: 1, projection: { _id: 0, finished_at: 1 }, timeoutMS: 2000 })
       .next().catch(() => null),
+    listings.find({ $and: [currentPurchase(), PHOTO_QUERY,
+      { price_total: { $gt: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 }, address: { $type: 'string' } }] },
+    // Newest ids first: the id index finds 40 recent homes without sorting the whole market.
+    { sort: { _id: -1 }, limit: 40, timeoutMS: 2000,
+      projection: { bezirk: 1, address: 1, title: 1, coordinates: 1, coordinate_source: 1, price_total: 1, rooms: 1, area_m2: 1 } })
+      .toArray().catch(() => []),
   ]);
+  // Only a verified entrance has distances worth quoting on the front page.
+  let home: AreaHome | undefined;
+  for (const row of sales) {
+    const { coordinate_source, entrance_label, transit, places } = listingWithArea(row, { map: true });
+    if (coordinate_source !== 'exact' || !entrance_label || !transit || !places?.supermarket) continue;
+    home = { id: String(row._id), label: entrance_label, rooms: row.rooms, area: row.area_m2, price: row.price_total, transit, places };
+    break;
+  }
   const flats = rows.filter(row => /^1(0[1-9]|1\d|2[0-3])0$/.test(row.bezirk)
     && /^[a-f0-9]{24}$/.test(String(row._id))
     && [row.price_total, row.own_funds, row.rooms, row.area_m2].every(Number.isFinite))
@@ -63,7 +79,7 @@ async function inventoryPreview() {
       rooms: row.rooms, area: row.area_m2, id: String(row._id),
       provider: typeof row.bautraeger === 'string' ? row.bautraeger.trim() : '' }));
   return { total: purchases == null || coops == null ? null : purchases + coops, flats,
-    updated: scan?.finished_at as Date | undefined };
+    updated: scan?.finished_at as Date | undefined, home };
 }
 
 export type LandingProps = {
@@ -72,7 +88,7 @@ export type LandingProps = {
 
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
   const db = getDb();
-  const [{ confirmed, utm_source }, { total, flats, updated }, member, availability] = await Promise.all([
+  const [{ confirmed, utm_source }, { total, flats, updated, home }, member, availability] = await Promise.all([
     searchParams, inventoryPreview(), db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
   ]);
   const lang = de ? 'de-AT' : 'en';
@@ -123,8 +139,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
                 {de ? 'English' : 'Deutsch'}
               </a>
             </div>
-            <h1>{de ? <>Vergleiche Wiener Wohnungen <br />aus mehreren Portalen.</>
-              : <>Compare Vienna apartments <br />across property sites.</>}</h1>
+            <h1>{de ? <>Finde eine Wohnung in Wien <br />und sieh, was rundherum liegt.</>
+              : <>Find a Vienna apartment <br />and see what’s around it.</>}</h1>
             <p className="search-terms">{de ? 'Kostenlos ohne Konto · Ergebnisse auf Englisch' : 'Free search · No account needed'}</p>
             <ApartmentSearch german={de} />
           </div>
@@ -136,6 +152,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <a key={source} href={'/dashboard?sources=' + source}>{SOURCE_LABELS[source]} <span aria-hidden="true">↗</span></a>)}
           <a href="/coop">MyGEWO <span aria-hidden="true">↗</span></a>
         </nav>
+        <AreaProof home={home} german={de} />
         <section id="compare" className="comparison">
           <div className="wrap">
             <CostComparison flats={flats} german={de} />
