@@ -439,7 +439,7 @@ test('the panel browses every photo by button, key and swipe, and skips broken o
   await page.route(new RegExp('/api/listings/' + home._id + '(?:\\?.*)?$'), r => r.fulfill({ json: {
     ...home, photos: ['/gallery/1.webp', '/gallery/broken.webp', '/gallery/2.webp', '/gallery/3.webp'] } }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard?ltv=90');
   await page.getByRole('button', { name: home.title }).click();
   const panel = page.getByRole('dialog', { name: 'Property details' });
   const enlarge = panel.getByRole('button', { name: 'Enlarge photo' });

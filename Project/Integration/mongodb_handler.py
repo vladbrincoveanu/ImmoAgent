@@ -803,8 +803,8 @@ class MongoDBHandler:
         writes = [pymongo.UpdateOne({'_id': url}, {'$set': {'photos': photos}}, upsert=True)
                   for url, photos in galleries.items() if photos]
         try:
-            for start in range(0, len(writes), 1000):
-                self.db['listing_photos'].bulk_write(writes[start:start + 1000], ordered=False)
+            for start in range(0, len(writes), 250):
+                self.db['listing_photos'].bulk_write(writes[start:start + 250], ordered=False)
         except PyMongoError as error:
             logging.error('Could not save photo galleries (%s)', type(error).__name__)
 
