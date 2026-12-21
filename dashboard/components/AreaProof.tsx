@@ -21,16 +21,16 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
   const particles = count(life.air.filter(station => station.pm25 != null));
   const facts = de ? [
     ['/dashboard/map', 'Wohnungen auf der Karte ansehen',
-      `Öffne eine Wohnung und sieh die nächsten von ${count(markets.supermarket)} Supermärkten, ${count(places.pharmacy)} Apotheken, ${count(places.primary_school)} öffentlichen Volksschulen, ${count(places.kindergarten)} Kindergärten, ${count(places.park)} Parks und ${count(places.playground)} Spielplätzen, dazu die Haltestellen der Wiener Linien mit ihren Linien.`],
+      `Bei Wohnungen, die wir verorten können, zeigen die Details die nächsten von ${count(markets.supermarket)} Supermärkten, ${count(places.pharmacy)} Apotheken, ${count(places.primary_school)} öffentlichen Volksschulen, ${count(places.kindergarten)} Kindergärten, ${count(places.park)} Parks und ${count(places.playground)} Spielplätzen, dazu die Haltestellen der Wiener Linien mit ihren Linien.`],
     [walk, 'Wohnungen in Gehweite zu deinem Ziel',
-      'Wähl ein Ziel wie Stephansplatz oder Hauptbahnhof und leg fest, wie lange du höchstens gehen willst. Die Gehzeit ist eine Schätzung nach Luftlinie.'],
+      'Wähl ein Ziel wie Stephansplatz oder Hauptbahnhof und leg fest, wie lange du höchstens gehen willst. Wir schätzen die Gehzeit anhand der Luftlinie.'],
     ['/dashboard/location', 'Luftqualität auf der Stadtkarte',
       `Schalte „Air levels“ ein und sieh die Jahresmittel für NO₂ von ${count(life.air)} Messstellen der Stadt Wien und für PM2,5 und PM10 von ${particles}, dazu eine Lagebewertung für die Adresse, die du eingibst.`],
     ['/dashboard?below_avg_pct=10', 'Preis im Vergleich zum Bezirk',
       'Zeig nur Wohnungen, deren Kaufpreis unter dem Schnitt ihres Bezirks liegt. Dazu Filter nach Energieklasse, Baujahr, Zimmern und provisionsfreien Angeboten.'],
   ] : [
     ['/dashboard/map', 'Browse homes on the map',
-      `Open a home to see the nearest of ${count(markets.supermarket)} supermarkets, ${count(places.pharmacy)} pharmacies, ${count(places.primary_school)} public primary schools, ${count(places.kindergarten)} kindergartens, ${count(places.park)} parks and ${count(places.playground)} playgrounds, plus Wiener Linien stops with their lines.`],
+      `For homes we can locate, the listing details show the nearest of ${count(markets.supermarket)} supermarkets, ${count(places.pharmacy)} pharmacies, ${count(places.primary_school)} public primary schools, ${count(places.kindergarten)} kindergartens, ${count(places.park)} parks and ${count(places.playground)} playgrounds, plus Wiener Linien stops with their lines.`],
     [walk, 'Homes within a walk of your destination',
       'Pick a place such as Stephansplatz or Hauptbahnhof and set the longest walk you accept. Walking times are straight-line estimates.'],
     ['/dashboard/location', 'Air quality on a city map',
