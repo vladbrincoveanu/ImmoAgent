@@ -286,6 +286,14 @@ html { scroll-padding-top: var(--nav); }
   .search-empty { padding-top: 18px; }
   .closest-title { padding-block: 16px; }
 }
+.listing-mark {
+  flex: none; padding: 2px 8px; border-radius: 6px;
+  background: var(--p-ink); color: var(--p-bg); font-size: 13px; font-weight: 500; line-height: 1.4; letter-spacing: normal;
+}
+.listing-card .listing-mark { position: absolute; top: 12px; left: 12px; }
+.mark-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-bottom: 20px; font-size: 15px; color: var(--p-muted); }
+.mark-offer :is(a, button) { color: var(--p-ink); text-decoration: underline; text-underline-offset: 4px; }
+.mark-offer button { min-height: 44px; font-weight: 500; }
 .match-reason {
   position: absolute; inset: auto 0 0;
   padding: 48px 18px 14px;

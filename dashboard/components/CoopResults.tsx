@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useState } from 'react';
 import { FEATURE_OPTIONS } from '@/lib/coop-rent';
+import { ListingMark, MarkOffer, useRecordListing } from './AccountStatus';
 import { AerialView } from './AerialView';
 import { AskMuse } from './AskMuse';
 import { sourceLink } from '@/lib/listing-link';
@@ -15,6 +16,7 @@ import type { CoopSort } from '@/lib/coop-sort';
 import { ListingPhoto, useListingPhotos } from './ListingPhoto';
 
 export interface CoopRow {
+  id: string;
   transit: Transit | null;
   places: Places | null;
   url: string;
@@ -57,6 +59,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
   highlight: (district: string) => void;
   onPhotoError: (src: string) => void;
 }) {
+  const record = useRecordListing();
   const [unavailable, setUnavailable] = useState(false);
   const onAerialError = useCallback(() => setUnavailable(true), []);
   const prefix = transfers ? 'private' : 'coop';
@@ -70,7 +73,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
     <li className="coop-row" data-testid={prefix + '-item'}
       onMouseEnter={() => highlight(district)} onMouseLeave={() => highlight('')}
       onFocus={() => highlight(district)} onBlur={() => highlight('')}>
-      <a className="coop-offer" data-provider href={row.builder_url || row.url} target="_blank" rel="noopener noreferrer">
+      <a className="coop-offer" onClick={() => record(row.id, 'viewed')} data-provider href={row.builder_url || row.url} target="_blank" rel="noopener noreferrer">
         {aerial ? (
           <div className="coop-photo coop-aerial">
             <AerialView entrance={aerial} thumbnail onError={onAerialError} />
@@ -84,6 +87,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
         <div className="coop-location">
           {district && <span><span data-testid={prefix + '-district'}>{district}</span> {districtName(district)}</span>}
           {row.posted && <span>{row.posted}</span>}
+          <ListingMark id={row.id} />
         </div>
         <div className="coop-price">
           <div data-testid={prefix + '-rent'}>
@@ -174,6 +178,7 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
       <CoopDistricts counts={districtCounts} district={district} highlighted={highlighted}
         choose={id => changeSearch('bezirk', id)} />
       <div className="coop-listings">
+        <MarkOffer />
         {!listings.length && (
           <div className="coop-empty" data-testid={prefix + '-empty'}>
             <h2>{transfers ? 'No private transfers found' : 'No matching co-op flats'}</h2>

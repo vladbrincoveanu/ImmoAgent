@@ -124,6 +124,24 @@ export async function historyListings(db: Db, ids: string[]) {
   return listings;
 }
 
+// Another publisher's ad can represent the same home later, so mark every linked ad.
+export async function historyMarks(db: Db, recent: { id: string; shared_at?: Date }[]) {
+  const marks: Record<string, 'viewed' | 'shared'> = {};
+  if (!recent.length) return marks;
+  const homes = db.collection('listings');
+  const fields = { projection: { property_id: 1 } };
+  const opened = await homes.find({ _id: { $in: recent.map(view => new ObjectId(view.id)) }, property_id: { $type: 'string' } }, fields).toArray();
+  const linked = opened.length
+    ? await homes.find({ property_id: { $in: opened.map(row => row.property_id) } }, fields).toArray() : [];
+  const properties = new Map(opened.map(row => [String(row._id), row.property_id]));
+  for (const { id, shared_at } of recent) {
+    const property = properties.get(id);
+    const ads = property ? linked.filter(row => row.property_id === property).map(row => String(row._id)) : [];
+    for (const ad of [id, ...ads]) if (shared_at || !marks[ad]) marks[ad] = shared_at ? 'shared' : 'viewed';
+  }
+  return marks;
+}
+
 export function sourcedWalk(max = 120) {
   return {
     ubahn_walk_source: 'listing',

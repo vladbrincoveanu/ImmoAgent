@@ -1,5 +1,6 @@
 'use client';
 
+import { ListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
 import { useEffect, useRef } from 'react';
@@ -40,6 +41,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
       {listing.image_url && (
         <span className="map-thumb">
           <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError} />
+          <ListingMark id={listing._id} />
         </span>
       )}
       <span className="map-info">
@@ -48,6 +50,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
             {formatPrice(price_total, listing.price_is_estimated)}
             {is_genossenschaft && <small> / month</small>}
           </strong>
+          {!listing.image_url && <ListingMark id={listing._id} />}
           {score != null && <span data-testid="score">Score {score.toFixed(1)}</span>}
         </span>
         <span data-testid="title" className="map-title">{listing.title}</span>

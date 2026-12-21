@@ -19,7 +19,9 @@ export type Account = {
   sessions: { digest: string; expires: Date }[];
   admin?: boolean;
   history_since?: Date;
-  recent?: { id: string; viewed_at: Date }[];
+  // Set when the user agreed to marks. Earlier consent covers 20 opened listings and no shares.
+  history_limit?: number;
+  recent?: { id: string; viewed_at: Date; shared_at?: Date }[];
   search_revision?: number;
   ranking?: import('./purchase-ranking').RankingPreferences;
 };

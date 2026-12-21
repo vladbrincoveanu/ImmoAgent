@@ -1,3 +1,4 @@
+import { ListingMark } from '@/components/AccountStatus';
 import { ShareSearch } from '@/components/ShareSearch';
 import { campaignLink } from '@/lib/campaign';
 import { directory, type Language } from '@/lib/coop-directory';
@@ -82,7 +83,7 @@ export async function PriceCuts({ searchParams, language }: PriceCutsProps & { l
         {cuts.map(cut => <li key={cut.id}>
           <a href={listing(cut)}>
             <div className={styles.facts}>
-              <strong>{cut.district} <span>· {cut.postcode} {de ? 'Wien' : 'Vienna'}</span></strong>
+              <strong>{cut.district} <span>· {cut.postcode} {de ? 'Wien' : 'Vienna'}</span> <ListingMark id={cut.id} de={de} /></strong>
               <span>{number.format(cut.rooms)} {de ? 'Zimmer' : cut.rooms === 1 ? 'room' : 'rooms'} · {number.format(cut.area)} m²
                 {cut.source && ' · ' + cut.source} · {de ? 'erfasst am' : 'seen'} {day(cut.at, 'short')}</span>
             </div>

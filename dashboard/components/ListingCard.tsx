@@ -1,5 +1,6 @@
 'use client';
 
+import { ListingMark, useListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
 import { ScoreSummary, points } from './PurchaseScore';
 import { DEFAULT_PROFILE } from '@/lib/profile';
@@ -30,6 +31,7 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ listing, reason, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
+  const mark = useListingMark(listing._id);
   const priceWarning = listing.price_warning === 'project'
     ? 'Possible project price. Check the price for this flat.'
     : listing.price_warning === 'low'
@@ -41,7 +43,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
       role="button"
       tabIndex={0}
       aria-label={listing.title || 'View listing'}
-      aria-description={[warning, reason].filter(Boolean).join(' ') || undefined}
+      aria-description={[mark, warning, reason].filter(Boolean).join(' ') || undefined}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -54,6 +56,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
       <div className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
         <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError}
           className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
+        <ListingMark id={listing._id} />
         {reason && <p className="match-reason">{reason}</p>}
       </div>
       <div className="p-5">

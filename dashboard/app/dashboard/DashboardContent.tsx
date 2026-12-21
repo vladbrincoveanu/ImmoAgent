@@ -6,6 +6,7 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'next/navigation';
 import { PlaceCredit } from '@/components/Neighbourhood';
 import { TransitCredit } from '@/components/TransitDistances';
+import { MarkOffer } from '@/components/AccountStatus';
 import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
@@ -258,6 +259,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
+        <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}
           <RankingSettings settings={settings} />

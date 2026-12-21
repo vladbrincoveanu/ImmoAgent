@@ -80,6 +80,7 @@
   overflow: hidden;
 }
 .map-thumb img { position: absolute; width: 100%; height: 100%; object-fit: cover; transition: transform .35s var(--ease); }
+.map-thumb .listing-mark { position: absolute; top: 6px; left: 6px; }
 .map-result[aria-pressed=true] { box-shadow: inset 3px 0 var(--p-action); background: light-dark(#fff5f3, #371c18); }
 .map-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .map-line strong, .map-selection strong { font-weight: 550; font-size: 21px; line-height: 1.2; letter-spacing: -.03em; }
