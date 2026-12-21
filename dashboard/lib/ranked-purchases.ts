@@ -164,11 +164,14 @@ export async function listingRanking(db: Db, row: Document, preferences: Ranking
   return market && purchaseScorer(market.rows, preferences)(ad);
 }
 
+// A website filter can pick another ad for the same home, and enquiries have no market price.
+// Neither is in the shared snapshot.
+export const ranksLive = (params: URLSearchParams) =>
+  sourceStages(params).length > 0 || params.get('include_price_on_request') === 'true';
+
 export async function rankedPurchases(db: Db, params: URLSearchParams, selection: Document[],
   preferences: RankingPreferences, offset: number, limit: number, signal: AbortSignal) {
-  // A website filter can pick another ad for the same home, and enquiries have no market price.
-  // Neither is in the shared snapshot.
-  if (sourceStages(params).length || params.get('include_price_on_request') === 'true') {
+  if (ranksLive(params)) {
     return liveRankedPurchases(db, params, selection, preferences, offset, limit, signal);
   }
   const district = validateDistrict(params.get('district'));

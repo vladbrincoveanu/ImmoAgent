@@ -174,6 +174,21 @@ describe('location-led purchase search', () => {
     }
   });
 
+  it('keeps personal scores for other searches after a website filter misses the deadline', async () => {
+    const stuck = { collection: () => ({ aggregate: (stages: Document[]) => ({
+      toArray: () => stages.at(-1)!.$facet ? Promise.resolve([{ rows: [], count: [] }]) : new Promise(() => {}),
+    }) }) } as unknown as Db;
+    jest.useFakeTimers();
+    try {
+      const slow = topListings(stuck, new URLSearchParams('ranking=location&sources=willhaben'), prefs);
+      await jest.advanceTimersByTimeAsync(25_000);
+      expect((await slow).page.rankingUnavailable).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect((await search([home(9)], [], prefs)).listings[0].ranking).toMatchObject({ preference: 15 });
+  });
+
   it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {
     const h = home(9);
     place(h);
