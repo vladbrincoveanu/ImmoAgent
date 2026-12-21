@@ -3,10 +3,10 @@ import { expect, it, jest } from '@jest/globals';
 const workflow = 'vladbrincoveanu/ImmoAgent/.github/workflows/warm-dashboard.yml@refs/heads/main';
 const claims = { workflow_ref: workflow, repository_id: '1014914884' };
 const mockVerify = jest.fn(async () => ({ payload: claims }));
-const mockReport = jest.fn(async () => ({ tracked: 42 }));
+const mockReport = jest.fn(async () => {});
 jest.mock('jose', () => ({ createRemoteJWKSet: () => ({}), jwtVerify: mockVerify }));
 jest.mock('@/lib/mongodb', () => ({ getDb: () => ({}) }));
-jest.mock('@/lib/market-report', () => ({ defaultMarketReport: mockReport }));
+jest.mock('@/lib/market-report', () => ({ warmMarketReport: mockReport }));
 
 import { POST } from './route';
 

@@ -158,7 +158,9 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
   const ad = { reservation, title: 'Market fixture', bezirk: '1010', area_m2: 60, price_total: 270000,
     price_at_scrape: 300000, processed_at: Date.now() - 1000, source_enum: 'immo_sn', agency_name: 'Sample agency' };
   const removals = [1, 2, 3].flatMap(delta => Array.from({ length: 5 }, (_, i) => ({
-    ...ad, title: 'Historic apartment ' + i, price_at_scrape: 300000 + 6000 * delta, listing_status: 'taken',
+    ...ad, title: 'Historic apartment ' + i, listing_status: 'taken',
+    price_at_scrape: i === 0 ? null : 300000 + 6000 * delta,
+    price_history: [{ price_total: 300000 + 6000 * delta }, { price_total: 250000 }],
     offline_reason: i === 0 ? 'sold' : 'removed', first_scraped_at: new Date(monthOffset(current, -delta) + '-01T12:00Z'),
     taken_at: new Date(monthOffset(current, -delta) + '-1' + delta + 'T12:00Z'), url_is_valid: false,
   })));
@@ -168,7 +170,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     const fixtures = [...removals, ad, { ...ad, purchase_reserved: true }, { ...ad, is_genossenschaft: true },
       { ...ad, area_m2: 0 }, { ...ad, area_m2: 'bad' }, { ...ad, title: 'Bieterverfahren' }, { ...ad, bezirk: '1230' }];
     await listings.insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
-    // The city-wide report is cached for a minute. Clear it so it includes these ads.
+    // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
     await page.goto(pageUrl);
     await page.getByLabel('Management key').fill(key);
@@ -179,7 +181,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     expect(response.headers()['cache-control']).toBe('private, no-store');
     const data = await response.json();
     const company = data.agencies.find((a: { label: string }) => a.label === ad.agency_name);
-    expect(company.months[monthOffset(current, -1)]).toMatchObject({ added: 5, offline: 5, sold: 1, soldDays: 10, days: 10 });
+    expect(company.months[monthOffset(current, -1)]).toMatchObject({ added: 5, offline: 5, sold: 1, soldDays: 10, days: 10, reduced: 5 });
     expect(data).toMatchObject({ tracked: 17, active: 1, checked: 0 });
     for (const query of ['?district=8888', '?size=constructor']) {
       expect((await page.request.get(endpoint + query)).status()).toBe(400);
@@ -223,6 +225,15 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.clock.install();
+    const stalled = page.waitForRequest('**/api/stats/market?size=medium');
+    await page.route('**/api/stats/market?size=medium', () => {}, { times: 1 });
+    await page.getByLabel('Floor area').selectOption('medium');
+    await stalled;
+    await page.clock.fastForward(21_000);
+    await expect(page.getByText('Market history took too long to load.')).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
     await seats.updateOne({ reservation }, { $set: { paid_until: new Date(0) } });
     await page.getByLabel('Floor area').selectOption('large');
     await expect(page.getByLabel('Management key')).toBeVisible();
@@ -262,7 +273,7 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
       owner_hash: createHash('sha256').update(key).digest('hex') });
     await db.collection('scan_runs').insertMany(scans);
     await db.collection('listings').insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
-    // The city-wide report is cached for a minute. Clear it so it includes these ads.
+    // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
     await page.goto('/dashboard/taken');
     await page.getByLabel('Management key').fill(key);
@@ -270,6 +281,8 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     await expect(page.getByRole('heading', { name: 'Asking prices in Vienna now' })).toBeVisible();
 
     const city = await (await page.request.get(endpoint)).json();
+    await expect(page.getByText(/Report as of .* Vienna time/)).toBeVisible();
+    expect(city.asOf).toBeGreaterThan(0);
     const find = (ago: number) => city.days.find((d: { day: string }) => d.day === dayKey(ago));
     expect(find(1)).toMatchObject({ added: 0, backlogIn: 25, scanned: true });
     expect(find(9)).toMatchObject({ offline: 0, backlogOut: 1, scanned: true });
@@ -311,6 +324,15 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     await page.getByRole('button', { name: 'Show all 23' }).click();
     await expect(page.getByRole('rowheader', { name: 'Rudolfsheim-Fünfhaus' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+    // Reopening a selection uses the same snapshot. Refresh must evict both reports.
+    await db.collection('listings').updateMany({ reservation, bezirk: '1070' }, { $set: { listing_status: 'taken' } });
+    const local = endpoint + '?district=1070';
+    expect((await (await page.request.get(local)).json()).active).toBe(6);
+    expect((await (await page.request.get(endpoint)).json()).asOf).toBe(city.asOf);
+    await page.request.get('/api/listings/top?refresh=1');
+    expect((await (await page.request.get(local)).json()).active).toBe(0);
+    expect((await (await page.request.get(endpoint)).json()).active).toBe(city.active - 6);
   } finally {
     await db.collection('listings').deleteMany({ reservation });
     await db.collection('scan_runs').deleteMany({ reservation });

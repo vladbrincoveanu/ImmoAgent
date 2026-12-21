@@ -3,7 +3,7 @@ import { DISTRICT_CENTROIDS } from './district-centroids';
 
 const day = 86_400_000;
 const vienna = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
-const dayOf = (ms: number) => vienna.format(ms);
+export const dayOf = (ms: number) => vienna.format(ms);
 const monthOf = (ms: number) => dayOf(ms).slice(0, 7);
 const shiftDay = (date: string, delta: number) => new Date(Date.parse(date) + delta * day).toISOString().slice(0, 10);
 
@@ -108,7 +108,13 @@ const name = (v: unknown) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' 
 // The unit is a portal ad. Two agencies advertising the same flat can take their ads down on different days.
 export const marketProjection = {
   title: 1, bezirk: 1, agency_name: 1, source_enum: 1, source: 1, price_total: 1,
-  area_m2: 1, rooms: 1, condition: 1, price_at_scrape: 1, price_at_removal: 1, 'price_history.price_total': 1, processed_at: 1,
+  area_m2: 1, rooms: 1, condition: 1, price_at_removal: 1, processed_at: 1,
+  // Only the opening price is used. Avoid transferring every observation on every ad.
+  price_at_scrape: { $ifNull: ['$price_at_scrape', { $cond: [
+    { $isArray: '$price_history' },
+    { $let: { vars: { first: { $first: '$price_history' } }, in: '$$first.price_total' } },
+    null,
+  ] }] },
   first_scraped_at: 1, first_seen_estimated: 1, listing_status: 1, taken_at: 1, offline_reason: 1,
   url_is_valid: 1, availability_checked_at: 1, availability_result: 1, purchase_reserved: 1,
   'relist_events.delisted_at': 1, 'relist_events.republished_at': 1, 'relist_events.reason': 1,
@@ -175,7 +181,13 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
 
   // First pass: how many ads we followed on each portal in the last 90 days, and how many it gained or lost each day.
   // Ads online today would be a tighter base, but a portal we cannot read for a week would then rewrite its own past.
-  const ads = [], followed = new Map<string, number>(), flow = new Map<string, number>();
+  const ads = [], followed = new Map<string, number>();
+  const flow = new Map<string, { source: string; date: string; added: number; removed: number }>();
+  function movement(source: string, date: string) {
+    const key = `${source} ${date}`;
+    if (!flow.has(key)) flow.set(key, { source, date, added: 0, removed: 0 });
+    return flow.get(key)!;
+  }
   const count = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
   for await (const row of rows) {
     if (!districts.has(row.bezirk)) continue;
@@ -186,35 +198,40 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
       !!observed && observed >= now - 7 * day;
     if (live) online++;
     if (observed && observed >= now - 90 * day) count(followed, source);
-    if (past.first) count(flow, `${source} ${dayOf(past.first)} in`);
-    for (const { end } of past.periods) if (end) count(flow, `${source} ${dayOf(end)} out`);
-    ads.push({ row, source, live, ...past });
+    const firstDay = past.first && dayOf(past.first);
+    if (firstDay) movement(source, firstDay).added++;
+    for (const { end } of past.periods) if (end) movement(source, dayOf(end)).removed++;
+    ads.push({ row, source, live, observed, firstDay, ...past });
   }
   // A portal that gains or loses over 5% of those ads in a day is being caught up on, in both directions.
-  // A sweep starts and ends mid-day, so its neighbouring days count too.
-  function sweep(source: string, ms: number, directions = ['in', 'out']) {
-    return [-1, 0, 1].some(delta => directions.some(direction => {
-      const moved = flow.get(`${source} ${shiftDay(dayOf(ms), delta)} ${direction}`) ?? 0;
-      return moved >= 20 && moved > (followed.get(source) ?? 0) / 20;
-    }));
+  // Mark neighbouring days once per sweep instead of recalculating dates for every ad and interval.
+  const catchUp = new Set<string>(), incoming = new Set<string>();
+  for (const { source, date, added, removed } of flow.values()) {
+    const threshold = (followed.get(source) ?? 0) / 20;
+    const surge = (n: number) => n >= 20 && n > threshold;
+    if (!surge(added) && !surge(removed)) continue;
+    for (const delta of [-1, 0, 1]) {
+      const key = `${source} ${shiftDay(date, delta)}`;
+      catchUp.add(key);
+      if (surge(added)) incoming.add(key);
+    }
   }
   // So is every portal on the first scan after a pause. Those dates are ours, not the market's.
   // They stay out of counts and durations.
-  const backlog = (source: string, ms: number) => resumed.has(dayOf(ms)) || sweep(source, ms);
+  const backlog = (source: string, date: string) => resumed.has(date) || catchUp.has(`${source} ${date}`);
   // Ads we saw appear in the last 180 days, each followed until it left or until we last saw it.
   function follow(source: string, start: number | null, until: number | null, ended: boolean) {
-    if (!start || !until || until <= start || start < now - 180 * day || backlog(source, start)) return;
+    if (!start || !until || until <= start || start < now - 180 * day || backlog(source, dayOf(start))) return;
     spells.push({ days: (until - start) / day, ended, followed: (ended ? now - start : until - start) / day });
   }
   const sweeps = new Map<string, number>();
 
-  for (const { row, source, live, first, original, periods, open } of ads) {
+  for (const { row, source, live, observed, first, firstDay, original, periods, open } of ads) {
     // Only a surge of first sightings shows that we follow more ads than before. A pause merely delays them.
-    if (first && sweep(source, first, ['in'])) count(sweeps, dayOf(first));
+    if (firstDay && incoming.has(`${source} ${firstDay}`)) count(sweeps, firstDay);
     // Catch-up and coverage are judged on every ad. The floor-area selection only applies to the figures.
     if (!sized(row)) continue;
     const local = !district || district === row.bezirk;
-    const observed = timestamp(row.processed_at, now);
     const agency = name(row.agency_name);
     if (live) {
       const groups = [city, districts.get(row.bezirk)!];
@@ -259,11 +276,11 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
     }
 
     const originalAgency = row.relist_events?.length ? name(row.relist_events[0]?.agency_name) : agency;
-    if (first) {
-      const late = backlog(source, first);
-      const date = local && days.get(dayOf(first));
+    if (firstDay) {
+      const late = backlog(source, firstDay);
+      const date = local && days.get(firstDay);
       if (date) date[late ? 'backlogIn' : 'added']++;
-      for (const b of targets(monthOf(first), originalAgency)) {
+      for (const b of targets(firstDay.slice(0, 7), originalAgency)) {
         b[late ? 'backlogIn' : 'added']++;
         if (positive(original)) b.asks.push(original / row.area_m2);
       }
@@ -272,18 +289,20 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
     for (const { start, opening, end, last, sold, returned, company } of periods) {
       if (returned) for (const b of targets(monthOf(returned), agency)) b.relisted++;
       if (!end) continue;
-      const month = monthOf(end);
-      const late = backlog(source, end);
-      const date = local && days.get(dayOf(end));
+      const endDay = dayOf(end);
+      const month = endDay.slice(0, 7);
+      const late = backlog(source, endDay);
+      const date = local && days.get(endDay);
       if (date) date[late ? 'backlogOut' : 'offline']++;
       // A removal found during catch-up has no date. The ad counts as online until we last read it.
       if (local) follow(source, start, late ? (observed && observed <= end ? observed : null) : end, !late);
+      const timed = start && !late && !backlog(source, dayOf(start));
       for (const b of targets(month, company)) {
         if (late) b.backlogOut++;
         else {
           b.offline++;
           if (sold) b.sold++;
-          if (start && !backlog(source, start)) {
+          if (timed) {
             const duration = (end - start) / day;
             b.durations.push(duration);
             if (sold) b.soldDays.push(duration);
@@ -316,7 +335,7 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
   const week = [...days.values()].slice(-7);
   const total = (key: 'added' | 'offline' | 'backlogIn' | 'backlogOut') => week.reduce((sum, d) => sum + d[key], 0);
   return {
-    current, tracked, active: stock.rates.length, liveAsk: median([...stock.rates]), lower: stock.lower, knownOpening: stock.known,
+    asOf: now, current, tracked, active: stock.rates.length, liveAsk: median([...stock.rates]), lower: stock.lower, knownOpening: stock.known,
     checked, lastCheck: lastCheck || null,
     stock: { ...describe('', stock), cut: median(cuts) }, city: describe('', city),
     segments: Object.fromEntries(Object.entries(segments).map(([key, cells]) =>

@@ -400,6 +400,10 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
     if (district) params.set('district', district);
     setError('');
     setReport(undefined);
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setError('Market history took too long to load.');
+    }, 20_000);
     fetch('/api/stats/market?' + params, { signal: controller.signal, cache: 'no-store' }).then(async res => {
       if (res.status === 402) { if (!controller.signal.aborted) setAccess(false); return; }
       if (res.status === 429) {
@@ -412,8 +416,10 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
         setReport(data);
         if (!fullMarketMonths(data.months).some(m => m.added || m.offline || m.relisted)) select(24);
       }
-    }).catch(() => { if (!controller.signal.aborted) setError('Market history couldn’t load.'); });
-    return () => controller.abort();
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('Market history couldn’t load.');
+    }).finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [access, size, district, attempt]);
 
   const place = districtName(district);
@@ -438,7 +444,9 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
     </section> : <div className="wrap">
         <header className={s.heading}>
           <div><h1>Vienna property market <span>Pro</span></h1>
-            <p>{report ? `${number.format(report.tracked)} purchase ads tracked in ${place}` : 'Apartments for sale'} · <SignOut /></p></div>
+            <p>{report ? `${number.format(report.tracked)} purchase ads tracked in ${place}` : 'Apartments for sale'} · <SignOut /></p>
+            {report && <p className={s.cadence}>Report as of {clock.format(report.asOf)} Vienna time</p>}
+          </div>
           <div className={s.filters}>
             <label>District<DistrictSelect value={district} onChange={e => setDistrict(e.target.value)} /></label>
             <label>Floor area<select value={size} onChange={e => setSize(e.target.value)}>

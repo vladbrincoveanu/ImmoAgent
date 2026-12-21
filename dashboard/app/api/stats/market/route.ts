@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { marketAccess } from '@/lib/market-access';
-import { areas, defaultMarketReport, loadMarketReport } from '@/lib/market-report';
+import { areas, dashboardMarketJson } from '@/lib/market-report';
 import { error, privateHeaders } from '@/lib/mcp/access';
 import { validateDistrict } from '@/lib/validators';
 
@@ -15,10 +15,8 @@ export async function GET(req: NextRequest) {
   if ((query.has('district') && !district) || !Object.hasOwn(areas, size)) return error(400, 'Invalid market filter.');
   try {
     // Only the aggregate is shared. Every request still verifies the session and quota above.
-    const report = !district && size === 'all'
-      ? await defaultMarketReport(db)
-      : await loadMarketReport(db, district, size as keyof typeof areas);
-    return Response.json(report, { headers: privateHeaders });
+    const report = await dashboardMarketJson(db, district, size as keyof typeof areas);
+    return new Response(report, { headers: { ...privateHeaders, 'Content-Type': 'application/json' } });
   } catch (e) {
     console.error('Market history unavailable', e);
     return error(503, 'Market history unavailable.');

@@ -4,6 +4,8 @@ Open **Market** in the listings navigation. A district selected on Listings or M
 
 In a connected assistant, ask for `market_insights` to see the same monthly measures and timing signals. [MCP setup and filters](mcp-launch.md#connect-a-client)
 
+The dashboard shows when each report was calculated in Vienna time. Each district and floor area combination has its own report. After a minute, the next visit starts a background refresh. Readers can use a report from the same Vienna day for up to four hours. The [scheduled job](../.github/workflows/warm-dashboard.yml) refreshes the all-Vienna report every two hours. Refreshing the default purchase listings or confirming a withdrawal clears these reports. Each request still checks access.
+
 ## Temporary Market access
 
 If the operator gave you a seven-day Market key, paste it into the same field on [Market](https://immo-wien.xyz/dashboard/taken). It opens the dashboard and its report only. The other history endpoints, alerts, billing and MCP remain separate. The key expires seven days after issue, including on devices already signed in.

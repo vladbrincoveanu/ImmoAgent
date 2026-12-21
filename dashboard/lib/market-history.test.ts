@@ -94,6 +94,19 @@ test('a portal read for the first time is catch-up, not new supply, and its ads 
   expect(earlier.week).toBeNull();
 });
 
+test('a removal sweep covers its neighbouring days across months without widening coverage', async () => {
+  const removed = Array.from({ length: 20 }, (_, i) =>
+    ({ ...home, first_scraped_at: at('2026-02-' + (i % 10 + 10)), ...taken('2026-03-01') }));
+  const report = await buildMarketReport([
+    ...removed, { ...home, first_scraped_at: at('2026-02-28') },
+    { ...home, first_scraped_at: at('2026-03-02') },
+    { ...home, source_enum: 'another portal', first_scraped_at: at('2026-03-02') },
+  ], null, now);
+  expect(report.widened).toBeNull();
+  expect(report.months.at(-2)).toMatchObject({ added: 20, backlogIn: 1 });
+  expect(report.months.at(-1)).toMatchObject({ added: 1, offline: 0, backlogIn: 1, backlogOut: 20 });
+});
+
 test('the first scan after a pause records removals without dating them', async () => {
   const scans = [...daily('2026-02-18', '2026-02-21'), ...daily('2026-03-01', '2026-03-19')];
   const ad = { ...home, first_scraped_at: at('2026-02-10') };
