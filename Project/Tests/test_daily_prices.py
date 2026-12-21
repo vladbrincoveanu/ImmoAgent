@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,8 @@ from uuid import uuid4
 import pytest
 from bs4 import BeautifulSoup
 from pymongo import MongoClient, monitoring
+from pymongo.errors import NetworkTimeout
+from requests import Timeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -20,7 +23,7 @@ from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import distinct_purchases
-from daily_prices import check_source, dibeo_correction, dibeo_price, misread_amount, price_fields, run
+from daily_prices import SOURCES, check_source, dibeo_correction, dibeo_price, group, misread_amount, price_fields, report, run
 from Integration.mongodb_handler import MongoDBHandler, observation_filter, refreshed_listing
 
 URL = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1070-neubau/wohnung-123/'
@@ -115,6 +118,52 @@ def test_dibeo_room_conflict_can_only_confirm_the_same_unit_and_ask():
         assert dibeo_correction(soup, {**row, **different}, ask) is None
 
 
+def test_dibeo_rechecks_area_precision_and_permanent_redirects_against_current_unit(monkeypatch):
+    alias = 'https://www.dibeo.at/expose/agent/w-wohnung-kauf/wie/1070/bis400000/123/acvblr'
+    canonical = dict(HOME, url=DIBEO, source_enum='immo_kurier', area_m2=45.58, image_url='photo',
+                     price_checked_at=datetime.now(timezone.utc))
+    legacy = dict(canonical, url=alias, price_total=420000, price_checked_at=None, rooms=4, area_m2=65)
+    html = (f'<link rel="canonical" href="{DIBEO}">' + dibeo_page('€ 390.000', 390000, 'Kaufpreis', '€ 390.000')
+            .replace('m<sup>2</sup>', 'm<sup>2</sup> (3 Zimmer)'))
+    page = Mock(status_code=200, url=DIBEO, content=html.encode())
+    redirect = Mock(status_code=301, url=alias, headers={'Location': DIBEO})
+    mongo = Mock()
+    mongo.correct_purchase_price.return_value = True
+    fetch = Mock()
+    monkeypatch.setattr('daily_prices.fetch', fetch)
+
+    def check(row, *others, target=redirect, again=page):
+        mongo.sale_snapshots.return_value = [row, *others]
+        mongo.get_listing.return_value = row
+        pages = iter([page, again])
+        fetch.side_effect = lambda _, url: next(pages) if url == DIBEO else target
+        return check_source(mongo, 'immo_kurier', apply=True, recent=True)
+
+    rounded = dict(canonical, price_checked_at=None, rooms=2, area_m2=46)
+    assert check(dict(rounded, image_url='other'))['unverified'] == 1
+    assert check(legacy)['unverified'] == 1
+    assert check(legacy, dict(canonical, price_total=395000))['unverified'] == 1
+    assert check(legacy, dict(canonical, image_url='other'))['unverified'] == 1
+    assert check(legacy, canonical, target=Mock(status_code=302, headers={'Location': DIBEO}))['unverified'] == 1
+    assert check(legacy, canonical, target=Mock(status_code=301, headers={'Location': DIBEO + '4'}))['unverified'] == 1
+    assert check(dict(legacy, image_url='other'), canonical)['unverified'] == 1
+    unrelated = dict(legacy, price_total=390000, image_url='other', title='Another unit')
+    assert check(unrelated, canonical)['unverified'] == 1
+    assert check(legacy, canonical, again=Mock(status_code=200, url=DIBEO,
+                                             content=html.replace('3 Zimmer)', '4 Zimmer)').encode()))['unverified'] == 1
+    with patch('daily_prices.stale_calculations', return_value=False):
+        mongo.confirm_prices.return_value = 1
+        assert check(dict(unrelated, rooms=3), canonical)['unchanged'] == 1
+    mongo.correct_purchase_price.assert_not_called()
+    assert check(rounded)['recalculated'] == 1
+    fields = mongo.correct_purchase_price.call_args.args[1]
+    assert fields['area_m2'] == 45.58 and 'rooms' not in fields and 'price_history' not in fields
+    assert check(legacy, canonical)['changed'] == 1
+    fields = mongo.correct_purchase_price.call_args.args[1]
+    assert fields['area_m2'] == 45.58 and fields['rooms'] == 3 and fields['price_total'] == 390000
+    assert fields['price_at_scrape'] == fields['price_history'][0]['price_total'] == 420000
+
+
 def test_restoring_a_cross_unit_write_is_not_a_price_change():
     row = dict(HOME, price_per_m2=4500, price_history=[{'price_total': 395000, 'recorded_at': 1700000100}])
     assert 'price_history' not in price_fields(row, (395000, False), datetime.now(timezone.utc))
@@ -134,13 +183,99 @@ def test_restoring_a_cross_unit_write_is_not_a_price_change():
 def test_source_challenge_never_changes_prices_or_marks_them_checked():
     mongo = Mock()
     mongo.sale_snapshots.return_value = [dict(HOME, source_enum='immo_kurier', url=DIBEO)]
-    with patch('daily_prices.time.sleep'), patch('daily_prices.requests.Session.get', return_value=Mock(status_code=429)):
+    with patch('daily_prices.time.sleep'), patch('daily_prices.requests.Session.get', return_value=Mock(status_code=429)) as fetch:
         assert check_source(mongo, 'immo_kurier', apply=True)['blocked'] == 1
         with pytest.raises(SystemExit, match='immo_kurier'):
             run(mongo, ['immo_kurier'], True)
+        assert fetch.call_count == 2  # Each run stops after the first challenge.
     mongo.record_availability.assert_not_called()
     mongo.correct_purchase_price.assert_not_called()
     mongo.confirm_prices.assert_not_called()
+
+
+def test_price_run_rechecks_every_publisher_after_concurrent_imports():
+    with patch('daily_prices.check_source', return_value=Counter(total=1, unchanged=1)) as check:
+        run(Mock(), SOURCES, True)
+        assert len({call.kwargs['deadline'] for call in check.call_args_list}) == 1
+        assert sorted((c.args[1], c.kwargs['recent']) for c in check.call_args_list) == sorted(
+            (s, retry) for s in SOURCES for retry in (False, True))
+        check.reset_mock()
+        run(Mock(), SOURCES, False)
+        assert check.call_count == len(SOURCES)
+
+
+def test_scheduled_summary_records_unresolved_urls_even_when_their_home_was_checked():
+    mongo = Mock()
+    now = datetime.now(timezone.utc)
+    live = dict(HOME, _id=1, price_checked_at=now, property_id='shared')
+    pending = dict(HOME, _id=2, source_enum='immo_kurier', url=DIBEO, property_id='shared')
+    search = dict(HOME, _id=3, url='https://www.willhaben.at/iad/')
+    mongo.sale_snapshots.return_value = [live, pending, search]
+    with pytest.raises(SystemExit, match='immo_kurier'):
+        report(mongo, apply=True)
+    saved = mongo.save_price_day.call_args.args[0]
+    assert saved['verified_properties'] == saved['properties'] == 1
+    assert saved['sources']['immo_kurier']['pending'] == 1
+    pending['price_checked_at'] = now
+    report(mongo, apply=True)
+    report(mongo, apply=False)
+    assert mongo.save_price_day.call_count == 2
+
+
+def test_scheduled_linking_retries_only_conflicts_and_reports_persistent_races():
+    mongo = Mock()
+    conflict = {'updates': 2, 'saved': 1}
+    mongo.group_purchases.side_effect = [conflict, {'updates': 1, 'saved': 1}, conflict, conflict]
+    group(mongo, apply=True)
+    with pytest.raises(SystemExit, match='conflicted'):
+        group(mongo, apply=True)
+
+
+@pytest.mark.integration
+def test_price_run_rereads_conflicted_rows_and_rechecks_only_missing_prices(monkeypatch):
+    import daily_prices
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        db = object.__new__(MongoDBHandler)
+        db.db = client['daily_prices_' + uuid4().hex]
+        homes = db.collection = db.db.listings
+        try:
+            second = URL.replace('123', '456')
+            third = URL.replace('123', '789')
+            homes.insert_many([dict(HOME, url=url, price_per_m2=390000 / 76.25) for url in (URL, second)])
+            original = db.confirm_prices
+            calls = []
+
+            def confirm(batch):
+                calls.append({r['url'] for r, _ in batch})
+                if len(calls) == 1:
+                    homes.update_one({'url': second}, {'$set': {'processed_at': time.time(), 'price_total': 410000}})
+                    homes.insert_one(dict(HOME, url=third, price_per_m2=390000 / 76.25))
+                return original(batch)
+
+            def catalogue(scraper, deadline):
+                return {advert_id('willhaben', url): (url, (390000, False), datetime.now(timezone.utc))
+                        for url in (URL, second, third)}
+
+            monkeypatch.setattr(db, 'confirm_prices', confirm)
+            monkeypatch.setattr(daily_prices, 'catalogue', catalogue)
+            monkeypatch.setattr(daily_prices, 'willhaben_price', lambda *_: (390000, False))
+            monkeypatch.setattr(daily_prices, 'stale_calculations', lambda _: False)
+            run(db, ['willhaben'], True)
+            assert calls == [{URL, second}, {third}]
+            assert [x['price_total'] for x in db.get_listing(second)['price_history']] == [410000]
+            report(db, apply=True)
+            run(db, ['willhaben'], True, recent=True)
+            report(db, apply=True)
+            assert db.db.sale_price_days.count_documents({}) == 1
+            assert db.db.sale_price_days.find_one()['sources']['willhaben']['verified'] == 3
+            assert len(db.get_listing(second)['price_history']) == 1
+            assert len(calls) == 2
+        finally:
+            client.drop_database(db.db.name)
 
 
 def test_missing_dibeo_shortcut_checks_the_stored_url_before_closing():
@@ -170,7 +305,7 @@ def test_willhaben_sold_is_terminal_only_on_the_right_ad(monkeypatch, final_url)
     mongo = Mock()
     mongo.sale_snapshots.return_value = [HOME]
     mongo.record_availability.return_value = 1
-    monkeypatch.setattr('daily_prices.catalogue', lambda scraper: {})
+    monkeypatch.setattr('daily_prices.catalogue', lambda scraper, deadline: {})
     status = {'id': '456', 'advertStatus': {'id': 'sold'}}
     monkeypatch.setattr('daily_prices.WillhabenScraper._fetch_with_retry',
                         lambda self, url: response(final_url, advertDetails=status))
@@ -179,6 +314,17 @@ def test_willhaben_sold_is_terminal_only_on_the_right_ad(monkeypatch, final_url)
     status['id'] = '123'
     assert check_source(mongo, 'willhaben', apply=True)['removed'] == 1
     assert mongo.record_availability.call_args.args[0][0][1] == 'sold'
+
+
+def test_willhaben_catch_up_does_not_start_another_catalogue_page_after_the_deadline():
+    mongo = Mock()
+    mongo.sale_snapshots.return_value = [HOME]
+    page = dict(rowsFound=400, rowsRequested=200, advertSummaryList={'advertSummary': []})
+    with patch('daily_prices.catalogue_page', return_value=page) as load, \
+            patch('daily_prices.time.monotonic', side_effect=[1, 1, 2, 2, 2]):
+        assert check_source(mongo, 'willhaben', recent=True, deadline=2)['timeout'] == 1
+    load.assert_called_once()
+    mongo.confirm_prices.assert_not_called()
 
 
 @pytest.mark.integration
@@ -242,7 +388,7 @@ def test_daily_check_verifies_slug_changes_records_once_and_keeps_each_source(mo
             final = db.get_listing(URL)
             assert final['price_total'] == 360000 and not final['price_on_request']
             assert [item['price_total'] for item in final['price_history']] == [390000, 375000, None]
-            monkeypatch.setattr('daily_prices.catalogue', lambda scraper: {})
+            monkeypatch.setattr('daily_prices.catalogue', lambda scraper, deadline: {})
             redirect = Mock(status_code=200, url='https://www.willhaben.at/iad/?fromExpiredAdId=456', content=b'')
             monkeypatch.setattr('daily_prices.WillhabenScraper._fetch_with_retry', lambda self, url: redirect)
             assert check_source(db, 'willhaben', apply=True)['unverified'] == 1
@@ -429,6 +575,89 @@ def test_wohnnet_redirect_requires_two_complete_matching_district_catalogues(mon
     assert check(2345678, 2345678, count=2)['unverified'] == 1
     mongo.record_availability.assert_not_called()
     assert check(2345678, 2345678)['removed'] == 1
+
+
+def test_wohnnet_sale_card_can_only_confirm_a_redirected_ads_unchanged_ask(monkeypatch):
+    path = '/immobilien/wohnung-kauf-wien-1234567'
+    row = dict(HOME, url='https://www.wohnnet.at' + path, source_enum='wohnnet',
+               image_url='https://www.wohnnet.at/bilder/flat.jpg')
+    mongo = Mock()
+    mongo.sale_snapshots.return_value = [row]
+    mongo.confirm_prices.return_value = mongo.record_availability.return_value = 1
+    redirect = Mock(status_code=301, headers={'Location': '/immobilien/dachgeschosswohnungen/1070-wien/'})
+    card = f"""<title>1 Eigentumswohnungen in 1070 Wien</title><section id="result">
+        <a href="{path}" data-id="1234567" data-stat-id="1234567" title="{row['title']}" data-title="{row['title']}">
+        <p class="h4">{row['title']}</p>1070 Wien<span class="badge">Wohnung</span><span class="badge">Kauf</span>
+        <div class="realty-image"><img src="https://api.wohnnet.at/v1/images?path=%2Fbilder%2Fflat.jpg"></div>
+        <img src="https://api.wohnnet.at/v1/images?path=%2Fbilder%2Fagency.jpg">
+        <div class="realty-detail-area-rooms"><div><b>76</b> m²</div><div><b>3</b> Zimmer</div>
+        <div class="text-right"><b>390.000 €</b></div></div></a></section>"""
+    fetch = Mock()
+    monkeypatch.setattr('daily_prices.fetch', fetch)
+    monkeypatch.setattr('daily_prices.stale_calculations', lambda _: False)
+
+    def check(first, second):
+        fetch.side_effect = [redirect, redirect, *(Mock(status_code=200, content=html.encode())
+                                                  for html in (first, second))]
+        return check_source(mongo, 'wohnnet', apply=True)
+
+    for changed in ('390.000', 'flat.jpg', '76</b>', '3</b>', 'data-id="1234567"', 'Wohnung'):
+        invalid = card.replace(changed, 'other')
+        assert check(card, invalid)['unverified'] == 1
+    new = card.replace('390.000', '370.000')
+    assert check(new, new)['unverified'] == 1
+    mongo.confirm_prices.assert_not_called()
+    assert check(card, card)['unchanged'] == 1
+    mongo.confirm_prices.assert_called_once()
+    old = dict(row, url=row['url'].replace('wohnung-kauf', 'alt-kauf'))
+    mongo.sale_snapshots.return_value = [old, row]
+    fetch.side_effect = [redirect, redirect, *(Mock(status_code=200, content=card.encode()) for _ in range(2)),
+                         redirect, redirect]
+    results = check_source(mongo, 'wohnnet', apply=True, recent=True)
+    assert (results['unchanged'], results['unverified']) == (1, 1)
+    mongo.sale_snapshots.return_value = [row]
+    mongo.record_availability.assert_not_called()
+    mongo.correct_purchase_price.assert_not_called()
+    missing = card.replace('1234567', '2345678')
+    assert check(missing, missing)['removed'] == 1
+    # A later ad-wide withdrawal supersedes the first URL's recalculation.
+    mongo.sale_snapshots.return_value = [row, old]
+    mongo.get_listing.return_value = row
+    mongo.record_availability.return_value = 2
+    monkeypatch.setattr('daily_prices.stale_calculations', lambda _: True)
+    detail = b'<h1>Home</h1><ol class="breadcrumb"><li>1070 Wien</li><li>Ad</li></ol>' \
+             b'<section id="attributes-1"><div class="row"><div class="text-nowrap">Wohnen</div><div>76,25</div>' \
+             b'<div class="text-nowrap">Kaufpreis</div><div>390000</div></div></section>'
+    live = Mock(status_code=200, url=row['url'], content=detail)
+    fetch.side_effect = [live, redirect, redirect,
+                         *(Mock(status_code=200, content=missing.encode()) for _ in range(2))]
+    assert check_source(mongo, 'wohnnet', apply=True)['removed'] == 2
+    assert [r for r, _, _ in mongo.record_availability.call_args.args[0]] == [row, old]
+    mongo.correct_purchase_price.assert_not_called()
+    # A missing URL or a timeout leaves the other copy's own price evidence intact.
+    mongo.record_availability.return_value = 1
+    gone = Mock(status_code=404, url=old['url'])
+    for pair, replies in [([row, old], [live, gone]), ([old, row], [gone, live]), ([old, row], [Timeout(), live])]:
+        mongo.sale_snapshots.return_value = pair
+        fetch.side_effect = replies
+        results = check_source(mongo, 'wohnnet', apply=True)
+        assert results['recalculated'] == 1
+        assert results['removed'] == int(gone in replies)
+        assert results['unverified'] == int(gone not in replies)
+
+
+def test_price_snapshot_restarts_one_interrupted_read_without_partial_results():
+    def interrupted():
+        yield dict(HOME, _id='outdated')
+        raise NetworkTimeout('getMore')
+
+    mongo = object.__new__(MongoDBHandler)
+    mongo.collection = Mock()
+    mongo.collection.find.side_effect = [interrupted(), [HOME]]
+    assert mongo.sale_snapshots('willhaben') == [HOME]
+    mongo.collection.find.side_effect = [interrupted(), interrupted()]
+    with pytest.raises(NetworkTimeout):
+        mongo.sale_snapshots()
 
 
 @pytest.mark.integration
