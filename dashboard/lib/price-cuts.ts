@@ -18,10 +18,10 @@ export function recentCut(row: Document, now = Date.now()) {
   if (!current?.price || !current.at || !before?.price || current.at < now - cutDays * 86_400_000) return null;
   const { price, at } = current;
   // Raising an ask and lowering it again is not a reduction.
-  if (asks.slice(0, -1).some(ask => ask.price != null && ask.price <= price)) return null;
+  if (asks.slice(0, -1).some(ask => ask.price != null && ask.price < before.price!)) return null;
   const pct = (1 - price / before.price) * 100;
-  // Larger falls are usually corrected ads. A ratio of 1.2 is one price with and without 20% VAT.
-  if (pct < minPct || pct > maxPct || Math.abs(before.price / price - 1.2) < .0005) return null;
+  // Larger falls are usually corrected ads. A ratio near 1.2 is one price with and without 20% VAT, often rounded.
+  if (pct < minPct || pct > maxPct || Math.abs(before.price / price - 1.2) < .003) return null;
   return { before: before.price, price, pct, at };
 }
 

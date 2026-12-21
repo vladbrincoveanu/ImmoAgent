@@ -15,8 +15,9 @@ test.each([
   ['a rise', { price_total: 330000 }],
   ['cosmetic', { price_total: 314000 }],
   ['a likely correction', { price_total: 200000 }],
-  ['only a switch to the price before VAT', { price_total: 266630, price_history: [{ price_total: 319956, recorded_at: at(1) }] }],
+  ['only a switch to the price before VAT', { price_total: 499000, area_m2: 102, price_history: [{ price_total: 599400, recorded_at: at(1) }] }],
   ['raised first', { price_history: [{ price_total: 299000, recorded_at: at(30) }, { price_total: 315000, recorded_at: at(1) }] }],
+  ['mostly undoing a rise', { price_history: [{ price_total: 300000, recorded_at: at(30) }, { price_total: 330000, recorded_at: at(1) }] }],
   ['from price on request', { price_history: [{ price_total: null, price_on_request: true, recorded_at: at(1) }] }],
 ])('leaves out a change that is %s', (_, change) => {
   expect(recentCut({ ...ad, ...change }, now)).toBeNull();

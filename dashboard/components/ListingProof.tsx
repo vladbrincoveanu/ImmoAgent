@@ -65,7 +65,7 @@ export function ListingProof({ sale, german: de }: { sale: SaleExample; german: 
         {!previous && <p>{de ? 'Keine Preisänderung erfasst' : 'No price changes recorded'}</p>}
       </div>
       <a className="sale-adjust" href={de ? priceCuts.de : priceCuts.en}>
-        {de ? 'Alle Preissenkungen der letzten zwei Wochen' : 'See all price cuts from the past two weeks'} <Arrow />
+        {de ? 'Preissenkungen der letzten zwei Wochen' : 'See price cuts from the past two weeks'} <Arrow />
       </a>
     </div>
     <div className="sale-home">
