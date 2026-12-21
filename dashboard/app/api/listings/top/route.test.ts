@@ -344,12 +344,6 @@ describe('without Pro', () => {
     expect(rows).toEqual(expect.arrayContaining([{ $skip: 0 }, { $limit: 6 }]));
   });
 
-  it('does not offer Pro when every match is already shown', async () => {
-    mockAggregate.mockReturnValue({ toArray: async () => [{ rows: homes(5), count: [{ n: 5 }] }] });
-    const response = await getTop(request('http://localhost/api/listings/top?district=1010'));
-    expect(await response.json()).toMatchObject({ total: 5, locked: false });
-  });
-
   it('chooses homes within the walking limit before cutting the results', async () => {
     const near = { address: 'Schottengasse 1, 1010 Wien' };
     const far = homes(8, { address: 'Taborstraße 20, 1020 Wien', bezirk: '1020' });

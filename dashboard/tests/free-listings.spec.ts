@@ -42,6 +42,15 @@ test('a search with five or fewer matches has no Pro offer', async ({ page }) =>
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
 });
 
+test('a free search applies the equity limit before choosing homes', async ({ page, request }) => {
+  // Six of the nine homes need more than €60,000, including the best scored.
+  const { listings, inventoryTotal } = await (await request.get('/api/listings/top?max_equity=60000')).json();
+  expect(inventoryTotal).toBe(3);
+  expect(listings.map((home: { price_total: number }) => home.price_total).sort()).toEqual([280000, 300000, 300000]);
+  await page.goto('/dashboard?max_equity=60000');
+  await expect(page.locator('.listing-card')).toHaveCount(3);
+});
+
 proTest('Pro shows every home in the list and on the map', async ({ page }) => {
   await page.goto('/dashboard');
   await expect(page.locator('.listing-card')).toHaveCount(9);

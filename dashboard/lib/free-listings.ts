@@ -40,7 +40,8 @@ export function freeSearch(input: URLSearchParams) {
   function page<T extends Row, P extends Page<T>>(result: P & Page<T>) {
     const picked = pick(result.listings, result.nextOffset !== null);
     return { ...result, ...picked, total: picked.listings.length, nextOffset: null,
-      inventoryTotal: walk ? null : result.inventoryTotal };
+      // These limits can apply after the count, which would then overstate what Pro adds.
+      inventoryTotal: walk || discount ? null : result.inventoryTotal };
   }
 
   return { params, pick, page };

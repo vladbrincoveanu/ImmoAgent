@@ -9,10 +9,12 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
   const db = await MongoClient.connect(uri);
   const homes = db.db('immo').collection('listings');
   const run = randomUUID();
+  // One time for every home, so equal scores always sort the same way.
+  const now = new Date();
   const home = (title: string, extra = {}) => ({
     run, title: run + ' ' + title, url: 'https://fixture.invalid/' + randomUUID(),
     bezirk: '1010', address: 'Schottengasse 1', price_total: 290000, area_m2: 73, rooms: 3,
-    year_built: 2011, score: 90, processed_at: new Date(), image_url: '/vienna-small.webp', ...extra,
+    year_built: 2011, score: 90, processed_at: now, image_url: '/vienna-small.webp', ...extra,
   });
   const criteria = 'district=1010&min_year=2010';
   const tenants = 'include_indefinitely_rented=true';
