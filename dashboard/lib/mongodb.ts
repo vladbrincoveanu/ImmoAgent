@@ -9,7 +9,9 @@ function getClient(): { client: MongoClient; db: Db } | null {
     return null;
   }
   if (!cached) {
-    const client = new MongoClient(MONGODB_URI);
+    // The driver opens two connections at a time by default. A citywide search on a new
+    // server needs twelve, and each takes several round trips to the database.
+    const client = new MongoClient(MONGODB_URI, { maxConnecting: 12 });
     cached = { client, db: client.db('immo') };
   }
   return cached;

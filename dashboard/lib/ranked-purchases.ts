@@ -216,13 +216,14 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   ];
   // One pass finds the matches, their number and their order. Split it, because the limit is per connection.
   const field = Object.keys(order).find(key => key !== '_unpriced')!;
-  const size = Math.ceil(candidates.length / 6);
-  const parts = await Promise.all(Array.from({ length: size && 6 }, (_, i) =>
-    listings.aggregate<{ homes: { id: ObjectId; by?: number | Date | null }[] }>([
+  // Twelve connections and bare IDs were faster in production than six and wrapped IDs.
+  const size = Math.ceil(candidates.length / 12);
+  const parts = await Promise.all(Array.from({ length: size && 12 }, (_, i) =>
+    listings.aggregate<{ ids: ObjectId[]; by: (number | Date | null)[] }>([
       ...eligible(candidates.slice(i * size, (i + 1) * size)),
-      { $group: { _id: null, homes: { $push: { id: '$_id', ...(order.score ? {} : { by: '$' + field }) } } } },
+      { $group: { _id: null, ids: { $push: '$_id' }, by: { $push: order.score ? '$$REMOVE' : { $ifNull: ['$' + field, null] } } } },
     ], { signal }).toArray()));
-  const found = new Map(parts.flat().flatMap(part => part.homes.map(home => [String(home.id), home.by])));
+  const found = new Map(parts.flat().flatMap(part => part.ids.map((id, i) => [String(id), part.by[i]] as const)));
   const matches = candidates.filter(home => found.has(home.id));
   if (!order.score) {
     // Ads whose total price is unclear come last, as in the standard list.
