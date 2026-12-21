@@ -8,7 +8,7 @@ import { locationLabel } from '@/lib/location-label';
 import type { ListingDetail as Property } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution';
-import { ListingPhoto } from './ListingPhoto';
+import { GalleryControls, ListingPhoto, useGallery } from './ListingPhoto';
 import { PriceDropBadge, TimeOnMarketBadge } from './MarketBadges';
 import styles from './ListingDetail.module.css';
 
@@ -19,32 +19,38 @@ export function Icon({ path }: { path: string }) {
   );
 }
 
-function Photo({ photos, title }: { photos: string[]; title: string }) {
+function Photo({ gallery, fallback, title }: { gallery: string[]; fallback: string[]; title: string }) {
   const viewer = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const [index, setIndex] = useState(0);
-  const src = photos[index];
+  const { src, swipe, onPhotoError, ...controls } = useGallery(gallery, fallback);
   if (!src) return null;
   return (
     <>
-      <button className={styles.photo} type="button" aria-label="Enlarge photo"
-        aria-haspopup="dialog" onClick={() => viewer.current?.showModal()}>
-        <ListingPhoto src={src} loading="eager" onPhotoError={() => setIndex(index + 1)} />
-        <span><Icon path="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" /></span>
-      </button>
-      <dialog className={styles.viewer} ref={viewer} aria-label="Property photo"
+      <div className="relative" {...swipe}>
+        <button className={styles.photo} type="button" aria-label="Enlarge photo"
+          aria-haspopup="dialog" onClick={() => viewer.current?.showModal()}>
+          <ListingPhoto src={src} loading="eager" onPhotoError={onPhotoError} />
+          <span><Icon path="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" /></span>
+        </button>
+        <GalleryControls {...controls} />
+      </div>
+      <dialog className={styles.viewer} ref={viewer} aria-label="Property photo" {...swipe}
         onKeyDown={event => {
-          // WebKit can tab into the details behind the photo. Close is the only control here.
+          if (controls.count > 1 && event.key === 'ArrowLeft') controls.step(-1);
+          if (controls.count > 1 && event.key === 'ArrowRight') controls.step(1);
+          // WebKit can tab into the details behind the photo. Stay on the controls here.
           if (event.key === 'Tab') {
             event.preventDefault();
-            closeButton.current?.focus();
+            const buttons = [...event.currentTarget.querySelectorAll('button')];
+            const current = buttons.findIndex(button => button === document.activeElement);
+            buttons.at((current + (event.shiftKey ? -1 : 1)) % buttons.length)?.focus();
           }
         }}
         onClick={event => { if (event.target === viewer.current) viewer.current?.close(); }}>
         <img src={src} alt={title} referrerPolicy="no-referrer" />
-        <button ref={closeButton} type="button" aria-label="Close photo" onClick={() => viewer.current?.close()}>
+        <button type="button" aria-label="Close photo" onClick={() => viewer.current?.close()}>
           <Icon path="m6 6 12 12M6 18 18 6" />
         </button>
+        <GalleryControls {...controls} />
       </dialog>
     </>
   );
@@ -62,7 +68,7 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
   const comparable = rental ? comparableLabel(listing) : null;
   return (
     <div className={styles.summary}>
-      <Photo photos={detailPhotos({ image_url, minio_image_path })} title={title} />
+      <Photo gallery={listing.photos ?? []} fallback={detailPhotos({ image_url, minio_image_path })} title={title} />
       <div className={styles.intro}>
         <div className={styles.price}>
           <strong>{priced ? formatPrice(price) : rental ? 'Rent on request' : 'Price on request'}</strong>

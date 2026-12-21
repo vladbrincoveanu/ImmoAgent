@@ -136,6 +136,7 @@ export interface InvestmentProfile {
 }
 
 export interface ListingDetail extends PurchaseFacts {
+  photos?: string[];
   price_sources?: import('./property-prices').PriceSource[];
   places?: Places | null;
   transit?: Transit | null;

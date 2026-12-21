@@ -2,20 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AerialView } from '@/components/AerialView';
-import { ListingPhoto } from '@/components/ListingPhoto';
+import { GalleryControls, ListingPhoto, useGallery } from '@/components/ListingPhoto';
 import type { Coordinates } from '@/lib/types';
 import styles from './listing.module.css';
 
-export function ListingMedia({ photos, entrance, title }: {
-  photos: string[];
+export function ListingMedia({ gallery, fallback, entrance, title }: {
+  gallery: string[];
+  fallback: string[];
   entrance: Coordinates | null;
   title: string;
 }) {
-  const [index, setIndex] = useState(0);
+  const { src: photo, swipe, onPhotoError, ...controls } = useGallery(gallery, fallback);
   const [aerialFailed, setAerialFailed] = useState(false);
   const [opened, setOpened] = useState(false);
   const viewer = useRef<HTMLDialogElement>(null);
-  const photo = photos[index];
   const onAerialError = useCallback(() => setAerialFailed(true), []);
 
   useEffect(() => {
@@ -27,11 +27,15 @@ export function ListingMedia({ photos, entrance, title }: {
   const label = photo ? 'Listing photo' : 'Aerial view';
 
   return (
-    <div className={styles.media}>
+    <div className={styles.media} {...swipe}>
       {/* Keep one copy of the image, even if the server forbids caching.
           Only the enlarge button is interactive until the dialog opens. */}
       <dialog ref={viewer} aria-label={label + ' for ' + title} className={styles.viewer}
         aria-hidden={!opened} onClose={() => setOpened(false)}
+        onKeyDown={event => {
+          if (controls.count > 1 && event.key === 'ArrowLeft') controls.step(-1);
+          if (controls.count > 1 && event.key === 'ArrowRight') controls.step(1);
+        }}
         onClick={event => { if (event.target === event.currentTarget) viewer.current?.close(); }}>
         {opened && <button type="button" aria-label="Close image" onClick={() => viewer.current?.close()}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -39,7 +43,7 @@ export function ListingMedia({ photos, entrance, title }: {
         </button>}
         {photo ? (
           <ListingPhoto src={photo} alt={`Listing image for ${title}`} loading="eager"
-            onPhotoError={() => setIndex(index + 1)} />
+            onPhotoError={onPhotoError} />
         ) : entrance && (
           <div className={styles.aerial}>
             <AerialView entrance={entrance} onError={onAerialError} />
@@ -47,6 +51,7 @@ export function ListingMedia({ photos, entrance, title }: {
               target="_blank" rel="noopener noreferrer">Aerial view · Stadt Wien</a>}
           </div>
         )}
+        {opened && <GalleryControls {...controls} />}
       </dialog>
       <button className={styles.enlarge} type="button" aria-label={`Enlarge ${label.toLowerCase()}`}
         aria-haspopup="dialog" onClick={() => setOpened(true)}>
@@ -58,6 +63,7 @@ export function ListingMedia({ photos, entrance, title }: {
           </svg>
         </span>
       </button>
+      <GalleryControls {...controls} />
     </div>
   );
 }

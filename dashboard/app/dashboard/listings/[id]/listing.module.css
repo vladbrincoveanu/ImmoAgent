@@ -66,7 +66,7 @@
   font-size: .8125rem;
   font-weight: 500;
 }
-.expandIcon, .viewer button {
+.expandIcon, .viewer > button {
   position: absolute;
   right: 16px;
   display: grid;
@@ -78,7 +78,7 @@
   box-shadow: 0 2px 8px #17171624;
 }
 .expandIcon { bottom: 16px; }
-.enlarge:hover .expandIcon, .viewer button:hover { color: var(--p-action); }
+.enlarge:hover .expandIcon, .viewer > button:hover { color: var(--p-action); }
 .viewer {
   position: absolute;
   display: grid;
@@ -101,7 +101,7 @@
 .viewer[open] { position: fixed; }
 .viewer::backdrop { background: rgb(12 12 11 / .94); }
 :global(body):has(.viewer[open]) { overflow: hidden; }
-.viewer button { top: max(16px, env(safe-area-inset-top)); z-index: 1; }
+.viewer > button { top: max(16px, env(safe-area-inset-top)); z-index: 1; }
 .viewer[open] > img { width: 100%; height: auto; max-height: 94dvh; object-fit: contain; }
 .viewer[open] .aerial { width: min(100%, 94dvh); height: auto; aspect-ratio: 1; }
 @media (prefers-reduced-motion: no-preference) {

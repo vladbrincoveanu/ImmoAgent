@@ -15,6 +15,7 @@ from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.living_area import willhaben_area
+from Application.scraping.ad_photos import ad_photos
 from Application.scraping.willhaben_private_coop import MAX_DETAIL_FETCHES_PER_POLL
 from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
 from Domain.location import Coordinates
@@ -394,6 +395,7 @@ class WillhabenScraper(PurchaseScraper):
                 energy_carrier=self.extract_energy_carrier(soup),
                 available_from=self.extract_available_from(soup),
                 image_url=self.extract_image_url(soup) or json_data.get('image'),
+                image_urls=ad_photos('willhaben', advert, url),
                 processed_at=time.time(),
                 source_enum=Source.WILLHABEN
             )

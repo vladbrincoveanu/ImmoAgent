@@ -1,4 +1,5 @@
-import { isPhotoUrl, listingPhoto, detailPhotos } from './listing-photo';
+import type { Db } from 'mongodb';
+import { isPhotoUrl, listingPhoto, detailPhotos, photoGallery } from './listing-photo';
 
 describe('listing photos', () => {
   it.each([undefined, null, '', '   ', 'photos/key.jpg', 'javascript:alert(1)', '//host/x.jpg', {}, 42])(
@@ -30,4 +31,16 @@ it.each([
   expect(detailPhotos({ image_url })).toEqual([]);
   expect(detailPhotos({ image_url, minio_image_path: '/property.jpg' })).toEqual(['/property.jpg']);
   expect(detailPhotos({ image_url: 'https://other.example/assets/social-image-flat.png' })).toHaveLength(1);
+});
+
+it('borrows the full gallery from a sister paper only for Salzburger Nachrichten', async () => {
+  const findOne = jest.fn().mockResolvedValue({ photos: ['https://cmcdn.de/a;', 'javascript:alert(1)'] });
+  const db = { collection: () => ({ findOne }) } as unknown as Db;
+  expect(await photoGallery(db, 'https://immo.sn.at/immobilien/helle-wohnung-HB7PYR')).toEqual(['https://cmcdn.de/a;']);
+  expect(findOne).toHaveBeenLastCalledWith({ _id: { $in: [
+    'https://immobilien.nachrichten.at/immobilien/helle-wohnung-HB7PYR',
+    'https://immobilien.tips.at/immobilien/helle-wohnung-HB7PYR',
+  ] } });
+  await photoGallery(db, 'https://www.findmyhome.at/5378701');
+  expect(findOne).toHaveBeenLastCalledWith({ _id: { $in: ['https://www.findmyhome.at/5378701'] } });
 });

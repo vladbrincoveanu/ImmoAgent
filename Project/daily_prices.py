@@ -22,6 +22,7 @@ from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import estimate_betriebskosten
 from Application.profile_scoring import profile_score_fields
 from Application.sale_statistics import daily_statistics, needs_check, window_start
+from Application.scraping.ad_photos import WILLHABEN_PHOTOS, ad_photos
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.immo_kurier_scraper import (
     ImmoKurierScraper, dibeo_price, purchase_label, summary_area, summary_fields,
@@ -68,11 +69,12 @@ def catalogue(scraper, deadline):
             enquiry = 'auf anfrage' in display.lower() and not price
             if price != scraper._advertised_amount(display) or fields.get('ESTATE_PRICE/ONENQUIRY') in ('1', 'true'):
                 price = None
-            result[key] = (url, (price, enquiry), checked)
+            photos = [WILLHABEN_PHOTOS + name for name in fields.get('ALL_IMAGE_URLS', '').split(';') if name]
+            result[key] = (url, (price, enquiry), checked, photos)
     return result
 
 
-def willhaben_price(scraper, row, url):
+def willhaben_price(scraper, row, url, photos=None):
     response = scraper._fetch_with_retry(url)
     match = re.fullmatch(PURCHASE_DETAIL['willhaben'], url)
     if response is None:
@@ -92,6 +94,8 @@ def willhaben_price(scraper, row, url):
         if state in OFFLINE:
             raise Withdrawn(state)
         return None
+    if photos is not None:
+        photos[:] = ad_photos('willhaben', ad, url)
     attrs = scraper.extract_attributes_dict(soup)
     unit = (attrs.get('UNIT_NUMBER') or [None])[0]
     if (ad.get('adTypeId') != 1 or scraper.extract_bezirk(soup) != row.get('bezirk')
@@ -245,7 +249,7 @@ class Withdrawn(Exception):
         self.url = url  # A missing page alone only closes that exact URL.
 
 
-def standard_offer(scraper, row):
+def standard_offer(scraper, row, photos=None):
     url = row['url']
     try:
         html = scraper.get_page_with_selenium(url)
@@ -270,6 +274,8 @@ def standard_offer(scraper, row):
     labels = defaultdict(list)
     for item in soup.select('.sc-metadata-item'):
         labels[text(item.select_one('.sc-metadata-label')).rstrip(':')].append(text(item.select_one('.sc-metadata-value')))
+    if photos is not None:
+        photos[:] = details['image_urls']
     ask = current(details)
     prices = labels['Kaufpreis']
     if len(prices) != 1:
@@ -288,10 +294,10 @@ def standard_offer(scraper, row):
     return ask, area
 
 
-def read_standard(scraper, row):
+def read_standard(scraper, row, photos=None):
     """Verify changed fields and the publisher's missing-page notice on a second load."""
     try:
-        offer = standard_offer(scraper, row)
+        offer = standard_offer(scraper, row, photos)
     except Withdrawn:
         standard_offer(scraper, row)  # Only another explicit removal propagates.
         return None
@@ -425,7 +431,7 @@ def portal_price(soup, row, url):
             return current(row)
 
 
-def read_portal(session, copies, catalogues, deadline, *, verified=()):
+def read_portal(session, copies, catalogues, deadline, *, verified=(), photos=None):
     row = copies[0]
     source, url = row['source_enum'], row['url']
     if source == 'immo_kurier':
@@ -444,6 +450,8 @@ def read_portal(session, copies, catalogues, deadline, *, verified=()):
             raise
         url = row['url']
         soup = portal_page(session, source, url)
+    if soup and photos is not None:
+        photos[:] = ad_photos(source, soup, url)
     ask = portal_price(soup, row, url) if soup else None
     if source != 'immo_kurier' or not ask:
         return ask, None
@@ -583,11 +591,15 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
         else:
             stats['unsupported'] += 1
     confirmed = []
+    galleries = {}
 
     def flush():
         if apply and confirmed:
             stats['checkpoint_conflict'] += len(confirmed) - mongo.confirm_prices(confirmed)
         confirmed.clear()
+        if apply and galleries:
+            mongo.save_photos(galleries)
+        galleries.clear()
 
     def save(row, ask, checked, **changes):
         stats[record(mongo, row, ask, checked, apply, confirmed, **changes)] += 1
@@ -608,6 +620,7 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
         if source == 'willhaben' and ads:
             scraper = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
             index = catalogue(scraper, deadline)
+            galleries.update({url: photos for url, _, _, photos in index.values()})
         if source == 'derstandard' and ads:
             renderer = DerStandardScraper(config={'criteria': {}}, mongo=mongo)
             if not renderer.driver:
@@ -632,24 +645,26 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                 row = copies[0]
                 url = row['url']
                 if key in index:
-                    url, hint, checked = index[key]
+                    url, hint, checked, photos = index[key]
+                    galleries.update((r['url'], photos) for r in copies)
                     if hint != (None, False) and all(current(r) == hint for r in copies):
                         for r in copies:
                             save(r, hint, checked)
                         continue
                 area = None
+                photos = []
                 try:
                     if source == 'willhaben':
-                        ask = willhaben_price(scraper, row, url)
+                        ask = willhaben_price(scraper, row, url, photos)
                     elif renderer:
-                        offer = read_standard(renderer, row)
+                        offer = read_standard(renderer, row, photos)
                         ask, area = offer or (None, None)
                     elif source == 'wohnnet':
                         # A card confirms one exact URL. A later withdrawal can supersede them all.
                         offers = {}
                         for copy in copies:
                             try:
-                                offers[copy['url']], _ = read_portal(session, [copy], catalogues, deadline)
+                                offers[copy['url']], _ = read_portal(session, [copy], catalogues, deadline, photos=photos)
                             except Withdrawn as event:
                                 if not event.url:
                                     raise
@@ -659,7 +674,8 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                                 continue
                     else:
                         verified = [r for r in active[key] if recent and not needs_check(r, start)]
-                        ask, corrections = read_portal(session, copies, catalogues, deadline, verified=verified)
+                        ask, corrections = read_portal(session, copies, catalogues, deadline, verified=verified,
+                                                       photos=photos)
                 except Withdrawn as event:
                     if event.url:
                         targets = [r for r in copies if r['url'] == event.url]
@@ -676,6 +692,8 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
                 except READ_ERRORS:
                     ask = None
                 checked = datetime.now(timezone.utc)
+                if photos:
+                    galleries.update((r['url'], photos) for r in copies)
                 for copy in copies:
                     if source == 'wohnnet':
                         offer = offers.get(copy['url'])

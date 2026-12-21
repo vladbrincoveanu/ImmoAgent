@@ -1,3 +1,5 @@
+import type { Db } from 'mongodb';
+
 // The same rule is used by Mongo before pagination and by the browser.
 // A MinIO object key alone isn't a URL the browser can display.
 // MyGEWO also publishes the same site-wide social preview on photo-less offers.
@@ -26,4 +28,14 @@ export function detailPhotos(row: Record<string, unknown>): string[] {
     .filter(src => !/\/interessentenweb_slider_\d+\.png(?:[?#]|$)/i.test(src)
       && !/^https?:\/\/(?:www\.)?mygewo\.at\/assets\/social-image-[\w-]+\.png(?:[?#]|$)/i.test(src)
       && !/^https?:\/\/(?:www\.)?nhg\.at\/wp-content\/themes\/nhg\/images\/ico-profile\.svg(?:[?#]|$)/i.test(src));
+}
+
+// Salzburger Nachrichten prints one photo and sends readers to its sister papers for the rest.
+// They publish the same ad under the same path.
+export async function photoGallery(db: Db, url: unknown): Promise<string[]> {
+  if (typeof url !== 'string') return [];
+  const path = url.match(/^https:\/\/immo\.sn\.at(\/.+)/)?.[1];
+  const urls = path ? ['nachrichten', 'tips'].map(paper => `https://immobilien.${paper}.at${path}`) : [url];
+  const gallery = await db.collection<{ _id: string; photos: unknown[] }>('listing_photos').findOne({ _id: { $in: urls } });
+  return gallery?.photos.filter(isPhotoUrl) ?? [];
 }
