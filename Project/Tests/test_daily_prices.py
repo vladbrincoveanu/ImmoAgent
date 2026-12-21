@@ -20,7 +20,7 @@ from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import distinct_purchases
-from daily_prices import check_source, dibeo_price, misread_amount, price_fields, run
+from daily_prices import check_source, dibeo_correction, dibeo_price, misread_amount, price_fields, run
 from Integration.mongodb_handler import MongoDBHandler, observation_filter, refreshed_listing
 
 URL = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1070-neubau/wohnung-123/'
@@ -102,6 +102,17 @@ def test_discovery_and_daily_check_read_the_same_offer_instead_of_related_costs(
     for html in [dibeo_page(price=500000), dibeo_page(headline='€ 0'),
                  dibeo_page('€ 232.432', 232432.50, 'Kaufpreis', '€ 232.432')]:
         assert dibeo_price(BeautifulSoup(html, 'html.parser'), DIBEO) is None
+
+
+def test_dibeo_room_conflict_can_only_confirm_the_same_unit_and_ask():
+    html = dibeo_page('€ 390.000', 390000, 'Kaufpreis', '€ 390.000')
+    soup = BeautifulSoup(html, 'html.parser')
+    row = dict(HOME, url=DIBEO, source_enum='immo_kurier', rooms=2, area_m2=45.58, image_url='photo')
+    ask = dibeo_price(soup, DIBEO)
+    assert dibeo_correction(soup, row, ask) == {'area': 45.58, 'misread': False}
+    for different in (dict(price_total=410000), dict(image_url='other'), dict(title='Other unit'),
+                      dict(area_m2=45), dict(url=DIBEO + '4')):
+        assert dibeo_correction(soup, {**row, **different}, ask) is None
 
 
 def test_restoring_a_cross_unit_write_is_not_a_price_change():
