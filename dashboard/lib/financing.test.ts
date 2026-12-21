@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { financing, financingParams, priceForCash } from './financing';
+import { defaultLtv, financing, financingParams, priceForCash } from './financing';
 import { filtersFromParams, paramsFromFilters } from './filters';
 
 test('100% LTV covers the purchase price and leaves only fees upfront', () => {
@@ -22,10 +22,17 @@ test('cash budget includes the boundary price with separately rounded down payme
   }
 });
 
-test('saved LTV filters round-trip zero, custom rates and cash limits and reject invalid percentages', () => {
+test('saved LTV filters round-trip zero, custom rates and cash limits, and default to 95%', () => {
   const params = new URLSearchParams('ltv=100&fees_pct=0&rate=0&max_equity=0');
   expect(financingParams(paramsFromFilters(filtersFromParams(params)))).toEqual({ ltv: 100, fees: 0, rate: 0 });
   for (const bad of ['101', '-1', 'Infinity', '1e2', 'NaN']) {
-    expect(financingParams(new URLSearchParams('ltv=' + bad)).ltv).toBeUndefined();
+    expect(financingParams(new URLSearchParams('ltv=' + bad)).ltv).toBe(defaultLtv);
   }
+  const unset = filtersFromParams(new URLSearchParams());
+  expect(unset.ltv).toBe('95');
+  expect(paramsFromFilters(unset).toString()).toBe('');
+  const auto = paramsFromFilters({ ...unset, ltv: '' });
+  expect(auto.toString()).toBe('ltv=auto');
+  expect(filtersFromParams(auto).ltv).toBe('');
+  expect(financingParams(auto).ltv).toBeUndefined();
 });

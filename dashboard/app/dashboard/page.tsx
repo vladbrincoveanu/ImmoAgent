@@ -13,7 +13,7 @@ async function dashboardSnapshot(): Promise<DashboardSnapshot | null> {
   try {
     const db = getDb();
     if (!db) return null;
-    const search = freeSearch(new URLSearchParams('unfinanceable=false&sort=score_desc&ranking=location'));
+    const search = freeSearch(new URLSearchParams('sort=score_desc&ranking=location'));
     const { page, loadedAt } = await topListings(db, search.params);
     const snapshot = { page: search.page(page), loadedAt };
     // Empty feeds need the browser's wider search. Serialize Mongo dates

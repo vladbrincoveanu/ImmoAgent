@@ -43,6 +43,29 @@ test('fees-only financing overrides the generic equity gate across cards, detail
   await expect(page.getByText('No listings match your filters.')).toBeVisible();
 });
 
+test('financing starts at 95% LTV and Auto restores the bank estimate', async ({ page }) => {
+  await page.goto('/dashboard');
+  await expect(page.getByTestId('ltv-filter')).toHaveValue('95');
+  const card = page.getByRole('button', { name: home.title });
+  // Refresh replaces the server-rendered inventory with the mocked home.
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(card.getByTestId('listing-financing')).toContainText('95% LTV · €20,000 down');
+  await expect(card.getByTestId('listing-financing')).toContainText('€64,000 cash');
+  await card.click();
+  await expect(page.getByTestId('financing-estimate')).toContainText('95% LTV');
+  await page.keyboard.press('Escape');
+  await page.goto('/dashboard/map?district=1010');
+  await expect(page.getByTestId('map-financing').first()).toContainText('95% LTV · €64,000 cash');
+  await page.goto('/dashboard');
+  await page.getByTestId('ltv-filter').selectOption('');
+  await expect(page).toHaveURL(/\?ltv=auto$/);
+  await page.reload();
+  await expect(page.getByTestId('ltv-filter')).toHaveValue('');
+  await expect(page.locator('.listing-card')).toContainText('~45% down payment');
+  await page.getByTestId('ltv-filter').selectOption('95');
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
 test('mobile draft and reset preserve explicit zero fees without a division by zero', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard');

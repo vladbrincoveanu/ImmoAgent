@@ -1,6 +1,6 @@
 import { selectedSources } from './utils';
 import { energyGradeParam } from './energy-grade';
-import { financingQuery, percent, type Financing } from './financing';
+import { defaultLtv, financingParams, financingQuery, percent, type Financing } from './financing';
 import { DEFAULT_PROFILE, isValidProfile } from './profile';
 
 export type SortOption = 'score_desc' | 'price_asc' | 'price_desc' | 'date_desc' | 'area_desc';
@@ -59,7 +59,7 @@ export function filtersFromParams(searchParams: Pick<URLSearchParams, 'get'>, pa
     sources: genossenschaft ? '' : selectedSources(searchParams.get('sources')).join(','),
     minEnergyClass: genossenschaft ? '' : energyGradeParam(searchParams.get('min_energy_class')) ?? '',
     showUnfinanceable: searchParams.get('unfinanceable') === 'true',
-    ltv: percent(searchParams.get('ltv'))?.toString() ?? '',
+    ltv: financingParams(searchParams).ltv?.toString() ?? '',
     fees: percent(searchParams.get('fees_pct')) != null ? searchParams.get('fees_pct')! : '',
     rate: searchParams.get('rate') ?? '3.8',
     maxEquity: searchParams.get('max_equity') ?? '',
@@ -79,7 +79,7 @@ export function filtersFromParams(searchParams: Pick<URLSearchParams, 'get'>, pa
 export function listingSearch(params: Pick<URLSearchParams, 'get'>, plan?: Financing) {
   const filters = filtersFromParams(params);
   const search = paramsFromFilters({ ...filters, profile: DEFAULT_PROFILE, destName: '', maxEquity: '',
-    minScore: filters.genossenschaft ? '0' : filters.minScore, ltv: '', fees: '', rate: '' });
+    minScore: filters.genossenschaft ? '0' : filters.minScore, ltv: String(defaultLtv), fees: '', rate: '' });
   const scenario = financingQuery(plan, filters.genossenschaft ? null : filters.profile);
   for (const [key, value] of new URLSearchParams(scenario)) search.set(key, value);
   return search;
@@ -102,7 +102,7 @@ export function setHomeRequirements(params: URLSearchParams, filters: Requiremen
 }
 
 export function setFinancingParams(params: URLSearchParams, filters: Pick<FilterState, 'ltv' | 'fees' | 'maxEquity'>) {
-  if (filters.ltv) params.set('ltv', filters.ltv);
+  if (filters.ltv !== String(defaultLtv)) params.set('ltv', filters.ltv || 'auto');
   if (filters.fees) params.set('fees_pct', filters.fees);
   if (filters.maxEquity) params.set('max_equity', filters.maxEquity);
 }

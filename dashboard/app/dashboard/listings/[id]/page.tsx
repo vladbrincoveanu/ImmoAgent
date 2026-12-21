@@ -105,7 +105,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const query = await searchParams
   const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
   const { ltv, fees, rate } = financingParams(search)
-  const estimate = ltv != null && !coop && facts.package_eur && facts.package_eur > 0
+  const estimate = search.get('ltv') && ltv != null && !coop && facts.package_eur && facts.package_eur > 0
     ? financing(facts.package_eur, ltv, fees, rate) : undefined
   const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
   const district = districts[(Number(listing.bezirk) - 1010) / 10]

@@ -197,7 +197,7 @@ test('loading more keeps delayed alternatives alongside homes above the down pay
       nextOffset: next ? null : 100, inventoryTotal: 104,
     } });
   });
-  await page.goto('/dashboard?district=1020&min_score=80');
+  await page.goto('/dashboard?district=1020&min_score=80&ltv=auto');
   await page.getByRole('button', { name: 'Load more listings' }).click();
   await expect(page.getByRole('heading', { name: 'No exact matches', exact: true })).toBeVisible();
   release();

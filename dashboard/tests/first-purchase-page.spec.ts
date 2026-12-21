@@ -24,19 +24,15 @@ proTest('the first 40 purchases are shared until Refresh, while filtered searche
     return response.json();
   };
   // Warm the same location-ranked cache as /dashboard before changing the ad.
-  const defaults = 'unfinanceable=false&sort=score_desc&ranking=location';
+  const defaults = 'sort=score_desc&ranking=location';
   try {
     const now = Date.now();
     const { insertedIds } = await homes.insertMany(Array.from({ length: 42 }, (_, i) => ({
       run, title: run + ' flat ' + i, url: baseURL + '/missing-' + run + '/' + i,
       score: 100, processed_at: new Date(now + 60000 - i * 1000), bezirk: '1010',
-      estimated_down_pct: i === 41 ? 50 : 20, bank_score_confidence: 'high',
       area_m2: 75, rooms: 3, price_total: 300000, image_url: '/vienna-small.webp',
     })));
-    // Put an ad the dashboard normally hides ahead of all 41 eligible homes.
-    await homes.updateOne({ _id: insertedIds[41] }, { $set: { processed_at: new Date(now + 61000) } });
     await top('refresh=1');
-    expect((await top()).listings[0]._id).toBe(String(insertedIds[41]));
     const first = await top(defaults);
     expect(first).toMatchObject({ total: 40, nextOffset: 40 });
     expect(first.listings[0]._id).toBe(String(insertedIds[0]));
@@ -64,7 +60,7 @@ proTest('the first 40 purchases are shared until Refresh, while filtered searche
     const cards = page.locator('.listing-card');
     await expect(cards).toHaveCount(40);
     await expect(cards.first()).toContainText(run + ' flat 0');
-    const district = await top('district=1010&unfinanceable=false');
+    const district = await top('district=1010');
     expect(district.listings[0].title).toBe(run + ' updated');
 
     await page.getByRole('button', { name: 'Load more listings' }).click();
