@@ -18,6 +18,7 @@ test.beforeAll(async ({ request }) => {
   await listings().insertMany([
     ad('small', 315000, 299000), ad('same-home', 315000, 299000, { source_enum: 'immo_kurier' }),
     ad('large', 319000, 279000, { bezirk: '1200' }), ad('rise', 280000, 299000), ad('reserved', 350000, 310000, { purchase_reserved: true }),
+    ad('let', 206000, 180000, { title: 'Betongold - unbefristet vermietet' }),
   ]);
   await request.get('/api/listings/top?refresh=1');
 });

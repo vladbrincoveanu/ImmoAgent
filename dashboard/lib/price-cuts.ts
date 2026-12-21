@@ -6,6 +6,7 @@ import { PHOTO_QUERY } from './listing-photo';
 import { median } from './market-history';
 import { priceTimeline } from './property-prices';
 import { currentPurchase, livingAreaStages } from './purchase-quality';
+import { tenureExclusions } from './purchase-tenure';
 import { SOURCE_LABELS } from './utils';
 
 export const cutDays = 14;
@@ -49,7 +50,7 @@ export async function loadPriceCuts(db: Db) {
     // In one query Mongo runs the sale rules' text checks on every fresh ad, which takes seconds.
     const changed = await listings.find({ 'price_history.0': { $exists: true } }, { projection: { _id: 1 }, timeoutMS: 5000 }).toArray();
     const rows = await listings.aggregate([
-      { $match: { _id: { $in: changed.map(row => row._id) }, ...currentPurchase(), $and: [PHOTO_QUERY],
+      { $match: { _id: { $in: changed.map(row => row._id) }, ...currentPurchase(), $and: [PHOTO_QUERY, ...tenureExclusions({})],
         price_is_estimated: { $ne: true }, price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 } } },
       ...livingAreaStages,
       { $project: { bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
