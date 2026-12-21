@@ -41,7 +41,9 @@ export function ListingDetail({ id, onClose, search, ranking }: ListingDetailPro
 
 function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailProps & { query: string; params: URLSearchParams }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const fromMap = usePathname() === '/dashboard/map';
+  const path = usePathname();
+  const fromMap = path === '/dashboard/map';
+  const back = fromMap ? 'Map' : path === '/' || path === '/de' ? 'Home' : 'Dashboard';
   const [listing, setListing] = useState<Property>();
   const [failure, setFailure] = useState<'missing' | 'error'>();
   const [attempt, setAttempt] = useState(0);
@@ -98,16 +100,16 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
   }
 
   return (
-    <dialog ref={dialog} className={styles.dialog} aria-label="Property details"
+    <dialog ref={dialog} className={styles.dialog} aria-label="Property details" lang="en"
       onCancel={event => {
         if (event.target === dialog.current) close();
       }}
       onClick={event => { if (event.target === dialog.current) close(); }}>
       <div className={styles.frame}>
         <header className={styles.toolbar}>
-          <button type="button" onClick={close} aria-label={fromMap ? 'Back to map' : 'Back to dashboard'}>
+          <button type="button" onClick={close} aria-label={'Back to ' + back.toLowerCase()}>
             <Icon path="M20 12H4m7-7-7 7 7 7" />
-            <span>{fromMap ? 'Map' : 'Dashboard'}</span>
+            <span>{back}</span>
           </button>
           {listing && available !== false && <>
             <a className={styles.fullPage} aria-label="Full page" title="Open full page" target="_blank"

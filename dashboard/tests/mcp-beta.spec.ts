@@ -331,7 +331,7 @@ test('the homepage accepts a campaign signup and previews an actual co-op when a
       rooms: 2, price_total: 765.25, own_funds: 13000,
     });
     await page.goto('/?utm_source=' + source);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a Vienna apartment and see what’s around it.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a home in Vienna.');
     await expect(page.getByRole('heading', { level: 2, name: /homes to buy/ })).toBeVisible();
     await page.getByRole('button', { name: 'Co-op alert' }).click();
     await expect(page.getByRole('group', { name: 'Pro examples' })).toContainText('€765.25/month');

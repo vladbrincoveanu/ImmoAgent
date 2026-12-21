@@ -136,12 +136,82 @@ test('the source links say when listings were last scanned', async ({ page }) =>
   }
 });
 
+test('a buyer can verify the asking price, change the deposit and take the same figures to the listing', async ({ page }) => {
+  const listings = client!.db('immo').collection('listings');
+  const sale = { ...purchaseRow('history'), source_enum: 'willhaben', bezirk: '1100', property_id: FIXTURE_ID,
+    address: 'Inzersdorfer Straße 60, 1100 Wien', rooms: 3, area_m2: 80, price_total: 390000,
+    condition: 'Sanierungsbedürftig', description: 'Kaufpreis zzgl. Stellplatz € 10.000. Befristet vermietet.',
+    first_scraped_at: new Date('2026-03-26T14:00:00Z'),
+    price_history: [{ price_total: 410000, recorded_at: new Date('2026-03-29T22:30:00Z') }],
+  };
+  const { insertedIds } = await listings.insertMany([
+    sale,
+    // The more recent publisher for this home has no history. A different home has unpriced parking.
+    { ...sale, url: FIXTURE_PREFIX + 'unchanged', source_enum: 'derstandard', price_history: [],
+      processed_at: sale.processed_at + 1 },
+    { ...sale, property_id: FIXTURE_ID + '-other', url: FIXTURE_PREFIX + 'unclear', price_total: 375000,
+      description: 'Stellplatz verpflichtend zu kaufen.' },
+    { ...sale, url: FIXTURE_PREFIX + 'withdrawn', listing_status: 'taken' },
+    { ...sale, title: 'Estimated price', url: FIXTURE_PREFIX + 'estimate', price_is_estimated: true },
+  ]);
+  const example = page.locator('#example');
+  try {
+    await page.goto('/');
+    await expect(example.getByRole('heading', { level: 2 })).toContainText('€20,000 price cut in Favoriten');
+    await expect(example.getByRole('link', { name: /Willhaben/ })).toHaveAttribute('href', sale.url);
+    await expect(example.locator('time').first()).toHaveText('26 Mar 2026');
+    await expect(example).toContainText('30 Mar 2026');
+    await expect(example).toContainText('€410,000');
+    await expect(example).toContainText('€390,000');
+    await expect(example).toContainText('€10,000');
+    await expect(example).toContainText(/fixed-term tenancy/);
+    await expect(example).toContainText('Needs renovation');
+    await expect(example).toContainText('€124,000');
+    const deposit = example.getByRole('slider', { name: /Down payment/ });
+    await deposit.press('ArrowRight');
+    await expect(deposit).toHaveValue('25');
+    await expect(example).toContainText('€144,000');
+    const buyer = example.getByRole('link', { name: /Adjust/ });
+    await expect(buyer).toHaveAttribute('href', '/buyer-check?ltv=75&fees_pct=11&rate=3.8&listing=' + insertedIds[0]);
+    await buyer.click();
+    await expect(page.getByLabel('Financed (%)')).toHaveValue('75');
+    await expect(page.getByText('€144,000', { exact: true })).toBeVisible();
+    await page.goto('/de');
+    await expect(example).toContainText('Preisverlauf');
+    await expect(example).toContainText('Sanierungsbedürftig');
+    await expect(example).toContainText(/20\.000\s?€/);
+    await expect(example).toContainText(/124\.000\s?€/);
+    await expect(example.getByRole('slider', { name: /Eigenmittel/ })).toBeVisible();
+    await page.goto('/');
+    await example.getByRole('button', { name: /Explore this listing/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Property details' });
+    await expect(dialog.getByText('Price history')).toBeVisible();
+    await expect(dialog.getByTestId('financing-estimate')).toContainText('€124,000');
+    await dialog.getByRole('button', { name: 'Market', exact: true }).click();
+    await expect(dialog.getByTestId('district-comparison')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(example.getByRole('button', { name: /Explore this listing/ })).toBeFocused();
+
+    await listings.deleteOne({ _id: insertedIds[2] });
+    await listings.updateOne({ _id: insertedIds[0] }, { $set: {
+      price_total: 430000, description: 'Stellplatz verpflichtend zu kaufen.',
+    } });
+    await page.reload();
+    await expect(example.getByRole('heading', { level: 2 })).toContainText('€20,000 price rise');
+    await expect(example).toContainText('The total price is unclear');
+    await expect(example.getByRole('slider')).toHaveCount(0);
+  } finally {
+    await listings.deleteMany({ _id: { $in: Object.values(insertedIds) } });
+  }
+});
+
 test('the homepage shows the area data, with a listed home at a verified entrance as the example', async ({ page }) => {
   test.skip(!client, 'needs MongoDB');
   const listings = client!.db('immo').collection('listings');
   const area = page.locator('#area');
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a Vienna apartment and see what’s around it.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a home in Vienna.');
   await expect(area.getByRole('heading', { level: 2 })).toHaveText('Check the area before you book a viewing');
   await expect(area).toContainText(/[\d,]{3,} supermarkets, \d+ pharmacies/);
   await expect(area).toContainText(/NO₂ from \d+ Stadt Wien measuring stations and for PM2\.5 and PM10 from \d+,/);
@@ -150,6 +220,8 @@ test('the homepage shows the area data, with a listed home at a verified entranc
     .toHaveAttribute('href', /^\/dashboard\?dest_name=Stephansplatz.+max_commute=30$/);
   // The other fixtures give no address, so there is no entrance to measure from.
   await expect(area.getByRole('figure')).toHaveCount(0);
+  await expect(page.locator('#example')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Try the buyer calculator' })).toHaveAttribute('href', '/buyer-check');
 
   const { insertedId } = await listings.insertOne({
     ...purchaseRow('area'), bezirk: '1100', address: 'Inzersdorfer Straße 60, 1100 Wien', rooms: 3, price_total: 389000,
@@ -159,6 +231,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
     await expect(area.getByRole('heading', { level: 2 })).toHaveText('Prüf die Gegend, bevor du besichtigst');
     await expect(area.getByRole('figure')).toContainText(/3 Zimmer · €\s?389\.000/);
     await page.goto('/');
+    await expect(page.locator('#example')).toContainText('No price changes recorded');
     const example = area.getByRole('figure');
     await expect(example).toContainText('3 rooms · €389,000');
     await expect(example.locator('dl div')).toHaveText(

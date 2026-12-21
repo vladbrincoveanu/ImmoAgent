@@ -1,20 +1,19 @@
 import { LegalLinks } from '@/components/LegalLinks';
 import { cookies } from 'next/headers';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
-import { AreaProof, type AreaHome } from '@/components/AreaProof';
+import { AreaProof } from '@/components/AreaProof';
+import { ListingProof } from '@/components/ListingProof';
 import { BetaOffer } from '@/components/BetaOffer';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
 import { builderOfferStages, coopInventoryStages } from '@/lib/coop-query';
-import { PHOTO_QUERY } from '@/lib/listing-photo';
+import { landingSale } from '@/lib/landing-sale';
 import { COLLECTIONS } from '@/lib/listing-queries';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
-import { listingWithArea } from '@/lib/nearby-places';
-import { currentPurchase, purchaseStages } from '@/lib/purchase-quality';
 import { brand, freeMcpQueries, monthlyEuro, pageInfo, proName, site } from '@/lib/site';
 import { SOURCE_LABELS } from '@/lib/utils';
 import './mcp/mcp.css';
@@ -44,9 +43,8 @@ async function inventoryPreview() {
   if (!db) return { total: null, flats: [], updated: undefined, home: undefined };
   const listings = db.collection(COLLECTIONS.LISTINGS);
   // A slow count shouldn't replace the real examples with a fictional listing.
-  const [purchases, coops, rows, scan, sales] = await Promise.all([
-    listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 2000 })
-      .next().then(row => row?.total ?? 0).catch(() => null),
+  const [{ purchases, home }, coops, rows, scan] = await Promise.all([
+    landingSale(listings),
     listings.aggregate([...coopInventoryStages(), { $count: 'total' }], { timeoutMS: 2000 })
       .next().then(row => row?.total ?? 0).catch(() => null),
     listings.aggregate([...builderOfferStages(),
@@ -57,21 +55,7 @@ async function inventoryPreview() {
     db.collection('scan_runs').find({ ok: true, finished_at: { $type: 'date' } },
       { sort: { finished_at: -1 }, limit: 1, projection: { _id: 0, finished_at: 1 }, timeoutMS: 2000 })
       .next().catch(() => null),
-    listings.find({ $and: [currentPurchase(), PHOTO_QUERY,
-      { price_total: { $gt: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 }, address: { $type: 'string' } }] },
-    // Newest ids first: the id index finds 40 recent homes without sorting the whole market.
-    { sort: { _id: -1 }, limit: 40, timeoutMS: 2000,
-      projection: { bezirk: 1, address: 1, title: 1, coordinates: 1, coordinate_source: 1, price_total: 1, rooms: 1 } })
-      .toArray().catch(() => []),
   ]);
-  // Only a verified entrance has distances worth quoting on the front page.
-  let home: AreaHome | undefined;
-  for (const row of sales) {
-    const { coordinate_source, entrance_label, transit, places } = listingWithArea(row, { map: true });
-    if (coordinate_source !== 'exact' || !entrance_label || !transit || !places?.supermarket) continue;
-    home = { id: String(row._id), label: entrance_label, rooms: row.rooms, price: row.price_total, transit, places };
-    break;
-  }
   const flats = rows.filter(row => /^1(0[1-9]|1\d|2[0-3])0$/.test(row.bezirk)
     && /^[a-f0-9]{24}$/.test(String(row._id))
     && [row.price_total, row.own_funds, row.rooms, row.area_m2].every(Number.isFinite))
@@ -121,6 +105,10 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <img src="/vienna.webp" width="1680" height="817" fetchPriority="high" alt="" />
           </picture>
           <div className="wrap">
+            <h1>{de ? 'Finde dein Zuhause in Wien.' : 'Find a home in Vienna.'}</h1>
+            <p className="search-promise">{de
+              ? 'Vergleiche frühere Angebotspreise, schätz deine Kreditrate und prüf die Entfernung zur U-Bahn.'
+              : 'See past asking prices, estimate your monthly loan payment and check the distance to the U-Bahn.'}</p>
             <div className="search-intro">
               <p>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -131,6 +119,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
                   <span data-testid="active-count">{total.toLocaleString(lang)}</span>{' '}
                   {de ? (total === 1 ? 'Angebot' : 'Angebote') : (total === 1 ? 'active listing' : 'active listings')}
                 </span>}
+                <span className="search-terms">{de ? 'Kostenlos ohne Konto · Ergebnisse auf Englisch' : 'Free search · No account needed'}</span>
               </p>
               <a href={campaignLink(de ? '/' : '/de', utm_source)} hrefLang={de ? 'en' : 'de-AT'} lang={de ? 'en' : 'de-AT'}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -139,12 +128,20 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
                 {de ? 'English' : 'Deutsch'}
               </a>
             </div>
-            <h1>{de ? <>Finde eine Wohnung in Wien <br />und sieh, was rundherum liegt.</>
-              : <>Find a Vienna apartment <br />and see what’s around it.</>}</h1>
-            <p className="search-terms">{de ? 'Kostenlos ohne Konto · Ergebnisse auf Englisch' : 'Free search · No account needed'}</p>
             <ApartmentSearch german={de} />
           </div>
         </section>
+        {home ? <ListingProof key={home.sale.id} sale={home.sale} german={de} /> : (
+          <section className="wrap buyer-intro">
+            <h2>{de ? 'Was kostet dich der Kauf?' : 'What would it cost to buy?'}</h2>
+            <div>
+              <p>{de
+                ? 'Öffne ein Kaufangebot und prüf den Preisverlauf. Vergleiche den Preis pro m² mit dem Bezirk und berechne, wie viel Eigenmittel du für Kauf und Nebenkosten brauchst.'
+                : 'Open a home for sale to check its asking price history. Compare the price per m² with the district average and estimate how much cash you’ll need for the down payment and fees.'}</p>
+              <a href="/buyer-check">{de ? 'Kaufkosten berechnen' : 'Try the buyer calculator'}</a>
+            </div>
+          </section>
+        )}
         <nav className="wrap listing-sources" aria-label={sourceLabel}>
           {ago && <time dateTime={updated!.toISOString()}>{de ? 'Letzte Suche nach neuen Angeboten ' : 'Last scan for new listings '}{ago}</time>}
           <span>{sourceLabel}</span>
@@ -152,7 +149,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <a key={source} href={'/dashboard?sources=' + source}>{SOURCE_LABELS[source]} <span aria-hidden="true">↗</span></a>)}
           <a href="/coop">MyGEWO <span aria-hidden="true">↗</span></a>
         </nav>
-        <AreaProof home={home} german={de} />
+        <AreaProof home={home && { ...home.sale, transit: home.transit, places: home.places }} german={de} />
         <section id="compare" className="comparison">
           <div className="wrap">
             <CostComparison flats={flats} german={de} />
@@ -174,17 +171,19 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
         </section>
         <section className="wrap home-pro">
           <div>
-            <a className="pro-label" href={mcpLink}>
-              {member ? (de ? 'MCP verbinden' : 'Connect MCP') : (de ? 'Pro im Detail (EN)' : 'Explore Pro & MCP')}
-              <span aria-hidden="true">↗</span>
-            </a>
             <h2>{de ? 'Mit KI nach Eigentumswohnungen suchen' : 'Find homes to buy with your assistant'}</h2>
             <p className="pro-lead">{de
               ? 'Vergleiche Kaufpreise, finde Preissenkungen und prüfe, ob ein Stellplatz extra kostet. Pro umfasst auch Suchaufträge für Genossenschaftswohnungen.'
               : 'Compare asking prices, find price cuts and check whether parking costs extra. Pro also includes co-op alerts.'}</p>
-            {!member && <a className="beta-link" href={mcpLink + '#connect'}>
-              {de ? 'MCP kostenlos testen' : 'Try MCP for free'} · {freeMcpQueries} {de ? 'Abfragen' : 'queries'} <span aria-hidden="true">↗</span>
-            </a>}
+            <div className="pro-links">
+              {!member && <a className="beta-link" href={mcpLink + '#connect'}>
+                {de ? 'MCP kostenlos testen' : 'Try MCP for free'} · {freeMcpQueries} {de ? 'Abfragen' : 'queries'} <span aria-hidden="true">↗</span>
+              </a>}
+              <a className="pro-label" href={mcpLink}>
+                {member ? (de ? 'MCP verbinden' : 'Connect MCP') : (de ? 'Pro im Detail (EN)' : 'Explore Pro & MCP')}
+                <span aria-hidden="true">↗</span>
+              </a>
+            </div>
             {member ? <a className="beta-button" href="/alerts">{de ? 'Meine Suchaufträge' : 'Manage my alerts'}</a>
               : <BetaOffer {...availability} compact german={de} />}
           </div>
@@ -194,6 +193,26 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
           <h2>{de ? 'Häufige Fragen' : 'Common questions'}</h2>
           <div>
             <details open>
+              <summary>{de ? 'Woher kommt der Preisverlauf?' : 'Where does the price history come from?'}</summary>
+              <p>{de
+                ? 'Wir erfassen den Angebotspreis, wenn wir das Inserat abrufen. Änderungen zwischen zwei Abrufen können fehlen. Finden wir dieselbe Wohnung auf mehreren Portalen, zeigen wir den Verlauf je Quelle. Der tatsächliche Verkaufspreis bleibt offen.'
+                : 'We record asking prices when we check the ad. We may miss a change between checks. When we match the same home across sites, you can see each site’s history separately. The final sale price may differ.'}</p>
+            </details>
+            <details>
+              <summary>{de ? 'Was kommt zur Kreditrate dazu?' : 'Which costs are separate from the loan payment?'}</summary>
+              <p>{de
+                ? 'Beim Kauf brauchst du Eigenmittel für die Anzahlung und die Nebenkosten. Prüfe, ob du einen Stellplatz mitkaufen musst. Vergleiche bei den laufenden Kosten die Betriebskosten, die Rücklage und den Heizwärmebedarf, soweit angegeben.'
+                : 'Budget for the down payment and purchase fees. Check whether you have to buy a parking space too. For ongoing costs, look for building charges, reserve contributions and heating demand in the property details.'}{' '}
+                <a className="beta-link" href="/buyer-check">{de ? 'Kosten und Unterlagen prüfen (Englisch)' : 'Check costs and documents'}</a>
+              </p>
+            </details>
+            <details>
+              <summary>{de ? 'Was zeigt mir ein Kaufangebot noch?' : 'What else can I check inside a listing?'}</summary>
+              <p>{de
+                ? 'Unter „Area“ findest du Haltestellen und Geschäfte in der Nähe. „Financing“ zeigt beispielhafte Bankkonditionen, geschätzte Mieteinnahmen und Rendite. Unter „Market“ kannst du ähnliche Wohnungen im Bezirk vergleichen. Die Angaben hängen vom Inserat und den verfügbaren Vergleichsdaten ab.'
+                : 'Open Area for nearby stops and shops. Financing shows illustrative bank rates, estimated rental income and yield. Market compares similar flats in the district. What you see depends on the ad and the data available.'}</p>
+            </details>
+            <details>
               <summary>{de ? 'Welche Angebote zählt Immo-Wien?' : 'Which listings does Immo-Wien count?'}</summary>
               <p>{de
                 ? 'Wir zählen Kaufangebote von Immobilienportalen, Genossenschaftswohnungen von MyGEWO und private Weitergaben auf Willhaben. Als vergeben markierte Angebote blenden wir aus.'
@@ -202,8 +221,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
             <details>
               <summary>{de ? 'Was kostet die Suche?' : 'What can I do for free?'}</summary>
               <p>{de
-                ? 'Du kannst ohne Anmeldung Wohnungen suchen, auf der Karte ansehen und Suchanfragen speichern. Die Suche und die Detailseiten sind auf Englisch.'
-                : 'Browse listings, use the map and save searches without signing up or paying.'}</p>
+                ? 'Du kannst ohne Anmeldung Wohnungen suchen, die Karte nutzen und Suchanfragen speichern. Bei Kaufangeboten sind auch Preisverlauf, Kreditrechner und Bezirksvergleich kostenlos. Die Ergebnisse sind auf Englisch.'
+                : 'Search, use the map and save searches without an account. For homes for sale, price history, loan estimates and the district comparison inside a listing are free too.'}</p>
             </details>
             <details>
               <summary>{de ? 'Was passiert, wenn im Inserat ein Betrag fehlt?' : 'What if a listing leaves out a cost?'}</summary>
