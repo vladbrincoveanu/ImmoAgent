@@ -262,6 +262,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
 
 test('the homepage skips repeated costs throughout the comparison rotation', async ({ page }) => {
   await page.goto('/#compare');
+  await expect(page.getByRole('heading', { name: 'Compare two co-ops' })).toBeInViewport();
   const next = page.getByRole('button', { name: 'Compare another pair' });
   const first = page.getByText('The monthly rents differ by €34.84. The upfront contributions differ by €10,227.09.');
   await expect(first).toBeVisible();

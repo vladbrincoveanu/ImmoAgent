@@ -1,9 +1,11 @@
 import { LegalLinks } from '@/components/LegalLinks';
 import { cookies } from 'next/headers';
+import { after } from 'next/server';
 import { Suspense } from 'react';
 import { ApartmentSearch } from '@/components/ApartmentSearch';
 import { AreaProof } from '@/components/AreaProof';
 import { ListingProof } from '@/components/ListingProof';
+import { ScrollToHash } from '@/components/ScrollToHash';
 import { BetaOffer } from '@/components/BetaOffer';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
@@ -40,7 +42,7 @@ export function landingMetadata(de: boolean) {
   };
 }
 
-// Counting each home once reads the whole market and takes seconds, so the figure may be an hour old.
+// Counting each home once reads the whole market and takes seconds. Reuse the figure and refresh it hourly in the background.
 async function activeListings() {
   const db = getDb();
   if (!db) return null;
@@ -55,7 +57,10 @@ async function activeListings() {
 }
 
 async function ActiveCount({ de }: { de: boolean }) {
-  const total = await activeListings();
+  const count = activeListings();
+  // An open response delays the jump to #compare from our emails. Finish a slow count for the next visitor.
+  after(() => count);
+  const total = await Promise.race([count, new Promise<null>(resolve => setTimeout(resolve, 1000, null))]);
   return total ? <span>
     <span data-testid="active-count">{total.toLocaleString(de ? 'de-AT' : 'en')}</span>{' '}
     {de ? (total === 1 ? 'Angebot' : 'Angebote') : (total === 1 ? 'active listing' : 'active listings')}
@@ -278,6 +283,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             </details>
           </div>
         </section>
+        <ScrollToHash />
     </>
   );
 }

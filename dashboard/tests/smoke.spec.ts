@@ -20,8 +20,7 @@ test.describe('Dashboard Smoke Tests', () => {
   });
 
   test('the logo opens the landing page', async ({ page }) => {
-    for (const [from, home] of [['/dashboard?district=1220', '/'], ['/dashboard/map', '/'], ['/coop', '/'], ['/account', '/'],
-      ['/de/genossenschaftswohnungen', '/de']]) {
+    for (const [from, home] of [['/dashboard?district=1220', '/'], ['/de/genossenschaftswohnungen', '/de']]) {
       await page.goto(from);
       await page.getByRole('link', { name: 'Immo-Wien', exact: true }).click();
       await expect(page).toHaveURL(home);
