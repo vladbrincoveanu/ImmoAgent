@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return error(503, 'Unavailable');
   const active = sessionFilter(req.cookies);
-  const id = (await req.json().catch(() => null))?.id;
+  const { id, shared } = (await req.json().catch(() => null)) ?? {};
   if (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return error(400, 'Invalid listing.');
   const done = () => new Response(null, { status: 204, headers: privateHeaders });
   if (!active || req.headers.get('X-Immo-Profile') !== profileMarker(req.cookies)) {
@@ -18,11 +18,15 @@ export async function POST(req: NextRequest) {
   const listing = (await historyListings(db, [id])).get(id);
   if (!listing?.label) return done();
   // Check consent on the write itself. A stale tab cannot restart history.
-  await accounts(db).updateOne({ ...active, history_since: { $type: 'date' } }, [
+  const recent = { $ifNull: ['$recent', []] };
+  const same = { $in: ['$$view.id', listing.aliases] };
+  const sharedBefore = { $max: { $map: { input: { $filter: { input: recent, as: 'view', cond: same } }, as: 'view', in: '$$view.shared_at' } } };
+  await accounts(db).updateOne({ ...active, history_since: { $type: 'date' },
+    ...(shared === true && { history_limit: { $exists: true } }) }, [
     { $set: { recent: { $slice: [{ $concatArrays: [
-      [{ id, viewed_at: '$$NOW' }],
-      { $filter: { input: { $ifNull: ['$recent', []] }, as: 'view', cond: { $not: [{ $in: ['$$view.id', listing.aliases] }] } } },
-    ] }, 20] } } },
+      [{ id, viewed_at: '$$NOW', shared_at: shared === true ? '$$NOW' : { $ifNull: [sharedBefore, '$$REMOVE'] } }],
+      { $filter: { input: recent, as: 'view', cond: { $not: [same] } } },
+    ] }, { $ifNull: ['$history_limit', 20] }] } } },
   ]);
   return done();
 }

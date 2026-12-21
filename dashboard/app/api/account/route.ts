@@ -3,6 +3,7 @@ import { getDb, ObjectId } from '@/lib/mongodb';
 import { error, hash, privateHeaders, profileSeat, sameOrigin, seats } from '@/lib/mcp/access';
 import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
+import { historyLimit } from '@/lib/site';
 import { importSearches, savedSearches } from '@/lib/saved-searches';
 import { enabled as shortlists } from '@/lib/shortlist/config';
 import { orders, previews, quotes, saved } from '@/lib/shortlist/orders';
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
     marker: account ? profileMarker(req.cookies) : 'guest',
     initial: account ? Array.from(account.name)[0]?.toUpperCase() : null,
     history: Boolean(account?.history_since),
+    marks: Boolean(account?.history_limit),
     profilePro: Boolean(db && await profileMembership(db, account)),
     admin: account?.admin === true,
   }, { headers: privateHeaders });
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest) {
   // Bind forms to the session that rendered them, even after switching accounts in another tab.
   if (!active || !token || data?.get('form') !== profileMarker(req.cookies)) return redirect('?error=session');
   try {
-    const account = await currentAccount(db, req.cookies);
+    const account = await currentAccount(db, req.cookies, { history: action === 'export' });
     if (!account) return redirect('?error=session');
     const { _id, name, email, created_at, last_sign_in, history_since, recent } = account;
     const owner = { _id, ...active };
@@ -109,9 +111,9 @@ export async function POST(req: NextRequest) {
       if (typeof value !== 'string' || !value.trim() || value.length > 80) return redirect('?error=name');
       await users.updateOne(owner, { $set: { name: value.trim() } });
     } else if (action === 'enable') {
-      await users.updateOne(owner, { $set: { history_since: new Date() } });
+      await users.updateOne(owner, { $set: { history_since: new Date(), history_limit: historyLimit } });
     } else if (action === 'disable' || action === 'clear') {
-      await users.updateOne(owner, { $unset: { recent: '', ...(action === 'disable' && { history_since: '' }) } });
+      await users.updateOne(owner, { $unset: { recent: '', ...(action === 'disable' && { history_since: '', history_limit: '' }) } });
     } else return error(400, 'Invalid action.');
     return redirect();
   } catch {

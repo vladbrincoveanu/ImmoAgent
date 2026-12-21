@@ -141,6 +141,7 @@ async function getCoopListings(
       const location = listingLocation(d);
       const photo = detailPhotos(d)[0];
       return {
+        id: String(d._id),
         url: '/dashboard/listings/' + d._id,
         mapHref: location.coordinates && monthlyRent(d.price_total) && d.title
           ? listingMapUrl(String(d._id), new URLSearchParams({ genossenschaft: 'true', district: d.bezirk })) : undefined,

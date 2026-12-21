@@ -1,4 +1,4 @@
-import { brand, proName } from '@/lib/site';
+import { brand, historyLimit, proName } from '@/lib/site';
 import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { getDb } from '@/lib/mongodb';
@@ -28,10 +28,10 @@ async function load() {
   const db = getDb();
   if (!db) return null;
   const jar = await cookies();
-  const account = await currentAccount(db, jar);
+  const account = await currentAccount(db, jar, { history: true });
   const guest = guestId(jar);
   const id = account?._id ?? guest;
-  const recent = account?.recent ?? [];
+  const recent = account?.recent?.slice(0, 20) ?? [];
   const [pro, searches, guestCount, listings] = await Promise.all([
     profileMembership(db, account),
     id ? savedSearches(db, id) : [],
@@ -156,8 +156,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {account && <>
           <section>
             <h2>Recently viewed</h2>
-            <p>{account.history_since ? 'History is on. ' : 'History is off. '}You can keep the last 20 listings you open on {brand}. Turning history off clears the list on all devices.</p>
+            <p>{account.history_since ? 'History is on. ' : 'History is off. '}{account.history_since && !account.history_limit
+              ? `It keeps the last 20 listings you open on ${brand}. Turn on marks to keep the last ${historyLimit} you open or share.`
+              : `You can keep the last ${historyLimit} listings you open or share on ${brand}. We mark them in your results and show the latest 20 here.`} Turning history off clears the list on all devices.</p>
             <div className={styles.links}>
+              {account.history_since && !account.history_limit && <Action name="enable"><button>Turn on marks</button></Action>}
               <Action name={account.history_since ? 'disable' : 'enable'}>
                 <button>Turn {account.history_since ? 'off' : 'on'} history</button>
               </Action>
@@ -167,7 +170,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <li key={view.id}>
                 {view.label ? <a href={'/dashboard/listings/' + view.id}>{view.label}</a>
                   : <span>Listing no longer available</span>}
-                <time dateTime={view.viewed_at.toISOString()}>{date.format(view.viewed_at)}</time>
+                <time dateTime={view.viewed_at.toISOString()}>{view.shared_at && 'Shared · '}{date.format(view.viewed_at)}</time>
               </li>
             ))}</ul>
           </section>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { Language } from '@/lib/coop-directory';
 import { site } from '@/lib/site';
+import { useRecordListing } from './AccountStatus';
 
 const purchase = ['district', 'sources', 'max_price', 'min_rooms', 'min_area', 'min_year', 'commission_free',
   'include_indefinitely_rented', 'include_leasehold', 'include_price_on_request', 'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
@@ -13,6 +14,8 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
 }) {
   const german = directoryLanguage === 'de';
   const [copied, setCopied] = useState(false);
+  const record = useRecordListing();
+  const shared = () => { if (listing) record(pathname.slice(pathname.lastIndexOf('/') + 1), 'shared'); };
   useEffect(() => {
     if (!copied) return;
     const timeout = setTimeout(() => setCopied(false), 2000);
@@ -35,6 +38,7 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
     if (navigator.share && (directoryLanguage || window.matchMedia('(pointer: coarse)').matches)) {
       try {
         await navigator.share({ title: document.title, url: url.href });
+        shared();
         return;
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return;
@@ -43,6 +47,7 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
     try {
       await navigator.clipboard.writeText(url.href);
       setCopied(true);
+      shared();
     } catch {
       window.prompt(german ? 'Seitenlink kopieren' : 'Copy public link', url.href);
     }

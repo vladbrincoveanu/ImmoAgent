@@ -1,5 +1,6 @@
 'use client';
 
+import { ListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
 import { eur } from '@/lib/financing';
@@ -33,6 +34,7 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
             {formatPrice(price_total, listing.price_is_estimated)}
             {is_genossenschaft && <small> / month</small>}
           </strong>
+          <ListingMark id={listing._id} />
           <span className="map-location">{locationLabel[listing.coordinate_source]}</span>
         </div>
         <div data-testid="title" className="map-title">{listing.title}</div>

@@ -65,6 +65,7 @@ export default async function PrivateCoopPage({
       const load = async () => {
         const offers = await coopOffers(collection, buildQuery(q, bezirk), sort, true);
         const rows = offers.docs.map((d): CoopRow => ({
+          id: String(d._id),
           url: d.url as string,
           title: (d.title as string) ?? null,
           address: (d.address as string) ?? null,

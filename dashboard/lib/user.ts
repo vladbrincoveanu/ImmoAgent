@@ -19,7 +19,9 @@ export type Account = {
   sessions: { digest: string; expires: Date }[];
   admin?: boolean;
   history_since?: Date;
-  recent?: { id: string; viewed_at: Date }[];
+  // Set when the user agreed to marks. Earlier consent covers 20 opened listings and no shares.
+  history_limit?: number;
+  recent?: { id: string; viewed_at: Date; shared_at?: Date }[];
   search_revision?: number;
   ranking?: import('./purchase-ranking').RankingPreferences;
 };
@@ -71,9 +73,10 @@ export function sessionFilter(cookies: Cookies) {
   return { sessions: { $elemMatch: { digest: hash(token), expires: { $gt: new Date() } } } };
 }
 
-export async function currentAccount(db: Db, cookies: Cookies) {
+// Most pages only need the profile. The history can be 16 KB, so ask for it explicitly.
+export async function currentAccount(db: Db, cookies: Cookies, { history = false } = {}) {
   const active = sessionFilter(cookies);
-  return active && accounts(db).findOne(active, { projection: { sessions: 0 } });
+  return active && accounts(db).findOne(active, { projection: { sessions: 0, ...(!history && { recent: 0 }) } });
 }
 
 // The marker binds a tab to the session it rendered. It is never a credential.
