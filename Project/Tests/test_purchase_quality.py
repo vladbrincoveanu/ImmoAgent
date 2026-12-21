@@ -1279,6 +1279,10 @@ def test_derstandard_reads_apartment_sale_and_rejects_promoted_unrelated_ads():
     preview = asset + 'second/format:jpg/rs:fill:1200:630:1'
     sale['image'] = [gallery]
     assert parse(preview)['image_url'] == preview
+    sale['image'] = [gallery, gallery + '2']
+    assert parse(preview)['image_urls'] == [preview, gallery + '2']
+    sale['image'] = {'@type': 'ImageObject'}
+    assert parse()['price_total'] == 350000 and parse()['image_urls'] == []
     sale['image'] = gallery
     assert parse()['image_url'] == gallery
     assert parse(preview.replace('home.jpg', 'other.jpg'))['image_url'] == gallery
