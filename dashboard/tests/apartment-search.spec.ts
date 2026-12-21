@@ -7,7 +7,8 @@ test('phone visitors can search apartments from the first screen in either langu
     const search = page.getByRole('search');
     await expect(search).toBeInViewport({ ratio: 1 });
     await search.getByRole('button').click();
-    await expect(page).toHaveURL(url => url.pathname === destination);
+    // Nothing was chosen, so the address carries no empty filters.
+    await expect(page).toHaveURL(url => url.pathname === destination && !url.search);
   }
 });
 
