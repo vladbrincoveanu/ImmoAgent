@@ -1,6 +1,6 @@
 # r/ImmoWien
 
-Immo-Wien launched [r/ImmoWien](https://www.reddit.com/r/ImmoWien/) on 20 December 2026. The [welcome post](https://www.reddit.com/r/ImmoWien/comments/1ypptml/) is highlighted. The [first comparison](https://www.reddit.com/r/ImmoWien/comments/1yppvbk/) shows why a €5,000 move-in budget fell short even with a contribution below €2,000. Both posts include German and English.
+Immo-Wien launched [r/ImmoWien](https://www.reddit.com/r/ImmoWien/) on 20 December 2026. The [welcome post](https://www.reddit.com/r/ImmoWien/comments/1ypptml/willkommen_bei_rimmowien_was_fragt_ihr_vor_einer/) is highlighted. The [first comparison](https://www.reddit.com/r/ImmoWien/comments/1yppvbk/zwei_wiener_3zimmerwohnungen_1027_unterschied_im/) shows why a €5,000 move-in budget fell short even with a contribution below €2,000. Both posts include German and English.
 
 ## Community description
 
@@ -57,6 +57,13 @@ You can ask the provider “Welche Beträge muss ich bis zur Schlüsselübergabe
 What extra cost did you only learn about after asking?
 
 *Von Immo-Wien, einer Wohnungssuche mit kostenpflichtigen Benachrichtigungen. / We run Immo-Wien, a housing search site with paid alerts.*
+
+## App screenshots
+
+Use one language per follow-up and alternate German and English. Keep the date, filters and result visible in the post. Use public examples and leave account details out of screenshots.
+
+- [Deutsch · Eigenmittel](https://www.reddit.com/r/ImmoWien/comments/1yq6seo/warum_f%C3%A4llt_eine_wiener_genossenschaftswohnung/). On 20 December 2026, 20 of 54 ads in the [Vienna co-op search](https://immo-wien.xyz/de/genossenschaftswohnungen) had at least two rooms and monthly rent up to €900. Only two listed an exact contribution of €10,000 or less. Fourteen were over the limit and four lacked an exact current figure, including one estimated at €8,000. Clear “Eigenmittel bis” to include estimates.
+- [English · Location score](https://www.reddit.com/r/ImmoWien/comments/1yq6tik/why_does_karlsplatz_score_86100_for_students_and/). At TU Wien, Karlsplatz 13, the [map](https://immo-wien.xyz/dashboard/location) showed 86/100 for Student and 75/100 for Family on 20 December 2026. All six category scores stayed the same. Student gave Study (97/100) a 35% weight. Family gave that weight to Schools & play (79/100). Transport, Parks & pools and Air quality also changed weight.
 
 ## Next comparison
 
