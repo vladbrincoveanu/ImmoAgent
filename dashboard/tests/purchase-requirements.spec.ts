@@ -39,6 +39,45 @@ test('a verified living area drives ranking, size filters and the detail price p
   }
 });
 
+test('purchase living area uses corroborated measurements across publishers', async ({ request, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  const cases: [Record<string, unknown>, number][] = [
+    [{ property_id: 'derstandard:15279293' }, 94.38],
+    [{ purchase_description: '94,38 m² Wohnnutzfläche • 7,54 m² Freifläche' }, 94.38],
+    [{ description: 'Wohnfläche 94,38 m²', free_area_m2: 7.54 }, 94.38],
+    [{ description: 'Balkon: 7,54 m²\nWohnfläche: 94,38 m²\nGewichtete Wohnfläche: 98,15 m²' }, 94.38],
+    [{ description: 'Balkon – 7,54 m²\nWohnfläche 94,38 m²\nGewichtete Wohnfläche: 98,15 m²' }, 94.38],
+    [{ description: 'Kellerabteil: 7,54 m² Wohnfläche 94,38 m² | Gewichtete Fläche 98,15 m²' }, 94.38],
+    [{ description: 'Wohnfläche: 86,20 m² | Laut Nutzwertgutachten: 94,38 m² Wohnfläche | Gewichtete Fläche: 98,15 m²' }, 98.15],
+    [{ description: 'Wohnfläche: 94,38 m²\nBalkon: 7,54 m²' }, 94.38],
+    [{ purchase_area: { weighted_m2: 98.15, living_m2: 94.38 } }, 94.38],
+    [{ purchase_area: { weighted_m2: 99, living_m2: 94.38 } }, 98.15],
+    [{ description: 'Wohnfläche: 90.15 m2, Terrasse (32 m²)' }, 90.15],
+    [{ description: 'Gewichtete Fläche 98,15 m² | Wohnfläche 86,20 m²' }, 86.2],
+    [{ description: 'Nutzfläche: 94,38 m², Balkon 7,54 m²' }, 98.15],
+    [{ description: 'Wohnfläche: 94,38 m². Gewichtete Wohnfläche: 99 m². Balkon: 7,54 m²' }, 98.15],
+    [{ description: 'Wohnfläche 94,38 m² oder Wohnfläche 80 m², Terrasse 7,54 m²' }, 98.15],
+    [{ description: 'Wohnungen von 56 bis 94,38 m² Wohnfläche, 7,54 m² Balkon' }, 98.15],
+  ];
+  try {
+    const { insertedIds } = await homes.insertMany(cases.map(([evidence], i) => ({
+      run, url: 'https://fixture.invalid/' + run + '/' + i, title: run + i, bezirk: '1190', rooms: 4,
+      processed_at: Date.now() / 1000, area_m2: 98.15, price_total: 790700, price_per_m2: 790700 / 98.15, ...evidence,
+    })));
+    for (const [i, [, expected]] of cases.entries()) {
+      const detail = await (await request.get('/api/listings/' + insertedIds[i])).json();
+      expect.soft(detail.area_m2, String(i)).toBe(expected);
+      expect.soft(detail.price_per_m2, String(i)).toBeCloseTo(790700 / expected);
+    }
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
+});
+
 test('commission and HWB filters agree across pagination, the drawer and the map', async ({ request, baseURL, page }) => {
   test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
   const db = await MongoClient.connect(uri);

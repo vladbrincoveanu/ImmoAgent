@@ -1,5 +1,5 @@
 import { type Db, type Document, ObjectId } from 'mongodb';
-import verifiedAreas from '../data/verified-living-areas.json';
+import { livingAreaStages } from './living-area';
 import { packageStages, purchaseBudget } from './purchase-package';
 import { priceFacets } from './price-check';
 import { coerceDateExpr } from './mongo-date';
@@ -72,19 +72,7 @@ export function currentListing() {
   };
 }
 
-// Apply a developer's living area only to the verified unit and measurement.
-// A publisher can be selected before its ad has a shared property ID.
-export const livingAreaStages = verifiedAreas.map(area => {
-  const verified = { $and: [
-    { $eq: ['$area_m2', area.weighted_m2] },
-    { $or: [{ $eq: ['$property_id', area.property_id] }, { $in: ['$url', area.urls] }] },
-    { $ne: ['$is_genossenschaft', true] }, { $ne: ['$coop_kind', 'private_transfer'] },
-  ] };
-  return { $set: {
-    area_m2: { $cond: [verified, area.living_m2, '$area_m2'] },
-    price_per_m2: { $cond: [verified, { $divide: ['$price_total', area.living_m2] }, '$price_per_m2'] },
-  } };
-});
+export { livingAreaStages };
 
 // Preserve saved detail IDs while showing the same terms as the transfer feed.
 export async function currentListingById(db: Db, _id: ObjectId) {

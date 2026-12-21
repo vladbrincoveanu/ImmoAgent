@@ -75,6 +75,21 @@ def test_advertised_purchase_price_is_read(fields):
     assert object.__new__(WillhabenScraper).extract_price(page) == 360000
 
 
+def test_purchase_living_area_keeps_the_publishers_measurement_for_price_checks():
+    from dataclasses import asdict
+    from Application.purchase_ranking import with_verified_living_area
+
+    scraper = WillhabenScraper(config={'criteria': {}}, mongo=MagicMock())
+    fields = {'PRICE': '550400', 'ESTATE_SIZE/LIVING_AREA': '69,23', 'ESTATE_SIZE/USEABLE_AREA': '66,04',
+              'FREE_AREA/FREE_AREA_AREA': '6,37'}
+    page = ad_page(fields, '€ 550.400', '<aside>Andere Wohnung: 32 m² Wohnfläche</aside>')
+    scraper._fetch_with_retry = lambda url: SimpleNamespace(status_code=200, url=url, content=str(page).encode())
+    ad = asdict(scraper.scrape_single_listing(URL))
+    assert ad['area_m2'] == scraper.extract_area(page) == 69.23
+    assert with_verified_living_area(ad)['area_m2'] == 66.04
+    assert with_verified_living_area(dict(ad, area_m2=72))['area_m2'] == 72
+
+
 def test_purchase_rate_uses_the_unit_area_even_when_the_plot_is_listed_first():
     # Willhaben 996891508 lists the 899 m² plot before the 714.71 m² usable space.
     fields = {'PRICE': '890000', 'PLOT/AREA': '899', 'ESTATE_SIZE/USEABLE_AREA': '714,71',

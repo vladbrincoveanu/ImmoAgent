@@ -1,0 +1,10 @@
+{
+  "measurement": "(?:\\b(LABEL|(?:nutz|gesamt|grund)fläche|keller(?:abteil)?|(?:schlaf|wohn|kinder)?zimmer)\\b\\s*(?:(?:[:=–—-]|von|beträgt|\\()\\s*)?AMOUNT|(?<![0-9.,])(?<!ca\\. )(?<!ca )(?<!rund )(?<!fast )(?<!bis )(?<!ab )AMOUNT[^\\S\\r\\n]*(LABEL)\\b(?![^\\S\\r\\n]*(?:[:=]|[–—-]\\s*[0-9]|[0-9]+(?:[.,][0-9]+)?\\s*m\\s*[²2](?![^\\S\\r\\n]*(?:LABEL)\\b))))",
+  "amount": "([0-9]{1,4}(?:[.,][0-9]{1,2})?)\\s*m\\s*[²2](?![a-z0-9])",
+  "living": "(?:wohn(?:nutz)?fl(?:äche|aeche)|wnfl|wfl|wnf)",
+  "weighted": "gewichtete\\s+(?:wohn)?(?:nutz)?fl(?:äche|aeche)",
+  "outside": "(?:frei(?:fläche|flaeche)|balkon|(?:dach)?terrasse|loggia)",
+  "range": "[0-9]\\s*(?:m\\s*[²2]\\s*)?(?:bis|[-–—])\\s*[0-9]+(?:[.,][0-9]+)?\\s*m\\s*[²2]",
+  "shares": [0.25, 0.5],
+  "rounding_m2": 0.005001
+}

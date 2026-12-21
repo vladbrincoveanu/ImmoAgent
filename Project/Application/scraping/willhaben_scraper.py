@@ -14,6 +14,7 @@ from Application.helpers.listing_validator import validated_detail_url
 from Application.rating_calculator import calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
+from Application.scraping.living_area import willhaben_area
 from Application.scraping.willhaben_private_coop import MAX_DETAIL_FETCHES_PER_POLL
 from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
 from Domain.location import Coordinates
@@ -413,9 +414,12 @@ class WillhabenScraper(PurchaseScraper):
             # The stored description is the headline, so the body has to be read here.
             # Include the headline the importer later sees as description, so a door named
             # only there still competes with the body's.
+            attrs = self.extract_attributes_dict(soup)
             body = BeautifulSoup(f"{advert.get('description') or ''} | "
-                                 + (self.extract_attributes_dict(soup).get('DESCRIPTION') or [''])[0],
+                                 + (attrs.get('DESCRIPTION') or [''])[0],
                                  'html.parser').get_text(' ', strip=True)
+            if not rental:
+                listing.purchase_area = willhaben_area(listing.area_m2, f"{listing.title or ''} | {body}", attrs)
             listing.address = described_address(
                 listing.address, listing.bezirk, listing.title, body,
                 {'lat': wh_coords.lat, 'lon': wh_coords.lon} if wh_coords else None) or listing.address

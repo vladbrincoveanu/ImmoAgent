@@ -125,6 +125,8 @@ class Listing:
     # DerStandard and ImmoKurier ad bodies for purchase search. The legacy
     # description field also feeds unrelated notification exclusion rules.
     purchase_description: Optional[str] = None
+    # Corroborated size from an ad body or attributes not retained in the public listing.
+    purchase_area: Optional[Dict[str, float]] = None
     availability_status: Optional[str] = None
     agency_name: Optional[str] = None
     # The ad explicitly says 'Preis auf Anfrage'.
