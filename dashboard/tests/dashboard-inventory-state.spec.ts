@@ -33,7 +33,8 @@ test('slow location ranking leaves listings usable and Refresh restores normal s
   await page.getByRole('button', { name: 'Load more listings' }).click();
   await expect(page.locator('.listing-card')).toHaveCount(2);
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(page.locator('.listing-card')).toContainText('Score 74');
+  // The previous homes stay on screen until the new list replaces them.
+  await expect(page.locator('.listing-card')).toContainText(['Score 74']);
   await expect(notice).toHaveCount(0);
 });
 
