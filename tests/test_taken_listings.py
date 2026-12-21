@@ -74,7 +74,7 @@ def test_mark_taken_listings_probes_builder_url_but_marks_canonical_url():
     mock_mongo = MagicMock()
     mock_mongo.collection = MagicMock()
 
-    def find(_query, projection):
+    def find(_query, projection, *, batch_size):
         assert projection.get('builder_url') == 1
         return [{
             '_id': 3,

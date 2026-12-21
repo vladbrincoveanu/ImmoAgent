@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from bs4 import BeautifulSoup
-from pymongo import MongoClient
+from pymongo import MongoClient, monitoring
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -418,3 +418,35 @@ def test_wohnnet_redirect_requires_two_complete_matching_district_catalogues(mon
     assert check(2345678, 2345678, count=2)['unverified'] == 1
     mongo.record_availability.assert_not_called()
     assert check(2345678, 2345678)['removed'] == 1
+
+
+@pytest.mark.integration
+def test_scheduled_snapshots_read_every_ad_in_bounded_batches():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    batches = []
+
+    class BatchSizes(monitoring.CommandListener):
+        def started(self, event):
+            pass
+
+        def failed(self, event):
+            pass
+
+        def succeeded(self, event):
+            if event.command_name in ('find', 'getMore'):
+                cursor = event.reply['cursor']
+                batches.append(len(cursor.get('firstBatch', cursor.get('nextBatch'))))
+
+    with MongoClient(uri, event_listeners=[BatchSizes()]) as client:
+        db = object.__new__(MongoDBHandler)
+        homes = db.collection = client.immo_ci['prices_' + uuid4().hex]
+        try:
+            ids = homes.insert_many([dict(HOME, url=URL.replace('123', str(i))) for i in range(501)]).inserted_ids
+            for read in (lambda: db.sale_snapshots('willhaben'), db.sale_snapshots, db.active_listing_snapshots):
+                batches.clear()
+                assert {row['_id'] for row in read()} == set(ids)
+                assert max(batches) <= 100
+        finally:
+            homes.drop()
