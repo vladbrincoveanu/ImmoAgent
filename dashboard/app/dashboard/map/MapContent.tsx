@@ -306,7 +306,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   return (
     <main id="top" tabIndex={-1} className="map-page">
       <MapTopBar
-        listHref={mobile ? `/dashboard${searchParams.size ? '?' + searchParams.toString() : ''}` : undefined}
+        mobile={mobile}
         activeFilterCount={activeFilterCount}
         filtersOpen={filtersOpen}
         onFiltersClick={() => {

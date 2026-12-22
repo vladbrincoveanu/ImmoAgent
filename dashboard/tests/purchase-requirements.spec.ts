@@ -136,7 +136,7 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('HWB A++');
     await expect(cards.first()).toContainText('Provisionsfrei');
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('link', { name: 'Map', exact: true }).click();
     await expect(page).toHaveURL(/commission_free=true&min_energy_class=B/);
     await page.getByTestId('filters-btn').click();
     const popover = page.getByTestId('filter-popover');
@@ -201,7 +201,7 @@ proTest('choose websites before grouping reposts on the list, map and insights',
     await expect(page.locator('.listing-card')).toHaveCount(2);
     await expect(page.locator('.listing-card').filter({ hasText: 'wohnnet' })).toHaveCount(1);
     await expect(page.locator('.listing-card').filter({ hasText: 'FindMyHome' })).toHaveCount(1);
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('link', { name: 'Map', exact: true }).click();
     await page.getByTestId('filters-btn').click();
     await expect(sites.getByLabel('wohnnet')).toBeChecked();
     await sites.getByLabel('FindMyHome').uncheck();

@@ -29,7 +29,7 @@ test('the budget changes the headline, the map links and the search together', a
   await expect(page.getByRole('combobox', { name: 'District', exact: true })).toHaveValue('1020');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('350000');
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await nav.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard\/map\?district=1020&max_price=350000$/);
   await nav.getByRole('link', { name: 'Listings' }).click();
   await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000$/);
@@ -154,7 +154,7 @@ test('buyer preferences persist across the map, mobile drawer and unlimited pric
   await page.getByLabel('Built from').fill('1964');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/min_rooms=2.5&min_area=55&min_year=1964$/);
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
   await page.getByTestId('filters-btn').click();
   await expect(page.getByLabel('Min rooms')).toHaveValue('2.5');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('');

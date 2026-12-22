@@ -56,7 +56,7 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
     await expect(cards).toHaveCount(3);
     await expect(cards.first()).toContainText('Altbau');
 
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('link', { name: 'Map', exact: true }).click();
     await page.getByTestId('filters-btn').click();
     const map = page.getByTestId('filter-popover');
     await expect(map.getByRole('checkbox', rentCheck)).not.toBeChecked();
@@ -156,7 +156,7 @@ test('only explicit price-on-request homes can be shown without a price on the l
     const card = page.locator('.listing-card').filter({ hasText: 'Goldener Phönix' });
     await expect(card).toContainText('Price on request');
     await expect(card.getByTestId('listing-financing')).toHaveCount(0);
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('link', { name: 'Map', exact: true }).click();
     await expect(page.getByTestId('slim-listing-card').filter({ hasText: 'Goldener Phönix' })).toContainText('Price on request');
     await expect(page.locator('.map-pin').filter({ hasText: 'Price on request' })).toHaveCount(1);
   } finally {

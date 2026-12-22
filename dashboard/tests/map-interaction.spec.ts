@@ -80,7 +80,7 @@ test.describe('Map interaction freeze tests', () => {
 
     if (await leaflet.count() === 0) {
       // DB empty — just verify page loaded without crash
-      await expect(page.locator('h1')).toContainText('Property Map');
+      await expect(page.locator('h1')).toContainText('Vienna apartments');
     } else {
       await expect(leaflet).toBeAttached({ timeout: 10000 });
 
@@ -126,7 +126,7 @@ test.describe('Map interaction freeze tests', () => {
     const leaflet = page.locator('.leaflet-container');
 
     if (await leaflet.count() === 0) {
-      await expect(page.locator('h1')).toContainText('Property Map');
+      await expect(page.locator('h1')).toContainText('Vienna apartments');
     } else {
       await expect(leaflet).toBeAttached({ timeout: 10000 });
 
@@ -174,7 +174,7 @@ test.describe('Map interaction freeze tests', () => {
 
     const leaflet = page.locator('.leaflet-container');
     if (await leaflet.count() === 0) {
-      await expect(page.locator('h1')).toContainText('Property Map');
+      await expect(page.locator('h1')).toContainText('Vienna apartments');
       return;
     }
 

@@ -117,6 +117,16 @@ export function setWalkParams(params: URLSearchParams,
   if (filters.includeUnknownWalk) params.set('include_unknown_walk', 'true');
 }
 
+/** The co-op map's filters under the names /coop reads. */
+export function coopListSearch(filters: FilterState): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.district) params.set('bezirk', filters.district);
+  if (filters.maxPrice) params.set('rent_max', filters.maxPrice);
+  if (filters.minRooms) params.set('rooms_min', filters.minRooms);
+  if (filters.minArea) params.set('area_min', filters.minArea);
+  return params;
+}
+
 export function paramsFromFilters(filters: FilterState): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.minScore && filters.minScore !== '0') params.set('min_score', filters.minScore);

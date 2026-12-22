@@ -21,7 +21,7 @@ test('Shared header shows Immo-Wien once above map controls', async ({ page }) =
   const box = await top.boundingBox();
   expect(box?.height).toBe(69);
   await expect(page.getByRole('link', { name: 'Immo-Wien' })).toBeVisible();
-  await expect(top.getByRole('heading', { name: 'Property Map' })).toBeVisible();
+  await expect(top.getByRole('heading', { name: 'Vienna apartments' })).toBeVisible();
   await expect(top.locator('[data-testid="filters-btn"]')).toBeVisible();
   await expect(top.locator('[data-testid="layers-btn"]')).toBeVisible();
 });

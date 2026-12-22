@@ -14,6 +14,7 @@ import { HomeTypeSwitch } from '@/components/HomeTypeSwitch';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
+import { ViewSwitch } from '@/components/ViewSwitch';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { ListingBase } from '@/lib/types';
 import { financing, financingParams } from '@/lib/financing';
@@ -271,6 +272,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         <header className="search-heading">
           <div className="search-title">
             <h1>Vienna apartments and houses</h1>
+            <ViewSwitch view="list" />
             {!loading && !fetchError && <span role="status">
               {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
               {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}

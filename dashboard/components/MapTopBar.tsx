@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, useEffect, useRef } from 'react';
+import { ViewSwitch } from './ViewSwitch';
 
 const FILTER_SVG = (
   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
@@ -17,7 +18,7 @@ const LAYERS_SVG = (
 );
 
 interface MapTopBarProps {
-  listHref?: string;
+  mobile: boolean;
   activeFilterCount: number;
   filtersOpen: boolean;
   onFiltersClick: () => void;
@@ -31,7 +32,7 @@ interface MapTopBarProps {
 }
 
 export function MapTopBar({
-  listHref,
+  mobile,
   activeFilterCount,
   filtersOpen,
   onFiltersClick,
@@ -68,8 +69,9 @@ export function MapTopBar({
       data-testid="map-top-bar"
       className="map-toolbar"
     >
-      <h1>Property Map</h1>
-      {listHref ? <a href={listHref}>← List</a> : profileSlot}
+      <h1>{genossenschaftOnly ? 'Vienna co-op flats' : 'Vienna apartments'}</h1>
+      <ViewSwitch view="map" />
+      {!mobile && profileSlot}
       <button data-testid="genossenschaft-btn" aria-pressed={genossenschaftOnly}
         onClick={onGenossenschaftClick}>
         Co-op
@@ -79,7 +81,7 @@ export function MapTopBar({
         Layers
       </button>
       <button data-testid="filters-btn" className="map-filter-toggle"
-        aria-label={listHref ? 'Open filters' : undefined}
+        aria-label={mobile ? 'Open filters' : undefined}
         aria-expanded={filtersOpen} onClick={onFiltersClick}>
         {FILTER_SVG}
         Filters
