@@ -41,11 +41,13 @@ test('Vercel counters are shared across instances without using admin credential
 });
 
 test('rate limit retries use the original minute even if the lookup crosses the boundary', async () => {
-  const keys = { findOneAndUpdate: async () => null, findOne: async () => ({ _id: 1 }) };
+  const updateOne = jest.fn(async () => {});
+  const keys = { findOneAndUpdate: async () => null, findOne: async () => ({ _id: 1 }), updateOne };
   const db = { collection: () => keys } as unknown as Db;
   const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(119_999).mockReturnValue(120_001);
   try {
     expect(await authorize(db, { owner: false, key_hash: 'test' })).toEqual({ status: 429, retryAt: 120_000 });
+    expect(updateOne).toHaveBeenCalledWith(expect.anything(), { $inc: { 'limited.pro-key': 1 } }, expect.anything());
   } finally {
     clock.mockRestore();
   }

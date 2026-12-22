@@ -74,11 +74,11 @@ export async function trialQuery(db: Db | null, headers: Headers, read: BuyerQue
       const done = await counters.findOneAndUpdate({ _id, 'pending.id': id },
         { $pull: { pending: { id } }, $inc: { used: 1 } }, { returnDocument: 'after', ...deadline(3000) });
       if (!done?.used) throw new Error('Trial reservation expired');
-      await countUsage(db, `mcp.${assistant(headers)}.searches`);
       return { ...data, charge_eur: 0, trial: balance(freeMcpQueries - done.used) };
     };
     const result = await report(run());
     if (result.isError) await counters.updateOne({ _id }, { $pull: { pending: { id } } }, deadline(3000));
+    else await countUsage(db, `mcp.${assistant(headers)}.searches`);
     return result;
   } catch {
     return unavailable();

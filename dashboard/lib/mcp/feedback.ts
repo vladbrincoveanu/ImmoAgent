@@ -2,6 +2,7 @@ import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { deadline, hash } from './access';
 import { hourBucket, reserveFeedback } from './demand';
+import { countUsage } from './usage';
 
 export const feedbackInput = z.strictObject({
   message: z.string().trim().min(1).max(1500).describe('The feedback the user asked to send. Omit credentials and private conversation.'),
@@ -26,6 +27,7 @@ export async function submitFeedback(db: Db, keyHash: string, input: z.infer<typ
     const timeout = deadline(5000);
     if (!await inbox.findOne({ _id }, { projection: { _id: 1 }, ...timeout })) {
       if (!await reserveFeedback(db, keyHash, hour, _id, timeout)) {
+        await countUsage(db, 'limited.feedback');
         return { status: 429, retryAt: (hour + 1) * 3600000, error: 'Feedback limit reached. Try again next hour.' } as const;
       }
       await inbox.updateOne({ _id }, { $setOnInsert: { ...input, created_at } }, { upsert: true, ...timeout });
