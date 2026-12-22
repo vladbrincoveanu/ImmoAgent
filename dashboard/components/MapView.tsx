@@ -134,7 +134,9 @@ function SelectionAnimator({ selectedListingId, listings, viewKey }:
     const inView = points.filter(p => map.getBounds().contains(p)).length;
     // A short list, such as a free search, would look nearly empty if only a few homes were central.
     if (points.length && (!inView || (points.length <= freeListings && inView < points.length))) {
-      map.fitBounds(L.latLngBounds(points), { padding: [48, 48], maxZoom: 13, animate: false });
+      // On a phone held sideways the map is barely 100 px tall.
+      const margin = Math.min(48, map.getSize().y / 6);
+      map.fitBounds(L.latLngBounds(points), { padding: [margin, margin], maxZoom: 13, animate: false });
     }
   }, [map, listings, target, viewKey]);
 

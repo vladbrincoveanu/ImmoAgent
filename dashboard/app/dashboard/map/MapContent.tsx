@@ -377,7 +377,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         )}
 
         <div className="flex-1 min-h-0 relative">
-          {loading && listings.length === 0 ? <MapLoadingState /> : failed ? (
+          {/* Open the map on the full list, not on the free homes it replaces. */}
+          {loading && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed ? (
             <div className="grid h-full place-content-center gap-3 text-center" role="alert">
               <p>Couldn’t load listings.</p>
               <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
@@ -389,7 +390,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
             </div>
           ) : (
             <MapViewDynamic
-              viewKey={[query, verifiedOnly, destLat, destLon, maxCommute, includeUnknownWalk].join(':')}
+              viewKey={[query, verifiedOnly].join(':')}
               listings={filteredListings}
               selectedListingId={selectedListingId}
               layers={layers}

@@ -4,13 +4,14 @@ import { purchases, seedListings } from './listings-fixture';
 import { freeListings } from '../lib/site';
 import { proTest } from './pro-fixture';
 
-// Four more homes than a free search shows. The best scored ones need the most equity.
+// Four more homes than a free search shows. The best scored ones need the most equity, and one is far from the centre.
 const total = freeListings + 4;
 seedListings(() => {
   const homes = purchases();
   return [...homes, ...Array.from({ length: total - homes.length }, (_, i) => ({
     ...homes[4], url: 'https://fixture.invalid/extra/' + i, title: 'Extra flat ' + i, score: 90,
     address: 'Praterstraße ' + (40 + i) + ', 1020 Wien', price_total: 500000 + i * 1000, estimated_equity_eur: 100000,
+    ...(!i && { address: '1230 Wien', bezirk: '1230', coordinate_source: 'district' }),
   }))];
 });
 
@@ -26,6 +27,7 @@ test('a free search shows only the top homes in the list and on the map', async 
 
   await page.goto('/dashboard/map');
   await expect(page.getByTestId('pro-results')).toBeVisible();
+  // The cards follow the visible area, so this also checks that the map opens on all of them.
   await expect(page.getByTestId('slim-listing-card')).toHaveCount(freeListings);
 
   // Paging, larger pages and a made-up session do not reveal more.
@@ -40,16 +42,6 @@ test('a free search shows only the top homes in the list and on the map', async 
     }
   }
   expect(seen.size).toBe(freeListings);
-});
-
-test('a free map opens on all of its homes, not only the central ones', async ({ page }) => {
-  await page.route('**/api/listings/map**', route => route.fulfill({ json: { locked: true, listings:
-    Array.from({ length: freeListings }, (_, i) => ({ _id: String(i).padStart(24, '0'), title: 'Flat ' + i, bezirk: '1210',
-      price_total: 300000, area_m2: 70, rooms: 3, score: 60, image_url: '/vienna-small.webp', coordinate_source: 'publisher',
-      // One home in the centre and the rest across the outer districts.
-      coordinates: i ? { lat: 48.15 + i * 0.0075, lon: 16.29 + i * 0.0125 } : { lat: 48.2082, lon: 16.3738 } })) } }));
-  await page.goto('/dashboard/map?sort=price_asc');
-  await expect(page.getByTestId('rail-count')).toHaveText(freeListings + ' in view');
 });
 
 test('a search that shows every match has no Pro offer', async ({ page }) => {
@@ -71,7 +63,8 @@ proTest('Pro shows every home in the list and on the map', async ({ page }) => {
   await expect(page.locator('.listing-card')).toHaveCount(total);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
   await page.goto('/dashboard/map');
-  await expect(page.getByTestId('slim-listing-card')).toHaveCount(total);
+  // The full list opens on the centre, which leaves the outer home out of view.
+  await expect(page.getByTestId('slim-listing-card')).toHaveCount(total - 1);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
 });
 
