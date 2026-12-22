@@ -72,7 +72,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </form>
       <div className={styles.count}>
         <div role="status"><strong>{found.length} {found.length === 1 ? 'home' : 'homes'}</strong></div>
-        <span>Closest to a station first</span>
+        <span>Closest to a station first, one home per location at a time</span>
       </div>
       {!found.length && <p>No home matches all your filters. Try changing one limit.</p>}
       <ul className={styles.results}>

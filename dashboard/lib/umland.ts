@@ -41,8 +41,15 @@ export function umlandFilters(params: Record<string, string | string[] | undefin
 }
 
 export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, station }: ReturnType<typeof umlandFilters>) {
+  // One new building can advertise dozens of flats. Take one home per location in turn so it can't fill the page.
+  const turns = new Map<string, number>();
   return homes.filter(home => (!type || home.kind === type) && (!maxPrice || home.price_total <= maxPrice)
-    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!station || home.km <= station));
+    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!station || home.km <= station)).map(home => {
+    const location = home.postcode + '/' + home.km;
+    const turn = turns.get(location) ?? 0;
+    turns.set(location, turn + 1);
+    return { home, turn };
+  }).sort((a, b) => a.turn - b.turn).map(({ home }) => home);
 }
 
 export function loadUmland(db: Db) {

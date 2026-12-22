@@ -17,6 +17,12 @@ test('a pin on the town never ranks as closer than a street address', () => {
   expect(homes.map(h => [h.url, h.km])).toEqual([['near', .7], ['flat', .9], ['town-pin', 1], ['far', 2.4]]);
 });
 
+test('one large building does not push the other towns off the page', () => {
+  const block = [1, 2, 3].map(n => home('unit-' + n, { station_m: 300, price_total: n }));
+  const order = filterUmland(rankUmland([...block, home('elsewhere')]), umlandFilters({}));
+  expect(order.map(h => h.url)).toEqual(['unit-1', 'elsewhere', 'unit-2', 'unit-3']);
+});
+
 test('filters combine and unusable values are ignored', () => {
   expect(urls({ station: '1' })).toEqual(['near', 'flat', 'town-pin']);
   expect(urls({ type: 'apartment', maxPrice: '300000' })).toEqual(['flat']);
