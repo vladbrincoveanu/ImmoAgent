@@ -368,8 +368,11 @@ body:has(.search-sheet[open]) { overflow: hidden; }
   .search-actions { grid-area: 2 / 2; gap: 4px; }
   .search-actions > div { display: flex; }
 }
+@media (max-width: 380px) {
+  .search-title .view-switch svg { display: none; }
+}
 @media (max-width: 360px) {
-  .site-alerts svg, .search-title .view-switch svg { display: none; }
+  .site-alerts svg { display: none; }
   .wordmark { font-size: 18px; }
   .site-header .wrap { width: calc(100% - 24px); }
   .site-alerts { padding-inline: 8px; }

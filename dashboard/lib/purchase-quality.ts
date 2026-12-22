@@ -217,7 +217,7 @@ export function mapSearchStages(params: URLSearchParams, window?: PurchaseWindow
   const coop = params.get('genossenschaft') === 'true';
   const filter: Document = { $and: [
     { title: { $nin: [null, ''] } },
-    ...(coop ? [{ price_total: { $gt: 0 } }] : [PHOTO_QUERY, ...purchasePreferences(params),
+    ...(coop ? [{ price_total: { $gt: 0 } }, ...purchaseMinimums(params)] : [PHOTO_QUERY, ...purchasePreferences(params),
       ...(params.get('unfinanceable') === 'false' ? [usualDownPayment] : [])]),
   ] };
   const district = validateDistrict(params.get('district'));
