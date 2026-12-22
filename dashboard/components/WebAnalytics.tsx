@@ -4,10 +4,12 @@ import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { campaignLink } from '@/lib/campaign';
+import { ownDevice } from '@/lib/own-device';
 import { entryChannel, listingLabels, listingPath, publicPagePath } from '@/lib/search-entry';
 import { site } from '@/lib/site';
 
 function publicPage(event: BeforeSendEvent) {
+  if (ownDevice()) return null;
   const { pathname, searchParams } = new URL(event.url);
   const path = publicPagePath(pathname);
   if (!path) return null;
@@ -20,6 +22,7 @@ export function WebAnalytics() {
   useEffect(() => {
     const local = ['localhost', '127.0.0.1'].includes(location.hostname);
     if (!local && (location.origin !== site || navigator.webdriver)) return;
+    if (ownDevice()) return;
     const page = publicPagePath(pathname);
     if (!page) return;
     const kind = page === listingPath && document.querySelector<HTMLElement>('main[data-listing-kind]')?.dataset.listingKind;

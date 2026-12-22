@@ -39,4 +39,33 @@ test('public page views keep only the campaign source and group listing IDs', as
     site + '/dashboard/listings/[id]', site + '/de/genossenschaftswohnungen/1220-wien',
     site + '/de/genossenschaftswohnungen/ohne-eigenmittel', site + '/coop/vienna', site + '/coop/vienna/1220',
     site + '/coop/vienna/no-upfront-contribution', null, null, null, null, null, null]);
+  expect(await page.evaluate(() => {
+    localStorage.setItem('immo-own-device', '1');
+    const filter = window.vaq?.find(([name]) => name === 'beforeSend')?.[1] as BeforeSend;
+    return filter({ type: 'pageview', url: location.href });
+  })).toBeNull();
+});
+
+test('an owner browser stays out of both visit counts, even signed out', async ({ page }) => {
+  let admin = true;
+  let visits = 0;
+  await page.route('**/api/account', route => route.fulfill({ json: {
+    available: true, marker: 'guest', initial: null, history: false, marks: false, profilePro: false, admin,
+  } }));
+  await page.route('**/api/search-visit', route => { visits++; return route.fulfill({ status: 204 }); });
+  await page.goto('/legal');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('immo-own-device'))).toBe('1');
+
+  admin = false;
+  visits = 0;
+  const account = page.waitForResponse(r => r.url().endsWith('/api/account'));
+  await page.goto('/de?utm_source=wien');
+  await account;
+  await page.waitForLoadState('networkidle');
+  expect(visits).toBe(0);
+
+  // The same page counts again once the marker is gone.
+  await page.evaluate(() => localStorage.removeItem('immo-own-device'));
+  await page.reload();
+  await expect.poll(() => visits).toBe(1);
 });
