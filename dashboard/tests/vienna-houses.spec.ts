@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+import { MongoClient } from 'mongodb';
+import { freeListings } from '../lib/site';
+import { proTest } from './pro-fixture';
+
+const prefix = 'https://fixture.invalid/house/';
+const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/immo');
+const houses = () => client.db('immo').collection<{ _id: string }>('vienna_houses');
+const total = freeListings + 2;
+
+function house(name: string, extra = {}) {
+  return { _id: prefix + name, url: prefix + name, source: 'wohnnet', title: 'Fixture ' + name, postcode: '1210',
+    price_total: 700000, area_m2: 140, rooms: 5, processed_at: Date.now() / 1000, ...extra };
+}
+
+test.beforeAll(async ({ request }) => {
+  await client.connect();
+  await houses().insertMany([
+    house('cheap', { postcode: '1220', price_total: 410000, area_m2: 96.5, rooms: 4 }),
+    ...Array.from({ length: total - 1 }, (_, i) => house('more-' + i, { price_total: 700000 + i * 1000 })),
+    house('withdrawn', { price_total: 1000000, processed_at: Date.now() / 1000 - 4 * 86400 }),
+  ]);
+  await request.get('/api/listings/top?refresh=1');
+});
+
+test.afterAll(async () => {
+  await houses().deleteMany({ _id: { $regex: '^' + prefix } });
+  await client.close();
+});
+
+test('the switch opens Vienna houses, which filter by district', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vienna apartments and houses');
+  const types = page.getByRole('navigation', { name: 'Home type' });
+  await expect(types.getByRole('link', { name: 'Apartments' })).toHaveAttribute('aria-current', 'page');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await types.getByRole('link', { name: 'Houses' }).click();
+
+  const rows = page.locator('main li');
+  await expect(page).toHaveURL(/\/vienna-houses$/);
+  await expect(types.getByRole('link', { name: 'Houses' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('status')).toHaveText(total + ' houses');
+  await expect(rows).toHaveCount(freeListings);
+  await expect(page.getByTestId('pro-results')).toContainText(`Pro shows all ${total}`);
+  for (const text of ['Donaustadt', '1220', '€410,000', '4 rooms', '96.5 m²']) await expect(rows.first()).toContainText(text);
+  await expect(rows.first().getByRole('link')).toHaveAttribute('href', prefix + 'cheap');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  await page.getByLabel('District').selectOption('1220');
+  await page.getByRole('button', { name: 'Show houses' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByLabel('District')).toHaveValue('1220');
+  expect(errors).toEqual([]);
+});
+
+proTest('Pro lists every Vienna house', async ({ page }) => {
+  await page.goto('/vienna-houses');
+  await expect(page.locator('main li')).toHaveCount(total);
+});

@@ -38,47 +38,53 @@ def umland_home(kind, ad):
     }
 
 
+def read_ads(scraper, search):
+    """Yield every ad of one search. When this stops early, the scraper's source_available is False."""
+    failures = 0
+    for _, urls in scraper.listing_pages(search, MAX_PAGES):
+        for url in urls:
+            smart_sleep(1)
+            try:
+                ad = scraper.scrape_single_listing(url)
+            except requests.RequestException as exc:
+                logging.warning('%s ad failed (%s), skipping it', scraper.source, type(exc).__name__)
+                failures += 1
+                if failures < 2:
+                    continue
+                scraper.source_available = False  # Two in a row: the publisher is down, not one ad.
+            else:
+                failures = 0
+            if not scraper.source_available:
+                break
+            if ad:
+                yield ad
+
+
 def scan(mongo):
     """Read every current ad again, so a stored home always had a working page and this price."""
     scraper = PortalScraper(SOURCE, mongo, {}, umland=True)
-    homes, complete, failures = [], True, 0
+    homes, complete = [], True
     with scraper.session:
         for kind, search in SEARCHES.items():
-            for _, urls in scraper.listing_pages(search, MAX_PAGES):
-                for url in urls:
-                    smart_sleep(1)
-                    try:
-                        ad = scraper.scrape_single_listing(url)
-                    except requests.RequestException as exc:
-                        logging.warning('Umland ad failed (%s), skipping it', type(exc).__name__)
-                        failures += 1
-                        if failures < 2:
-                            continue
-                        scraper.source_available = False  # Two in a row: the publisher is down, not one ad.
-                    else:
-                        failures = 0
-                    if not scraper.source_available:
-                        break
-                    if ad and (home := umland_home(kind, ad)):
-                        homes.append(home)
+            homes += filter(None, (umland_home(kind, ad) for ad in read_ads(scraper, search)))
             complete = complete and scraper.source_available
             if scraper.blocked:
                 break
     return homes, complete
 
 
-def main():
+def run(scan, collection):
     from Integration.mongodb_handler import MongoDBHandler
     mongo = MongoDBHandler(maintain_indexes=False)
     if mongo.collection is None:
         sys.exit('Could not connect to MongoDB')
     homes, complete = scan(mongo)
-    saved = mongo.save_umland_homes(homes)
-    logging.info('Umland: %d homes near Vienna read, %d saved', len(homes), saved)
+    saved = mongo.save_homes(collection, homes)
+    logging.info('%s: %d homes read, %d saved', collection, len(homes), saved)
     if not complete or not saved:
-        sys.exit('The Umland scan was incomplete')
+        sys.exit(f'The {collection} scan was incomplete')
 
 
 if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
-    main()
+    run(scan, 'umland_homes')

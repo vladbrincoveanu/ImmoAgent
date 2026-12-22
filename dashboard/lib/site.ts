@@ -23,6 +23,6 @@ export function pageInfo(path: string, title: string, description: string): Meta
 }
 
 export const publicPaths = ['/', '/de', ...Object.values(directory), ...Object.values(withoutFunds),
-  ...Object.values(priceCuts), '/dashboard', '/dashboard/map', ...(showLocation ? ['/dashboard/location'] : []), '/around-vienna', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
+  ...Object.values(priceCuts), '/dashboard', '/dashboard/map', ...(showLocation ? ['/dashboard/location'] : []), '/vienna-houses', '/around-vienna', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
 
 export const historyLimit = 200;

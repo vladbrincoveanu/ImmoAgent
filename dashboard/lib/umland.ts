@@ -9,7 +9,7 @@ type StoredHome = {
 };
 export const stationLimits = [1, 2, 5];
 // The scan reads every ad again twice a day. An ad it has missed for three days is gone.
-const freshSeconds = 3 * 86400;
+export const freshSeconds = 3 * 86400;
 
 /** Lines from a station to Praterstern without a change, for example S3. */
 export function praterLines(station: string): string[] {
