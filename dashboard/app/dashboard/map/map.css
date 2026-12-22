@@ -20,8 +20,9 @@
   border-bottom: 1px solid var(--rule);
 }
 .map-toolbar [data-testid$="-popover"] { right: var(--toolbar-gutter); }
-.map-toolbar h1 { font-size: 26px; letter-spacing: -.035em; font-weight: 550; margin-right: auto; }
-.map-toolbar > :is(button, a), .map-toolbar select, .map-toolbar input, .map-cta {
+.map-toolbar h1 { font-size: clamp(24px, 2.4vw, 32px); line-height: 1.15; letter-spacing: -.04em; font-weight: 550; }
+.map-toolbar .view-switch { margin: 0 auto 0 6px; }
+.map-toolbar > button, .map-toolbar select, .map-toolbar input, .map-cta {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -35,6 +36,7 @@
   transition: background-color .16s, color .16s, transform .16s var(--ease);
 }
 .map-toolbar select { padding-right: 28px; }
+.map-toolbar > button { white-space: nowrap; }
 .map-toolbar > button:hover { background: var(--p-surface); }
 .map-toolbar > :is(button[aria-expanded=true], button[aria-pressed=true], .map-filter-toggle) {
   background: var(--p-ink);
@@ -183,15 +185,17 @@
   .map-line strong { font-size: 19px; }
   .map-specs { font-size: 13px; }
 }
+@media (max-width: 1100px) {
+  /* The view switch takes the title's place. */
+  .map-toolbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .map-toolbar .view-switch { margin-left: 0; }
+}
 @media (max-width: 950px) {
   .map-toolbar > div:has([data-testid=profile-selector]) > span { display: none; }
-  .map-toolbar h1 { font-size: 22px; }
 }
 @media (max-width: 767px) {
   .map-toolbar { padding: 8px 12px; gap: 6px; }
-  .map-toolbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .map-toolbar > :is(button, a) { font-size: 14px; padding-inline: 10px; gap: 5px; }
-  .map-toolbar > a { padding-inline: 0; border: 0; margin-right: auto; }
+  .map-toolbar > button { font-size: 14px; padding-inline: 10px; gap: 5px; }
   .map-toolbar > button svg { width: 16px; height: 16px; }
   .map-toolbar [data-testid=layers-popover] { right: 12px; }
   .map-strip { border-top: 1px solid var(--rule); }
@@ -219,9 +223,13 @@
   .map-title { font-size: 15px; }
   .map-page .leaflet-bar a { line-height: 44px; }
 }
+@media (max-width: 800px) {
+  .map-toolbar .view-switch svg { display: none; }
+}
 @media (max-width: 380px) {
   .map-toolbar > button svg { display: none; }
   .map-toolbar > button { padding-inline: 8px; }
+  .map-toolbar .view-switch a { padding-inline: 9px; font-size: 14px; }
   .map-result { gap: 9px; }
   .map-line strong { font-size: 17px; }
   .map-thumb { flex-basis: 28%; }

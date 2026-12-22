@@ -23,11 +23,11 @@ export function HomeRequirements({ value, change }: {
       <input type="number" step="any" min="0" placeholder="Any" value={value.minArea}
         onChange={event => change({ minArea: event.target.value })} />
     </label>
-    <label>Built from
-      <input type="number" min="1" max="9999" placeholder="Any year" value={value.minYear}
-        onChange={event => change({ minYear: event.target.value })} />
-    </label>
     {!value.genossenschaft && <>
+      <label>Built from
+        <input type="number" min="1" max="9999" placeholder="Any year" value={value.minYear}
+          onChange={event => change({ minYear: event.target.value })} />
+      </label>
       <label>Energy class (HWB)
         <select value={value.minEnergyClass} onChange={event => change({ minEnergyClass: event.target.value })}>
           <option value="">Any class</option>

@@ -309,7 +309,7 @@ export default async function CoopPage({
   const rangeInputs = (name: string, min: number | null, max: number | null, unit: string) => (
     <div className="coop-range">
       {(['min', 'max'] as const).map(bound => (
-        <input key={bound} type="number" name={`${name}_${bound}`} min="0" step="1"
+        <input key={bound} type="number" name={`${name}_${bound}`} min="0" step="any"
           defaultValue={(bound === 'min' ? min : max) ?? ''}
           placeholder={bound === 'min' ? 'From' : 'To'}
           aria-label={`${unit} ${bound === 'min' ? 'from' : 'to'}`}

@@ -43,8 +43,8 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
 
   test('Filter URL sync — /dashboard filter reflects on map view when "Map view" clicked', async ({ page }) => {
     await page.goto('/dashboard?profile=eco_conscious&max_price=400000&min_score=40', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true })).toBeVisible();
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Map', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Map', exact: true }).click();
     await page.waitForURL(/dashboard\/map/);
     expect(page.url()).toContain('profile=eco_conscious');
     expect(page.url()).toContain('max_price=400000');

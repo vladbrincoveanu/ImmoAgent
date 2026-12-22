@@ -51,7 +51,7 @@ export function filtersFromParams(searchParams: Pick<URLSearchParams, 'get'>, pa
     maxPrice: searchParams.get('max_price') ?? '',
     minRooms: searchParams.get('min_rooms') ?? '',
     minArea: searchParams.get('min_area') ?? '',
-    minYear: searchParams.get('min_year') ?? '',
+    minYear: genossenschaft ? '' : searchParams.get('min_year') ?? '',
     commissionFree: !genossenschaft && searchParams.get('commission_free') === 'true',
     includeIndefinitelyRented: !genossenschaft && searchParams.get('include_indefinitely_rented') === 'true',
     includeLeasehold: !genossenschaft && searchParams.get('include_leasehold') === 'true',
@@ -91,8 +91,8 @@ export type Requirements = Pick<FilterState, 'minRooms' | 'minArea' | 'minYear' 
 export function setHomeRequirements(params: URLSearchParams, filters: Requirements & { genossenschaft?: boolean }) {
   if (filters.minRooms) params.set('min_rooms', filters.minRooms);
   if (filters.minArea) params.set('min_area', filters.minArea);
-  if (filters.minYear) params.set('min_year', filters.minYear);
   if (filters.genossenschaft) return;
+  if (filters.minYear) params.set('min_year', filters.minYear);
   if (filters.sources) params.set('sources', filters.sources);
   if (filters.commissionFree) params.set('commission_free', 'true');
   if (filters.includeIndefinitelyRented) params.set('include_indefinitely_rented', 'true');
@@ -115,6 +115,16 @@ export function setWalkParams(params: URLSearchParams,
   params.set('dest_lon', filters.destLon);
   params.set('max_commute', filters.maxCommute);
   if (filters.includeUnknownWalk) params.set('include_unknown_walk', 'true');
+}
+
+/** The co-op map's filters under the names /coop reads. */
+export function coopListSearch(filters: FilterState): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.district) params.set('bezirk', filters.district);
+  if (filters.maxPrice) params.set('rent_max', filters.maxPrice);
+  if (filters.minRooms) params.set('rooms_min', filters.minRooms);
+  if (filters.minArea) params.set('area_min', filters.minArea);
+  return params;
 }
 
 export function paramsFromFilters(filters: FilterState): URLSearchParams {

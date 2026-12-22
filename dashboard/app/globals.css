@@ -263,8 +263,21 @@ html { scroll-padding-top: var(--nav); }
 .coop-pro:hover { text-decoration: underline; text-underline-offset: 4px; }
 .search-heading, .sheet-heading, .sheet-footer { justify-content: space-between; }
 .search-heading, .search-title { flex-wrap: wrap; }
+.search-heading { margin-bottom: 14px; }
 .search-title { align-items: baseline; gap: 2px 14px; }
 .search-title h1 { font-size: clamp(24px, 2.4vw, 32px); line-height: 1.15; font-weight: 550; letter-spacing: -.04em; }
+.view-switch { display: flex; flex: none; padding: 3px; border: 1px solid var(--rule); border-radius: 9px; }
+.view-switch a {
+  display: flex; align-items: center; gap: 7px; height: 36px; padding-inline: 12px;
+  border-radius: 6px; font-size: 15px; font-weight: 500; color: var(--p-muted);
+  transition: background-color .16s, color .16s;
+}
+.view-switch a:hover { color: var(--p-ink); }
+.view-switch a[aria-current] { background: var(--p-surface); color: var(--p-ink); }
+.view-switch a[aria-current] svg { color: var(--p-action); }
+.search-title .view-switch { align-self: center; }
+/* Links are 44px tall on phones, so they fill the frame. */
+@media (max-width: 767px) { .view-switch { padding: 0; } .view-switch a { border-radius: 8px; } }
 .search-title span { font-size: 15px; color: var(--p-muted); font-variant-numeric: tabular-nums; }
 .search-empty { padding-top: 24px; text-align: center; color: var(--p-muted); font-size: 15px; }
 .search-empty h2 { font-size: 21px; font-weight: 550; letter-spacing: -.025em; color: var(--p-ink); }
@@ -333,6 +346,14 @@ body:has(.search-sheet[open]) { overflow: hidden; }
 .sheet-footer { padding-block: 16px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); }
 .sheet-footer button[type=button] { background: var(--p-bg); color: var(--p-ink); text-decoration: underline; text-underline-offset: 4px; }
 .sheet-footer button[type=submit] { flex: 1; }
+@media (max-width: 1000px) {
+  /* Title and count, then the view switch and the search's actions. */
+  .search-heading { display: grid; grid-template-columns: 1fr auto; gap: 12px 6px; }
+  .search-title { display: contents; }
+  .search-title [role=status] { grid-area: 1 / 2; align-self: baseline; }
+  .search-title .view-switch { grid-area: 2 / 1; justify-self: start; }
+  .search-actions { grid-area: 2 / 2; }
+}
 @media (max-width: 940px) {
   .nav-pro-label { display: none; }
   .quick-filters { grid-template-columns: 1fr 1.15fr .85fr auto minmax(144px, 1.1fr); gap: 8px; }
@@ -347,15 +368,12 @@ body:has(.search-sheet[open]) { overflow: hidden; }
   .search-actions .save-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .search-actions [data-testid="save-search-btn"] { padding: 0; }
   .search-actions > div > div { right: -100px; }
-  .search-heading { flex-wrap: nowrap; gap: 6px; }
-  .search-title { display: block; min-width: 0; }
   .search-title h1 { font-size: clamp(20px, 5vw, 24px); }
   .search-actions { gap: 4px; }
   .search-actions > div { display: flex; }
 }
-@media (max-width: 460px) {
-  .search-heading:has([data-testid="saved-searches-toggle"]) { flex-wrap: wrap; }
-  .search-actions:has([data-testid="saved-searches-toggle"]) { margin-left: auto; }
+@media (max-width: 380px) {
+  .search-title .view-switch svg { display: none; }
 }
 @media (max-width: 360px) {
   .site-alerts svg { display: none; }

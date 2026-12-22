@@ -98,6 +98,13 @@ for (const endpoint of ['top', 'map']) {
   });
 }
 
+test('the co-op map applies the minimum rooms and area', async ({ request }) => {
+  for (const [filter, count] of [['min_rooms=3&min_area=70', 1], ['min_rooms=3.5', 0], ['min_area=71', 0]] as const) {
+    const { listings } = await (await request.get('/api/listings/map?genossenschaft=true&district=1220&' + filter)).json();
+    expect((listings as { url: string }[]).filter(l => l.url === FIXTURE_PREFIX + 'with-photo')).toHaveLength(count);
+  }
+});
+
 test('purchase map excludes co-op rentals', async ({ request }) => {
   const res = await request.get('/api/listings/map');
   expect(res.ok()).toBeTruthy();

@@ -55,7 +55,7 @@ test.describe('Dashboard Smoke Tests', () => {
     });
 
     await page.goto('/dashboard/map');
-    await expect(page.locator('h1')).toContainText('Property Map');
+    await expect(page.locator('h1')).toContainText('Vienna apartments');
 
     // Scope to the desktop instance — the first .leaflet-container in the DOM
     // can be the hidden mobile one (dual-map layout), which reads as invisible.

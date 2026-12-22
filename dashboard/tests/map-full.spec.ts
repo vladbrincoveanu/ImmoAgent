@@ -45,7 +45,7 @@ test.describe('Map page structure', () => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await waitForMapReady(page);
 
-    await expect(page.locator('h1')).toContainText('Property Map', { timeout: 10000 });
+    await expect(page.locator('h1')).toContainText('Vienna apartments', { timeout: 10000 });
 
     const unexpected = errors.filter(isUnexpectedError);
     expect(unexpected).toHaveLength(0);

@@ -33,7 +33,7 @@ test('fees-only financing overrides the generic equity gate across cards, detail
   await page.getByLabel('Fees & charges (%)').fill('8');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page.getByTestId('listing-financing')).toContainText('€32,000 cash');
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/ltv=100/);
   await expect(page.getByTestId('map-financing').first()).toContainText('€32,000 cash');
   await page.getByTestId('filters-btn').click();
