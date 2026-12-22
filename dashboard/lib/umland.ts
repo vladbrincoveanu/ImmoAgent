@@ -1,4 +1,5 @@
 import type { Db } from 'mongodb';
+import stations from '@/data/umland-stations.json';
 import { purchaseTabs } from './default-tab-cache';
 
 type StoredHome = {
@@ -9,6 +10,11 @@ type StoredHome = {
 export const stationLimits = [1, 2, 5];
 // The scan reads every ad again twice a day. An ad it has missed for three days is gone.
 const freshSeconds = 3 * 86400;
+
+/** Lines from a station to Praterstern without a change, for example S3. */
+export function praterLines(station: string): string[] {
+  return (stations.praterstern as Record<string, string[]>)[station] ?? [];
+}
 
 /** An ad without a street only pins its town, so never show or filter it as closer than about a kilometre. */
 export function stationKm({ station_m, exact_pin }: Pick<StoredHome, 'station_m' | 'exact_pin'>) {
@@ -37,14 +43,16 @@ export function umlandFilters(params: Record<string, string | string[] | undefin
     type: params.type === 'house' || params.type === 'apartment' ? params.type : null,
     maxPrice: positive('maxPrice'), minRooms: positive('minRooms'),
     station: station && stationLimits.includes(station) ? station : null,
+    prater: params.prater === 'direct',
   };
 }
 
-export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, station }: ReturnType<typeof umlandFilters>) {
+export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, station, prater }: ReturnType<typeof umlandFilters>) {
   // One new building can advertise dozens of flats. Take one home per location in turn so it can't fill the page.
   const turns = new Map<string, number>();
   return homes.filter(home => (!type || home.kind === type) && (!maxPrice || home.price_total <= maxPrice)
-    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!station || home.km <= station)).map(home => {
+    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!station || home.km <= station)
+    && (!prater || praterLines(home.station).length > 0)).map(home => {
     const location = home.postcode + '/' + home.km;
     const turn = turns.get(location) ?? 0;
     turns.set(location, turn + 1);

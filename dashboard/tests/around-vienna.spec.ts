@@ -19,8 +19,9 @@ test.beforeAll(async ({ request }) => {
   await homes().insertMany([
     home('near', { station_m: 420, price_total: 640000 }),
     home('town-only', { postcode: '2500', town: 'Baden', station: 'Baden', station_m: 300, exact_pin: false }),
+    home('direct', { postcode: '2000', town: 'Stockerau', station: 'Stockerau', station_m: 5000, price_total: 690000 }),
     home('flat', { kind: 'apartment', title: 'Fixture flat', rooms: 3, area_m2: 75, price_total: 290000 }),
-    ...Array.from({ length: total - 3 }, (_, i) => home('more-' + i, { station_m: 6000 + i, price_total: 700000 + i * 1000 })),
+    ...Array.from({ length: total - 4 }, (_, i) => home('more-' + i, { station_m: 6000 + i, price_total: 700000 + i * 1000 })),
     home('withdrawn', { station_m: 10, processed_at: Date.now() / 1000 - 4 * 86400 }),
   ]);
   await request.get('/api/listings/top?refresh=1');
@@ -59,6 +60,13 @@ test('homes around Vienna show the closest station and filter by distance', asyn
   await expect(rows).toContainText('1.8 km');
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
   await expect(page.getByLabel('Max price (€)')).toHaveValue('300000');
+
+  await page.goto('/around-vienna');
+  await page.getByLabel('Train to Praterstern').selectOption('direct');
+  await page.getByRole('button', { name: 'Show homes' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Direct to Praterstern: S3, S4, REX3');
+  await expect(page.getByLabel('Train to Praterstern')).toHaveValue('direct');
 
   await page.goto('/around-vienna?maxPrice=1000');
   await expect(page.getByText('No home matches all your filters.')).toBeVisible();

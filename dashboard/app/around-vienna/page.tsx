@@ -3,7 +3,7 @@ import { ProResults } from '@/components/ProResults';
 import { membership } from '@/lib/mcp/alert-access';
 import { getDb } from '@/lib/mongodb';
 import { freeListings, pageInfo } from '@/lib/site';
-import { filterUmland, loadUmland, stationLimits, umlandFilters, type UmlandHome } from '@/lib/umland';
+import { filterUmland, loadUmland, praterLines, stationLimits, umlandFilters, type UmlandHome } from '@/lib/umland';
 import styles from '../_rentals/directory.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -48,7 +48,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         : <>Homes for sale in Lower Austria within 40 km of Stephansplatz. Each one shows its closest train station.</>}
     </p>
     {homes.length > 0 && <>
-      <form className={styles.filters} role="search" aria-label="Filter homes around Vienna">
+      <form className={`${styles.filters} ${styles.twoRows}`} role="search" aria-label="Filter homes around Vienna">
         <label>Type
           <select name="type" defaultValue={filters.type ?? ''}>
             <option value="">Houses and apartments</option>
@@ -68,6 +68,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             {stationLimits.map(km => <option key={km} value={km}>{km} km</option>)}
           </select>
         </label>
+        <label>Train to Praterstern
+          <select name="prater" defaultValue={filters.prater ? 'direct' : ''}>
+            <option value="">Any station</option>
+            <option value="direct">Direct train</option>
+          </select>
+        </label>
         <button type="submit">Show homes</button>
       </form>
       <div className={styles.count}>
@@ -83,6 +89,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               <span lang="de">{home.title}</span>
               <span>{home.kind === 'house' ? 'House' : 'Apartment'}
                 {home.rooms ? ` · ${number.format(home.rooms)} ${home.rooms === 1 ? 'room' : 'rooms'}` : ''} · {number.format(home.area_m2)} m²</span>
+              {praterLines(home.station).length > 0 && <span>Direct to Praterstern: {praterLines(home.station).join(', ')}</span>}
             </div>
             <div><span>Price</span><strong>{euro.format(home.price_total)}</strong></div>
             <div><span className={styles.basis}>{home.station}</span><strong>{distance(home)}</strong></div>
@@ -99,6 +106,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <h2>How we measure the distance</h2>
       <p>Distances are straight lines, so the walk is longer. “About” means the ad names only the town. Ask the seller for the
         address before you rely on it. We don’t check how often trains run.</p>
+      <p>“Direct to Praterstern” means a train from the closest station reaches Praterstern, next to the Prater, without a change. The line
+        between Praterstern and Hauptbahnhof is <a href="https://www.oebb.at/de/fahrplan/baustelleninformation/bauarbeiten-stammstrecke">closed
+        until the end of October 2027</a>, so for now only lines from the north count. Trains from the south, such as Mödling or Baden, and S7
+        from Schwechat stop before Praterstern, and REX1 is diverted around it.</p>
       <p>Ads from <a href="https://immo.sn.at/">immo.SN</a>. Each link opens the original ad. Stations ©{' '}
         <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
     </section>

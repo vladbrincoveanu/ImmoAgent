@@ -1,4 +1,4 @@
-import { filterUmland, rankUmland, umlandFilters } from './umland';
+import { filterUmland, praterLines, rankUmland, umlandFilters } from './umland';
 
 jest.mock('./default-tab-cache', () => ({ purchaseTabs: {} }));
 
@@ -22,6 +22,13 @@ test('one large building does not push the other towns off the page', () => {
   const block = [1, 2, 3].map(n => home('unit-' + n, { station_m: 300, price_total: n }));
   const order = filterUmland(rankUmland([...block, home('elsewhere')]), umlandFilters({}));
   expect(order.map(h => h.url)).toEqual(['unit-1', 'elsewhere', 'unit-2', 'unit-3']);
+});
+
+test('only stations north of the Praterstern closure count as direct', () => {
+  expect(praterLines('Stockerau')).toEqual(['S3', 'S4', 'REX3']);
+  expect(['Mödling', 'Baden', 'Schwechat'].map(name => praterLines(name).length > 0)).toEqual([false, false, false]);
+  const rows = rankUmland([home('south'), home('north', { postcode: '2000', station: 'Stockerau' })]);
+  expect(filterUmland(rows, umlandFilters({ prater: 'direct' })).map(h => h.url)).toEqual(['north']);
 });
 
 test('filters combine and unusable values are ignored', () => {
