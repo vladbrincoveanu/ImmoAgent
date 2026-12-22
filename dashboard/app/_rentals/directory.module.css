@@ -22,6 +22,8 @@
 .guide a, .more a, .filters button { font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 .top a:hover, .guide a:hover, .more a:hover, .filters button:hover, .results a:hover .facts strong { color: var(--p-action); }
 .filters { margin: 20px 0; display: grid; align-items: end; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(205px, 1.25fr) auto; }
+.twoRows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.twoRows button { justify-self: start; }
 .filters label, .count { font-size: .9375rem; }
 .filters input, .filters select { display: block; width: 100%; min-width: 0; background-color: var(--p-bg); color: var(--p-ink);
   height: 46px; font-size: 1rem; padding-left: 12px; border-radius: 8px; border: 1px solid var(--p-muted); margin-top: 6px; }
