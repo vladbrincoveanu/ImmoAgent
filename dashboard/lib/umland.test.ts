@@ -8,6 +8,7 @@ const home = (_id: string, extra = {}) => ({ _id, kind: 'house' as const, title:
 const homes = rankUmland([
   home('far', { station_m: 2400, price_total: 1 }),
   home('town-pin', { station_m: 150, exact_pin: false, price_total: 2 }),
+  home('far-repost', { station_m: 1900, exact_pin: false, price_total: 1 }),
   home('near'), home('repost', { area_m2: 120.3 }),
   home('flat', { kind: 'apartment', rooms: null, station_m: 900, price_total: 250000 }),
 ]);

@@ -19,11 +19,11 @@ export function rankUmland(rows: StoredHome[]) {
   const seen = new Set<string>();
   return rows.map(({ _id, station_m, exact_pin, processed_at: _, ...home }) => (
     { ...home, url: _id, exact: exact_pin, km: stationKm({ station_m, exact_pin }) }
-  )).sort((a, b) => a.km - b.km || a.price_total - b.price_total).filter(home => {
-    // Agents repeat a home under several headlines.
+  )).sort((a, b) => Number(b.exact) - Number(a.exact)).filter(home => {
+    // Agents repeat a home under several headlines. Keep the one that names its street.
     const key = [home.postcode, home.price_total, Math.round(home.area_m2)].join('/');
     return !seen.has(key) && seen.add(key);
-  });
+  }).sort((a, b) => a.km - b.km || a.price_total - b.price_total);
 }
 export type UmlandHome = ReturnType<typeof rankUmland>[number];
 

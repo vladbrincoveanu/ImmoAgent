@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -51,6 +52,24 @@ def test_a_blocked_publisher_makes_the_scan_incomplete_and_keeps_what_it_read():
          patch('Application.scraping.purchase_scan.smart_sleep'):
         homes, complete = umland.scan(MagicMock())
     assert [home['url'] for home in homes] == [URL] and complete is False
+
+
+def test_one_failed_ad_is_skipped_but_two_in_a_row_make_the_scan_incomplete():
+    ads = ''.join(f'<a href="{AD}{n}"></a>' for n in ('', 2, 3))
+    down = requests.ConnectionError()
+
+    def scan(*house_ads):
+        pages = [response(umland.SEARCHES['house'], ads), *house_ads]
+        with patch('requests.Session.get', side_effect=pages) as get, patch.object(umland, 'smart_sleep'), \
+             patch.object(umland, 'SEARCHES', {'house': umland.SEARCHES['house']}), \
+             patch('Application.scraping.purchase_scan.smart_sleep'):
+            return umland.scan(MagicMock()), get.call_count
+
+    end = response(umland.SEARCHES['house'], ads)
+    (homes, complete), _ = scan(down, response(URL + '2', HOUSE), down, end)
+    assert len(homes) == 1 and complete is True
+    (homes, complete), calls = scan(response(URL, HOUSE), down, down)
+    assert len(homes) == 1 and complete is False and calls == 4
 
 
 def test_saving_applies_the_shared_price_rules_and_leaves_vienna_listings_alone():

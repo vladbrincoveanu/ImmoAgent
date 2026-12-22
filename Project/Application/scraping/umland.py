@@ -41,7 +41,7 @@ def umland_home(kind, ad):
 def scan(mongo):
     """Read every current ad again, so a stored home always had a working page and this price."""
     scraper = PortalScraper(SOURCE, mongo, {}, umland=True)
-    homes, complete = [], True
+    homes, complete, failures = [], True, 0
     with scraper.session:
         for kind, search in SEARCHES.items():
             for _, urls in scraper.listing_pages(search, MAX_PAGES):
@@ -51,7 +51,12 @@ def scan(mongo):
                         ad = scraper.scrape_single_listing(url)
                     except requests.RequestException as exc:
                         logging.warning('Umland ad failed (%s), skipping it', type(exc).__name__)
-                        continue
+                        failures += 1
+                        if failures < 2:
+                            continue
+                        scraper.source_available = False  # Two in a row: the publisher is down, not one ad.
+                    else:
+                        failures = 0
                     if not scraper.source_available:
                         break
                     if ad and (home := umland_home(kind, ad)):
