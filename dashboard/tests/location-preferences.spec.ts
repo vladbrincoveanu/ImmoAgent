@@ -5,7 +5,7 @@ test('a district that is one neighbourhood has a single choice, which takes over
   await page.getByText('Location preferences').click();
   const district = page.getByLabel('District to rank');
   const preference = page.getByLabel('District preference');
-  await expect(page.getByLabel('Innere Stadt', { exact: true })).toHaveCount(0);
+  await expect(page.locator('details label select')).toHaveCount(0);
 
   await page.locator('input[type=file][accept=".json"]').setInputFiles({
     name: 'areas.json', mimeType: 'application/json',
