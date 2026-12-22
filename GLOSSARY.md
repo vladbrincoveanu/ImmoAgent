@@ -20,6 +20,10 @@ One of Vienna’s 23 administrative areas. A **District** can contain several **
 
 A named neighbourhood within Vienna, such as the Sonnwendviertel in Favoriten. Its boundaries can vary between maps. For a purchase search, the **Verified entrance** determines a **Home**’s Grätzl. The name in a **Listing** or on a station sign can differ.
 
+**Umland**
+
+The towns around Vienna, up to 40 km from Stephansplatz. An Umland **Home** has a town and a closest railway station. It has no **District**, and Vienna prices and scores leave it out.
+
 **District preference**
 
 How strongly a buyer wants to live in a **District**. Two buyers can have different preferences for the same **Home**.

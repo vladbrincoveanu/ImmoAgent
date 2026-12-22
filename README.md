@@ -98,6 +98,10 @@ The [availability workflow](.github/workflows/daily-revalidation.yml) starts eve
 
 Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. A publisher that is missing, returns an empty search or saves nothing in a run logs a warning. The check fails only when Willhaben fails with no valid listing saved in the last 24 hours, or when another publisher fails in three consecutive runs that read it. A warm first page can pass without new writes. A full recovery needs a fresh write.
 
+### Homes around Vienna
+
+[/around-vienna](https://immo-wien.xyz/around-vienna) lists houses and flats for sale in Lower Austria within 40 km of Stephansplatz, each with its closest railway station. `umland-scan.yml` reads [immo.SN](https://immo.sn.at/kaufen/haus/niederoesterreich) twice a day. To run it by hand, use `python -m Application.scraping.umland` from `Project/`. It writes to its own `umland_homes` collection, so Vienna prices, rankings and alerts never include these homes.
+
 ## 🏠 Buyer Profiles
 
 The application supports different buyer profiles for customized property scoring:

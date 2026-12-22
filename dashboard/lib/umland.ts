@@ -1,0 +1,51 @@
+import type { Db } from 'mongodb';
+import { purchaseTabs } from './default-tab-cache';
+
+type StoredHome = {
+  _id: string; kind: 'house' | 'apartment'; title: string; postcode: string; town: string;
+  price_total: number; area_m2: number; rooms: number | null; station: string; station_m: number;
+  exact_pin: boolean; processed_at: number;
+};
+export const stationLimits = [1, 2, 5];
+// The scan reads every ad again twice a day. An ad it has missed for three days is gone.
+const freshSeconds = 3 * 86400;
+
+/** An ad without a street only pins its town, so never show or filter it as closer than about a kilometre. */
+export function stationKm({ station_m, exact_pin }: Pick<StoredHome, 'station_m' | 'exact_pin'>) {
+  return exact_pin ? station_m / 1000 : Math.max(1, Math.round(station_m / 1000));
+}
+
+export function rankUmland(rows: StoredHome[]) {
+  const seen = new Set<string>();
+  return rows.map(({ _id, station_m, exact_pin, processed_at: _, ...home }) => (
+    { ...home, url: _id, exact: exact_pin, km: stationKm({ station_m, exact_pin }) }
+  )).sort((a, b) => a.km - b.km || a.price_total - b.price_total).filter(home => {
+    // Agents repeat a home under several headlines.
+    const key = [home.postcode, home.price_total, Math.round(home.area_m2)].join('/');
+    return !seen.has(key) && seen.add(key);
+  });
+}
+export type UmlandHome = ReturnType<typeof rankUmland>[number];
+
+export function umlandFilters(params: Record<string, string | string[] | undefined>) {
+  const positive = (key: string) => {
+    const value = Number(params[key]);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  };
+  const station = positive('station');
+  return {
+    type: params.type === 'house' || params.type === 'apartment' ? params.type : null,
+    maxPrice: positive('maxPrice'), minRooms: positive('minRooms'),
+    station: station && stationLimits.includes(station) ? station : null,
+  };
+}
+
+export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, station }: ReturnType<typeof umlandFilters>) {
+  return homes.filter(home => (!type || home.kind === type) && (!maxPrice || home.price_total <= maxPrice)
+    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!station || home.km <= station));
+}
+
+export function loadUmland(db: Db) {
+  return purchaseTabs.read('umland', async () => rankUmland(await db.collection<StoredHome>('umland_homes')
+    .find({ processed_at: { $gte: Date.now() / 1000 - freshSeconds } }, { timeoutMS: 5000 }).toArray()));
+}

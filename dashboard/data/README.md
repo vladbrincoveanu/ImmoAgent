@@ -116,3 +116,7 @@ For incomplete ads, [verified living areas](verified-living-areas.json) records 
 ### Property address sources
 
 Willhaben exposes a property location attribute, a scoped location block and labelled property addresses. ImmoKurier can supply only a postcode in structured data even when the property block includes the number. DerStandard supplies a structured apartment address or a property-specific HTML block. The additional portals use the exposed address field (newspaper group and FindMyHome), listing breadcrumb (Wohnnet) or listing header (ohne-makler). Keep a missing number, inconsistent blocks or a failed registry match unresolved. An agent's contact card, a related ad or a title alone cannot supply an entrance to the purchase score. An address recovered from the ad body under the rule above can.
+
+## Railway stations around Vienna
+
+`umland-stations.json` holds stations and halts with passenger trains from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Run `uv run scripts/build_umland_stations.py` from the repository root to refresh it. Museum railways, U-Bahn stations and Badner Bahn stops are left out. The Umland scan measures a straight line from the ad's map pin to the closest station.
