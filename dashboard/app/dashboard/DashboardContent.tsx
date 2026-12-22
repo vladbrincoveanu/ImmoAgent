@@ -123,7 +123,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       if (showUnfinanceable) params.set('unfinanceable', 'true');
       if (walk) setWalkParams(params, filters);
       // Fill the shorter default page with homes the dashboard can display.
-      if (!params.size && sortBy === 'score_desc') params.set('unfinanceable', 'false');
+      if (params.toString() === 'ltv=auto' && sortBy === 'score_desc') params.set('unfinanceable', 'false');
       if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
       params.set('sort', sortBy);
       if (offset) params.set('offset', String(offset));

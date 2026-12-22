@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
-import { financing, financingQuery } from '@/lib/financing';
+import { defaultLtv, financing, financingQuery } from '@/lib/financing';
 import type { SaleExample } from '@/lib/landing-sale';
 import { priceCuts } from '@/lib/price-cut-paths';
 import { ListingPhoto } from './ListingPhoto';
@@ -19,7 +19,7 @@ function Arrow({ external = false }) {
 }
 
 export function ListingProof({ sale, german: de }: { sale: SaleExample; german: boolean }) {
-  const [down, setDown] = useState(20);
+  const [down, setDown] = useState(100 - defaultLtv);
   const [open, setOpen] = useState(false);
   const [photo, setPhoto] = useState(sale.photo);
   const lang = de ? 'de-DE' : 'en-GB';

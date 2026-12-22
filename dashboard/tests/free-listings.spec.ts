@@ -50,13 +50,16 @@ test('a search that shows every match has no Pro offer', async ({ page }) => {
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
 });
 
-test('a free search applies the equity limit before choosing homes', async ({ page, request }) => {
-  const { listings, inventoryTotal } = await (await request.get('/api/listings/top?max_equity=60000')).json();
-  expect(inventoryTotal).toBe(2);
-  expect(listings.map((home: { price_total: number }) => home.price_total).sort()).toEqual([280000, 300000]);
-  await page.goto('/dashboard?max_equity=60000');
-  await expect(page.locator('.listing-card')).toHaveCount(2);
-});
+// Cash at the default 95% LTV is 16% of the price with fees. Auto compares each home's own estimate.
+for (const query of ['max_equity=48000', 'ltv=auto&max_equity=60000']) {
+  test('a free search applies the limit before choosing homes for ' + query, async ({ page, request }) => {
+    const { listings, inventoryTotal } = await (await request.get('/api/listings/top?' + query)).json();
+    expect(inventoryTotal).toBe(2);
+    expect(listings.map((home: { price_total: number }) => home.price_total).sort()).toEqual([280000, 300000]);
+    await page.goto('/dashboard?' + query);
+    await expect(page.locator('.listing-card')).toHaveCount(2);
+  });
+}
 
 proTest('Pro shows every home in the list and on the map', async ({ page }) => {
   await page.goto('/dashboard');

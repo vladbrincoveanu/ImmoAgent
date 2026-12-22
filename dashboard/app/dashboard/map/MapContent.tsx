@@ -20,7 +20,7 @@ import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { financing, financingParams } from '@/lib/financing';
+import { defaultLtv, financing, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
@@ -276,7 +276,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     if (belowAvgPct) n += 1;
     if (!genossenschaft && profile !== DEFAULT_PROFILE) n += 1;
     if (genossenschaft) n += 1;
-    else n += [ltv, maxEquity].filter(Boolean).length;
+    else n += Number(ltv !== String(defaultLtv)) + Number(!!maxEquity);
     return n;
   }, [minScore, district, maxPrice, requirements, destName, showUnfinanceable, belowAvgPct, profile,
     genossenschaft, ltv, maxEquity]);

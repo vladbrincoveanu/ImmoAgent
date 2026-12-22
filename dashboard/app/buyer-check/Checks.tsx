@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { chargeLabels, compareCharges, comparisonInput, screenInput, screenPurchase } from '@/lib/buyer-check';
-import { eur, type financingParams } from '@/lib/financing';
+import { defaultLtv, eur, type financingParams } from '@/lib/financing';
 import type { PurchaseFacts } from '@/lib/types';
 import styles from './buyer.module.css';
 
@@ -13,7 +13,7 @@ export function Calculator({ listing, scenario }: { listing: Listing | null; sce
   const [cap, setCap] = useState('');
   const [amount, setAmount] = useState(String(listing?.parking_eur ?? ''));
   const [terms, setTerms] = useState<string>(listing?.parking_treatment ?? 'none');
-  const [ltv, setLtv] = useState(String(scenario.ltv ?? 80));
+  const [ltv, setLtv] = useState(String(scenario.ltv ?? defaultLtv));
   const [fees, setFees] = useState(String(scenario.fees));
   const [rate, setRate] = useState(String(scenario.rate));
   const [stated, setStated] = useState(String(listing?.stated_package_eur ?? ''));

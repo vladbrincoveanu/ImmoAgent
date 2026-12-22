@@ -143,8 +143,8 @@ test('only explicit price-on-request homes can be shown without a price on the l
         { title: 'Goldener Phönix', price_total: null, price_is_estimated: false, price_vs_avg_pct: null },
       ]);
       expect(await results(show + '&max_price=850000')).toMatchObject([{ title: 'Lower price' }]);
-      expect(await results(show + '&max_equity=250000&sort=price_asc')).toMatchObject(priced);
-      expect(await results(show + '&max_equity=0&sort=price_asc')).toMatchObject(priced);
+      expect(await results(show + '&ltv=auto&max_equity=250000&sort=price_asc')).toMatchObject(priced);
+      expect(await results(show + '&ltv=auto&max_equity=0&sort=price_asc')).toMatchObject(priced);
     }
 
     await page.goto('/dashboard?' + criteria);

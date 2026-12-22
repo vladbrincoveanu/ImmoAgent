@@ -2,6 +2,7 @@ import { DEFAULT_PROFILE, isValidProfile } from './profile';
 
 // Buyer scenarios use the purchase package as the collateral value. Fees are
 // an editable, all-in allowance paid in cash, never part of the loan.
+export const defaultLtv = 95;
 export const defaultFees = 11;
 export const defaultRate = 3.8;
 export const loanYears = 30;
@@ -13,8 +14,10 @@ export function percent(value: string | null): number | undefined {
 }
 
 export function financingParams(params: Pick<URLSearchParams, 'get'>) {
+  const ltv = params.get('ltv');
   return {
-    ltv: percent(params.get('ltv')),
+    // "auto" uses the bank estimate stored on each home.
+    ltv: ltv === 'auto' ? undefined : percent(ltv) ?? defaultLtv,
     fees: percent(params.get('fees_pct')) ?? defaultFees,
     rate: percent(params.get('rate')) ?? defaultRate,
   };

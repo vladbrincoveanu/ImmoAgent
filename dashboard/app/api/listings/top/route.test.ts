@@ -5,6 +5,7 @@ import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
+import { usualDownPayment } from '@/lib/purchase-listing-query';
 import { freeListings } from '@/lib/site';
 
 const mockAggregate = jest.fn();
@@ -354,6 +355,18 @@ describe('without Pro', () => {
     const body = await response.json();
     expect(body.listings[0]._id).toBe('near');
     expect(body).toMatchObject({ total: freeListings, locked: false, inventoryTotal: null });
+  });
+
+  it('applies the bank down payment rule only for Auto', async () => {
+    for (const handler of [getTop, getMap]) {
+      const pipeline = async (query: string) => {
+        mockAggregate.mockClear();
+        await handler(request('http://localhost/api/listings?district=1010' + query));
+        return JSON.stringify(mockAggregate.mock.calls);
+      };
+      expect(await pipeline('&ltv=auto')).toContain(JSON.stringify(usualDownPayment));
+      expect(await pipeline('')).not.toContain(JSON.stringify(usualDownPayment));
+    }
   });
 
   it('limits purchase pins but keeps every co-op', async () => {
