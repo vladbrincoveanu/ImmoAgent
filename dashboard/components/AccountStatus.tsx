@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { markOwnDevice } from '@/lib/own-device';
 import { historyLimit } from '@/lib/site';
 
 type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; available: boolean; profilePro: boolean; pro: boolean; admin: boolean };
@@ -48,6 +49,8 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         if (marker && marker !== next.marker) return location.reload();
         marker = next.marker;
         setStatus(next);
+        // Keep the owner's browser out of the visit totals, including after signing out.
+        if (next.admin) markOwnDevice();
         if (next.marks) void loadMarks(next.marker, controller.signal);
         else setMarks({});
       } catch {
