@@ -98,7 +98,7 @@ test('a German waitlist signup requests the localized confirmation and reports t
       await page.getByLabel('Admin password').fill(process.env.ADMIN_PASSWORD);
       await page.getByRole('button', { name: 'View demand' }).click();
       const row = page.getByRole('row').filter({ hasText: source });
-      await expect(row.getByRole('cell')).toHaveText([source, '1', '1', '100.0', '0', '0']);
+      await expect(row.getByRole('cell')).toHaveText([source, /^\d+$/, '1', '1', '100.0', '0', '0']);
     }
   } finally {
     await db.collection('upgrade_requests').deleteOne({ email });

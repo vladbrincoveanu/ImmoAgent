@@ -6,6 +6,7 @@ import { registerBuyerTools } from './buyer-tools';
 import { trialQuery } from './trial';
 import { brand, freeMcpQueries } from '@/lib/site';
 import { maxRequestBodySize } from './request';
+import { assistant, countUsage } from './usage';
 
 // Public servers ignore credentials. Only the authenticated endpoint can grant
 // access to restricted sources. Discovery and offline tools still work without a DB.
@@ -14,6 +15,7 @@ export async function publicMcp(req: Request, name: string) {
   try {
     const db = getDb();
     if (db && await limited(db, req, 'buyer-check', 120)) return error(429, 'Please try again later.');
+    if (db) await countUsage(db, `mcp.${assistant(req.headers)}.requests`);
     const handler = createMcpHandler(() => {
       const server = new McpServer({ name, title: brand + ' apartment buyer trial', version: '3.0.0' }, {
         instructions: 'Search Vienna apartments for sale. Each live data query, including another page, uses one of ' +

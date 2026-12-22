@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { capacity, site } from '@/lib/site';
+import { countUsage } from './usage';
 
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const nonce = () => randomBytes(32).toString('base64url');
@@ -130,5 +131,6 @@ export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; k
     return { status: 200, includeDerStandard } as const;
   }
   if (!await keys.findOne(active, { projection: { _id: 1 }, ...options })) return { status: 401 } as const;
+  await countUsage(db, 'limited.pro-key');
   return { status: 429, retryAt: (window + 1) * minute } as const;
 }

@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const query = { reason: 'mcp_beta' };
   const [customers, funnel, bySource, recent, messages, offer, conversions, buyers] = await Promise.all([
     seats(db).find(customerSeats, { projection: { _id: 0, state: 1, source: 1, paid_until: 1, calls: 1, last_used: 1 } }).toArray(),
-    db.collection<{ _id: string; views?: number; checkouts?: number }>('mcp_funnel').find().toArray(),
+    db.collection<{ _id: string; visits?: number; views?: number; checkouts?: number }>('mcp_funnel').find().toArray(),
     leads.aggregate<{ _id: string; requests: number }>([
       { $match: query }, { $group: { _id: '$source', requests: { $sum: 1 } } },
     ]).toArray(),
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
     views: funnel.reduce((sum, f) => sum + (f.views ?? 0), 0),
     sources: sources.map(source => {
       const f = funnel.find(f => f._id === source);
-      return { source, views: f?.views ?? 0, requests: bySource.find(r => r._id === source)?.requests ?? 0,
+      return { source, visits: f?.visits ?? 0, views: f?.views ?? 0, requests: bySource.find(r => r._id === source)?.requests ?? 0,
         checkouts: f?.checkouts ?? 0, paid: active.filter(s => s.source === source).length };
     }), recent, feedback: messages, buyers,
   }, { headers: privateHeaders });

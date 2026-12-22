@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { adminDb } from '@/lib/admin-access';
 import { customerSeats, privateHeaders } from '@/lib/mcp/access';
 import { activeSeat } from '@/lib/mcp/alert-access';
+import { usageReport } from '@/lib/mcp/usage';
 import { coerceDateExpr } from '@/lib/mongo-date';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   // The database deletes expired rows up to a minute late, so do not count them.
   const live = { $gt: new Date(now) };
   const [created, calls, [accounts, signedIn24h, signedIn7d, signedIn30d, searches, alerts, upgrades, feedback, seats,
-    seatsPaid, seatsUsed7d, previews, quotes, orders, saved, passes]] = await Promise.all([
+    seatsPaid, seatsUsed7d, previews, quotes, orders, saved, passes], traffic] = await Promise.all([
     Promise.all(keys.map(key => perDay(daily[key]))),
     db.collection('mcp_seats').aggregate<{ calls: number }>([{ $group: { _id: null, calls: { $sum: '$calls' } } }]).toArray(),
     Promise.all([
@@ -56,9 +57,11 @@ export async function GET(req: NextRequest) {
       count('shortlist_saved'),
       count('market_passes', { expires_at: live }),
     ]),
+    usageReport(db, dates[13]),
   ]);
 
   return Response.json({
+    ...traffic,
     days: dates.map(date => ({
       date,
       counts: Object.fromEntries(keys.map((key, i) => [key, created[i].find(row => row._id === date)?.count ?? 0])),

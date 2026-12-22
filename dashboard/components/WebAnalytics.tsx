@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { campaignLink } from '@/lib/campaign';
 import { ownDevice } from '@/lib/own-device';
-import { entryChannel, listingLabels, listingPath, publicPagePath } from '@/lib/search-entry';
+import { entryChannel, entrySource, listingLabels, listingPath, publicPagePath } from '@/lib/search-entry';
 import { site } from '@/lib/site';
 
 function publicPage(event: BeforeSendEvent) {
@@ -28,14 +28,17 @@ export function WebAnalytics() {
     const kind = page === listingPath && document.querySelector<HTMLElement>('main[data-listing-kind]')?.dataset.listingKind;
     const group = '/dashboard/listings/[' + kind + ']';
     const path = kind && listingLabels.has(group) ? group : page;
-    const channel = entryChannel(new URL(location.href), firstPath.current === pathname ? document.referrer : location.origin);
+    const url = new URL(location.href);
+    const referrer = firstPath.current === pathname ? document.referrer : location.origin;
+    const channel = entryChannel(url, referrer);
     if (!channel || !crypto.randomUUID) return;
+    const source = entrySource(url, referrer, channel);
     // Kept only in this page's memory. A stale tab cannot credit a later visit.
     const pageKey = crypto.randomUUID();
     function send(event: 'visit' | 'provider') {
       return fetch('/api/search-visit', {
         method: 'POST', keepalive: true, referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(event === 'visit' ? { event, pageKey, path, channel } : { event, pageKey }),
+        body: JSON.stringify(event === 'visit' ? { event, pageKey, path, channel, source } : { event, pageKey }),
       }).then(response => response.text()).catch(() => {});
     }
     let arrival: ReturnType<typeof send> | undefined;

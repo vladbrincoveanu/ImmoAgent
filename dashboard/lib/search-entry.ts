@@ -1,3 +1,4 @@
+import { campaignSource } from './campaign';
 import { districtPages } from './coop-directory';
 import { publicPaths } from './site';
 
@@ -44,4 +45,21 @@ export function entryChannel(url: URL, referrer: string): Channel | null {
   if (['duckduckgo.com', 'search.yahoo.com', 'search.brave.com', 'ecosia.org', 'startpage.com'].includes(host)) return 'search';
   if (['chatgpt.com', 'chat.openai.com', 'perplexity.ai', 'claude.ai', 'gemini.google.com', 'copilot.microsoft.com', 'meta.ai'].includes(host)) return 'assistant';
   return 'referral';
+}
+
+// Apps report a package name instead of a website.
+const networks: [string, RegExp][] = [
+  ['reddit', /(^|\.)(reddit\.com|redd\.it)$|^com\.reddit\.frontpage$/],
+  ['linkedin', /(^|\.)(linkedin\.com|lnkd\.in)$|^com\.linkedin\.android$/],
+  ['x', /(^|\.)(x\.com|twitter\.com)$|^t\.co$|^com\.twitter\.android$/],
+];
+
+// Name the post behind a visit: its own tag first, then the network it was posted on.
+export function entrySource(url: URL, referrer: string, channel: Channel) {
+  const tag = campaignSource(url.searchParams.get('utm_source'));
+  if (tag) return tag;
+  if (channel === 'unknown') return 'direct';
+  if (channel !== 'referral') return channel;
+  const host = new URL(referrer).hostname;
+  return networks.find(([, hosts]) => hosts.test(host))?.[0] ?? channel;
 }

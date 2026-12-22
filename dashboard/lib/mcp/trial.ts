@@ -7,6 +7,7 @@ import { deadline, nonce } from './access';
 import { type BuyerQuery, report, unavailable } from './buyer-tools';
 import { platformAddress } from './demand';
 import { mcpMarket } from './market';
+import { assistant, countUsage } from './usage';
 
 const trials = (db: Db) => db.collection<{
   _id: string; key?: string; used?: number; pending?: { id: string; until: Date }[];
@@ -55,6 +56,7 @@ export async function trialQuery(db: Db | null, headers: Headers, read: BuyerQue
     ], { upsert: true, returnDocument: 'after', ...deadline(3000) });
     if (!current) return unavailable();
     if ((current.used ?? 0) >= freeMcpQueries) {
+      await countUsage(db, `mcp.${assistant(headers)}.refused`);
       const trial = balance(0);
       return {
         isError: true, structuredContent: { error: 'payment_required', trial },
@@ -76,6 +78,7 @@ export async function trialQuery(db: Db | null, headers: Headers, read: BuyerQue
     };
     const result = await report(run());
     if (result.isError) await counters.updateOne({ _id }, { $pull: { pending: { id } } }, deadline(3000));
+    else await countUsage(db, `mcp.${assistant(headers)}.searches`);
     return result;
   } catch {
     return unavailable();

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 
-type Stats = { days: { date: string; counts: Record<string, number> }[]; totals: Record<string, number> };
+type Stats = { days: { date: string; counts: Record<string, number> }[]; totals: Record<string, number>;
+  mcp: { name: string; requests: number; searches: number; refused: number }[]; limited: { action: string; blocked: number }[] };
 
 const daily = [
   ['accounts', 'New accounts'], ['searches', 'Saved searches'], ['alerts', 'Alert subscriptions'],
@@ -28,6 +29,8 @@ const totals = [
   ['saved', 'Shortlist saved searches'],
   ['passes', 'Market passes (not yet expired)'],
 ];
+
+const assistantNames: Record<string, string> = { chatgpt: 'ChatGPT', claude: 'Claude', web: 'Website form', other: 'Other apps' };
 
 export function Usage({ marker }: { marker: string }) {
   const [stats, setStats] = useState<Stats>();
@@ -62,6 +65,21 @@ export function Usage({ marker }: { marker: string }) {
           <th scope="row">{label}</th><td>{stats.totals[key]}</td>
         </tr>)}</tbody>
       </table></div>
+
+      <div className="report-table"><table className="tabular-nums break-normal">
+        <caption>Free assistant access, last 14 days</caption>
+        <thead><tr><th scope="col">Assistant</th><th scope="col">Requests</th><th scope="col">Searches</th><th scope="col">Refused, trial used up</th></tr></thead>
+        <tbody>{stats.mcp.map(row => <tr key={row.name}>
+          <th scope="row">{assistantNames[row.name]}</th><td>{row.requests}</td><td>{row.searches}</td><td>{row.refused}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <p>Requests include connecting and listing tools. Apps name themselves, so treat the split as an estimate.</p>
+
+      <h3>Blocked by rate limits, last 14 days</h3>
+      {!stats.limited.length ? <p>Nothing blocked.</p> : <div className="report-table"><table className="tabular-nums break-normal" aria-label="Blocked by rate limits">
+        <thead><tr><th scope="col">Limit</th><th scope="col">Blocked requests</th></tr></thead>
+        <tbody>{stats.limited.map(row => <tr key={row.action}><th scope="row">{row.action}</th><td>{row.blocked}</td></tr>)}</tbody>
+      </table></div>}
     </>}
     <p>Page views are counted by Vercel Analytics and are not stored here. <a className="beta-link"
       href="https://vercel.com/vladbrincoveanus-projects/immo-agent/analytics" target="_blank" rel="noreferrer">Open Vercel Analytics</a></p>

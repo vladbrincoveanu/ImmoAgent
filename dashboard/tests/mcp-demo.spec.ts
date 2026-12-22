@@ -2,6 +2,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { test } from './mcp-fixture';
 import { trialQuery } from '../lib/mcp/trial';
+import { usageReport } from '../lib/mcp/usage';
 import { purchases, seedListings } from './listings-fixture';
 
 const path = '/api/mcp/demo';
@@ -102,6 +103,19 @@ test('both free URLs share 20 data queries and require payment even under concur
   const paid = (await mcp.invoke('search_listings')).structuredContent;
   expect(paid.listings).toHaveLength(6);
   expect(paid.trial).toBeUndefined();
+});
+
+test('counts requests, searches and refusals per assistant without saving the network', async ({ request, mcp }) => {
+  const ip = network();
+  const agent = { 'user-agent': 'openai-mcp/1.0.0' };
+  const rpc = client(request, ip);
+  const day = async () => (await usageReport(mcp.db, new Date().toISOString().slice(0, 10))).mcp.find(row => row.name === 'chatgpt')!;
+  const before = await day();
+  await rpc(path, undefined, {}, agent);
+  for (let i = 0; i < 21; i++) await rpc(path, 'price_cuts', {}, agent);
+  const after = await day();
+  expect([after.requests - before.requests, after.searches - before.searches, after.refused - before.refused]).toEqual([22, 20, 1]);
+  expect(JSON.stringify(await mcp.db.collection('usage_days').find().toArray())).not.toMatch(/2001:db8|openai/);
 });
 
 test('free setup and live search work on a phone without an account or key', async ({ page }) => {

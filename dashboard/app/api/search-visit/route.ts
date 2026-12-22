@@ -9,6 +9,6 @@ export async function POST(req: NextRequest) {
   const parsed = searchEvent.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return error(400, 'Invalid visit');
   const db = getDb();
-  if (db) await recordConversion(db, req, parsed.data);
+  if (db) await recordConversion(db, req, parsed.data, parsed.data.event === 'visit' ? { source: parsed.data.source } : {});
   return new Response(null, { status: 204 });
 }

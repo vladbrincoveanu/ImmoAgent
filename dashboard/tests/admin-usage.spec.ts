@@ -18,6 +18,8 @@ test('only an admin gets the header link and the usage counts', async ({ context
   const admin = random(), guest = random();
   const fixture = 'usage_' + randomBytes(4).toString('hex');
   const now = new Date();
+  const usage = db.collection<Document & { _id: string }>('usage_days');
+  const usageRow = { 'mcp.chatgpt.requests': 3, 'mcp.chatgpt.searches': 2, 'mcp.chatgpt.refused': 1, ['limited.' + fixture]: 5 };
   const soon = new Date(now.getTime() + 300000);
   const past = new Date(now.getTime() - 300000);
   const profile = { email: 'alex@example.org', name: 'Alex', created_at: now, last_sign_in: now };
@@ -77,14 +79,23 @@ test('only an admin gets the header link and the usage counts', async ({ context
       const text = await response.text();
       // Counts only: no profile data may leave the database.
       expect(text).not.toMatch(/alex|example\.org|acct_/i);
-      return JSON.parse(text) as { days: { date: string; counts: Record<string, number> }[]; totals: Record<string, number> };
+      return JSON.parse(text) as { days: { date: string; counts: Record<string, number> }[]; totals: Record<string, number>;
+        mcp: { name: string; requests: number; searches: number; refused: number }[]; limited: { action: string; blocked: number }[] };
     };
     const before = await read();
     for (const [name, { rows }] of Object.entries(seeded)) {
       await db.collection<Document>(name).insertMany(rows.map(row => ({ ...row, fixture })));
     }
-    const after = await read();
     const today = now.toISOString().slice(0, 10);
+    // Too old for the report, so it must not count.
+    const oldDay = new Date(now.getTime() - 14 * DAY).toISOString().slice(0, 10);
+    for (const _id of [today, oldDay]) await usage.updateOne({ _id }, { $inc: usageRow }, { upsert: true });
+    const after = await read();
+    expect(after.mcp.map(row => row.name)).toEqual(['chatgpt', 'claude', 'web', 'other']);
+    for (const [key, by] of [['requests', 3], ['searches', 2], ['refused', 1]] as const) {
+      expect(after.mcp[0][key] - before.mcp[0][key], key).toBe(by);
+    }
+    expect(after.limited).toContainEqual({ action: fixture, blocked: 5 });
     expect(after.days).toHaveLength(14);
     expect(after.days[0].date).toBe(today);
     const moved = Object.fromEntries(Object.keys(after.totals).map(key => [key, after.totals[key] - before.totals[key]]));
@@ -115,12 +126,19 @@ test('only an admin gets the header link and the usage counts', async ({ context
     ]) await expect(total(label), label).toHaveText(String(after.totals[key]));
     await expect(totals.locator('tbody tr')).toHaveCount(Object.keys(after.totals).length);
 
+    const assistants = page.getByRole('table', { name: 'Free assistant access, last 14 days' });
+    await expect(assistants.getByRole('row', { name: /^ChatGPT/ }).getByRole('cell')).toHaveText(
+      ['requests', 'searches', 'refused'].map(key => String(after.mcp[0][key as 'requests'])));
+    await expect(page.getByRole('table', { name: 'Blocked by rate limits' }).getByRole('row', { name: fixture }).getByRole('cell')).toHaveText('5');
+
     const analytics = page.getByRole('link', { name: 'Open Vercel Analytics' });
     await expect(analytics).toHaveAttribute('href', 'https://vercel.com/vladbrincoveanus-projects/immo-agent/analytics');
     await expect(analytics).toHaveAttribute('target', '_blank');
     await expect(analytics).toHaveAttribute('rel', 'noreferrer');
   } finally {
     await accounts.deleteMany({ _id: { $in: [id, other] } });
+    await usage.updateMany({ ['limited.' + fixture]: 5 }, { $inc: { 'mcp.chatgpt.requests': -3, 'mcp.chatgpt.searches': -2, 'mcp.chatgpt.refused': -1 },
+      $unset: { ['limited.' + fixture]: '' } });
     for (const name of Object.keys(seeded)) await db.collection(name).deleteMany({ fixture });
     await client.close();
   }
