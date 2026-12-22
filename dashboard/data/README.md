@@ -54,7 +54,7 @@ The default daily view checks park, pharmacy and access to at least one transit 
 
 ## Location score
 
-Open **Location** at `/dashboard/location` to compare Vienna zones, independent of listings, prices, saved searches and buyer scores. The example is a real registered entrance at Karlsplatz 13.
+The page is hidden while `showLocation` in `lib/site.ts` is `false`. Set it to `true`, then open **Location** at `/dashboard/location` to compare Vienna zones, independent of listings, prices, saved searches and buyer scores. The example is a real registered entrance at Karlsplatz 13.
 
 Enter a street and house number in either order. The search accepts Vienna postcodes, German and English city names, short street names, apartment details and the city's special identifiers such as `Burgring vor 3`. It checks the complete registered number before removing unit suffixes. A server action searches locally and keeps the address out of URLs. No third-party geocoder receives the query.
 

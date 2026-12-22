@@ -2,6 +2,7 @@ import { test, expect } from './streamed-page';
 import { MongoClient } from 'mongodb';
 import { homesWithin } from '../lib/budget-steps';
 import { countHomes } from '../lib/landing-budget';
+import { showLocation } from '../lib/site';
 
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
 const FIXTURE_ID = `${Date.now()}-${process.pid}`;
@@ -232,8 +233,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where can you buy in Vienna for €400,000?');
   await expect(area.getByRole('heading', { level: 2 })).toHaveText('Check the area before you book a viewing');
   await expect(area).toContainText(/[\d,]{3,} supermarkets, \d+ pharmacies/);
-  await expect(area).toContainText(/NO₂ from \d+ Stadt Wien measuring stations and for PM2\.5 and PM10 from \d+,/);
-  await expect(area.getByRole('link', { name: 'Air quality on a city map' })).toHaveAttribute('href', '/dashboard/location');
+  await expect(page.locator('a[href="/dashboard/location"]')).toHaveCount(showLocation ? 2 : 0);
   await expect(area.getByRole('link', { name: 'Homes within a walk of your destination' }))
     .toHaveAttribute('href', /^\/dashboard\?dest_name=Stephansplatz.+max_commute=30$/);
   // The other fixtures give no address, so there is no entrance to measure from.

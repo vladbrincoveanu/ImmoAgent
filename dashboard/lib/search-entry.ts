@@ -6,7 +6,7 @@ export const channels = ['google', 'bing', 'search', 'assistant', 'campaign', 'r
 export type Channel = typeof channels[number];
 
 export const landingPages: ReadonlySet<string> = new Set([...publicPaths, ...districtPages.flatMap(d => Object.values(d.paths)),
-  '/dashboard/taken', '/dashboard/districts-3d', '/legal']);
+  '/dashboard/taken', '/dashboard/districts-3d', '/dashboard/location', '/legal']);
 export const listingPath = '/dashboard/listings/[id]';
 export const listingLabels = new Map([
   [listingPath, 'Listing details'],

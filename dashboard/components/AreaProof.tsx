@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import life from '@/data/vienna-life.json';
 import places from '@/data/vienna-places.json';
 import markets from '@/public/vienna-supermarkets.json';
+import { showLocation } from '@/lib/site';
 import type { Places, Transit } from '@/lib/types';
 import { Arrow } from './Arrow';
 import { displayDistance } from './TransitDistances';
@@ -73,7 +74,7 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
           : 'Straight-line distance from the building entrance. Data: Stadt Wien, Wiener Linien, OpenStreetMap.'}</p>
       </figure>}
       <dl className="area-facts">
-        {facts.map(([href, title, text]) => <div key={href}>
+        {facts.filter(([href]) => showLocation || href !== '/dashboard/location').map(([href, title, text]) => <div key={href}>
           <dt><a href={href}>{title} <Arrow /></a></dt>
           <dd>{text}</dd>
         </div>)}

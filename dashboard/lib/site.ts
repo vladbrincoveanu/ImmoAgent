@@ -11,6 +11,9 @@ export const monthlyEuro = 19;
 export const freeMcpQueries = 20;
 export const freeListings = 20;
 
+// false hides the Location page: menu, homepage card, sitemap, and its address redirects to the map.
+export const showLocation: boolean = false;
+
 export function pageInfo(path: string, title: string, description: string): Metadata {
   const brandedTitle = `${title} · ${brand}`;
   return {
@@ -20,6 +23,6 @@ export function pageInfo(path: string, title: string, description: string): Meta
 }
 
 export const publicPaths = ['/', '/de', ...Object.values(directory), ...Object.values(withoutFunds),
-  ...Object.values(priceCuts), '/dashboard', '/dashboard/map', '/dashboard/location', '/around-vienna', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
+  ...Object.values(priceCuts), '/dashboard', '/dashboard/map', ...(showLocation ? ['/dashboard/location'] : []), '/around-vienna', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
 
 export const historyLimit = 200;

@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { showLocation } from '../lib/site';
+
+test.skip(!showLocation, 'the Location page is hidden');
 
 test('Location rates an entrance independently of listing filters and updates the heat map by profile', async ({ page }) => {
   await page.goto('/dashboard?district=1140&dest_name=Home');
