@@ -1,20 +1,21 @@
 'use client';
 
-interface Props { status?: string; }
+interface Props { status?: string; german?: boolean; }
 
-export function ConfirmBanner({ status }: Props) {
+export function ConfirmBanner({ status, german: de = false }: Props) {
   if (!status) return null;
   if (status === 'ok') {
     return (
       <div className="bg-good text-white text-sm font-medium text-center py-3 px-4">
-        ✓ Alert confirmed! You&apos;ll receive emails when new matching listings appear.
+        {de ? '✓ Alarm aktiv. Wir schreiben dir, sobald eine passende Wohnung erscheint.'
+          : '✓ Alert confirmed! You’ll receive emails when new matching listings appear.'}
       </div>
     );
   }
   if (status === 'already') {
     return (
       <div className="bg-bg border-b border-line text-ink-2 text-sm text-center py-3 px-4">
-        This alert is already confirmed.
+        {de ? 'Dieser Link wurde schon verwendet oder ist abgelaufen.' : 'This alert is already confirmed.'}
       </div>
     );
   }

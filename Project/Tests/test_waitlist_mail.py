@@ -208,3 +208,24 @@ def test_german_receipt_links_to_free_comparison_and_preserves_reply_address():
     assert "kein Abo" in message.get_content()
     assert "https://immo-wien.xyz/de#compare" in message.get_content()
     assert row["interest"] not in message.get_content()
+
+
+def test_free_confirmation_needs_no_membership():
+    alerts = MagicMock()
+    alerts.database["mcp_seats"].distinct.return_value = []
+    alerts.find_one_and_update.side_effect = [{
+        "_id": "free", "free": True, "language": "de", "email": "mieter@example.at", "confirm_token": "a" * 48,
+        "mail": {"confirmation": {"attempts": 1}},
+    }] + [None] * 5
+    requests = MagicMock()
+    requests.find_one_and_update.return_value = None
+    with patch.object(mail, "send") as send:
+        mail.drain(requests, alerts)
+    send.assert_called_once()
+    alerts.database["mcp_seats"].find_one.assert_not_called()
+    match = alerts.find_one_and_update.call_args_list[0].args[0]
+    assert match["$or"] == [{"pro_reservation": {"$in": []}}, {"free": True}] and match["confirmed"] is False
+    probe = alerts.find_one_and_update.call_args_list[1].args[0]
+    assert probe["pro_reservation"] == {"$in": []} and "$or" not in probe
+    text = mail.build_message(send.call_args.args[0], "confirmation", "a@example.at").get_content()
+    assert "Wohnungsalarm" in text and "confirm?token=" + "a" * 48 in text

@@ -35,7 +35,7 @@ export default async function MCPPage() {
           <h2><a className="beta-link" href="/buyer-check">Check an apartment before you buy</a></h2>
           <p>Check required parking, estimated upfront cash, tenancy terms and nearby transit before arranging a viewing.</p>
           <h2>Also included with Pro</h2>
-          <p>Set up co-op alerts by email or Telegram for housing providers and private transfers.</p>
+          <p>Get co-op alerts on Telegram and save up to {MAX_SAVED_ALERTS} searches. <a className="beta-link" href="/alerts">One search by email is free</a> without Pro.</p>
           {enabled() && <>
             <h2><a className="beta-link" href="/shortlist">Try a free shortlist preview →</a></h2>
             <p>Open the first three matches for free. All additional homes cost €4.99 together in test mode and are included with active Pro.</p>

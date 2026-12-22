@@ -1582,6 +1582,10 @@ class MongoDBHandler:
         })
         return {"pro_reservation": {"$in": [r for r in reservations if isinstance(r, str) and r]}}
 
+    def _deliverable_scope(self) -> Dict:
+        """Paid alerts, plus free ones whose email owner confirmed them."""
+        return {"$or": [self._paid_alert_scope(), {"free": True, "confirmed": True}]}
+
     def get_active_alerts(self, kind) -> List[Dict]:
         """Alert subscriptions with at least one usable delivery channel.
 
@@ -1600,13 +1604,13 @@ class MongoDBHandler:
         try:
             return list(self.db["alert_subscriptions"].find(
                 {
-                    **self._paid_alert_scope(), "kind": {"$in": kinds},
-                    "$or": [
+                    "kind": {"$in": kinds},
+                    "$and": [self._deliverable_scope(), {"$or": [
                         {"telegram_chat_id": {
                             "$exists": True, "$nin": [None, ""]}},
                         {"email": {"$exists": True, "$nin": [None, ""]},
                          "confirmed": True},
-                    ],
+                    ]}],
                 }))
         except Exception as e:
             # An alert lookup failure must not abort a poll — the scrape and the
@@ -1874,7 +1878,7 @@ class MongoDBHandler:
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
         try:
             # A stored message must not outlive its alert or paid membership.
-            ids = self.db["alert_subscriptions"].distinct("_id", self._paid_alert_scope())
+            ids = self.db["alert_subscriptions"].distinct("_id", self._deliverable_scope())
             return list(self.db["alert_deliveries"].find(
                 {"status": "pending", "created_at": {"$lt": cutoff}, "alert_id": {"$in": ids}}))
         except Exception as e:

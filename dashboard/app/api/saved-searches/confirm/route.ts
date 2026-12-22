@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 
+import { confirmFreeAlert } from '@/lib/free-alert';
 import { activeSeat } from '@/lib/mcp/alert-access';
 import { seats } from '@/lib/mcp/access';
 
@@ -18,8 +19,12 @@ export async function GET(req: NextRequest) {
   // A confirmation link can be opened on a different device. Check the
   // original reservation, never the visitor's cookies or the numeric seat ID.
   const alert = await db.collection('alert_subscriptions').findOne(
-    { confirm_token: token, confirmed: false }, { projection: { pro_reservation: 1 } });
+    { confirm_token: token, confirmed: false }, { projection: { pro_reservation: 1, free: 1, language: 1 } });
   if (!alert) return NextResponse.redirect(new URL('/?confirmed=already', req.url));
+  if (alert.free === true) {
+    const result = await confirmFreeAlert(db, alert, token) ? 'ok' : 'already';
+    return NextResponse.redirect(new URL((alert.language === 'de' ? '/de' : '/') + '?confirmed=' + result, req.url));
+  }
   if (!alert.pro_reservation || !await seats(db).findOne({ ...activeSeat(), reservation: alert.pro_reservation })) {
     return NextResponse.redirect(new URL('/alerts', req.url));
   }

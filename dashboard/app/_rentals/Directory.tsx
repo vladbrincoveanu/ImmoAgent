@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { FreeAlert } from '@/components/FreeAlert';
 import { ShareSearch } from '@/components/ShareSearch';
 import { directory, districtPages, euros, populatedDistricts, rentalPath, withoutFunds, type Language, type Rental } from '@/lib/coop-directory';
 import { indexableRentals } from '@/lib/indexable-listings';
@@ -9,6 +10,7 @@ import { membership } from '@/lib/mcp/alert-access';
 import { pageInfo, site } from '@/lib/site';
 import { campaignLink } from '@/lib/campaign';
 import { AlertLink, RentalResults } from './RentalResults';
+import '../mcp/mcp.css';
 import styles from './directory.module.css';
 
 export type DirectoryProps = {
@@ -191,12 +193,13 @@ export async function Directory({ params, searchParams, language }: DirectoryPro
     </section>}
     <aside className={styles.alert} id="alarm">
       <div>
-        <h2>{de ? 'Neue Wohnungen per E-Mail oder Telegram' : 'New listings by email or Telegram'}</h2>
-        <p>{de ? 'Mit Immo-Wien Pro kannst du Bezirk, Monatsmiete und Eigenmittel für deinen Suchauftrag festlegen.'
-          : 'With Immo-Wien Pro you can set alerts by district, monthly rent and upfront contribution.'}</p>
+        <h2>{de ? 'Kostenloser Wohnungsalarm per E-Mail' : 'Free email alert for new flats'}</h2>
+        <p>{de ? `Neue Bauträgerangebote ${district ? 'in ' + district.postcode + ' Wien' : 'in ganz Wien'}. Mit Pro kommen Treffer auch per Telegram und du kannst mehrere Suchaufträge anlegen.`
+          : `New provider offers in ${district ? district.postcode + ' Vienna' : 'all Vienna'}. Pro adds Telegram and more than one search.`}</p>
+        {!member && <AlertLink href={campaignLink(home, utm_source) + '#access'} language={language} />}
       </div>
       {member ? <a href="/alerts">{de ? 'Meine Suchaufträge' : 'My alerts'} ↗</a>
-        : <AlertLink href={campaignLink(home, utm_source) + '#access'} language={language} />}
+        : <FreeAlert limits german={de} filters={{ district: district?.postcode, ...(zero && { max_contribution: 0, strict_budget: true }) }} />}
     </aside>
     <nav className={styles.more} aria-label={de ? 'Weitere Suchmöglichkeiten' : 'More searches'}>
       <a href={'/coop' + (district ? '?bezirk=' + district.postcode : '')}>{de ? 'Bauträgerangebote (EN)' : 'Housing providers'} ↗</a>

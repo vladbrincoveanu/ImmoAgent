@@ -12,7 +12,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 
 from Application.coop_format import contribution_note
-from Domain.brand import BRAND
+from Domain.brand import BRAND, SITE
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +56,13 @@ def _body(listing, unverified: bool = False) -> str:
     return "\n".join(bits)
 
 
-def build_alert_email(listing, unverified: bool = False) -> tuple[str, str]:
-    return ALERT_EMAIL_SUBJECT, _body(listing, unverified)
+def build_alert_email(listing, unverified: bool = False,
+                      unsubscribe_token: str | None = None) -> tuple[str, str]:
+    body = _body(listing, unverified)
+    if unsubscribe_token:
+        # Free alerts have no account, so the link is the only way to stop them.
+        body += f"\n\nAlarm beenden: {SITE}/api/saved-searches/unsubscribe?token={unsubscribe_token}"
+    return ALERT_EMAIL_SUBJECT, body
 
 
 def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
@@ -90,7 +95,8 @@ def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
         return False
 
 
-def send_alert_email(to_addr: str, listing, unverified: bool = False) -> bool:
+def send_alert_email(to_addr: str, listing, unverified: bool = False,
+                     unsubscribe_token: str | None = None) -> bool:
     """Build and send one alert using the shared SMTP implementation."""
-    subject, body = build_alert_email(listing, unverified)
+    subject, body = build_alert_email(listing, unverified, unsubscribe_token)
     return send_alert_email_content(to_addr, subject, body)

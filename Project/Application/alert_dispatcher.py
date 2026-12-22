@@ -142,11 +142,13 @@ def _default_telegram(token: str) -> Callable[[str, str], bool]:
     return send
 
 
-def _default_email(unverified: bool = False) -> Callable[[str, object], bool]:
+def _default_email(unverified: bool = False,
+                   unsubscribe_token: Optional[str] = None) -> Callable[[str, object], bool]:
     from Application.alert_email import send_alert_email
 
     def send(address: str, listing) -> bool:
-        return bool(send_alert_email(address, listing, unverified=unverified))
+        extra = {"unsubscribe_token": unsubscribe_token} if unsubscribe_token else {}
+        return bool(send_alert_email(address, listing, unverified=unverified, **extra))
 
     return send
 
@@ -252,7 +254,8 @@ def dispatch(
         if email:
             from Application.alert_email import build_alert_email
 
-            email_subject, email_body = build_alert_email(listing, unverified)
+            email_subject, email_body = build_alert_email(
+                listing, unverified, alert.get("unsubscribe_token"))
     except Exception as e:
         logger.error(f"❌ alert {alert_id} payload/fingerprint preparation failed: {e}")
         return False
@@ -286,7 +289,7 @@ def dispatch(
             logger.error(f"❌ alert telegram send failed ({chat_id}): {e}")
 
     if email:
-        sender = send_email or _default_email(unverified)
+        sender = send_email or _default_email(unverified, alert.get("unsubscribe_token"))
         try:
             if sender(email, listing):
                 if _mark_delivery_channel_sent(handler, alert_id, key, "email"):

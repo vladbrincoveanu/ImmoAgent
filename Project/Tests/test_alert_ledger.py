@@ -55,14 +55,16 @@ def test_active_alerts_accepts_legacy_and_general_feed_kinds():
 
     query = handler.db["alert_subscriptions"].find.call_args.args[0]
     assert query == {
-        "pro_reservation": {"$in": ["member"]},
         "kind": {"$in": ["coop_private", "keyword"]},
-        "$or": [
-            {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
-            {
-                "email": {"$exists": True, "$nin": [None, ""]},
-                "confirmed": True,
-            },
+        "$and": [
+            {"$or": [{"pro_reservation": {"$in": ["member"]}}, {"free": True, "confirmed": True}]},
+            {"$or": [
+                {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
+                {
+                    "email": {"$exists": True, "$nin": [None, ""]},
+                    "confirmed": True,
+                },
+            ]},
         ],
     }
 
@@ -75,13 +77,15 @@ def test_active_alerts_keeps_telegram_channel_when_email_is_unconfirmed():
 
     query = handler.db["alert_subscriptions"].find.call_args.args[0]
     assert query == {
-        "pro_reservation": {"$in": ["member"]},
         "kind": {"$in": ["keyword"]},
-        "$or": [
-            {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
-            {
-                "email": {"$exists": True, "$nin": [None, ""]},
-                "confirmed": True,
-            },
+        "$and": [
+            {"$or": [{"pro_reservation": {"$in": ["member"]}}, {"free": True, "confirmed": True}]},
+            {"$or": [
+                {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
+                {
+                    "email": {"$exists": True, "$nin": [None, ""]},
+                    "confirmed": True,
+                },
+            ]},
         ],
     }

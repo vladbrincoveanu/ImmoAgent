@@ -4,7 +4,9 @@ import crypto from 'crypto';
 import { queueAlertMail, pendingAlertMail } from '@/lib/alert-mail';
 import { sendMail, confirmationEmail } from '@/lib/mailer';
 import { alertsRequirePro, paidAlerts } from '@/lib/mcp/alert-access';
-import { error, privateHeaders } from '@/lib/mcp/access';
+import { createFreeAlert, freeKinds } from '@/lib/free-alert';
+import { error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
+import { limited } from '@/lib/mcp/demand';
 import { brand, site } from '@/lib/site';
 import { MAX_CONTRIBUTION_EUR, MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { choices, groups, type AlertFilters } from '@/lib/coop-alert';
@@ -34,6 +36,8 @@ interface SubscribeBody {
    * requiring all of them would let a single absent word disable the alert. */
   keywords?: string[];
   filters?: AlertFilters;
+  /** Language of the free confirmation email. */
+  language?: 'de' | 'en';
 }
 
 const KEYWORD_MAX_LEN = 80;
@@ -106,7 +110,7 @@ export async function POST(req: NextRequest) {
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   const alerts = await paidAlerts(db, req);
-  if (!alerts) return alertsRequirePro();
+  if (!alerts && !sameOrigin(req)) return alertsRequirePro();
   let body: SubscribeBody = {};
   try { body = await req.json(); } catch { body = {}; }
   if (!body || typeof body !== 'object' ||
@@ -114,6 +118,8 @@ export async function POST(req: NextRequest) {
       (body.telegram_chat_id != null && typeof body.telegram_chat_id !== 'string')) {
     return error(400, 'Invalid alert details.');
   }
+  // One confirmed email search is free. Telegram and the broader feeds are Pro.
+  if (!alerts && (body.telegram_chat_id || !freeKinds.includes(body.kind ?? 'mygewo'))) return alertsRequirePro();
   const email = (body.email ?? '').trim().toLowerCase();
   const telegramChatId = (body.telegram_chat_id ?? '').trim();
   const hasEmail = isValidAlertEmail(email);
@@ -172,10 +178,21 @@ export async function POST(req: NextRequest) {
     confirm_token: confirmToken,
     created_at: new Date(),
   };
+  const de = body.language === 'de';
+  const checkInbox = de ? 'Fast geschafft. Bestätige den Suchauftrag über den Link in deiner E-Mail.'
+    : 'Almost done. Confirm your alert with the link in your inbox.';
   try {
-    const result = await alerts.create(doc);
-    if (result === 'inactive') return alertsRequirePro();
-    if (result === 'full') return error(409, `You have ${MAX_SAVED_ALERTS} alerts. Delete one to add another.`);
+    if (alerts) {
+      const result = await alerts.create(doc);
+      if (result === 'inactive') return alertsRequirePro();
+      if (result === 'full') return error(409, `You have ${MAX_SAVED_ALERTS} alerts. Delete one to add another.`);
+    } else {
+      if (await limited(db, req, 'free-alert', 10)) {
+        return error(429, de ? 'Bitte versuche es später noch einmal.' : 'Please try again later.');
+      }
+      const created = await createFreeAlert(db, { ...doc, email, language: de ? 'de' : 'en' });
+      if (!created) return NextResponse.json({ ok: true, message: checkInbox }, { status: 201, headers: privateHeaders });
+    }
   } catch {
     return error(503, 'Could not confirm the save. Check your alerts before trying again.');
   }
@@ -191,6 +208,12 @@ export async function POST(req: NextRequest) {
     subject: `Confirm your ${brand} co-op alert`,
     html: confirmationEmail(email, params, confirmUrl),
   })).ok;
+
+  if (!alerts) {
+    if (!queued && !sent) return error(503, de ? 'Die Bestätigung konnte nicht gesendet werden. Bitte versuche es später noch einmal.'
+      : 'Could not send the confirmation. Please try again later.');
+    return NextResponse.json({ ok: true, message: checkInbox }, { status: 201, headers: privateHeaders });
+  }
 
   let message = 'Subscription saved. Email confirmation could not be sent. Please contact support.';
   if (!hasEmail) message = 'Subscription active — alerts will arrive on Telegram.';

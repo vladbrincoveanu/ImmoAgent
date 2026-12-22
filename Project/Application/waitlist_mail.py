@@ -40,12 +40,21 @@ def build_message(signup, channel, sender):
         message.add_alternative(signup["html"], subtype="html")
     elif channel in ("confirmation", "probe"):
         message["To"] = Address(addr_spec=signup["email"])
-        if channel == "confirmation":
+        if channel == "confirmation" and signup.get("language") == "de":
+            message["Subject"] = f"Bestätige deinen {BRAND} Wohnungsalarm"
+            message.set_content(
+                "Mit diesem Link startest du deinen kostenlosen Wohnungsalarm per E-Mail.\n\n"
+                f"{SITE}/api/saved-searches/confirm?token={signup['confirm_token']}\n\n"
+                "Ein bestehender kostenloser Alarm für diese Adresse wird dabei ersetzt.\n\n"
+                "Falls du das nicht angefordert hast, ignoriere diese E-Mail."
+            )
+        elif channel == "confirmation":
             message["Subject"] = f"Confirm your {BRAND} co-op alert"
             message.set_content(
                 "Follow this link to activate your Vienna co-op email alert.\n\n"
                 f"{SITE}/api/saved-searches/confirm?token={signup['confirm_token']}\n\n"
-                "If you did not request this, ignore this email."
+                + ("This replaces any free alert already set for this address.\n\n" if signup.get("free") else "")
+                + "If you did not request this, ignore this email."
             )
         else:
             message["Subject"] = f"Your {BRAND} alert test"
@@ -66,7 +75,8 @@ def build_message(signup, channel, sender):
             message.set_content(
                 f"Thanks for joining the {BRAND} Pro waitlist.\n\n"
                 "We'll let you know when a paid spot opens. You haven't been charged "
-                "or subscribed to a paid plan. Pro includes co-op alerts and MCP access. Browsing stays free.\n\n"
+                "or subscribed to a paid plan. Pro includes Telegram alerts, multiple co-op searches and MCP access. "
+                "Browsing and one co-op alert by email stay free.\n\n"
                 f"Compare monthly rent and upfront contributions for free.\n{SITE}/#compare\n\n"
                 "If you didn't sign up or want to leave the waitlist, reply to this email.\n"
             )
@@ -139,7 +149,9 @@ def deliver_one(requests, channel, now, reservations=None):
         projection["pro_reservation"] = 1
         if channel == "confirmation":
             match["confirm_token"] = {"$regex": "^[a-f0-9]{48}$"}
-            projection["confirm_token"] = 1
+            projection.update(confirm_token=1, free=1, language=1)
+            # One confirmed email search is free, so it needs no membership.
+            match["$or"] = [{"pro_reservation": match.pop("pro_reservation")}, {"free": True}]
     signup = requests.find_one_and_update(
         {**match, f"{field}.status": {"$in": ["pending", "retrying", "sending"]},
          f"{field}.due": {"$lte": now}},
@@ -153,7 +165,7 @@ def deliver_one(requests, channel, now, reservations=None):
         return False
 
     claim = {"_id": signup["_id"], f"{field}.lease": lease}
-    if channel in ("confirmation", "probe"):
+    if channel in ("confirmation", "probe") and signup.get("free") is not True:
         # A seat can expire or be reassigned while earlier messages are sent.
         # Verify only the claimed recipient and release without spending a retry.
         active = requests.database["mcp_seats"].find_one({
@@ -229,6 +241,7 @@ def drain(requests, alerts=None):
         "state": "active", "paid_until": {"$gt": datetime.now(timezone.utc)},
         "reservation": {"$type": "string", "$ne": ""},
     })
+    alert_mail = alerts is not None
     for _ in range(10):
         worked = False
         if queue_key and time.monotonic() < end:
@@ -240,15 +253,14 @@ def drain(requests, alerts=None):
                 return
             if deliver_one(requests, channel, datetime.now(timezone.utc)):
                 worked = True
-        if reservations:
+        if alert_mail:
             alert_work = False
             for channel in ("confirmation", "probe"):
                 if time.monotonic() >= end:
                     return
                 if deliver_one(alerts, channel, datetime.now(timezone.utc), reservations):
                     alert_work = True
-            if not alert_work:
-                reservations = []
+            alert_mail = alert_work
             worked = worked or alert_work
         if not worked:
             return
