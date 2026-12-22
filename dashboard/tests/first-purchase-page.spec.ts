@@ -98,12 +98,32 @@ proTest('the first 40 purchases are shared until Refresh, while filtered searche
       expect(fresh.listings[0]._id).toBe(String(insertedIds[1]));
     }
 
-    // A long-idle or prefetched route must go back to the API after five minutes.
+    // A long-idle or prefetched route must go back to the API after five minutes, with its homes on screen meanwhile.
+    await homes.updateOne({ _id: insertedIds[1] }, { $set: { title: run + ' repriced' } });
     await page.clock.setFixedTime(new Date(Date.now() + 6 * 60_000));
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/listings/top?*', async route => { await held; await route.continue(); });
     const live = page.waitForRequest(request => request.url().includes('/api/listings/top?'));
     await page.reload();
     await live;
+    await expect(page.locator('.search-title')).toContainText('Updating');
+    await expect(cards).toHaveCount(freeListings);
     await expect(cards.first()).toContainText(run + ' flat 1');
+    await expect(page.getByTestId('recent-listings')).toHaveCount(0);
+    await request.get('/api/listings/top?refresh=1');
+    release();
+    await expect(cards.first()).toContainText(run + ' repriced');
+    await expect(cards).toHaveCount(40);
+    await expect(page.locator('.search-title')).not.toContainText('Updating');
+
+    // The homes are in the HTML, before any script loads. A filtered link must not show them.
+    await page.route('**/_next/static/chunks/**', route => route.abort());
+    await page.goto('/dashboard');
+    await expect(cards).toHaveCount(freeListings);
+    await page.goto('/dashboard?district=1020');
+    await expect(page.getByRole('heading', { name: 'Vienna apartments' })).toBeVisible();
+    await expect(cards).toHaveCount(0);
   } finally {
     await homes.deleteMany({ run });
     await client.close();

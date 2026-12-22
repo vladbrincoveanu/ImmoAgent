@@ -3,7 +3,6 @@
 import { usePhotographedListings } from '@/components/ListingPhoto';
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { PlaceCredit } from '@/components/Neighbourhood';
 import { TransitCredit } from '@/components/TransitDistances';
 import { MarkOffer, usePro } from '@/components/AccountStatus';
@@ -22,7 +21,7 @@ import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters, useHomeRequirements } from '@/lib/useFilters';
+import { FirstPaint, useFilters, useHomeRequirements, useSearch } from '@/lib/useFilters';
 import { PurchaseScore } from '@/components/PurchaseScore';
 import { RankingSettings, PrivateAddress, useRankingSettings } from '@/components/RankingSettings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
@@ -54,8 +53,18 @@ async function loadPurchasePage(url: string, signal: AbortSignal, preferences?: 
   }
 }
 
+/** The shared page's homes as plain HTML, visible before any script runs. The interactive page replaces it. */
+export function DashboardFirstPaint({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  // The HTML is the same for every URL. A filtered link only keeps the heading until its own search starts.
+  return <FirstPaint.Provider value={true}>
+    <DashboardContent snapshot={snapshot} />
+    <script dangerouslySetInnerHTML={{ __html: `if(location.search)document.currentScript.previousElementSibling
+      .querySelectorAll('.search-heading~*,.search-heading [role=status]').forEach(e=>e.remove())` }} />
+  </FirstPaint.Provider>;
+}
+
 export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | null }) {
-  const searchParams = useSearchParams();
+  const searchParams = useSearch();
   const filters = useFilters();
   const requirements = useHomeRequirements(filters);
   const { minEnergyClass, commissionFree, sources } = requirements;
@@ -69,7 +78,9 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   // never a deep link, a later filter change or a manual Refresh.
   const settings = useRankingSettings();
   const preferences = profile === DEFAULT_PROFILE ? settings.preferences : undefined;
-  const [initial] = useState(() => searchParams.size ? null : initialPurchasePage(snapshot));
+  const [initial] = useState(() => searchParams.size ? null : initialPurchasePage(snapshot, Infinity));
+  // After a quiet period the page is older. Show it at once and update it in place.
+  const [stale] = useState(() => !!initial && !initialPurchasePage(snapshot));
   const [rows, setListings] = useState<ListingBase[]>(initial?.listings ?? []);
   const [alternatives, setAlternatives] = useState<ListingBase[] | null>(null);
   const candidates = useMemo(() => {
@@ -89,6 +100,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
   const [loading, setLoading] = useState(!initial);
+  const [updating, setUpdating] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [rankingUnavailable, setRankingUnavailable] = useState(!!initial?.rankingUnavailable);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -98,17 +110,20 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
   const revision = useRef(initial?.revision);
+  const applied = useRef({ profile, preferences });
   const pendingRequest = useRef<AbortController | null>(null);
-  const fetchListings = useCallback(async (offset = 0, refresh = false, standardScores = false) => {
+  const fetchListings = useCallback(async (offset = 0, { refresh = false, standardScores = false, quiet = false } = {}) => {
     // Pagination and suggestions belong to the same search. Cancel both only
     // when the user refreshes, changes the search or leaves the page.
     if (!offset) pendingRequest.current?.abort();
     const controller = (offset && pendingRequest.current) || new AbortController();
     pendingRequest.current = controller;
-    setLoading(!offset);
+    // A quiet update keeps the current homes, or an unfinished search's loading state.
+    setLoading(loading => !offset && (loading || !quiet));
+    setUpdating(quiet);
     setLoadingMore(!!offset);
     setMoreError(false);
-    setFetchError(false);
+    if (!quiet) setFetchError(false);
     try {
       const params = new URLSearchParams();
       if (minScore !== '0') params.set('min_score', minScore);
@@ -133,10 +148,11 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal, preferences);
       if (controller.signal.aborted) return;
       if (offset && data.revision !== revision.current) {
-        void fetchListings(0, true);
+        void fetchListings(0, { refresh: true });
         return;
       }
       revision.current = data.revision;
+      setFetchError(false);
       setRankingUnavailable(!!data.rankingUnavailable);
       setNextOffset(data.nextOffset ?? null);
       setLocked(!!data.locked);
@@ -169,6 +185,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
+        setUpdating(false);
         setLoadingMore(false);
       }
     }
@@ -178,12 +195,18 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     // Load immediately on entry. Group rapid changes (especially price digits)
     // into one request without delaying the input or the shareable URL.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    if (pendingRequest.current) {
+    // Location preferences reorder the same homes, so keep those on screen.
+    const reordered = applied.current.profile === profile && applied.current.preferences !== preferences;
+    applied.current = { profile, preferences };
+    if (reordered) {
+      void fetchListings(0, { quiet: true });
+    } else if (pendingRequest.current) {
       setLoading(true);
       timer = setTimeout(() => fetchListings(), 300);
     } else if (initial) {
       // Load more and cleanup share a controller even for an embedded first page.
       pendingRequest.current = new AbortController();
+      if (stale) void fetchListings(0, { quiet: true });
     } else {
       void fetchListings();
     }
@@ -191,11 +214,11 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       clearTimeout(timer);
       pendingRequest.current?.abort();
     };
-  }, [fetchListings, initial]);
+  }, [fetchListings, initial, stale, profile, preferences]);
 
   // The shared first page holds the free homes. Load the rest once Pro is confirmed.
   useEffect(() => {
-    if (pro && locked) void fetchListings();
+    if (pro && locked) void fetchListings(0, { quiet: true });
   }, [pro, locked, fetchListings]);
 
   useEffect(() => {
@@ -234,7 +257,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
       <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
-        disabled={loadingMore} onClick={() => fetchListings(nextOffset, false, rankingUnavailable)}>
+        disabled={loadingMore} onClick={() => fetchListings(nextOffset, { standardScores: rankingUnavailable })}>
         {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset}${inventoryTotal === null ? ' shown' : ` of ${inventoryTotal}`}`}
       </button>
     </div>
@@ -250,6 +273,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
               {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
               {nextOffset !== null && <span className="sr-only"> · {nextOffset}{inventoryTotal !== null && ` of ${inventoryTotal}`} ads loaded</span>}
+              {updating && ' · Updating…'}
             </span>}
           </div>
           <div className="search-actions">
@@ -259,7 +283,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 20v-6m5 6V7m6 13V4m5 16v-9" /></svg>
             </button>
-            <button type="button" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => fetchListings(0, true)}>
+            <button type="button" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => fetchListings(0, { refresh: true })}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6" />

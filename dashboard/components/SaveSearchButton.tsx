@@ -2,7 +2,7 @@
 
 import { useProfileMarker } from './AccountStatus';
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearch } from '@/lib/useFilters';
 
 interface SavedSearch {
   _id: string;
@@ -12,7 +12,7 @@ interface SavedSearch {
 }
 
 export function SaveSearchButton() {
-  const searchParams = useSearchParams();
+  const searchParams = useSearch();
   const marker = useProfileMarker();
   const [saved, setSaved] = useState(false);
   const [list, setList] = useState<SavedSearch[]>([]);

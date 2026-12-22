@@ -218,11 +218,17 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   const field = Object.keys(order).find(key => key !== '_unpriced')!;
   // Twelve connections and bare IDs were faster in production than six and wrapped IDs.
   const size = Math.ceil(candidates.length / 12);
-  const parts = await Promise.all(Array.from({ length: size && 12 }, (_, i) =>
+  const load = async (ids: string[]) => (await Promise.all(Array.from({ length: Math.min(ids.length, 12) }, (_, i) =>
+    listings.aggregate<WithId<Document>>([
+      ...eligible(ids.filter((_, j) => j % 12 === i).map(id => ({ id })), { area: true, parking: true }),
+      { $project: resultProjection }], { signal }).toArray()))).flat();
+  // The citywide check takes a second, and most candidates pass it. Download the likely page meanwhile.
+  const likely = order.score && !district ? candidates.slice(offset, offset + limit).map(home => home.id) : [];
+  const [early, ...parts] = await Promise.all([load(likely), ...Array.from({ length: size && 12 }, (_, i) =>
     listings.aggregate<{ ids: ObjectId[]; by: (number | Date | null)[] }>([
       ...eligible(candidates.slice(i * size, (i + 1) * size)),
       { $group: { _id: null, ids: { $push: '$_id' }, by: { $push: order.score ? '$$REMOVE' : { $ifNull: ['$' + field, null] } } } },
-    ], { signal }).toArray()));
+    ], { signal }).toArray())]);
   const found = new Map(parts.flat().flatMap(part => part.ids.map((id, i) => [String(id), part.by[i]] as const)));
   const matches = candidates.filter(home => found.has(home.id));
   if (!order.score) {
@@ -234,9 +240,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, selection
   const revision = createHash('sha256').update(JSON.stringify([context.zones,
     matches.map(home => [home.id, home.score, home.price, found.get(home.id)])])).digest('hex');
   const page = matches.slice(offset, offset + limit).map(home => home.id);
-  const loaded = (await Promise.all(Array.from({ length: Math.ceil(page.length / 10) }, (_, i) =>
-    listings.aggregate<WithId<Document>>([...eligible(page.slice(i * 10, i * 10 + 10).map(id => ({ id })), { area: true, parking: true }),
-      { $project: resultProjection }], { signal }).toArray()))).flat();
+  const loaded = [...early, ...await load(page.filter(id => !likely.includes(id)))];
   signal.throwIfAborted();
   const byId = new Map(loaded.map(row => [String(row._id), { row, ad: rankingInput(row) }]));
   const scorers = new Map(markets.map(({ name, rows }) => [name,
