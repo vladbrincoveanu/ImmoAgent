@@ -171,26 +171,15 @@ test('buyer preferences persist across the map, mobile drawer and unlimited pric
   await expect(page).toHaveURL(/\/dashboard\?min_rooms=3&min_year=1964$/);
 });
 
-test('Share copies the public search without tokens or private commute and financing details', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
-  await page.goto('/dashboard?district=1020&sources=wohnnet%2Cfindmyhome&max_price=350000&commission_free=true&min_energy_class=A%2B&include_indefinitely_rented=true&include_leasehold=true&dest_name=Home&dest_lat=48.2&dest_lon=16.3&max_equity=50000&token=test#private');
-  await page.getByRole('button', { name: 'Share search' }).click();
-  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'https://immo-wien.xyz/dashboard?district=1020&sources=wohnnet%2Cfindmyhome&max_price=350000&commission_free=true&min_energy_class=A%2B&include_indefinitely_rented=true&include_leasehold=true'
-  );
-});
-
 test('mobile sharing offers a selectable public link when clipboard access is unavailable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/coop?bezirk=1220&rooms=2&rooms=3&token=test');
-  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.goto('/price-cuts?token=test');
   const prompt = page.waitForEvent('dialog');
-  const click = page.getByRole('button', { name: 'Share search' }).click();
+  const click = page.getByRole('button', { name: 'Share page' }).click();
   const dialog = await prompt;
   const link = dialog.defaultValue();
   await dialog.dismiss();
   await click;
-  expect(link).toBe('https://immo-wien.xyz/coop?bezirk=1220&rooms=2&rooms=3');
+  expect(link).toBe('https://immo-wien.xyz/price-cuts');
 });

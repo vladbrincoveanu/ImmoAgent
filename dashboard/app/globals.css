@@ -183,8 +183,7 @@ html { scroll-padding-top: var(--nav); }
 }
 
 @media (min-width: 861px) and (max-width: 1090px) {
-  .site-header nav a svg, .share-search svg { display: none; }
-  .share-search { min-width: 76px; }
+  .site-header nav a svg { display: none; }
 }
 @media (max-width: 720px) {
   :root { --nav: 64px; --gut: 20px; }
@@ -380,12 +379,8 @@ body:has(.search-sheet[open]) { overflow: hidden; }
   font-size: 15px;
 }
 .account-link { white-space: nowrap; }
-@media (min-width: 1321px) {
-  .site-header:has(.share-search) :is(nav, .wrap) { gap: 18px; }
-}
 @media (min-width: 861px) and (max-width: 1320px) {
   .site-header nav, .site-header .wrap { gap: clamp(12px, 1.5vw, 20px); }
-  .site-header:has(.share-search) .wrap { width: calc(100% - 40px); }
   .site-header nav .account-link svg { display: block; }
   .account-link { justify-content: center; min-width: 40px; }
   .account-link span, .site-header .nav-pro-label { display: none; }

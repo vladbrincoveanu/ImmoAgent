@@ -5,10 +5,6 @@ import type { Language } from '@/lib/coop-directory';
 import { site } from '@/lib/site';
 import { useRecordListing } from './AccountStatus';
 
-const purchase = ['district', 'sources', 'max_price', 'min_rooms', 'min_area', 'min_year', 'commission_free',
-  'include_indefinitely_rented', 'include_leasehold', 'include_price_on_request', 'min_energy_class', 'min_score', 'sort', 'below_avg_pct', 'genossenschaft'];
-const coop = ['bezirk', 'q', 'bautraeger', 'rooms', 'area', 'rooms_min', 'rooms_max', 'area_min', 'area_max', 'rent', 'capital', 'feature'];
-
 export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
   pathname: string; listing?: boolean; directoryLanguage?: Language;
 }) {
@@ -22,18 +18,13 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
     return () => clearTimeout(timeout);
   }, [copied]);
 
-  if (!directoryLanguage && !listing && !['/dashboard', '/dashboard/map', '/coop', '/coop/private'].includes(pathname)) return null;
-  const label = german ? 'Seite teilen' : directoryLanguage ? 'Share page' : listing ? 'Share listing' : 'Share search';
+  const label = german ? 'Seite teilen' : listing ? 'Share listing' : 'Share page';
   const success = german ? 'Link kopiert' : 'Link copied';
 
   async function copy() {
-    // Share the public alias even on a protected deployment. Keep commute
-    // coordinates, personal financing, tokens and tracking parameters private.
+    // Share the public alias even on a protected deployment. Leave out the query:
+    // it can hold commute coordinates, personal financing and tokens.
     const url = new URL(pathname, site);
-    const allowed = listing || directoryLanguage ? [] : pathname.startsWith('/coop') ? coop : purchase;
-    for (const [name, value] of new URLSearchParams(window.location.search)) {
-      if (value && allowed.includes(name)) url.searchParams.append(name, value);
-    }
     // A phone's share sheet reaches chats directly. With a mouse, copying is one click.
     if (navigator.share && (directoryLanguage || window.matchMedia('(pointer: coarse)').matches)) {
       try {
