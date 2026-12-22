@@ -9,7 +9,7 @@ type Report = {
   conversions: Awaited<ReturnType<typeof conversionReport>>;
   views: number; requests: number; paid: number; capacity: number; used: number; monthlyEuro: number;
   offer: Awaited<ReturnType<typeof offerReport>>;
-  sources: { source: string; views: number; requests: number; checkouts: number; paid: number }[];
+  sources: { source: string; visits: number; views: number; requests: number; checkouts: number; paid: number }[];
   feedback: { created_at: string; category: string; message: string; email?: string }[];
   buyers?: { email: string; created_at: string; proposed_eur: number }[];
   recent: {
@@ -84,9 +84,10 @@ export function Demand({ marker }: { marker: string | null }) {
     <h2>All-time campaign totals</h2>
     <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>
     <p>Signups per 100 views count unique waitlist emails against all offer views, including repeat visits. Checkout starts include abandoned sessions. Paid spots count current subscribers only.</p>
+    <p>Visits show which post or link started a visit. They have only been counted since December 2026. Untagged links from Reddit, LinkedIn and X appear under the network’s name when the browser reports it. The other columns only know the link’s tag.</p>
     <div className="report-table"><table>
-      <thead><tr>{['Source', 'Views', 'Waitlist', 'Signups / 100 views', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.views}</td><td>{s.requests}</td>
+      <thead><tr>{['Source', 'Visits', 'Offer views', 'Waitlist', 'Signups / 100 views', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.visits}</td><td>{s.views}</td><td>{s.requests}</td>
         <td>{s.views ? (100 * s.requests / s.views).toFixed(1) : '—'}</td><td>{s.checkouts}</td><td>{s.paid}</td></tr>)}</tbody>
     </table></div>
     <h2>Pre-offer review enquiries</h2>

@@ -27,14 +27,17 @@ test('Vercel counters are shared across instances without using admin credential
     writes.set(_id, row);
     return row;
   });
-  const instance = () => ({ collection: () => ({ createIndex: jest.fn(), findOneAndUpdate }) } as unknown as Db);
+  const updateOne = jest.fn(async () => { throw new Error('A failed count must not matter'); });
+  const instance = () => ({ collection: () => ({ createIndex: jest.fn(), findOneAndUpdate, updateOne }) } as unknown as Db);
   const request = (ip: string) => new Request('https://example.test', { headers: { 'x-real-ip': ip } });
   expect(await limited(instance(), request('192.0.2.1'), 'join', 1)).toBe(false);
   process.env.ADMIN_PASSWORD = 'second-example';
   expect(await limited(instance(), request('192.0.2.1'), 'join', 1)).toBe(true);
   expect(await limited(instance(), request('192.0.2.2'), 'join', 1)).toBe(false);
   expect(await limited(instance(), request('192.0.2.1'), 'view', 1)).toBe(false);
-  expect(JSON.stringify(findOneAndUpdate.mock.calls)).not.toMatch(/192\.0\.2\.|first-example|second-example/);
+  // Only the blocked request reaches the daily totals.
+  expect(updateOne.mock.calls).toEqual([[expect.anything(), { $inc: { 'limited.join': 1 } }, expect.anything()]]);
+  expect(JSON.stringify([findOneAndUpdate.mock.calls, updateOne.mock.calls])).not.toMatch(/192\.0\.2\.|first-example|second-example/);
 });
 
 test('rate limit retries use the original minute even if the lookup crosses the boundary', async () => {

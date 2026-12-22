@@ -2,6 +2,7 @@ import type { Db } from 'mongodb';
 import { z } from 'zod';
 import { createHmac } from 'node:crypto';
 import { type deadline, hash, nonce } from './access';
+import { countUsage } from './usage';
 
 export const source = z.string().regex(/^[a-z0-9_-]{1,48}$/i).default('direct');
 export const campaign = z.strictObject({ source });
@@ -37,7 +38,9 @@ export async function limited(db: Db, request: Request, action: string, max: num
   const key = await temporaryKey(db, `ip-key/${bucket}`, new Date((bucket + 2) * 3600000));
   if (!key) return true;
   const identity = createHmac('sha256', key).update(ip).digest('hex');
-  return hourlyLimit(db, action, identity, max, bucket);
+  const over = await hourlyLimit(db, action, identity, max, bucket);
+  if (over) await countUsage(db, `limited.${action}`);
+  return over;
 }
 
 export const hourBucket = (now = Date.now()) => Math.floor(now / 3600000);
@@ -76,7 +79,7 @@ export async function reserveFeedback(db: Db, keyHash: string, hour: number, id:
   return record.receipts?.includes(id);
 }
 
-export function count(db: Db, source: string, event: 'views' | 'checkouts', timeout?: ReturnType<typeof deadline>) {
+export function count(db: Db, source: string, event: 'views' | 'checkouts' | 'visits', timeout?: ReturnType<typeof deadline>) {
   return db.collection<{ _id: string }>('mcp_funnel').updateOne(
     { _id: source }, { $inc: { [event]: 1 } }, { upsert: true, ...timeout });
 }

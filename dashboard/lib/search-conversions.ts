@@ -4,16 +4,16 @@ import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { accounts, sessionFilter } from './user';
 import { deadline, hash, nonce } from './mcp/access';
-import { limitCounters, limited, platformAddress, temporaryKey } from './mcp/demand';
+import { count, limitCounters, limited, platformAddress, source as sourceName, temporaryKey } from './mcp/demand';
 import { channels, listingLabels, operatorSource, publicPagePath, type Channel } from './search-entry';
 
 export const searchEvent = z.strictObject({
   event: z.literal('visit'), pageKey: z.uuidv4(),
   path: z.string().refine(value => listingLabels.has(value) || publicPagePath(value) === value),
-  channel: z.enum(channels),
+  channel: z.enum(channels), source: sourceName, // Older open tabs send no source.
 }).or(z.strictObject({ event: z.literal('provider'), pageKey: z.uuidv4() }));
 
-type Entry = z.infer<typeof searchEvent>;
+type Entry = z.input<typeof searchEvent>;
 type Action = Entry | { event: 'waitlist' } | { event: 'checkout'; reservation: string };
 type Group = { day: string; path: string; channel: Channel };
 type Visit = { _id: string; expires: Date; group: Group; pages?: string[]; provider?: boolean; waitlist?: boolean; checkout?: string };
@@ -97,6 +97,7 @@ export async function recordConversion(db: Db, req: NextRequest, action: Action,
         { ...options, upsert: true });
     }
     await visits.replaceOne({ _id }, visit, { ...options, upsert: true });
+    if (!current && source) await count(db, source, 'visits', options);
     if (Object.keys(increments).length) {
       await totals(db).updateOne({ _id: groupId(visit.group) },
         { $setOnInsert: visit.group, $inc: increments }, { ...options, upsert: true });

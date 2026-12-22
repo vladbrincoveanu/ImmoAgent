@@ -19,7 +19,7 @@ test('rejects forged payments, private paths and cross-site visits', async ({ re
   const entry = { event: 'visit', pageKey: randomUUID(), channel: 'google', path: '/coop/vienna' };
   expect((await post(entry, 'https://other.invalid')).status()).toBe(403);
   for (const fields of [{ event: 'paid' }, { event: 'checkout' }, { path: '/account' },
-    { path: '/coop?rent=900' }, { channel: 'example.com' }, { query: 'private' }]) {
+    { path: '/coop?rent=900' }, { channel: 'example.com' }, { source: 'a.b' }, { query: 'private' }]) {
     expect((await post({ ...entry, ...fields })).status()).toBe(400);
   }
 });
@@ -33,11 +33,13 @@ test('keeps the original search across pages, counts each action once and verifi
   const start = new Date();
   const entry = { event: 'visit', pageKey: randomUUID(), path: '/coop/vienna/1220', channel: 'google' } as const;
   const click = { event: 'provider', pageKey: entry.pageKey } as const;
-  const visit = (action: Parameters<typeof recordConversion>[2], now = start) => recordConversion(db, req, action, { now });
+  const visit = (action: Parameters<typeof recordConversion>[2], now = start, source = '') => recordConversion(db, req, action, { now, source });
   try {
-    await visit(entry);
+    await visit(entry, start, 'reddit_1221');
     await Promise.all([visit(click), visit(click), visit({ event: 'waitlist' }),
-      visit({ event: 'visit', pageKey: randomUUID(), path: '/de', channel: 'campaign' })]);
+      visit({ event: 'visit', pageKey: randomUUID(), path: '/de', channel: 'campaign' }, start, 'x_1221')]);
+    // Only the link that started the visit gets the credit.
+    expect(await db.collection('mcp_funnel').find().toArray()).toEqual([{ _id: 'reddit_1221', visits: 1 }]);
     const seat = (await reserve(db, 'direct', nonce()))!;
     const reservation = seat.reservation;
     await visit({ event: 'checkout', reservation });
@@ -111,11 +113,11 @@ test('a German Google landing and real outbound click appear in the private repo
     const landing = await first;
     expect(landing.status()).toBe(204);
     expect(await landing.request().headerValue('referer')).toBeNull();
-    expect(landing.request().postDataJSON()).toEqual({ event: 'visit', pageKey: expect.any(String), path, channel: 'google' });
+    expect(landing.request().postDataJSON()).toEqual({ event: 'visit', pageKey: expect.any(String), path, channel: 'google', source: 'google' });
     const next = event();
     await page.locator('main a[href="/dashboard/listings/' + id + '"]').first().click();
     const detail = (await next).request().postDataJSON();
-    expect(detail).toEqual({ event: 'visit', pageKey: expect.any(String), path: '/dashboard/listings/[rental]', channel: 'unknown' });
+    expect(detail).toEqual({ event: 'visit', pageKey: expect.any(String), path: '/dashboard/listings/[rental]', channel: 'unknown', source: 'direct' });
     await context.route(url, route => route.fulfill({ body: 'Local provider fixture' }));
     const click = event();
     await page.locator('a[data-provider][href="' + url + '"]').first().click();

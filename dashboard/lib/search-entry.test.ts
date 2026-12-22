@@ -1,5 +1,5 @@
 import { campaignSource } from './campaign';
-import { entryChannel, listingPath, publicPagePath } from './search-entry';
+import { entryChannel, entrySource, listingPath, publicPagePath } from './search-entry';
 
 test('only recognised search hosts count as organic, with campaigns kept separate', () => {
   const channel = (ref: string, query = '') => entryChannel(new URL('https://immo-wien.xyz/de' + query), ref);
@@ -20,6 +20,27 @@ test('only recognised search hosts count as organic, with campaigns kept separat
   expect(channel('https://claude.ai')).toBe('assistant');
   expect(campaignSource('ChatGPT.com')).toBe('chatgpt');
   expect(campaignSource('chatgpt.com.example')).toBe('');
+});
+
+test('names the post or network behind a visit', () => {
+  const source = (ref: string, query = '') => {
+    const url = new URL('https://immo-wien.xyz/de' + query);
+    return entrySource(url, ref, entryChannel(url, ref)!);
+  };
+  expect(source('https://www.reddit.com/', '?utm_source=reddit_1221_EN1')).toBe('reddit_1221_en1');
+  for (const ref of ['https://www.reddit.com/', 'https://out.reddit.com', 'android-app://com.reddit.frontpage/']) {
+    expect(source(ref)).toBe('reddit');
+  }
+  for (const ref of ['https://www.linkedin.com/', 'https://lnkd.in/x', 'android-app://com.linkedin.android/']) {
+    expect(source(ref)).toBe('linkedin');
+  }
+  for (const ref of ['https://t.co/abc', 'https://x.com', 'https://twitter.com']) expect(source(ref)).toBe('x');
+  for (const ref of ['https://netflix.com', 'https://notreddit.com', 'https://reddit.com.example.org']) {
+    expect(source(ref)).toBe('referral');
+  }
+  expect(source('https://www.google.at/')).toBe('google');
+  expect(source('', '?utm_source=a.b')).toBe('campaign');
+  expect(source('')).toBe('direct');
 });
 
 test('accepts public entry pages in both languages and suppresses private IDs', () => {
