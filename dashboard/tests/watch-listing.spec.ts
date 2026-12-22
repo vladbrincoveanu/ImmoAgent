@@ -60,6 +60,10 @@ test('a signed-in visitor watches one home for free and more with Pro', async ({
     await page.goto('/account#watching');
     const section = page.locator('#watching');
     await expect(section.getByRole('link', { name: flats[0].title })).toHaveAttribute('href', '/dashboard/listings/' + ids[0]);
+    // Our page hides an ad no scan found for a week, but we still follow its price.
+    await db.collection('listings').updateOne({ url: flats[0].url }, { $set: { processed_at: Date.now() / 1000 - 8 * 86400 } });
+    await page.reload();
+    await expect(section.locator('li span')).toHaveText(flats[0].title);
     await section.getByRole('button', { name: 'Stop watching ' + flats[0].title }).click();
     await expect(section).toContainText('Open a listing and select Watch this flat');
     expect(await watched()).toEqual([]);

@@ -408,7 +408,7 @@ class WatchQueue:
         """Yield (account, watch, listing, event). The event is 'gone', 'drop' or 'rebase'."""
         accounts = list(self.accounts.find({"watching.0": {"$exists": True}}, {"email": 1, "watching": 1}))
         ids = {ObjectId(watch["id"]) for account in accounts for watch in account["watching"]}
-        fields = ("title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
+        fields = ("url processed_at title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
                   "price_total price_is_estimated price_history area_m2")
         rows = {str(row["_id"]): row for row in self.listings.find(
             {"_id": {"$in": list(ids)}}, dict.fromkeys(fields.split(), 1))} if ids else {}
@@ -429,7 +429,10 @@ class WatchQueue:
             return None
         # A real change keeps the old ask in the history. Correcting a misread price does not.
         changed = any(old and old.get("price_total") == seen for old in row.get("price_history") or [])
-        return "drop" if seen is not None and price < seen and changed else "rebase"
+        if seen is None or price >= seen or not changed:
+            return "rebase"
+        # As in price-cuts.ts: larger falls are usually corrected ads, and 1.2 is one price with and without 20% VAT.
+        return "rebase" if price < seen * .7 or abs(seen / price - 1.2) < .003 else "drop"
 
     @staticmethod
     def _watch(account, watch, **match):

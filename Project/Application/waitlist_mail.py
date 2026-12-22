@@ -20,8 +20,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pymongo import MongoClient, ReturnDocument
 
+from Application.helpers.listing_validator import validate_url
 from Domain.brand import BRAND, SITE
-from Integration.mongodb_handler import KeyMailQueue, WatchQueue
+from Integration.mongodb_handler import KeyMailQueue, WatchQueue, observation_seconds
 
 CONTACT = json.loads(
     (Path(__file__).resolve().parents[2] / "dashboard/lib/contact.json").read_text(encoding="utf-8")
@@ -272,17 +273,23 @@ def drain(requests, alerts=None):
 def watch_message(account, watch, row, event):
     # A publisher's headline can contain line breaks, which a mail subject must not.
     title = " ".join(str(row.get("title") or f"Apartment in {row.get('bezirk') or 'Vienna'}").split())[:100]
-    home = f"{SITE}/dashboard/listings/{watch['id']}"
     if event == "drop":
+        # Our page hides an ad that no scan has found for a week, although the daily price check still follows it.
+        fresh = (observation_seconds(row.get("processed_at")) or 0) > time.time() - 6 * 86400
+        links = ([f"Price history and costs: {SITE}/dashboard/listings/{watch['id']}"] if fresh else [])
+        if validate_url(row["url"]):
+            links.append(f"Original ad: {row['url']}")
+        if not links:
+            raise ValueError("No working link")
         subject = f"Price drop: {title}"
         text = (f"The asking price of a home you're watching went from €{watch['price']:,.0f} to €{row['price_total']:,.0f}.\n\n"
-                f"{title}\n{home}\n\nWe'll keep watching it. To stop, go to {SITE}/account#watching\n")
+                f"{title}\n" + "\n".join(links) + f"\n\nWe'll keep watching it. To stop, go to {SITE}/account#watching\n")
     else:
         subject = f"No longer advertised: {title}"
         text = ("The ad for a home you're watching " + ("is marked as sold." if row.get("offline_reason") == "sold" else
                 "was taken down. The home may be sold or reserved, or it may be advertised again.")
                 + f"\n\n{title}\n\nWe've stopped watching it, so you can pick another home.\n{SITE}/dashboard\n")
-    key = f"{account['_id']}/{watch['id']}/{event}/{row.get('price_total')}"
+    key = f"{account['_id']}/{watch['id']}/{watch['since']}/{event}/{len(row.get('price_history') or [])}"
     return {"_id": hashlib.sha256(key.encode()).hexdigest()[:24], "to": account["email"], "subject": subject, "text": text}
 
 

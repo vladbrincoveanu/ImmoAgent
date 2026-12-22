@@ -1,7 +1,7 @@
 import { brand, historyLimit, proName } from '@/lib/site';
 import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
-import { getDb } from '@/lib/mongodb';
+import { getDb, ObjectId } from '@/lib/mongodb';
 import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
 import { historyListings } from '@/lib/purchase-quality';
@@ -33,11 +33,14 @@ async function load() {
   const id = account?._id ?? guest;
   const recent = account?.recent?.slice(0, 20) ?? [];
   const watching = account?.watching ?? [];
-  const [pro, searches, guestCount, listings] = await Promise.all([
+  const [pro, searches, guestCount, listings, ads] = await Promise.all([
     profileMembership(db, account),
     id ? savedSearches(db, id) : [],
     account && guest ? db.collection('saved_searches').countDocuments({ user_id: guest }) : 0,
     historyListings(db, [...recent, ...watching].map(view => view.id)),
+    // Our page can hide an ad for a while that we still follow. Only a removed one is unavailable.
+    db.collection('listings').find({ _id: { $in: watching.map(home => new ObjectId(home.id)) }, listing_status: { $ne: 'taken' } },
+      { projection: { title: 1, bezirk: 1 } }).toArray(),
   ]);
   // Stored visits are newest first, including visits from before ad deduplication.
   const seen = new Set<string>();
@@ -48,7 +51,10 @@ async function load() {
     return [{ ...view, label: listing?.label }];
   });
   return { account, pro, searches, guestCount, visits,
-    watching: watching.map(home => ({ ...home, label: listings.get(home.id)?.label })), form: account && profileMarker(jar) };
+    watching: watching.map(({ id }) => {
+      const ad = ads.find(row => String(row._id) === id);
+      return { id, open: !!listings.get(id)?.label, label: ad && String(ad.title || 'Apartment in ' + ad.bezirk) };
+    }), form: account && profileMarker(jar) };
 }
 
 function GoogleButton() {
@@ -159,7 +165,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <section id="watching">
             <h2>Watched homes</h2>
             {data.watching.length ? <ul>{data.watching.map(home => <li key={home.id}>
-              {home.label ? <a href={'/dashboard/listings/' + home.id}>{home.label}</a> : <span>Listing no longer available</span>}
+              {home.open ? <a href={'/dashboard/listings/' + home.id}>{home.label}</a> : <span>{home.label ?? 'Listing no longer available'}</span>}
               <Action name="unwatch"><input type="hidden" name="id" value={home.id} />
                 <button aria-label={'Stop watching ' + (home.label ?? 'this listing')}>Stop watching</button></Action>
             </li>)}</ul> : <p>Open a listing and select <strong>Watch this flat</strong>. We’ll email you if the price drops or the ad is taken down.</p>}

@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import os
+import time
 from uuid import uuid4
 
 import pytest
@@ -198,12 +199,13 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
     handler = MongoDBHandler(uri=uri, db_name=database)
     try:
         db = handler.db
-        flat, misread, rental = ObjectId(), ObjectId(), ObjectId()
-        for _id, price, extra in ((flat, 420000, {}), (misread, 420000, {}), (rental, 900, {"is_genossenschaft": True})):
-            db.listings.insert_one({"_id": _id, "url": str(_id), "title": f"Flat\n{_id}", "price_total": price, "area_m2": 70, **extra})
+        flat, misread, rental, vat = ObjectId(), ObjectId(), ObjectId(), ObjectId()
+        for _id, price, extra in ((flat, 420000, {}), (misread, 420000, {}), (rental, 900, {"is_genossenschaft": True}), (vat, 599400, {})):
+            db.listings.insert_one({"_id": _id, "url": str(_id), "title": f"Flat\n{_id}", "price_total": price, "area_m2": 70,
+                                    "processed_at": time.time(), **extra})
         db.web_accounts.insert_one({"_id": "ana", "email": "ana@example.org", "watching": [
             {"id": str(_id), "price": price, "since": datetime.now(timezone.utc)}
-            for _id, price in ((flat, 420000), (misread, 420000), (rental, 900), (ObjectId(), 1))]})
+            for _id, price in ((flat, 420000), (misread, 420000), (rental, 900), (vat, 599400), (ObjectId(), 1))]})
         db.web_accounts.insert_one({"_id": "ben", "email": "ben@example.org"})
 
         def reprice(_id, price):
@@ -213,7 +215,7 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
         def seen(_id):
             return next((w for w in db.web_accounts.find_one({"_id": "ana"})["watching"] if w["id"] == str(_id)), None)
 
-        with patch.object(waitlist_mail, "send") as send:
+        with patch.object(waitlist_mail, "send") as send, patch.object(waitlist_mail, "validate_url", return_value=True):
             def run():
                 send.reset_mock()
                 waitlist_mail.deliver_watches(WatchQueue(db))
@@ -224,8 +226,9 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
             reprice(flat, 430000)
             db.listings.update_one({"_id": misread}, {"$set": {"price_total": 390000}})
             reprice(rental, 850)
+            reprice(vat, 499500)  # The same price without 20% VAT.
             assert run() == []
-            assert seen(flat)["price"] == 430000 and seen(misread)["price"] == 390000
+            assert seen(flat)["price"] == 430000 and seen(misread)["price"] == 390000 and seen(vat)["price"] == 499500
 
             reprice(flat, 399000)
             send.side_effect = OSError("mailbox offline")
@@ -237,8 +240,15 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
             mail, = run()
             assert str(mail["To"]) == "ana@example.org" and mail["Subject"] == f"Price drop: Flat {flat}"
             assert "from €430,000 to €399,000" in mail.get_content() and f"/dashboard/listings/{flat}" in mail.get_content()
+            assert f"Original ad: {flat}" in mail.get_content()
             assert seen(flat)["price"] == 399000 and not {"due", "attempts"} & set(seen(flat))
             assert run() == []
+
+            # Our page hides an ad unseen for a week, so the mail links only to the publisher.
+            db.listings.update_one({"_id": flat}, {"$set": {"processed_at": time.time() - 8 * 86400}})
+            reprice(flat, 389000)
+            mail, = run()
+            assert "/dashboard/listings/" not in mail.get_content() and f"Original ad: {flat}" in mail.get_content()
 
             db.listings.update_many({"_id": {"$in": [flat, rental]}}, {"$set": {"listing_status": "taken", "offline_reason": "removed"}})
             assert [mail["Subject"].split(":")[0] for mail in run()] == ["No longer advertised"] * 2
