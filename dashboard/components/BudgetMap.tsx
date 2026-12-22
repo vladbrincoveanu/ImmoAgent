@@ -3,6 +3,7 @@
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import { type BudgetCounts, budgetStep, homesWithin, maxBudget, minBudget, priceSteps, startBudget } from '@/lib/budget-steps';
 import { districts } from '@/lib/district-names';
+import { freeListings } from '@/lib/site';
 import { DistrictSelect } from './DistrictSelect';
 import { districtLabel, districtName, useDistrictPaths } from './useDistrictPaths';
 
@@ -78,7 +79,8 @@ export function BudgetMap({ counts, german: de = false, children }: {
               <DistrictSelect name="district" value={district} onChange={event => setDistrict(event.target.value)}
                 allLabel={de ? 'Alle Bezirke' : 'All districts'} />
             </label>
-            <button type="submit">{homes
+            {/* Only promise a number the free search shows in full. */}
+            <button type="submit">{homes && homes <= freeListings
               ? (de ? <>{number(homes)} <span>{homes === 1 ? 'Wohnung ' : 'Wohnungen '}</span>ansehen</> : 'Show ' + flats(homes))
               : (de ? 'Wohnungen ansehen' : 'Show homes')}</button>
           </div>

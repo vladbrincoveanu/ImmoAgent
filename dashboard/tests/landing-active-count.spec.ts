@@ -115,7 +115,7 @@ test('every map count matches the search it opens', async ({ page, request }) =>
   try {
     const counts = await countHomes(db);
     for (const [district, budget] of [['1130', 100000], ['1130', 125000], ['1130', 375000], ['1130', 400000], ['1130', 1000000], ['1220', 400000], ['', 400000]] as const) {
-      const search = await request.get('/api/listings/top?ranking=location&max_price=' + budget + (district && '&district=' + district));
+      const search = await request.get('/api/listings/top?ranking=location&unfinanceable=true&max_price=' + budget + (district && '&district=' + district));
       expect(homesWithin(counts, budget, district), `${district || 'city'} up to ${budget}`).toBe((await search.json()).inventoryTotal);
     }
     expect(homesWithin(counts, 400000, '1130') - homesWithin(counts, 375000, '1130')).toBe(1);

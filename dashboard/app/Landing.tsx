@@ -86,7 +86,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
       {!de && <ConfirmBanner status={confirmed} />}
       <main id="top" tabIndex={-1} className="home" lang={lang}>
         <BudgetMap counts={counts} german={de}>
-          <span>{de ? 'Kostenlos ohne Konto · Ergebnisse auf Englisch' : 'Free search · No account needed'}</span>
+          <span>{de ? `Kostenlos ohne Konto: die ${freeListings} besten Treffer je Suche · Ergebnisse auf Englisch` : `Free without an account: the top ${freeListings} homes per search`}</span>
           <a href={campaignLink(de ? '/' : '/de', utm_source)} hrefLang={de ? 'en' : 'de-AT'} lang={de ? 'en' : 'de-AT'}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
               <circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20"/>
@@ -125,6 +125,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
     : minutes < 1440 && relative.format(-Math.round(minutes / 60), 'hour');
   const plans: { href: string; name: string; free?: true | string }[] = de ? [
     { href: '/dashboard', name: 'Suche, Karte und gespeicherte Suchen', free: true },
+    { href: '/dashboard', name: 'Alle Kaufangebote einer Suche', free: `Top ${freeListings}` },
     { href: '#example', name: 'Preisverlauf, Eigenkapital und Kreditrate', free: true },
     { href: '#area', name: 'Haltestellen, Geschäfte und Schulen in der Nähe', free: true },
     { href: mcpLink, name: 'Fragen über deinen KI-Assistenten', free: `${freeMcpQueries} Abfragen` },
@@ -132,6 +133,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
     { href: '/alerts', name: 'Suchaufträge für Genossenschaftswohnungen' },
   ] : [
     { href: '/dashboard', name: 'Search, map and saved searches', free: true },
+    { href: '/dashboard', name: 'Every home for sale in a search', free: `Top ${freeListings}` },
     { href: '#example', name: 'Price history, cash needed and loan payment', free: true },
     { href: '#area', name: 'Nearby stops, shops and schools', free: true },
     { href: mcpLink, name: 'Questions through your AI assistant', free: `${freeMcpQueries} queries` },

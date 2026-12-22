@@ -59,8 +59,8 @@ test('German campaign links keep the language, canonical URLs and source distinc
 
 test('visitors can check sources and compare costs before the paid offer in either language', async ({ page }) => {
   for (const [path, sources, free] of [
-    ['/', 'Browse by source', 'Free search · No account needed'],
-    ['/de', 'Nach Quelle suchen', 'Kostenlos ohne Konto'],
+    ['/', 'Browse by source', 'Free without an account: the top 20 homes per search'],
+    ['/de', 'Nach Quelle suchen', 'Kostenlos ohne Konto: die 20 besten Treffer je Suche'],
   ]) {
     await page.goto(path);
     await expect(page.locator('#search')).toContainText(free);
