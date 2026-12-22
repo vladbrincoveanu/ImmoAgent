@@ -53,11 +53,9 @@ export function AroundVienna({ homeType, maxPrice, minRooms, minArea }: Pick<Fil
     {!current ? <p className="text-gray-500">Loading...</p>
       : !found ? <p role="alert">Couldn’t load the homes around Vienna. Please try again later.</p>
       : !found.total ? <p>No home around Vienna matches these filters.</p>
-      : <>
-        <UmlandRows homes={found.homes} />
-        <a className="mt-4 inline-flex min-h-[44px] items-center underline underline-offset-4" href={'/around-vienna' + (query && '?' + query)}>
-          Filter by train station or direct train to Praterstern
-        </a>
-      </>}
+      : <UmlandRows homes={found.homes} />}
+    <a className="mt-4 inline-flex min-h-[44px] items-center underline underline-offset-4" href={'/around-vienna' + (query && '?' + query)}>
+      Filter by train station or direct train to Praterstern
+    </a>
   </section>;
 }

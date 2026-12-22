@@ -61,6 +61,6 @@ export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, mi
 }
 
 export function loadUmland(db: Db) {
-  return purchaseTabs.read('umland', async () => rankUmland(await db.collection<StoredHome>('umland_homes')
+  return purchaseTabs.read('umland-with-lines', async () => rankUmland(await db.collection<StoredHome>('umland_homes')
     .find({ processed_at: { $gte: Date.now() / 1000 - freshSeconds } }, { timeoutMS: 5000 }).toArray()));
 }

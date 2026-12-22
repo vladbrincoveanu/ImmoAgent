@@ -55,6 +55,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <label>Min rooms
           <input type="number" name="minRooms" min="0" step="0.5" placeholder="Any" defaultValue={filters.minRooms ?? ''} />
         </label>
+        <label>Min size (m²)
+          <input type="number" name="minArea" min="0" step="any" placeholder="Any" defaultValue={filters.minArea ?? ''} />
+        </label>
         <label>Train station within
           <select name="station" defaultValue={filters.station ?? ''}>
             <option value="">Any distance</option>

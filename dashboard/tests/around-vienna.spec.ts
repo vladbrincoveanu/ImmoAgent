@@ -92,6 +92,7 @@ test('the dashboard switches between apartments and houses with checkable labels
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Houses');
   await expect(page.getByRole('status')).toHaveText('2 homes');
   await expect(rows).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Filter by train station' })).toHaveAttribute('href', '/around-vienna?type=house&maxPrice=650000');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
   // Unticking the last type switches to the other one.
