@@ -59,7 +59,7 @@ test('the exact budget intersects buckets, includes zero upfront and excludes un
   await expect(page.getByTestId('coop-address')).toContainText('Praterstraße 1');
   await expect(page.getByRole('button', { name: /Filters/ })).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByLabel('Max rent (€)')).toHaveValue('950');
-  await expect(page.getByLabel('Max upfront (€)')).toHaveValue('0');
+  await expect(page.getByLabel('Cash to move in (€)')).toHaveValue('0');
   await page.getByLabel('Max rent (€)').fill('949');
   await page.getByTestId('filter-apply').click();
   await expect(page.getByTestId('coop-empty')).toBeVisible();

@@ -12,7 +12,7 @@ import { AREA_BUCKETS, CAPITAL_BUCKETS, FEATURE_OPTIONS, RENT_BUCKETS, ROOM_BUCK
 import { coopOffers, coopSort, type CoopSort } from '@/lib/coop-sort';
 import { coopBaseQuery, monthlyRent, upfrontContribution } from '@/lib/coop-query';
 import { comparableLabel } from '@/lib/contribution';
-import { lastChecked, moveInCosts } from '@/lib/move-in-costs';
+import { lastChecked, moveInCosts, moveInTotal, moveInWithin } from '@/lib/move-in-costs';
 import { detailPhotos } from '@/lib/listing-photo';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
 import { CoopSearch } from '@/components/CoopSearch';
@@ -97,9 +97,9 @@ function buildQuery(f: Filters): Document {
   // nudging AREA_BUCKETS uses to keep its closed buckets disjoint.
   const areaM2 = rangeClause(f.areaMin, f.areaMax);
   if (areaM2) and.push({ area_m2: areaM2 });
-  // Budget limits require a disclosed amount. An explicit €0 upfront is valid.
+  // Budget limits require a disclosed amount. An explicit €0 is valid. Alerts apply capital_max to the contribution alone.
   if (f.rentMax != null) and.push({ price_total: { $gt: 0, $lte: f.rentMax } });
-  if (f.capitalMax != null) and.push({ own_funds: { $gte: 0, $lte: f.capitalMax } });
+  if (f.capitalMax != null) and.push(moveInWithin(f.capitalMax));
   for (const [field, buckets, selected] of [
     ['rooms', ROOM_BUCKETS, f.rooms],
     ['area_m2', AREA_BUCKETS, f.area],
@@ -156,6 +156,7 @@ async function getCoopListings(
         own_funds: upfrontContribution(d.own_funds),
         comparableFunds: comparableLabel(d),
         extraCosts: moveInCosts(d).extra,
+        moveIn: filters.capitalMax == null ? undefined : moveInTotal(d),
         checked: lastChecked(d)?.date,
         bautraeger: (d.bautraeger as string) ?? null,
         builder_url: providerLink(d.builder_url, d.url),
@@ -297,9 +298,9 @@ export default async function CoopPage({
   );
 
   const budget = (name: 'rent' | 'capital', value: number | null) => {
-    const label = name === 'rent' ? 'Max rent (€)' : 'Max upfront (€)';
+    const label = name === 'rent' ? 'Max rent (€)' : 'Cash to move in (€)';
     return <label>
-      <span>{name === 'rent' ? 'Max rent / month' : 'Max upfront'}</span>
+      <span>{name === 'rent' ? 'Max rent / month' : 'Cash to move in'}</span>
       <input type="number" inputMode="decimal" name={name + '_max'} min="0" step="0.01"
         max={name === 'capital' ? MAX_CONTRIBUTION_EUR : undefined} defaultValue={value ?? ''}
         placeholder="Any" aria-label={label} data-testid={`filter-${name}-max`} />

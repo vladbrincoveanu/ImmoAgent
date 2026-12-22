@@ -206,6 +206,8 @@ body:has(.coop) { background: var(--p-bg); }
 .coop-price { grid-area: price; font-variant-numeric: tabular-nums; }
 .coop-price strong { font-size: 1.75rem; font-weight: 580; letter-spacing: -.035em; color: var(--p-ink); }
 .coop-price > span { display: block; }
+.coop-price > .coop-move-in { margin-top: 4px; color: var(--p-ink); font-weight: 550; }
+.coop-cash-note { margin-bottom: 16px; font-size: 15px; color: var(--p-muted); max-width: 62ch; }
 .coop-comparable { max-width: 22ch; text-wrap: balance; }
 .coop-facts { grid-area: facts; align-self: start; }
 .coop-facts h2 { font-size: 1.375rem; font-weight: 560; letter-spacing: -.025em; line-height: 1.22; text-wrap: pretty; }
