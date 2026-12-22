@@ -79,8 +79,9 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const settings = useRankingSettings();
   const preferences = profile === DEFAULT_PROFILE ? settings.preferences : undefined;
   const [initial] = useState(() => searchParams.size ? null : initialPurchasePage(snapshot, Infinity));
-  // After a quiet period the page is older. Show it at once and update it in place.
-  const [stale] = useState(() => !!initial && !initialPurchasePage(snapshot));
+  // After a quiet period the page is older, and a new deployment can lack the location ranking.
+  // Show it at once and update it in place.
+  const [stale] = useState(() => !!initial && (!!initial.rankingUnavailable || !initialPurchasePage(snapshot)));
   const [rows, setListings] = useState<ListingBase[]>(initial?.listings ?? []);
   const [alternatives, setAlternatives] = useState<ListingBase[] | null>(null);
   const candidates = useMemo(() => {
@@ -257,7 +258,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
       <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
-        disabled={loadingMore} onClick={() => fetchListings(nextOffset, { standardScores: rankingUnavailable })}>
+        disabled={loadingMore || updating} onClick={() => fetchListings(nextOffset, { standardScores: rankingUnavailable })}>
         {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset}${inventoryTotal === null ? ' shown' : ` of ${inventoryTotal}`}`}
       </button>
     </div>
