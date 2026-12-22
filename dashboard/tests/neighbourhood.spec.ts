@@ -29,10 +29,11 @@ test('area advice follows the buyer profile and keeps unclear locations honest',
     await card.click();
     await page.getByRole('button', { name: 'Map & nearby' }).click();
     const map = page.getByRole('region', { name: 'Location map' });
-    const walk = map.getByRole('link', { name: /Walking directions/ });
+    const walk = map.getByRole('link', { name: /Walking minutes in Google Maps/ });
     await expect(map.locator('.leaflet-marker-icon[title="Verified entrance"]')).toBeInViewport();
     await expect(map).toContainText('Closest stop · Bus 1A');
     await expect(map).toContainText('Teinfaltstraße');
+    await expect(map).toContainText('open Google Maps in a new tab to see the walking minutes from the entrance');
     const route = new URL((await walk.getAttribute('href'))!);
     expect(route.origin + route.pathname).toBe('https://www.google.com/maps/dir/');
     expect(Object.fromEntries(route.searchParams)).toEqual({
@@ -72,8 +73,10 @@ test('area advice follows the buyer profile and keeps unclear locations honest',
     await page.goto('/dashboard/listings/' + insertedIds[2]);
     await expect(map).toContainText('from street midpoint');
     await expect(map.locator('a[href*="/dir/"]')).toHaveCount(0);
+    await expect(map).toContainText('Pick a place to see how far away it is.');
     await page.goto('/dashboard/listings/' + insertedIds[3]);
-    await expect(map.getByRole('link', { name: /Walk from approximate pin/ })).toHaveAttribute('href', /origin=48.21%2C16.37&/);
+    await expect(map.getByRole('link', { name: /Walking minutes in Google Maps/ })).toHaveAttribute('href', /origin=48.21%2C16.37&/);
+    await expect(map).toContainText('walking minutes from the approximate pin');
     for (const [path, basis] of [['/coop', 'street midpoint'], ['/coop/private', 'approximate pin']]) {
       await page.goto(path + '?q=' + run);
       await page.getByRole('button', { name: /Neighborhood/ }).click();
