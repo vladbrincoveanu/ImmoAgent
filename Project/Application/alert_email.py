@@ -12,6 +12,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 
 from Application.coop_format import contribution_note
+from Application.waitlist_mail import authenticate
 from Domain.brand import BRAND, SITE
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
 
     The poll must survive a broken mail server: the scrape and the upserts that
     feed the website are more important than any single notification."""
-    user = os.environ.get("SMTP_USER")
+    user = os.environ.get("SMTP_USER", "").strip()
     password = os.environ.get("SMTP_PASSWORD")
     if not user or not password:
         # Loud, because a silently unsent alert is indistinguishable from no match.
@@ -87,7 +88,7 @@ def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
 
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
             server.starttls()
-            server.login(user, password)
+            authenticate(server, SMTP_HOST, user, password)
             server.send_message(msg)
         return True
     except Exception as e:
