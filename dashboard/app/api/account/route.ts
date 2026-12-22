@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
     initial: account ? Array.from(account.name)[0]?.toUpperCase() : null,
     history: Boolean(account?.history_since),
     marks: Boolean(account?.history_limit),
+    watching: account?.watching?.map(home => home.id) ?? [],
     profilePro: Boolean(member?.accountId),
     pro: Boolean(member),
     admin: account?.admin === true,
@@ -45,12 +46,12 @@ export async function POST(req: NextRequest) {
   try {
     const account = await currentAccount(db, req.cookies, { history: action === 'export' });
     if (!account) return redirect('?error=session');
-    const { _id, name, email, created_at, last_sign_in, history_since, recent } = account;
+    const { _id, name, email, created_at, last_sign_in, history_since, recent, watching } = account;
     const owner = { _id, ...active };
     const users = accounts(db);
     if (action === 'export') {
       return NextResponse.json({ name, email, created_at, last_sign_in, history_since, recent: recent ?? [],
-        ranking: account.ranking,
+        ranking: account.ranking, watching: watching?.map(({ id, price, since }) => ({ id, price, since })) ?? [],
         searches: await savedSearches(db, _id),
         ...(shortlists() && {
           shortlistSearches: await saved(db).find({owner:_id},{projection:{query:1,_id:0}}).toArray(),
@@ -108,6 +109,8 @@ export async function POST(req: NextRequest) {
       const id = String(data.get('id'));
       if (!ObjectId.isValid(id)) return error(400, 'Invalid search.');
       await db.collection('saved_searches').deleteOne({ _id: new ObjectId(id), user_id: _id });
+    } else if (action === 'unwatch') {
+      await users.updateOne(owner, { $pull: { watching: { id: String(data.get('id')) } } });
     } else if (action === 'name') {
       const value = data.get('name');
       if (typeof value !== 'string' || !value.trim() || value.length > 80) return redirect('?error=name');

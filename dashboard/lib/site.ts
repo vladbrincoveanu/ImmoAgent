@@ -10,6 +10,8 @@ export const capacity = 50;
 export const monthlyEuro = 19;
 export const freeMcpQueries = 20;
 export const freeListings = 20;
+export const freeWatches = 1;
+export const proWatches = 20;
 
 // false hides the Location page: menu, homepage card, sitemap, and its address redirects to the map.
 export const showLocation: boolean = false;

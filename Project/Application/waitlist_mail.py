@@ -1,5 +1,6 @@
-"""Deliver waitlist mail, paid MCP credentials and paid alert confirmations and tests."""
+"""Deliver waitlist mail, paid MCP credentials, alert confirmations and tests, and news about watched homes."""
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -19,8 +20,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pymongo import MongoClient, ReturnDocument
 
+from Application.helpers.listing_validator import validate_url
 from Domain.brand import BRAND, SITE
-from Integration.mongodb_handler import KeyMailQueue
+from Integration.mongodb_handler import KeyMailQueue, WatchQueue, observation_seconds
 
 CONTACT = json.loads(
     (Path(__file__).resolve().parents[2] / "dashboard/lib/contact.json").read_text(encoding="utf-8")
@@ -34,11 +36,12 @@ def build_message(signup, channel, sender):
     message["From"] = Address(display_name=BRAND, addr_spec=sender)
     message["Reply-To"] = CONTACT
     message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-wien.xyz>"
-    if channel == "mcp":
+    if channel in ("mcp", "watch"):
         message["To"] = Address(addr_spec=signup["to"])
         message["Subject"] = signup["subject"]
         message.set_content(signup["text"])
-        message.add_alternative(signup["html"], subtype="html")
+        if channel == "mcp":
+            message.add_alternative(signup["html"], subtype="html")
     elif channel in ("confirmation", "probe"):
         message["To"] = Address(addr_spec=signup["email"])
         if channel == "confirmation" and signup.get("language") == "de":
@@ -267,8 +270,55 @@ def drain(requests, alerts=None):
             return
 
 
+def watch_message(account, watch, row, event):
+    # A publisher's headline can contain line breaks, which a mail subject must not.
+    title = " ".join(str(row.get("title") or f"Apartment in {row.get('bezirk') or 'Vienna'}").split())[:100]
+    if event == "drop":
+        # Our page hides reserved ads and those no scan has found for a week. The daily price check still follows both.
+        fresh = (not row.get("purchase_reserved")
+                 and (observation_seconds(row.get("processed_at")) or 0) > time.time() - 6 * 86400)
+        links = ([f"Price history and costs: {SITE}/dashboard/listings/{watch['id']}"] if fresh else [])
+        if validate_url(row["url"]):
+            links.append(f"Original ad: {row['url']}")
+        if not links:
+            raise ValueError("No working link")
+        subject = f"Price drop: {title}"
+        text = (f"The asking price of a home you're watching went from €{watch['price']:,.0f} to €{row['price_total']:,.0f}.\n\n"
+                f"{title}\n" + "\n".join(links) + f"\n\nWe'll keep watching it. To stop, go to {SITE}/account#watching\n")
+    else:
+        subject = f"No longer advertised: {title}"
+        text = ("The ad for a home you're watching " + ("is marked as sold." if row.get("offline_reason") == "sold" else
+                "was taken down. The home may be sold or reserved, or it may be advertised again.")
+                + f"\n\n{title}\n\nWe've stopped watching it, so you can pick another home.\n{SITE}/dashboard\n")
+    key = f"{account['_id']}/{watch['id']}/{watch['since']}/{event}/{len(row.get('price_history') or [])}"
+    return {"_id": hashlib.sha256(key.encode()).hexdigest()[:24], "to": account["email"], "subject": subject, "text": text}
+
+
+def deliver_watches(queue):
+    end = time.monotonic() + 30
+    for account, watch, row, event in queue.changes():
+        if time.monotonic() >= end:
+            return
+        now = datetime.now(timezone.utc)
+        if event != "rebase":
+            if not queue.claim(account, watch, now):
+                continue
+            attempt = watch.get("attempts", 0) + 1
+            try:
+                send(watch_message(account, watch, row, event), "watch")
+            except (OSError, smtplib.SMTPException, MessageError, ValueError, KeyError) as exc:
+                logger.warning("Mail watch failed (%s), attempt %d", type(exc).__name__, attempt)
+                if attempt <= len(RETRY_MINUTES):
+                    queue.retry(account, watch, now + timedelta(minutes=RETRY_MINUTES[attempt - 1]))
+                    continue
+            else:
+                logger.info("Mail watch accepted by mail server")
+        queue.settle(account, watch, row, event)
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=8000,
                      tlsCAFile=certifi.where()) as client:
         drain(client["immo"]["upgrade_requests"], client["immo"]["alert_subscriptions"])
+        deliver_watches(WatchQueue(client["immo"]))

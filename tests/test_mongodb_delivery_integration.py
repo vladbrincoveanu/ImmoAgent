@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import os
+import time
 from uuid import uuid4
 
 import pytest
@@ -178,6 +179,81 @@ def test_queued_alert_mail_obeys_confirmation_and_paid_status():
             pending = db.alert_subscriptions.find_one({"_id": "paid"})["mail"]["probe"]
             assert pending["attempts"] == 0 and pending["status"] == "pending"
             assert "lease" not in pending
+    finally:
+        handler.client.drop_database(database)
+        handler.close()
+
+
+@pytest.mark.integration
+def test_watched_homes_report_real_price_drops_and_removals_once():
+    from datetime import datetime, timezone
+    from unittest.mock import patch
+    from bson import ObjectId
+    from Application import waitlist_mail
+    from Integration.mongodb_handler import WatchQueue, handle_fingerprint_match
+
+    uri = os.environ.get("MONGODB_URI")
+    if not uri:
+        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    database = f"immo_ci_watch_{uuid4().hex}"
+    handler = MongoDBHandler(uri=uri, db_name=database)
+    try:
+        db = handler.db
+        flat, misread, rental, vat = ObjectId(), ObjectId(), ObjectId(), ObjectId()
+        for _id, price, extra in ((flat, 420000, {}), (misread, 420000, {}), (rental, 900, {"is_genossenschaft": True}), (vat, 599400, {})):
+            db.listings.insert_one({"_id": _id, "url": str(_id), "title": f"Flat\n{_id}", "price_total": price, "area_m2": 70,
+                                    "processed_at": time.time(), **extra})
+        db.web_accounts.insert_one({"_id": "ana", "email": "ana@example.org", "watching": [
+            {"id": str(_id), "price": price, "since": datetime.now(timezone.utc)}
+            for _id, price in ((flat, 420000), (misread, 420000), (rental, 900), (vat, 599400), (ObjectId(), 1))]})
+        db.web_accounts.insert_one({"_id": "ben", "email": "ben@example.org"})
+
+        def reprice(_id, price):
+            row = db.listings.find_one({"_id": _id})
+            db.listings.update_one({"_id": _id}, {"$set": handle_fingerprint_match(row, {**row, "price_total": price})})
+
+        def seen(_id):
+            return next((w for w in db.web_accounts.find_one({"_id": "ana"})["watching"] if w["id"] == str(_id)), None)
+
+        with patch.object(waitlist_mail, "send") as send, patch.object(waitlist_mail, "validate_url", return_value=True):
+            def run():
+                send.reset_mock()
+                waitlist_mail.deliver_watches(WatchQueue(db))
+                return [waitlist_mail.build_message(*call.args, "sender@example.org") for call in send.call_args_list]
+
+            assert run() == []
+            # A rise moves the reference quietly. A corrected misreading leaves no earlier ask behind.
+            reprice(flat, 430000)
+            db.listings.update_one({"_id": misread}, {"$set": {"price_total": 390000}})
+            reprice(rental, 850)
+            reprice(vat, 499500)  # The same price without 20% VAT.
+            assert run() == []
+            assert seen(flat)["price"] == 430000 and seen(misread)["price"] == 390000 and seen(vat)["price"] == 499500
+
+            reprice(flat, 399000)
+            send.side_effect = OSError("mailbox offline")
+            assert len(run()) == 1
+            assert seen(flat)["price"] == 430000 and seen(flat)["attempts"] == 1
+            send.side_effect = None
+            assert run() == []  # The retry waits.
+            db.web_accounts.update_one({"_id": "ana", "watching.id": str(flat)}, {"$set": {"watching.$.due": datetime(2020, 1, 1)}})
+            mail, = run()
+            assert str(mail["To"]) == "ana@example.org" and mail["Subject"] == f"Price drop: Flat {flat}"
+            assert "from €430,000 to €399,000" in mail.get_content() and f"/dashboard/listings/{flat}" in mail.get_content()
+            assert f"Original ad: {flat}" in mail.get_content()
+            assert seen(flat)["price"] == 399000 and not {"due", "attempts"} & set(seen(flat))
+            assert run() == []
+
+            # Our page hides an ad unseen for a week, so the mail links only to the publisher.
+            db.listings.update_one({"_id": flat}, {"$set": {"processed_at": time.time() - 8 * 86400}})
+            reprice(flat, 389000)
+            mail, = run()
+            assert "/dashboard/listings/" not in mail.get_content() and f"Original ad: {flat}" in mail.get_content()
+
+            db.listings.update_many({"_id": {"$in": [flat, rental]}}, {"$set": {"listing_status": "taken", "offline_reason": "removed"}})
+            assert [mail["Subject"].split(":")[0] for mail in run()] == ["No longer advertised"] * 2
+            assert seen(flat) is None and seen(rental) is None and seen(misread)
+            assert run() == []
     finally:
         handler.client.drop_database(database)
         handler.close()

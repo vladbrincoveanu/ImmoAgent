@@ -1,7 +1,7 @@
 import { brand, historyLimit, proName } from '@/lib/site';
 import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
-import { getDb } from '@/lib/mongodb';
+import { getDb, ObjectId } from '@/lib/mongodb';
 import { profileMembership } from '@/lib/mcp/alert-access';
 import { loginAvailable } from '@/lib/operator';
 import { historyListings } from '@/lib/purchase-quality';
@@ -32,11 +32,15 @@ async function load() {
   const guest = guestId(jar);
   const id = account?._id ?? guest;
   const recent = account?.recent?.slice(0, 20) ?? [];
-  const [pro, searches, guestCount, listings] = await Promise.all([
+  const watching = account?.watching ?? [];
+  const [pro, searches, guestCount, listings, ads] = await Promise.all([
     profileMembership(db, account),
     id ? savedSearches(db, id) : [],
     account && guest ? db.collection('saved_searches').countDocuments({ user_id: guest }) : 0,
-    historyListings(db, recent.map(view => view.id)),
+    historyListings(db, [...recent, ...watching].map(view => view.id)),
+    // Our page can hide an ad for a while that we still follow. Only a removed one is unavailable.
+    db.collection('listings').find({ _id: { $in: watching.map(home => new ObjectId(home.id)) }, listing_status: { $ne: 'taken' } },
+      { projection: { title: 1, bezirk: 1 } }).toArray(),
   ]);
   // Stored visits are newest first, including visits from before ad deduplication.
   const seen = new Set<string>();
@@ -46,7 +50,11 @@ async function load() {
     listing?.aliases.forEach(id => seen.add(id));
     return [{ ...view, label: listing?.label }];
   });
-  return { account, pro, searches, guestCount, visits, form: account && profileMarker(jar) };
+  return { account, pro, searches, guestCount, visits,
+    watching: watching.map(({ id }) => {
+      const ad = ads.find(row => String(row._id) === id);
+      return { id, open: !!listings.get(id)?.label, label: ad && String(ad.title || 'Apartment in ' + ad.bezirk) };
+    }), form: account && profileMarker(jar) };
 }
 
 function GoogleButton() {
@@ -154,6 +162,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </ul> : <p>Choose your filters in <a href="/dashboard">Listings</a> and select <strong>Save search</strong>. Your searches will appear here.</p>)}
         </section>
         {account && <>
+          <section id="watching">
+            <h2>Watched homes</h2>
+            {data.watching.length ? <ul>{data.watching.map(home => <li key={home.id}>
+              {home.open ? <a href={'/dashboard/listings/' + home.id}>{home.label}</a> : <span>{home.label ?? 'Listing no longer available'}</span>}
+              <Action name="unwatch"><input type="hidden" name="id" value={home.id} />
+                <button aria-label={'Stop watching ' + (home.label ?? 'this listing')}>Stop watching</button></Action>
+            </li>)}</ul> : <p>Open a listing and select <strong>Watch this flat</strong>. We’ll email you if the price drops or the ad is taken down.</p>}
+          </section>
           <section>
             <h2>Recently viewed</h2>
             <p>{account.history_since ? 'History is on. ' : 'History is off. '}{account.history_since && !account.history_limit
@@ -176,11 +192,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </section>
           <section>
             <h2>Your data</h2>
-            <Action name="export"><button>Download profile, searches and history</button></Action>
+            <Action name="export"><button>Download profile, searches, watched homes and history</button></Action>
             <details>
               <summary>Delete account</summary>
               {account.admin === true && <p>Deleting this profile also removes its admin access.</p>}
-              <p>This permanently removes your search profile, saved searches and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Paid subscriptions and their alerts continue separately.</p>
+              <p>This permanently removes your search profile, saved searches, watched homes and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Paid subscriptions and their alerts continue separately.</p>
               <Action name="delete">
                 <label>Type DELETE to confirm<input name="confirm" pattern="DELETE" required autoComplete="off" /></label>
                 <button className={styles.danger}>Delete account</button>

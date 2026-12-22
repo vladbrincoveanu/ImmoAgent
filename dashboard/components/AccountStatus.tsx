@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { markOwnDevice } from '@/lib/own-device';
-import { historyLimit } from '@/lib/site';
+import { freeWatches, historyLimit, proWatches } from '@/lib/site';
 
-type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; available: boolean; profilePro: boolean; pro: boolean; admin: boolean };
+type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; watching: string[]; available: boolean; profilePro: boolean; pro: boolean; admin: boolean };
 type Mark = 'viewed' | 'shared';
 const Context = createContext<Status | null>(null);
 const Marks = createContext<{ marks: Record<string, Mark>; add: (id: string, mark: Mark) => void }>({ marks: {}, add: () => {} });
+const Watching = createContext<{ watching: string[]; setWatching: (update: (ids: string[]) => string[]) => void }>({ watching: [], setWatching: () => {} });
 
 export function useProfileMarker() {
   return useContext(Context)?.marker;
@@ -29,6 +30,7 @@ export function useProfileAdmin() {
 export function AccountStatus({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const [watching, setWatching] = useState<string[]>([]);
   const added = useRef(0);
   const add = useCallback((id: string, mark: Mark) => {
     added.current++;
@@ -49,6 +51,7 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         if (marker && marker !== next.marker) return location.reload();
         marker = next.marker;
         setStatus(next);
+        setWatching(next.watching);
         // Keep the owner's browser out of the visit totals, including after signing out.
         if (next.admin) markOwnDevice();
         if (next.marks) void loadMarks(next.marker, controller.signal);
@@ -80,7 +83,8 @@ export function AccountStatus({ children }: { children: ReactNode }) {
     };
   }, []);
   const value = useMemo(() => ({ marks, add }), [marks, add]);
-  return <Context.Provider value={status}><Marks.Provider value={value}>{children}</Marks.Provider></Context.Provider>;
+  const watch = useMemo(() => ({ watching, setWatching }), [watching]);
+  return <Context.Provider value={status}><Marks.Provider value={value}><Watching.Provider value={watch}>{children}</Watching.Provider></Marks.Provider></Context.Provider>;
 }
 
 const postVisit = (marker: string, id: string, shared = false) => fetch('/api/account/history', {
@@ -126,6 +130,44 @@ export function MarkOffer() {
     <button type="button" disabled={state === 'saving'} onClick={enable}>Turn on marks</button>
     {state === 'failed' && <span role="alert">Couldn’t turn on marks. Try again.</span>}
   </p>;
+}
+
+export function WatchListing({ id, rental }: { id: string; rental: boolean }) {
+  const status = useContext(Context);
+  const { watching, setWatching } = useContext(Watching);
+  const [state, setState] = useState<'saving' | 'signin' | 'full' | 'gone' | 'failed'>();
+  if (!status || (!status.initial && !status.available)) return null;
+  const on = watching.includes(id);
+  async function toggle() {
+    if (!status!.initial) return setState('signin');
+    setState('saving');
+    const res = await fetch('/api/account/watch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Immo-Profile': status!.marker },
+      body: JSON.stringify({ id, watch: !on }),
+    }).catch(() => null);
+    if (res?.status === 409) return location.reload();
+    if (res?.ok) setWatching(ids => on ? ids.filter(other => other !== id) : [...ids, id]);
+    setState(res?.ok ? undefined : res?.status === 403 ? 'full' : res?.status === 404 ? 'gone' : 'failed');
+  }
+  const news = rental ? 'if the ad is taken down' : 'if the price drops or the ad is taken down';
+  return <div className="watch-listing">
+    <button type="button" aria-pressed={on} disabled={state === 'saving'} onClick={toggle}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill={on ? 'currentColor' : 'none'} stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 21h4" />
+      </svg>
+      {on ? 'Watching' : 'Watch this flat'}
+    </button>
+    <p role="status">{
+      // A new tab keeps this listing open. It reloads signed in when the visitor comes back.
+      state === 'signin' ? <><a href="/account" target="_blank">Sign in with Google</a> and we’ll email you {news}.</>
+        : state === 'full' ? (status.pro ? <>You’re watching {proWatches} homes, the most Pro allows. <a href="/account#watching">Choose which to keep</a></>
+          : <>You can watch {freeWatches === 1 ? 'one home' : freeWatches + ' homes'} for free. <a href="/account#watching">Change it</a> or <a href="/mcp">watch up to {proWatches} with Pro</a>.</>)
+          : state === 'gone' ? 'This ad is no longer available.'
+            : state === 'failed' ? 'Couldn’t save that. Try again.'
+              : on ? <>We’ll email you {news}. <a href="/account#watching">Watched homes</a></> : <>Get an email {news}.</>
+    }</p>
+  </div>;
 }
 
 export function AccountLink({ de, close }: { de: boolean; close: () => void }) {
