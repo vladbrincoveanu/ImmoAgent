@@ -37,7 +37,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   return <main className={`wrap ${styles.page}`} id="top" tabIndex={-1}>
     <div className={styles.top}>
       <nav aria-label="Breadcrumbs">
-        <a href="/dashboard">Vienna apartments</a>
+        <a href="/dashboard">Vienna apartments and houses</a>
         <span aria-current="page">Around Vienna</span>
       </nav>
     </div>

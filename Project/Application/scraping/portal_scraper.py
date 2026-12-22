@@ -36,8 +36,8 @@ def number(value):
         return float(match[1].replace(' ', '').replace('.', '').replace(',', '.'))
 
 
-def parse_ad(source, url, soup, *, umland=False):
-    """Read one ad for a Vienna flat, or for a house or flat in the towns around Vienna."""
+def parse_ad(source, url, soup, *, umland=False, houses=False):
+    """Read one ad for a Vienna flat, a Vienna house, or a house or flat in the towns around Vienna."""
     title = text(soup.h1)
     if not title or auction_ad(url, title):
         return None
@@ -54,7 +54,10 @@ def parse_ad(source, url, soup, *, umland=False):
     elif source in NEWSPAPERS:
         fields = {text(label): text(label.find_next_sibling(class_='col-value'))
                   for label in soup.select('.col-expose-details .col-label')}
-        if not re.search('Haus|Wohnung' if umland else 'Wohnung', fields.get('Immobilientyp', '')):
+        kind = fields.get('Immobilientyp', '')
+        if not re.search('Haus' if houses else 'Haus|Wohnung' if umland else 'Wohnung', kind):
+            return None
+        if houses and 'Rendite' in kind:  # A whole rental building.
             return None
         location = fields.get('Adresse', '')
         marker = soup.select_one('.js-map-single[data-center]')
@@ -71,7 +74,7 @@ def parse_ad(source, url, soup, *, umland=False):
             if len(cells) == 2:
                 fields[text(cells[0]).rstrip(':')] = text(cells[1])
         if source == 'findmyhome':
-            if fields.get('Immobilienart') not in ('Wohnung - Eigentum', 'Eigentum'):
+            if fields.get('Immobilienart') not in (('Haus - Eigentum',) if houses else ('Wohnung - Eigentum', 'Eigentum')):
                 return None
             location = fields.get('Anschrift', '')
             area = fields.get('Fläche', '')
@@ -122,9 +125,10 @@ def parse_ad(source, url, soup, *, umland=False):
 
 
 class PortalScraper(PurchaseScraper):
-    def __init__(self, source, mongo, criteria, *, umland=False):
+    def __init__(self, source, mongo, criteria, *, umland=False, houses=False):
         self.source = source
         self.umland = umland
+        self.houses = houses
         self.mongo = mongo
         self.criteria = criteria
         self.session = requests.Session()
@@ -152,6 +156,8 @@ class PortalScraper(PurchaseScraper):
                 else:
                     params = {'seite' if self.source == 'wohnnet' else 'page': page}
             response = self._get(search_url, params=params)
+            if self.source == 'wohnnet' and page > 1 and response.is_redirect:  # Past the last page, back to page 1.
+                return []
             response.raise_for_status()
             if response.status_code != 200:
                 raise ValueError('Unexpected search response')
@@ -178,7 +184,7 @@ class PortalScraper(PurchaseScraper):
         soup = BeautifulSoup(response.content, 'html.parser')
         if not validated_detail_url(url, soup, final_url=response.url):
             return None
-        listing = parse_ad(self.source, url, soup, umland=self.umland)
+        listing = parse_ad(self.source, url, soup, umland=self.umland, houses=self.houses)
         if listing:
             listing.validated_url = url
         return listing

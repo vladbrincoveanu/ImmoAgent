@@ -34,6 +34,29 @@ def test_a_house_near_vienna_gets_its_closest_station():
     assert street['exact_pin'] is True and street['town'] == 'Baden'
 
 
+def test_a_vienna_house_scan_takes_houses_but_no_flats_or_rental_buildings():
+    house = HOUSE.replace('2500 Baden', '1210 Wien')
+    pages = [house, house.replace('Einfamilienhaus', 'Kapitalanlage/Renditeobjekt'), NEWS]
+    kept = []
+    for html in pages:
+        scraper = PortalScraper('immo_sn', MagicMock(), {}, houses=True)
+        with patch.object(scraper.session, 'get', return_value=response(URL, html)):
+            kept.append(scraper.scrape_single_listing(URL))
+    assert kept[0].bezirk == '1210' and kept[1:] == [None, None]
+
+
+def test_the_redirect_after_wohnnets_last_page_ends_the_search_normally():
+    search = 'https://www.wohnnet.at/immobilien/haeuser-kaufen/wien/'
+    end = response(search, '', 302)
+    end.headers['Location'] = search
+    scraper = PortalScraper('wohnnet', None, {}, houses=True)
+    ad = '<a href="/immobilien/einfamilienhaus-1210-wien-kauf-5-zimmer-1"></a>'
+    with patch.object(scraper.session, 'get', side_effect=[response(search, ad), end]), \
+         patch('Application.scraping.portal_scraper.smart_sleep'):
+        assert len(list(scraper.listing_pages(search, 60))) == 1
+    assert scraper.source_available is True
+
+
 def test_vienna_searches_still_reject_houses_and_other_towns():
     assert read(HOUSE, near=False) is None
     assert read(NEWS) is None  # A Vienna flat never enters the Umland list either.
@@ -77,6 +100,6 @@ def test_saving_applies_the_shared_price_rules_and_leaves_vienna_listings_alone(
     handler.client = None
     handler.db, handler.collection = MagicMock(), MagicMock()
     good = umland.umland_home('house', read(HOUSE))
-    assert handler.save_umland_homes([good, {**good, 'url': URL + '2', 'price_total': 5000}]) == 1
+    assert handler.save_homes('umland_homes', [good, {**good, 'url': URL + '2', 'price_total': 5000}]) == 1
     handler.db.__getitem__.assert_called_once_with('umland_homes')
     handler.collection.assert_not_called()

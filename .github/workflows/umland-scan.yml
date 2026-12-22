@@ -1,4 +1,4 @@
-name: Homes around Vienna
+name: Vienna houses and homes around Vienna
 
 on:
   schedule:
@@ -14,6 +14,10 @@ concurrency:
 
 jobs:
   scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        scan: [umland, vienna_houses]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -26,8 +30,8 @@ jobs:
           cache: pip
           cache-dependency-path: Project/requirements.txt
       - run: python -m pip install -r Project/requirements.txt
-      - name: Read houses and flats near Vienna
+      - name: Read and save the ads
         working-directory: Project
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
-        run: python -m Application.scraping.umland
+        run: python -m Application.scraping.${{ matrix.scan }}

@@ -814,12 +814,12 @@ class MongoDBHandler:
         except PyMongoError as error:
             logging.error('Could not save photo galleries (%s)', type(error).__name__)
 
-    def save_umland_homes(self, homes: List[Dict]) -> int:
-        """Homes outside Vienna stay out of the listings that Vienna prices, rankings and alerts read."""
+    def save_homes(self, collection: str, homes: List[Dict]) -> int:
+        """Vienna houses and homes outside Vienna stay out of the listings that Vienna prices, rankings and alerts read."""
         writes = [pymongo.UpdateOne({'_id': home['url']}, {'$set': home}, upsert=True)
                   for home in homes if is_valid_listing_data(home, require_purchase_fields=True)[0]]
         if writes:
-            self.db['umland_homes'].bulk_write(writes, ordered=False)
+            self.db[collection].bulk_write(writes, ordered=False)
         return len(writes)
 
     def save_price_day(self, summary):

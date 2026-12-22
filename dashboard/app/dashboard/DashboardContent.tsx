@@ -10,6 +10,7 @@ import { ProResults } from '@/components/ProResults';
 import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
+import { HomeTypeSwitch } from '@/components/HomeTypeSwitch';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
@@ -269,7 +270,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
       <div className="wrap">
         <header className="search-heading">
           <div className="search-title">
-            <h1>Vienna apartments</h1>
+            <h1>Vienna apartments and houses</h1>
             {!loading && !fetchError && <span role="status">
               {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
               {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
@@ -292,6 +293,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
             </button>
           </div>
         </header>
+        <HomeTypeSwitch current="/dashboard" />
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
         <p className="mb-5 text-sm">
