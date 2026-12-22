@@ -7,7 +7,7 @@ test('phone visitors can set a budget and search from the first screen in either
     const search = page.getByRole('search', { name });
     await expect(search).toBeInViewport({ ratio: 1 });
     await search.getByRole('button').click();
-    await expect(page).toHaveURL(/\/dashboard\?max_price=400000&unfinanceable=true$/);
+    await expect(page).toHaveURL(/\/dashboard\?max_price=400000$/);
   }
 });
 
@@ -21,18 +21,18 @@ test('the budget changes the headline, the map links and the search together', a
   await search.getByRole('slider').press('ArrowLeft');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where can you buy in Vienna for €350,000?');
   await expect(search.getByRole('slider')).toHaveAttribute('aria-valuetext', /^€350,000/);
-  await expect(map.locator('a[href="/dashboard?district=1220&max_price=350000&unfinanceable=true"]')).toHaveText('22');
+  await expect(map.locator('a[href="/dashboard?district=1220&max_price=350000"]')).toHaveText('22');
   await search.getByLabel('District').selectOption('1020');
   await expect(page.locator('.budget figcaption')).toContainText('2. Leopoldstadt');
   await search.getByRole('button').click();
-  await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000&unfinanceable=true$/);
+  await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000$/);
   await expect(page.getByRole('combobox', { name: 'District', exact: true })).toHaveValue('1020');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('350000');
   const nav = page.getByRole('navigation', { name: 'Main' });
   await nav.getByRole('link', { name: 'Map', exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard\/map\?district=1020&max_price=350000&unfinanceable=true$/);
+  await expect(page).toHaveURL(/\/dashboard\/map\?district=1020&max_price=350000$/);
   await nav.getByRole('link', { name: 'Listings' }).click();
-  await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000&unfinanceable=true$/);
+  await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=350000$/);
 });
 
 test('a click on the map opens that district within the budget', async ({ page }) => {
@@ -40,7 +40,7 @@ test('a click on the map opens that district within the budget', async ({ page }
   // Click the number. The middle of a district's bounding box can lie outside it.
   const label = (await page.locator('.budget-canvas text', { hasText: /^10$/ }).boundingBox())!;
   await page.mouse.click(label.x + label.width / 2, label.y + label.height / 2);
-  await expect(page).toHaveURL(/\/dashboard\?district=1100&max_price=400000&unfinanceable=true$/);
+  await expect(page).toHaveURL(/\/dashboard\?district=1100&max_price=400000$/);
 });
 
 test('the budget search works without the map shapes, and the map respects reduced motion', async ({ page }) => {
@@ -54,7 +54,7 @@ test('the budget search works without the map shapes, and the map respects reduc
   const search = page.getByRole('search', { name: 'Homes for sale' });
   await search.getByLabel('District').selectOption('1070');
   await search.getByRole('button').click();
-  await expect(page).toHaveURL(/district=1070&max_price=400000&unfinanceable=true$/);
+  await expect(page).toHaveURL(/district=1070&max_price=400000$/);
 });
 
 test('co-op search uses monthly rent, preserving a district even with no matches', async ({ page }) => {

@@ -102,7 +102,7 @@ test('every map count matches the search it opens', async ({ page, request }) =>
   const sale = { ...purchaseRow('budget'), fixture: FIXTURE_ID, bezirk: '1130' };
   const variants = [
     { price_total: 90000 }, { price_total: 100000 }, { price_total: 100001 }, { price_total: 325000 }, { price_total: 1000001 },
-    // The list hides homes like this unless the link asks for them.
+    // Searches show homes like this unless the buyer picks the bank's own estimate (Auto).
     { price_total: 330000, title: 'Needs 40% down', estimated_down_pct: 40, bank_score_confidence: 'high' },
     // Required parking moves this home from the €375,000 step to €400,000.
     { price_total: 370000, description: 'Kaufpreis zzgl. Stellplatz € 20.000.' },
@@ -115,7 +115,7 @@ test('every map count matches the search it opens', async ({ page, request }) =>
   try {
     const counts = await countHomes(db);
     for (const [district, budget] of [['1130', 100000], ['1130', 125000], ['1130', 375000], ['1130', 400000], ['1130', 1000000], ['1220', 400000], ['', 400000]] as const) {
-      const search = await request.get('/api/listings/top?ranking=location&unfinanceable=true&max_price=' + budget + (district && '&district=' + district));
+      const search = await request.get('/api/listings/top?ranking=location&max_price=' + budget + (district && '&district=' + district));
       expect(homesWithin(counts, budget, district), `${district || 'city'} up to ${budget}`).toBe((await search.json()).inventoryTotal);
     }
     expect(homesWithin(counts, 400000, '1130') - homesWithin(counts, 375000, '1130')).toBe(1);
