@@ -42,6 +42,16 @@ test('a free search shows only the top homes in the list and on the map', async 
   expect(seen.size).toBe(freeListings);
 });
 
+test('a free map opens on all of its homes, not only the central ones', async ({ page }) => {
+  await page.route('**/api/listings/map**', route => route.fulfill({ json: { locked: true, listings:
+    Array.from({ length: freeListings }, (_, i) => ({ _id: String(i).padStart(24, '0'), title: 'Flat ' + i, bezirk: '1210',
+      price_total: 300000, area_m2: 70, rooms: 3, score: 60, image_url: '/vienna-small.webp', coordinate_source: 'publisher',
+      // One home in the centre and the rest across the outer districts.
+      coordinates: i ? { lat: 48.15 + i * 0.0075, lon: 16.29 + i * 0.0125 } : { lat: 48.2082, lon: 16.3738 } })) } }));
+  await page.goto('/dashboard/map?sort=price_asc');
+  await expect(page.getByTestId('rail-count')).toHaveText(freeListings + ' in view');
+});
+
 test('a search that shows every match has no Pro offer', async ({ page }) => {
   await page.goto('/dashboard?district=1010');
   await expect(page.locator('.listing-card')).toHaveCount(3);

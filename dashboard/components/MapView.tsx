@@ -5,6 +5,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Feature, GeoJsonObject } from 'geojson';
 import { locationLabel } from '@/lib/location-label';
+import { freeListings } from '@/lib/site';
 import { MapListing } from '@/lib/types';
 import { priceToColor } from '@/lib/heatmap-color';
 import { useEffect, useRef, useState, memo, useCallback } from 'react';
@@ -130,7 +131,9 @@ function SelectionAnimator({ selectedListingId, listings, viewKey }:
     lastView.current = viewKey;
     if (target?.coordinates) return;
     const points = listings.flatMap(l => l.coordinates ? [L.latLng(l.coordinates.lat, l.coordinates.lon)] : []);
-    if (points.length && !points.some(p => map.getBounds().contains(p))) {
+    const inView = points.filter(p => map.getBounds().contains(p)).length;
+    // A short list, such as a free search, would look nearly empty if only a few homes were central.
+    if (points.length && (!inView || (points.length <= freeListings && inView < points.length))) {
       map.fitBounds(L.latLngBounds(points), { padding: [48, 48], maxZoom: 13, animate: false });
     }
   }, [map, listings, target, viewKey]);
