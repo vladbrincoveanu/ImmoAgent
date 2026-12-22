@@ -306,6 +306,10 @@ html { scroll-padding-top: var(--nav); }
 .mark-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-bottom: 20px; font-size: 15px; color: var(--p-muted); }
 .mark-offer :is(a, button) { color: var(--p-ink); text-decoration: underline; text-underline-offset: 4px; }
 .mark-offer button { min-height: 44px; font-weight: 500; }
+.watch-listing { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-block: 16px; font-size: 15px; color: var(--p-muted); }
+.watch-listing button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 16px; border: 1px solid var(--rule); border-radius: 8px; color: var(--p-ink); font-weight: 500; }
+.watch-listing p { flex: 1 1 220px; }
+.watch-listing a { color: var(--p-ink); text-decoration: underline; text-underline-offset: 4px; }
 .match-reason {
   position: absolute; inset: auto 0 0;
   padding: 48px 18px 14px;

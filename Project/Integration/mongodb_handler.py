@@ -11,6 +11,7 @@ from typing import Dict, Any, Iterator, Optional, List, Tuple
 from urllib.parse import urlsplit
 
 import pymongo
+from bson import ObjectId
 from bson.errors import BSONError
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
@@ -394,6 +395,59 @@ class KeyMailQueue:
 
     def sent(self, claim, now):
         self.seats.update_one(claim, {"$set": {"key_mail": {"status": "sent", "sent_at": now}}})
+
+
+class WatchQueue:
+    """Compare the homes people watch with their ads as we last read them."""
+
+    def __init__(self, db):
+        self.accounts = db["web_accounts"]
+        self.listings = db["listings"]
+
+    def changes(self):
+        """Yield (account, watch, listing, event). The event is 'gone', 'drop' or 'rebase'."""
+        accounts = list(self.accounts.find({"watching.0": {"$exists": True}}, {"email": 1, "watching": 1}))
+        ids = {ObjectId(watch["id"]) for account in accounts for watch in account["watching"]}
+        fields = ("title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
+                  "price_total price_is_estimated price_history area_m2")
+        rows = {str(row["_id"]): row for row in self.listings.find(
+            {"_id": {"$in": list(ids)}}, dict.fromkeys(fields.split(), 1))} if ids else {}
+        for account in accounts:
+            for watch in account["watching"]:
+                row = rows.get(watch["id"])
+                event = row and self._event(watch.get("price"), row)
+                if event:
+                    yield account, watch, row, event
+
+    @staticmethod
+    def _event(seen, row):
+        if row.get("listing_status") == "taken":
+            return "gone"
+        price = row.get("price_total")
+        if (row.get("is_genossenschaft") or row.get("coop_kind") == "private_transfer" or row.get("url_is_valid") is False
+                or row.get("price_is_estimated") or price is None or price == seen or not is_valid_listing_data(row)[0]):
+            return None
+        # A real change keeps the old ask in the history. Correcting a misread price does not.
+        changed = any(old and old.get("price_total") == seen for old in row.get("price_history") or [])
+        return "drop" if seen is not None and price < seen and changed else "rebase"
+
+    @staticmethod
+    def _watch(account, watch, **match):
+        return {"_id": account["_id"], "watching": {"$elemMatch": {"id": watch["id"], "price": watch.get("price"), **match}}}
+
+    def claim(self, account, watch, now):
+        """Stopping a watch or deleting the account cancels the mail. An interrupted run retries after the lease."""
+        return self.accounts.update_one(
+            self._watch(account, watch, **{"$or": [{"due": None}, {"due": {"$lte": now}}]}),
+            {"$set": {"watching.$.due": now + timedelta(minutes=5)}, "$inc": {"watching.$.attempts": 1}},
+        ).modified_count == 1
+
+    def retry(self, account, watch, due):
+        self.accounts.update_one(self._watch(account, watch), {"$set": {"watching.$.due": due}})
+
+    def settle(self, account, watch, row, event):
+        self.accounts.update_one(self._watch(account, watch), {"$pull": {"watching": {"id": watch["id"]}}} if event == "gone" else {
+            "$set": {"watching.$.price": row["price_total"]}, "$unset": {"watching.$.due": "", "watching.$.attempts": ""}})
 
 
 class MongoDBHandler:

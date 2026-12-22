@@ -22,6 +22,8 @@ export type Account = {
   // Set when the user agreed to marks. Earlier consent covers 20 opened listings and no shares.
   history_limit?: number;
   recent?: { id: string; viewed_at: Date; shared_at?: Date }[];
+  // The mail job in waitlist_mail.py compares each price with the ad and moves it on. It owns due and attempts.
+  watching?: { id: string; price: number | null; since: Date; due?: Date; attempts?: number }[];
   search_revision?: number;
   ranking?: import('./purchase-ranking').RankingPreferences;
 };

@@ -3,7 +3,7 @@ import { currentAccount } from '@/lib/user'
 import { listingRanking } from '@/lib/ranked-purchases'
 import { PurchaseScore } from '@/components/PurchaseScore'
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
-import { ListingVisit } from '@/components/AccountStatus'
+import { ListingVisit, WatchListing } from '@/components/AccountStatus'
 import { BuyerSummary } from '@/components/BuyerSummary'
 import { AskMuse } from '@/components/AskMuse'
 import { PriceHistory } from '@/components/PriceHistory'
@@ -252,6 +252,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                 <dd>{available || (checked ? checked.date : seen)}</dd>
               </div>}
             </dl>}
+            <WatchListing id={String(listing._id)} rental={!!coop} />
           </div>
         </div>
         <div className={styles.actions}>

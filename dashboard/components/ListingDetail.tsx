@@ -8,7 +8,7 @@ import { filtersFromParams, listingSearch, paramsFromFilters } from '@/lib/filte
 import { listingMapUrl } from '@/lib/location-label';
 import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property } from '@/lib/types';
-import { ListingVisit } from './AccountStatus';
+import { ListingVisit, WatchListing } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
 import { BuyerSummary } from './BuyerSummary';
 import { AskMuse } from './AskMuse';
@@ -134,6 +134,7 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
           <Sections summary={openArea => <ListingSummary openArea={openArea} listing={ranking ? { ...listing, score: null } : listing} rental={rental} plan={plan} />}
             sections={{
               Details: <>
+                {available !== false && <WatchListing id={id} rental={rental} />}
                 {ranking}
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
                 {builder && !source && <p>Provider link unavailable</p>}
