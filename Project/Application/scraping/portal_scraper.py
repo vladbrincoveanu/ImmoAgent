@@ -36,7 +36,8 @@ def number(value):
         return float(match[1].replace(' ', '').replace('.', '').replace(',', '.'))
 
 
-def parse_ad(source, url, soup):
+def parse_ad(source, url, soup, *, umland=False):
+    """Read one ad for a Vienna flat, or for a house or flat in the towns around Vienna."""
     title = text(soup.h1)
     if not title or auction_ad(url, title):
         return None
@@ -53,7 +54,7 @@ def parse_ad(source, url, soup):
     elif source in NEWSPAPERS:
         fields = {text(label): text(label.find_next_sibling(class_='col-value'))
                   for label in soup.select('.col-expose-details .col-label')}
-        if 'Wohnung' not in fields.get('Immobilientyp', ''):
+        if not re.search('Haus|Wohnung' if umland else 'Wohnung', fields.get('Immobilientyp', '')):
             return None
         location = fields.get('Adresse', '')
         marker = soup.select_one('.js-map-single[data-center]')
@@ -85,7 +86,7 @@ def parse_ad(source, url, soup):
                 fields[text(label)] = text(label.find_previous_sibling())
             area = fields.get('Wohnfläche', '')
 
-    district = re.search(r'\b(1(?:0[1-9]|1\d|2[0-3])0)\b', location)
+    district = re.search(r'\b([23]\d{3})(?= \D)' if umland else r'\b(1(?:0[1-9]|1\d|2[0-3])0)\b', location)
     if not district or 'Kaufpreis' not in fields:
         return None
     description = text(soup.select_one('#description-text, #show_1_beschreibung, #eac-data-descriptions, #beschreibung'))
@@ -121,8 +122,9 @@ def parse_ad(source, url, soup):
 
 
 class PortalScraper(PurchaseScraper):
-    def __init__(self, source, mongo, criteria):
+    def __init__(self, source, mongo, criteria, *, umland=False):
         self.source = source
+        self.umland = umland
         self.mongo = mongo
         self.criteria = criteria
         self.session = requests.Session()
@@ -176,7 +178,7 @@ class PortalScraper(PurchaseScraper):
         soup = BeautifulSoup(response.content, 'html.parser')
         if not validated_detail_url(url, soup, final_url=response.url):
             return None
-        listing = parse_ad(self.source, url, soup)
+        listing = parse_ad(self.source, url, soup, umland=self.umland)
         if listing:
             listing.validated_url = url
         return listing

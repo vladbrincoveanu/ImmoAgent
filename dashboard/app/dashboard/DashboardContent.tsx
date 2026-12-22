@@ -269,6 +269,10 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
+        <p className="mb-5 text-sm">
+          Open to living outside the city?{' '}
+          <a className="underline underline-offset-4" href="/around-vienna">See homes around Vienna near a train station</a>
+        </p>
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}

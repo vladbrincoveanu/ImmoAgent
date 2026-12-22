@@ -74,6 +74,7 @@ jobs:
             Project/Tests/test_willhaben_price.py \
             tests/test_telegram_vienna_delivery.py \
             Project/Tests/test_portal_scraper.py \
+            Project/Tests/test_umland.py \
             tests/test_taken_listings.py \
             Project/Tests/test_geocode_precision.py \
             Project/Tests/test_upfront_costs.py \
