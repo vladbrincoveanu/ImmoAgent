@@ -1,7 +1,8 @@
+import type { Document } from 'mongodb';
 import { euros, type Language } from './coop-directory';
 
 type Row = {
-  coop_kind?: unknown; price_total?: unknown; monthly_rent_eur?: unknown;
+  coop_kind?: unknown; own_funds?: unknown; price_total?: unknown; monthly_rent_eur?: unknown;
   deposit_eur?: unknown; deposit_months?: unknown; abloese_eur?: unknown;
   provider_checked_at?: unknown; provider_terms_checked_at?: unknown; transfer_checked_at?: unknown; processed_at?: unknown;
 };
@@ -26,6 +27,29 @@ export function moveInCosts(row: Row, language: Language = 'en') {
     abloese && `+ ${money(abloese, language)} Ablöse`,
   ].filter(Boolean).join(' · ');
   return { deposit, abloese: abloese === 0 ? none : abloese ? money(abloese, language) : null, extra: extra || null };
+}
+
+/** What a developer offer states you pay before moving in, and what it leaves open. Keep moveInWithin on the same sums. */
+export function moveInTotal(row: Row) {
+  const months = known(row.deposit_months), rent = known(row.price_total);
+  const costs = {
+    contribution: known(row.own_funds),
+    deposit: known(row.deposit_eur) ?? (months && rent ? Math.round(rent * months) : null),
+    Ablöse: known(row.abloese_eur),
+  };
+  return {
+    stated: Object.values(costs).reduce<number>((sum, cost) => sum + (cost ?? 0), 0),
+    missing: Object.entries(costs).filter(([, cost]) => cost == null).map(([name]) => name),
+  };
+}
+
+/** Offers that state at least one of these costs and stay within the budget with all the ones they state. */
+export function moveInWithin(cash: number): Document {
+  const amount = (field: string) => ({ $cond: [{ $and: [{ $isNumber: field }, { $gte: [field, 0] }] }, field, null] });
+  const months = { $cond: [{ $gt: [amount('$deposit_months'), 0] }, '$deposit_months', null] };
+  const costs = [amount('$own_funds'), amount('$abloese_eur'),
+    { $ifNull: [amount('$deposit_eur'), { $round: { $multiply: [months, amount('$price_total')] } }] }];
+  return { $expr: { $and: [{ $ne: [{ $max: costs }, null] }, { $lte: [{ $round: [{ $sum: costs }, 2] }, cash] }] } };
 }
 
 export function shortDate(value: unknown, language: Language = 'en') {

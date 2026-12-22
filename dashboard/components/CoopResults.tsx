@@ -35,6 +35,8 @@ export interface CoopRow {
   originalFunds?: string | null;
   comparableFunds?: import('@/lib/contribution').ComparableLabel | null;
   extraCosts?: string | null;
+  /** Set when the search has a cash limit. */
+  moveIn?: { stated: number; missing: string[] };
   checked?: string | null;
   bautraeger?: string | null;
   builder_url?: string | null;
@@ -103,6 +105,10 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
               {row.comparableFunds.amount} upfront<br />{row.comparableFunds.basis}
             </span>}
           {row.extraCosts && <span>{row.extraCosts}</span>}
+          {row.moveIn && <span className="coop-move-in" data-testid="coop-move-in">
+            {row.moveIn.missing.length ? <>At least €{euros.format(row.moveIn.stated)}<br />Ask about {row.moveIn.missing.join(' and ')}</>
+              : <>€{euros.format(row.moveIn.stated)} to move in</>}
+          </span>}
         </div>
         <div className="coop-facts" data-testid={prefix + '-specs'}>
           <h2 data-testid={transfers ? 'private-title' : 'coop-address'}>{title || 'Co-op flat'}</h2>
@@ -183,6 +189,9 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
         choose={id => changeSearch('bezirk', id)} />
       <div className="coop-listings">
         <MarkOffer />
+        {listings.some(row => row.moveIn) && <p className="coop-cash-note">
+          We add up the contribution, deposit and Ablöse that each ad states. Many ads leave some out, so ask about those before you apply. The first month’s rent is extra.
+        </p>}
         {!listings.length && (
           <div className="coop-empty" data-testid={prefix + '-empty'}>
             <h2>{transfers ? 'No private transfers found' : 'No matching co-op flats'}</h2>
