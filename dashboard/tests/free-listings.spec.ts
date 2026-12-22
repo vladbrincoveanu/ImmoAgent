@@ -4,13 +4,14 @@ import { purchases, seedListings } from './listings-fixture';
 import { freeListings } from '../lib/site';
 import { proTest } from './pro-fixture';
 
-// Four more homes than a free search shows. The best scored ones need the most equity.
+// Four more homes than a free search shows. The best scored ones need the most equity, and one is far from the centre.
 const total = freeListings + 4;
 seedListings(() => {
   const homes = purchases();
   return [...homes, ...Array.from({ length: total - homes.length }, (_, i) => ({
     ...homes[4], url: 'https://fixture.invalid/extra/' + i, title: 'Extra flat ' + i, score: 90,
     address: 'Praterstraße ' + (40 + i) + ', 1020 Wien', price_total: 500000 + i * 1000, estimated_equity_eur: 100000,
+    ...(!i && { address: '1230 Wien', bezirk: '1230', coordinate_source: 'district' }),
   }))];
 });
 
@@ -26,6 +27,7 @@ test('a free search shows only the top homes in the list and on the map', async 
 
   await page.goto('/dashboard/map');
   await expect(page.getByTestId('pro-results')).toBeVisible();
+  // The cards follow the visible area, so this also checks that the map opens on all of them.
   await expect(page.getByTestId('slim-listing-card')).toHaveCount(freeListings);
 
   // Paging, larger pages and a made-up session do not reveal more.
@@ -61,7 +63,8 @@ proTest('Pro shows every home in the list and on the map', async ({ page }) => {
   await expect(page.locator('.listing-card')).toHaveCount(total);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
   await page.goto('/dashboard/map');
-  await expect(page.getByTestId('slim-listing-card')).toHaveCount(total);
+  // The full list opens on the centre, which leaves the outer home out of view.
+  await expect(page.getByTestId('slim-listing-card')).toHaveCount(total - 1);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
 });
 
