@@ -262,7 +262,7 @@ def _coverage_mongo():
     return mongo
 
 
-def test_publisher_fails_the_run_only_on_its_third_consecutive_failure(caplog):
+def test_publisher_fails_the_run_once_per_outage_on_its_third_failure(caplog):
     mongo = _coverage_mongo()
     healthy = dict(source_available=True, listings=[])
     down = dict(source_available=False, listings=[])
@@ -274,6 +274,10 @@ def test_publisher_fails_the_run_only_on_its_third_consecutive_failure(caplog):
     main.check_purchase_coverage(mongo, {'tips': healthy}, 100000)
     with pytest.raises(RuntimeError, match='Incomplete purchase coverage: derstandard$'):
         main.check_purchase_coverage(mongo, results, 100000)
+    # The outage is already reported. It must not keep later scans red.
+    caplog.clear()
+    main.check_purchase_coverage(mongo, results, 100000)
+    assert 'Incomplete purchase coverage: derstandard' in caplog.text
     main.check_purchase_coverage(mongo, {'derstandard': healthy}, 100000)
     # Two more failures pass only if the success above reset the count.
     for _ in range(2):
