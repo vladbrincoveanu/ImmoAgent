@@ -37,7 +37,7 @@ async function warmPage(path, marker) {
 }
 
 async function warm(name, load) {
-  for (const delay of [0, 3_000, 6_000, 12_000]) {
+  for (const delay of [0, 3_000, 6_000, 12_000, 30_000]) {
     if (delay) await wait(delay);
     try {
       await load();
@@ -51,6 +51,7 @@ async function warm(name, load) {
 }
 
 await Promise.all([
+  warm('/', () => warmPage('/', 'class="budget-key"')),
   warm('/dashboard', () => warmPage('/dashboard')),
   warm('/dashboard/map', () => warmPage('/dashboard/map')),
   warm('/coop', () => warmPage('/coop', 'data-testid="coop-count"')),

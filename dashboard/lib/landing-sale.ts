@@ -7,7 +7,7 @@ import { surroundings } from './nearby-places';
 import { priceTimeline } from './property-prices';
 import { purchaseFacts } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
-import { currentPurchase, livingAreaStages, purchaseStages } from './purchase-quality';
+import { currentPurchase, livingAreaStages } from './purchase-quality';
 import { SOURCE_LABELS } from './utils';
 
 const fields = { $project: {
@@ -50,12 +50,6 @@ function example(rows: Document[], requireChange = false) {
 }
 
 export type SaleExample = NonNullable<ReturnType<typeof example>>['sale'];
-
-/** Counts each property once. Reads the whole market, so cache the result. */
-export async function purchaseCount(listings: Collection): Promise<number> {
-  const row = await listings.aggregate([...purchaseStages({ $and: [PHOTO_QUERY] }), { $count: 'total' }], { timeoutMS: 10_000 }).next();
-  return row?.total ?? 0;
-}
 
 export async function landingSale(listings: Collection) {
   // Look for history on every eligible publisher's ad.

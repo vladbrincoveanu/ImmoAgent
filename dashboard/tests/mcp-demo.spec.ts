@@ -173,7 +173,7 @@ test('free setup and live search work on a phone without an account or key', asy
 });
 
 test('both homepages link directly to the free trial and preserve the campaign', async ({ page }) => {
-  for (const [home, link] of [['/', 'Try MCP for free'], ['/de', 'MCP kostenlos testen']]) {
+  for (const [home, link] of [['/', 'Try it with your assistant'], ['/de', 'Mit deinem Assistenten testen']]) {
     await page.goto(home + '?utm_source=trial');
     await expect(page.getByRole('link', { name: link })).toHaveAttribute('href', '/mcp?utm_source=trial#connect');
   }

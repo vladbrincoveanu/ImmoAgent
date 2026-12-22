@@ -59,8 +59,8 @@ test('German campaign links keep the language, canonical URLs and source distinc
 
 test('visitors can check sources and compare costs before the paid offer in either language', async ({ page }) => {
   for (const [path, sources, free] of [
-    ['/', 'Browse by source', 'Free search · No account needed'],
-    ['/de', 'Nach Quelle suchen', 'Kostenlos ohne Konto'],
+    ['/', 'Browse by source', 'Free without an account: the top 20 homes per search'],
+    ['/de', 'Nach Quelle suchen', 'Kostenlos ohne Konto: die 20 besten Treffer je Suche'],
   ]) {
     await page.goto(path);
     await expect(page.locator('#search')).toContainText(free);
@@ -82,7 +82,7 @@ test('a German waitlist signup requests the localized confirmation and reports t
   try {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/de?utm_source=' + source);
-    await expect(page.getByRole('search')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('search', { name: 'Wohnungen kaufen' })).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.beta-rate')).toHaveText('19 € pro Monat');
     await expect(page.locator('.beta-form')).toContainText('Kostenlos und ohne Reservierung. Mit dem Eintrag schließt du kein Abo ab.');
     await expect(page.locator('script[type="application/ld+json"]')).not.toContainText('"price":19');
@@ -132,7 +132,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await expect(links.first()).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[3]);
     await expect(links.first()).toContainText('FixtureBau');
     await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[1]);
-    await compare.getByRole('button').click();
+    await compare.getByRole('button', { name: 'Compare another pair' }).click();
     await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[2]);
     await expect(compare.locator('tbody tr').last().locator('td').last()).toHaveText('€0');
     await page.goto('/de');
@@ -146,7 +146,6 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await page.reload();
     await expect(compare.locator('table')).toHaveCount(0);
     await expect(compare).toContainText('Finanzierungsbeitrag');
-    await expect(page.getByTestId('active-count')).toHaveCount(0);
     await page.getByRole('button', { name: 'Suchauftrag', exact: true }).click();
     await expect(page.getByText('Fiktives Beispiel')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Zur Wohnung' })).toHaveCount(0);

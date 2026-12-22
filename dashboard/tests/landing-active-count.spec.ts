@@ -1,5 +1,7 @@
 import { test, expect } from './streamed-page';
 import { MongoClient } from 'mongodb';
+import { homesWithin } from '../lib/budget-steps';
+import { countHomes } from '../lib/landing-budget';
 
 const URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
 const FIXTURE_ID = `${Date.now()}-${process.pid}`;
@@ -94,34 +96,35 @@ test.afterAll(async () => {
   }
 });
 
-test('landing page shows non-zero active listings for producer-shaped rows', async ({ page, request }) => {
-  const refresh = async () => expect((await request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
-  await refresh();
-  // Both co-op feeds accept missing photos. Purchases still require one.
-  const expectedActive = await client!.db('immo').collection('listings').countDocuments({
-    url_is_valid: { $ne: false },
-    listing_status: { $ne: 'taken' },
-    $nor: [{ coop_kind: 'private_transfer', transfer_status: 'reserved' }],
-    $or: [{ is_genossenschaft: true }, { image_url: { $regex: /\S/ } }],
-  });
-
-  await page.goto('/');
-
-  const stat = page.getByTestId('active-count');
-  await expect(stat).toHaveText(expectedActive.toLocaleString('en-GB'));
-  expect(expectedActive).toBeGreaterThan(0);
-
-  // Counting takes seconds in production, so visits reuse the figure until a refresh.
-  const { insertedId } = await client!.db('immo').collection('listings').insertOne(purchaseRow('counted-later'));
+test('every map count matches the search it opens', async ({ page, request }) => {
+  const db = client!.db('immo');
+  const listings = db.collection('listings');
+  const sale = { ...purchaseRow('budget'), fixture: FIXTURE_ID, bezirk: '1130' };
+  const variants = [
+    { price_total: 90000 }, { price_total: 100000 }, { price_total: 100001 }, { price_total: 325000 }, { price_total: 1000001 },
+    // Searches show homes like this unless the buyer picks the bank's own estimate (Auto).
+    { price_total: 330000, title: 'Needs 40% down', estimated_down_pct: 40, bank_score_confidence: 'high' },
+    // Required parking moves this home from the €375,000 step to €400,000.
+    { price_total: 370000, description: 'Kaufpreis zzgl. Stellplatz € 20.000.' },
+    { price_total: 210000, description: 'Die Wohnung ist unbefristet vermietet.' },
+    { price_total: 220000, image_url: ' ' }, { price_total: 230000, title: 'Reserviert: Wohnung' },
+    { price_total: 240000, price_on_request: true }, { price_total: 250000, listing_status: 'taken' },
+    { price_total: 260000, property_id: FIXTURE_ID + 'same' }, { price_total: 260000, property_id: FIXTURE_ID + 'same' },
+  ];
+  await listings.insertMany(variants.map((row, i) => ({ ...sale, title: 'Budget fixture ' + i, ...row, url: FIXTURE_PREFIX + 'budget-' + i })));
   try {
-    await page.reload();
-    await expect(stat).toHaveText(expectedActive.toLocaleString('en-GB'));
-    await refresh();
-    await page.reload();
-    await expect(stat).toHaveText((expectedActive + 1).toLocaleString('en-GB'));
+    const counts = await countHomes(db);
+    for (const [district, budget] of [['1130', 100000], ['1130', 125000], ['1130', 375000], ['1130', 400000], ['1130', 1000000], ['1220', 400000], ['', 400000]] as const) {
+      const search = await request.get('/api/listings/top?ranking=location&max_price=' + budget + (district && '&district=' + district));
+      expect(homesWithin(counts, budget, district), `${district || 'city'} up to ${budget}`).toBe((await search.json()).inventoryTotal);
+    }
+    expect(homesWithin(counts, 400000, '1130') - homesWithin(counts, 375000, '1130')).toBe(1);
+    await page.goto('/');
+    await page.locator('.budget select').selectOption('1130');
+    await page.locator('.budget-go button').click();
+    await expect(page.getByText('Needs 40% down').first()).toBeVisible();
   } finally {
-    await client!.db('immo').collection('listings').deleteOne({ _id: insertedId });
-    await refresh();
+    await listings.deleteMany({ fixture: FIXTURE_ID });
   }
 });
 
@@ -226,7 +229,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
   const listings = client!.db('immo').collection('listings');
   const area = page.locator('#area');
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a home in Vienna.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where can you buy in Vienna for €400,000?');
   await expect(area.getByRole('heading', { level: 2 })).toHaveText('Check the area before you book a viewing');
   await expect(area).toContainText(/[\d,]{3,} supermarkets, \d+ pharmacies/);
   await expect(area).toContainText(/NO₂ from \d+ Stadt Wien measuring stations and for PM2\.5 and PM10 from \d+,/);
@@ -244,13 +247,15 @@ test('the homepage shows the area data, with a listed home at a verified entranc
   try {
     await page.goto('/de');
     await expect(area.getByRole('heading', { level: 2 })).toHaveText('Prüf die Gegend, bevor du besichtigst');
-    await expect(area.getByRole('figure')).toContainText(/3 Zimmer · €\s?389\.000/);
+    await expect(area.getByRole('figure')).toContainText(/3 Zimmer · 389\.000\s€/);
     await page.goto('/');
     await expect(page.locator('#example')).toContainText('No price changes recorded');
     const example = area.getByRole('figure');
     await expect(example).toContainText('3 rooms · €389,000');
-    await expect(example.locator('dl div')).toHaveText(
-      ['U-Bahn', 'Tram', 'Supermarket', 'Primary school', 'Pharmacy', 'Park'].map(label => new RegExp('^' + label + '.+\\d (m|km)$')));
+    await expect(example.locator('dl div')).toHaveCount(6);
+    for (const label of ['U-Bahn', 'Tram', 'Supermarket', 'Primary school', 'Pharmacy', 'Park']) {
+      await expect(example.locator('dl div').filter({ hasText: new RegExp('^' + label) })).toHaveText(/\d (m|km)$/);
+    }
     const link = example.getByRole('link', { name: 'Inzersdorfer Straße 60, 1100 Wien' });
     await expect(link).toHaveAttribute('href', '/dashboard/listings/' + insertedId);
     await link.click();

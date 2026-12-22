@@ -10,10 +10,10 @@ const unique = () => randomBytes(12).toString('hex');
 
 test('pricing and contact are discoverable from free search, with public canonical pages', async ({ page, request }) => {
   await page.goto('/?utm_source=launch');
-  await expect(page.getByRole('search')).toBeVisible();
+  await expect(page.getByRole('search', { name: 'Homes for sale' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveAttribute('href', '/mcp?utm_source=launch');
   await expect(page.getByRole('link', { name: 'Contact', exact: true })).toHaveAttribute('href', '/legal#contact');
-  await page.getByRole('button', { name: 'Ask via MCP' }).click();
+  await page.getByRole('button', { name: 'Ask your assistant' }).click();
   await expect(page.getByText(/apartments for sale in 1020/)).toBeVisible();
   await page.getByRole('link', { name: 'Explore Pro' }).click();
   await expect(page).toHaveURL(/mcp\?utm_source=launch/);
@@ -331,12 +331,12 @@ test('the homepage accepts a campaign signup and previews an actual co-op when a
       rooms: 2, price_total: 765.25, own_funds: 13000,
     });
     await page.goto('/?utm_source=' + source);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find a home in Vienna.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where can you buy in Vienna for €400,000?');
     await expect(page.getByRole('heading', { level: 2, name: /homes to buy/ })).toBeVisible();
     await page.getByRole('button', { name: 'Co-op alert' }).click();
     await expect(page.getByRole('group', { name: 'Pro examples' })).toContainText('€765.25/month');
     await expect(page.getByRole('link', { name: 'View this flat' })).toHaveAttribute('href', '/dashboard/listings/' + insertedId);
-    await page.getByRole('button', { name: 'Ask via MCP' }).click();
+    await page.getByRole('button', { name: 'Ask your assistant' }).click();
     await expect(page.getByText(/apartments for sale in 1020/)).toContainText('€400,000');
     await expect(page.getByRole('link', { name: 'View this flat' })).toHaveCount(0);
     await page.getByLabel('Email address').fill(email);

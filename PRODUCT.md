@@ -8,7 +8,7 @@ web
 
 ## Users
 
-People comparing properties in Vienna, including people looking for co-op rentals and tenant transfers. They open shared searches from phones as well as computers.
+People looking to buy a flat in Vienna to live in come first. They have a budget, compare districts and want to know what a flat costs in full before they arrange a viewing or make an offer. People looking for co-op rentals and tenant transfers come second. Both open shared searches from phones as well as computers.
 
 ## Product Purpose
 

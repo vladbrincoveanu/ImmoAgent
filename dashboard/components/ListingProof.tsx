@@ -5,18 +5,12 @@ import { useState } from 'react';
 import { defaultLtv, financing, financingQuery } from '@/lib/financing';
 import type { SaleExample } from '@/lib/landing-sale';
 import { priceCuts } from '@/lib/price-cut-paths';
+import { Arrow } from './Arrow';
 import { ListingPhoto } from './ListingPhoto';
 
 const ListingDetail = dynamic(() => import('./ListingDetail').then(module => module.ListingDetail), {
   loading: () => <span role="status">Loading listing…</span>,
 });
-
-function Arrow({ external = false }) {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={external ? 'M5 19 19 5M6 5h13v13' : 'M3 12h17m-7-7 7 7-7 7'} />
-  </svg>;
-}
 
 export function ListingProof({ sale, german: de }: { sale: SaleExample; german: boolean }) {
   const [down, setDown] = useState(100 - defaultLtv);
@@ -63,10 +57,10 @@ export function ListingProof({ sale, german: de }: { sale: SaleExample; german: 
           {observation(current, true)}
         </dl>
         {!previous && <p>{de ? 'Keine Preisänderung erfasst' : 'No price changes recorded'}</p>}
+        <a className="sale-adjust" href={de ? priceCuts.de : priceCuts.en}>
+          {de ? 'Preissenkungen der letzten zwei Wochen' : 'See price cuts from the past two weeks'} <Arrow />
+        </a>
       </div>
-      <a className="sale-adjust" href={de ? priceCuts.de : priceCuts.en}>
-        {de ? 'Preissenkungen der letzten zwei Wochen' : 'See price cuts from the past two weeks'} <Arrow />
-      </a>
     </div>
     <div className="sale-home">
       {photo && <figure>
@@ -75,25 +69,31 @@ export function ListingProof({ sale, german: de }: { sale: SaleExample; german: 
         <figcaption>{de ? 'Bild aus dem Inserat. Die Einrichtung kann ein Vorschlag sein.'
           : 'Advertiser’s image. Furnishings may be digitally staged.'}</figcaption>
       </figure>}
-      <a className="sale-address" href={'/dashboard/listings/' + sale.id + query}>{sale.label} <Arrow /></a>
-      <p>{sale.rooms.toLocaleString(lang)} {de ? 'Zimmer' : sale.rooms === 1 ? 'room' : 'rooms'} ·{' '}
-        {sale.area.toLocaleString(lang)} m² · {money(Math.round(price / sale.area))}/m²
-        {renovation ? <> · <strong>{de ? 'Sanierungsbedürftig' : 'Needs renovation'}</strong></>
-          : sale.condition && <> · <span lang="de">{sale.condition}</span></>}</p>
-      <p className="sale-check">
-        {possession === 'fixed_term_tenancy' ? (de ? 'Laut Inserat befristet vermietet.' : 'The ad mentions a fixed-term tenancy.')
-          : possession === 'open_ended_tenancy' ? (de ? 'Laut Inserat unbefristet vermietet.' : 'The ad mentions an open-ended tenancy.')
-          : possession === 'tenancy' ? (de ? 'Laut Inserat vermietet.' : 'The ad mentions a tenant.')
-          : possession === 'advertised_available' ? (de ? 'Laut Inserat verfügbar.' : 'The ad says the flat is available.')
-          : (de ? 'Ob die Wohnung leer übergeben wird, ist offen.' : 'We couldn’t verify when the flat will be vacant.')}{' '}
-        {sale.leased && (de ? 'Prüf den Baurechtszins. ' : 'Check the ground rent. ')}
-        {de ? 'Lass dir Preis und Übergabetermin bestätigen.' : 'Confirm the full price and move-in date with the seller.'}
-      </p>
-      <button type="button" className="sale-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        {de ? 'Zum Inserat (Englisch)' : 'Explore this listing'} <Arrow />
-      </button>
-      <p className="sale-more">{de ? 'Unter „Market“ kannst du den Preis pro m² mit anderen Angeboten im Bezirk vergleichen.'
-        : 'Open Market in this listing to compare prices per m² with other homes in the district.'}</p>
+      <div className="sale-details">
+        <div>
+          <a className="sale-address" href={'/dashboard/listings/' + sale.id + query}>{sale.label} <Arrow /></a>
+          <p>{sale.rooms.toLocaleString(lang)} {de ? 'Zimmer' : sale.rooms === 1 ? 'room' : 'rooms'} ·{' '}
+            {sale.area.toLocaleString(lang)} m² · {money(Math.round(price / sale.area))}/m²
+            {renovation ? <> · <strong>{de ? 'Sanierungsbedürftig' : 'Needs renovation'}</strong></>
+              : sale.condition && <> · <span lang="de">{sale.condition}</span></>}</p>
+        </div>
+        <div>
+          <p className="sale-check">
+            {possession === 'fixed_term_tenancy' ? (de ? 'Laut Inserat befristet vermietet.' : 'The ad mentions a fixed-term tenancy.')
+              : possession === 'open_ended_tenancy' ? (de ? 'Laut Inserat unbefristet vermietet.' : 'The ad mentions an open-ended tenancy.')
+              : possession === 'tenancy' ? (de ? 'Laut Inserat vermietet.' : 'The ad mentions a tenant.')
+              : possession === 'advertised_available' ? (de ? 'Laut Inserat verfügbar.' : 'The ad says the flat is available.')
+              : (de ? 'Ob die Wohnung leer übergeben wird, ist offen.' : 'We couldn’t verify when the flat will be vacant.')}{' '}
+            {sale.leased && (de ? 'Prüf den Baurechtszins. ' : 'Check the ground rent. ')}
+            {de ? 'Lass dir Preis und Übergabetermin bestätigen.' : 'Confirm the full price and move-in date with the seller.'}
+          </p>
+          <button type="button" className="sale-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            {de ? 'Zum Inserat (Englisch)' : 'Explore this listing'} <Arrow />
+          </button>
+          <p className="sale-more">{de ? 'Unter „Market“ kannst du den Preis pro m² mit anderen Angeboten im Bezirk vergleichen.'
+            : 'Open Market in this listing to compare prices per m² with other homes in the district.'}</p>
+        </div>
+      </div>
     </div>
     <div className="sale-finance">
       <h3>{de ? 'Wie hoch wäre deine Kreditrate?' : 'What would you pay each month?'}</h3>
