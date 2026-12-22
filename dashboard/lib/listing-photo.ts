@@ -30,12 +30,14 @@ export function detailPhotos(row: Record<string, unknown>): string[] {
       && !/^https?:\/\/(?:www\.)?nhg\.at\/wp-content\/themes\/nhg\/images\/ico-profile\.svg(?:[?#]|$)/i.test(src));
 }
 
-// Salzburger Nachrichten prints one photo and sends readers to its sister papers for the rest.
-// They publish the same ad under the same path.
+// Three sister papers print each other's ads under the same path.
+// Not every copy shows the whole gallery.
+const PAPERS = ['https://immo.sn.at', 'https://immobilien.nachrichten.at', 'https://immobilien.tips.at'];
+
 export async function photoGallery(db: Db, url: unknown): Promise<string[]> {
   if (typeof url !== 'string') return [];
-  const path = url.match(/^https:\/\/immo\.sn\.at(\/.+)/)?.[1];
-  const urls = path ? ['nachrichten', 'tips'].map(paper => `https://immobilien.${paper}.at${path}`) : [url];
+  const paper = PAPERS.find(host => url.startsWith(`${host}/`));
+  const urls = paper ? PAPERS.map(host => host + url.slice(paper.length)) : [url];
   const gallery = await db.collection<{ _id: string; photos: unknown[] }>('listing_photos').findOne({ _id: { $in: urls } });
   return gallery?.photos.filter(isPhotoUrl) ?? [];
 }
