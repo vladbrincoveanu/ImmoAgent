@@ -265,6 +265,15 @@ html { scroll-padding-top: var(--nav); }
 .search-heading, .search-title { flex-wrap: wrap; }
 .search-heading { margin-bottom: 14px; }
 .search-title { align-items: baseline; gap: 2px 14px; }
+.home-types { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 20px; font-size: 15px; }
+.home-types label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 14px;
+  border: 1px solid var(--rule); border-radius: 22px; background: var(--p-card); color: var(--p-ink); cursor: pointer; }
+.home-types label:is(:hover, :has(:checked)) { border-color: var(--p-ink); }
+.home-types label:has(:focus-visible) { outline: 2px solid var(--p-action); outline-offset: 2px; }
+.home-types input { width: 18px; height: 18px; accent-color: var(--p-action); }
+.home-types a { margin-left: 6px; text-decoration: underline; text-underline-offset: 4px; }
+#around-vienna { scroll-margin-top: calc(var(--nav) + 16px); }
+#around-vienna h2 { font-size: clamp(21px, 2vw, 26px); font-weight: 550; letter-spacing: -.03em; }
 .search-title h1 { font-size: clamp(24px, 2.4vw, 32px); line-height: 1.15; font-weight: 550; letter-spacing: -.04em; }
 .view-switch { display: flex; flex: none; padding: 3px; border: 1px solid var(--rule); border-radius: 9px; }
 .view-switch a {

@@ -10,8 +10,8 @@ import { ProResults } from '@/components/ProResults';
 import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
-import { HomeTypeSwitch } from '@/components/HomeTypeSwitch';
 import { FilterDrawer } from '@/components/FilterDrawer';
+import { AroundVienna, HomeTypes } from '@/components/AroundVienna';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { ViewSwitch } from '@/components/ViewSwitch';
@@ -73,7 +73,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const {
     minScore, district, sortBy, maxPrice, showUnfinanceable,
     ltv, fees, rate, maxEquity, profile, belowAvgPct,
-    destName, destLat, destLon, maxCommute, includeUnknownWalk, update,
+    destName, destLat, destLon, maxCommute, includeUnknownWalk, homeType, update,
   } = filters;
 
   // The static route is shared by every URL. Only seed the unfiltered entry,
@@ -273,14 +273,14 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           <div className="search-title">
             <h1>Vienna apartments and houses</h1>
             <ViewSwitch view="list" />
-            {!loading && !fetchError && <span role="status">
+            {homeType !== 'house' && !loading && !fetchError && <span role="status">
               {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
               {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
               {nextOffset !== null && <span className="sr-only"> · {nextOffset}{inventoryTotal !== null && ` of ${inventoryTotal}`} ads loaded</span>}
               {updating && ' · Updating…'}
             </span>}
           </div>
-          <div className="search-actions">
+          {homeType !== 'house' && <div className="search-actions">
             <SaveSearchButton />
             <button type="button" aria-label="Market overview" aria-expanded={statsOpen}
               title="Market overview" onClick={() => setStatsOpen(value => !value)}>
@@ -293,15 +293,12 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
                 <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6" />
               </svg>
             </button>
-          </div>
+          </div>}
         </header>
-        <HomeTypeSwitch current="/dashboard" />
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
-        <p className="mb-5 text-sm">
-          Open to living outside the city?{' '}
-          <a className="underline underline-offset-4" href="/around-vienna">See homes around Vienna near a train station</a>
-        </p>
+        <HomeTypes value={homeType} change={homeType => update({ homeType })} />
+        {homeType !== 'house' && <>
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}
@@ -387,6 +384,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
             </div>
           </section>
         )}
+        </>}
+        <AroundVienna homeType={homeType} maxPrice={maxPrice} minRooms={requirements.minRooms} minArea={requirements.minArea} />
       </div>
 
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}

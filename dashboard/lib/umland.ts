@@ -24,7 +24,7 @@ export function stationKm({ station_m, exact_pin }: Pick<StoredHome, 'station_m'
 export function rankUmland(rows: StoredHome[]) {
   const seen = new Set<string>();
   return rows.map(({ _id, station_m, exact_pin, processed_at: _, ...home }) => (
-    { ...home, url: _id, exact: exact_pin, km: stationKm({ station_m, exact_pin }) }
+    { ...home, url: _id, exact: exact_pin, km: stationKm({ station_m, exact_pin }), prater: praterLines(home.station) }
   )).sort((a, b) => Number(b.exact) - Number(a.exact)).filter(home => {
     // Agents repeat a home under several headlines. Keep the one that names its street.
     const key = [home.postcode, home.price_total, Math.round(home.area_m2)].join('/');
@@ -41,18 +41,18 @@ export function umlandFilters(params: Record<string, string | string[] | undefin
   const station = positive('station');
   return {
     type: params.type === 'house' || params.type === 'apartment' ? params.type : null,
-    maxPrice: positive('maxPrice'), minRooms: positive('minRooms'),
+    maxPrice: positive('maxPrice'), minRooms: positive('minRooms'), minArea: positive('minArea'),
     station: station && stationLimits.includes(station) ? station : null,
     prater: params.prater === 'direct',
   };
 }
 
-export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, station, prater }: ReturnType<typeof umlandFilters>) {
+export function filterUmland(homes: UmlandHome[], { type, maxPrice, minRooms, minArea, station, prater }: ReturnType<typeof umlandFilters>) {
   // One new building can advertise dozens of flats. Take one home per location in turn so it can't fill the page.
   const turns = new Map<string, number>();
   return homes.filter(home => (!type || home.kind === type) && (!maxPrice || home.price_total <= maxPrice)
-    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!station || home.km <= station)
-    && (!prater || praterLines(home.station).length > 0)).map(home => {
+    && (!minRooms || (home.rooms ?? 0) >= minRooms) && (!minArea || home.area_m2 >= minArea) && (!station || home.km <= station)
+    && (!prater || home.prater.length > 0)).map(home => {
     const location = home.postcode + '/' + home.km;
     const turn = turns.get(location) ?? 0;
     turns.set(location, turn + 1);

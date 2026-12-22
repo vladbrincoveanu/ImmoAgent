@@ -38,7 +38,10 @@ test('homes around Vienna show the closest station and filter by distance', asyn
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/dashboard');
-  await page.getByRole('link', { name: 'See homes around Vienna near a train station' }).click();
+  const section = page.getByRole('region', { name: 'Homes around Vienna' });
+  await expect(section).toContainText(total + ' homes');
+  await expect(section.locator('li')).toHaveCount(freeListings);
+  await section.getByRole('link', { name: 'Filter by train station' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Houses and apartments around Vienna near a train station');
 
   const rows = page.locator('main li');
@@ -71,6 +74,37 @@ test('homes around Vienna show the closest station and filter by distance', asyn
   await page.goto('/around-vienna?maxPrice=1000');
   await expect(page.getByText('No home matches all your filters.')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('the dashboard switches between apartments and houses with checkable labels', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/dashboard?max_price=650000');
+  const apartments = page.getByRole('checkbox', { name: 'Apartments' });
+  const houses = page.getByRole('checkbox', { name: 'Houses' });
+  const rows = page.locator('#around-vienna li');
+  await expect(apartments).toBeChecked();
+  await expect(houses).toBeChecked();
+  await expect(rows).toHaveCount(3);
+
+  await apartments.click();
+  await expect(apartments).not.toBeChecked();
+  await expect(page).toHaveURL(/type=house/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Houses');
+  await expect(page.getByRole('status')).toHaveText('2 homes');
+  await expect(rows).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // Unticking the last type switches to the other one.
+  await houses.click();
+  await expect(apartments).toBeChecked();
+  await expect(houses).not.toBeChecked();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vienna apartments');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Apartment · 3 rooms · 75 m²');
+
+  await houses.click();
+  await expect(page).not.toHaveURL(/type=/);
+  await expect(rows).toHaveCount(3);
 });
 
 proTest('Pro lists every home around Vienna', async ({ page }) => {
