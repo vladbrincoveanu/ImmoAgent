@@ -108,7 +108,7 @@ export function selectionLabels(f: Selection) {
     const values = f[group];
     if (!values?.length) continue;
     const label = values.map(value => choices[group].find(item => item.value === value)?.label ?? value).join(' or ');
-    const suffix = group === 'rent' ? ' rent' : group === 'capital' ? ' upfront'
+    const suffix = group === 'rent' ? ' rent' : group === 'capital' ? ' contribution'
       : group === 'rooms' ? (label === '1' ? ' room' : ' rooms') : '';
     labels.push(label + suffix);
   }
@@ -119,7 +119,7 @@ export function describeFilters(f?: AlertFilters | null) {
   if (!f) return '';
   return [f.district,
     f.max_price != null && 'Up to €' + f.max_price.toLocaleString('en-GB') + '/month',
-    f.max_contribution != null && 'Up to €' + f.max_contribution.toLocaleString('en-GB') + ' upfront',
+    f.max_contribution != null && 'Up to €' + f.max_contribution.toLocaleString('en-GB') + ' contribution',
     range(f.min_rooms, f.max_rooms, 'rooms'), range(f.min_area, f.max_area, 'm²'),
     ...selectionLabels(f),
   ].filter(Boolean).join(' · ');

@@ -305,7 +305,7 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
         <div className="grid grid-cols-2 gap-3">
           {[
             { id: 'max-price', label: 'Max rent (€/month)', value: maxPrice, set: setMaxPrice, step: 0.01 },
-            { id: 'max-contribution', label: 'Max upfront (€)', value: maxContribution, set: setMaxContribution, step: 0.01, max: MAX_CONTRIBUTION_EUR },
+            { id: 'max-contribution', label: 'Max contribution (€)', value: maxContribution, set: setMaxContribution, step: 0.01, max: MAX_CONTRIBUTION_EUR },
             { id: 'min-area', label: 'Size from (m²)', value: minArea, set: setMinArea },
             { id: 'max-area', label: 'Size to (m²)', value: maxArea, set: setMaxArea },
             { id: 'min-rooms', label: 'Rooms from', value: minRooms, set: setMinRooms, step: selection.rounded_rooms ? 1 : 0.5 },

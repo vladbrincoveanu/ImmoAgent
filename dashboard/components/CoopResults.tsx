@@ -106,7 +106,7 @@ const Offer = memo(function Offer({ row, transfers, priority, highlight, onPhoto
             </span>}
           {row.extraCosts && <span>{row.extraCosts}</span>}
           {row.moveIn && <span className="coop-move-in" data-testid="coop-move-in">
-            {row.moveIn.missing.length ? <>€{euros.format(row.moveIn.stated)} so far<br />Ask about {row.moveIn.missing.join(' and ')}</>
+            {row.moveIn.missing.length ? <>At least €{euros.format(row.moveIn.stated)}<br />Ask about {row.moveIn.missing.join(' and ')}</>
               : <>€{euros.format(row.moveIn.stated)} to move in</>}
           </span>}
         </div>
@@ -190,7 +190,7 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
       <div className="coop-listings">
         <MarkOffer />
         {listings.some(row => row.moveIn) && <p className="coop-cash-note">
-          We add up the contribution, deposit and Ablöse that each ad states. Many ads leave some out, so ask about those before you apply.
+          We add up the contribution, deposit and Ablöse that each ad states. Many ads leave some out, so ask about those before you apply. The first month’s rent is extra.
         </p>}
         {!listings.length && (
           <div className="coop-empty" data-testid={prefix + '-empty'}>

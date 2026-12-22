@@ -87,7 +87,7 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
   await expect(page.getByText('Sample email')).toBeInViewport();
   await page.getByRole('link', { name: 'Edit search' }).click();
   await expect(page.getByLabel('Max rent (€)')).toHaveValue('950');
-  await expect(page.getByLabel('Max upfront (€)')).toHaveValue('0');
+  await expect(page.getByLabel('Cash to move in (€)')).toHaveValue('0');
   await expect(page.getByTestId('filter-bezirk')).toHaveValue('1020');
   expect(new URL(page.url()).searchParams.get('feature')).toBe('Balkon');
   await page.getByRole('link', { name: /Co-op alerts/ }).click();
