@@ -1,6 +1,6 @@
 'use client';
 
-import { brand } from '@/lib/site';
+import { brand, showLocation } from '@/lib/site';
 import { directory } from '@/lib/coop-directory';
 import { AccountLink, useProfileAdmin, useProfilePro } from './AccountStatus';
 import Link from 'next/link';
@@ -17,7 +17,7 @@ const pages = [
   { href: '/dashboard/location', label: 'Location', german: 'Lage', icon: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z' },
   { href: '/dashboard/taken', label: 'Market', german: 'Markt', icon: 'M3 19h18M5 15v-4m7 4V5m7 10V8' },
   { href: '/coop', label: 'Co-op', german: 'Mieten', icon: 'M3 21V5l10-2v18M13 9l8 2v10M2 21h20M7 8h2M7 12h2M7 16h2M17 14h1M17 17h1' },
-];
+].filter(({ href }) => showLocation || href !== '/dashboard/location');
 
 function PageLinks({ pathname, close, query = '' }: { pathname: string; close: () => void; query?: string }) {
   const de = pathname === '/de' || pathname.startsWith('/de/');

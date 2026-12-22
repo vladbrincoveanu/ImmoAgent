@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { publicPaths, site } from '../lib/site';
+import { publicPaths, showLocation, site } from '../lib/site';
 
 test('the robots sitemap index leads to complete, disjoint feeds without redirects', async ({ request, page }) => {
   const robots = await request.get('/robots.txt', { maxRedirects: 0 });
@@ -36,4 +36,10 @@ test('the robots sitemap index leads to complete, disjoint feeds without redirec
   expect(new Set(urls).size).toBe(urls.length);
   for (const path of publicPaths) expect(urls).toContain(site + path);
   expect(urls.join('\n')).not.toMatch(/\/(admin|api|account|shortlist)\b|[?#]/);
+  if (!showLocation) {
+    expect(urls).not.toContain(site + '/dashboard/location');
+    const hidden = await request.get('/dashboard/location', { maxRedirects: 0 });
+    expect(hidden.status()).toBe(307);
+    expect(hidden.headers().location).toBe('/dashboard/map');
+  }
 });
