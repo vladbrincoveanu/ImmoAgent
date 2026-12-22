@@ -1,13 +1,22 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { validateObjectId } from './validators';
 import { filtersFromParams, paramsFromFilters, type FilterState, type Requirements } from './filters';
 
+// Next leaves everything that reads the URL out of a shared page's HTML. The first paint
+// shows the unfiltered page, so it reads this empty search instead.
+export const FirstPaint = createContext(false);
+const unfiltered = new URLSearchParams();
+export function useSearch(): Pick<URLSearchParams, 'get' | 'forEach' | 'size'> {
+  // Never changes while mounted, so the order of hooks stays the same.
+  return useContext(FirstPaint) ? unfiltered : useSearchParams();
+}
+
 export function useFilters() {
   const pathname = usePathname();
-  const params = useSearchParams();
+  const params = useSearch();
   const state = useMemo(() => filtersFromParams(params, pathname), [params, pathname]);
 
   const update = useCallback((patch: Partial<FilterState>) => {

@@ -33,7 +33,7 @@ export async function observePurchaseInvalidation(response: Response) {
   } catch { /* This tab still has the timestamp. */ }
 }
 
-export function initialPurchasePage<T>(snapshot: DashboardSnapshot<T> | null) {
-  if (!snapshot || Date.now() - snapshot.loadedAt > MAX_PURCHASE_AGE_MS) return null;
+export function initialPurchasePage<T>(snapshot: DashboardSnapshot<T> | null, maxAge = MAX_PURCHASE_AGE_MS) {
+  if (!snapshot || Date.now() - snapshot.loadedAt > maxAge) return null;
   return snapshot.loadedAt > latestInvalidation() ? snapshot.page : null;
 }
