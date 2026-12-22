@@ -791,12 +791,14 @@ def test_active_alert_query_keeps_telegram_before_email_confirmation():
          "telegram_chat_id": "-100", "email": "pending@example.at"}
     ]
     assert collection.query == {
-        "pro_reservation": {"$in": ["member"]},
         "kind": {"$in": ["keyword"]},
-        "$or": [
-            {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
-            {"email": {"$exists": True, "$nin": [None, ""]},
-             "confirmed": True},
+        "$and": [
+            {"$or": [{"pro_reservation": {"$in": ["member"]}}, {"free": True, "confirmed": True}]},
+            {"$or": [
+                {"telegram_chat_id": {"$exists": True, "$nin": [None, ""]}},
+                {"email": {"$exists": True, "$nin": [None, ""]},
+                 "confirmed": True},
+            ]},
         ],
     }
 
@@ -1028,3 +1030,18 @@ def test_unknown_numbers_render_as_question_marks():
              handler, token="t",
              send_telegram=lambda chat, msg: sent.append(msg) or True)
     assert "? Zi" in sent[0] and "? m²" in sent[0]
+
+
+def test_free_alert_email_can_be_stopped_on_first_send_and_retry(monkeypatch):
+    sent, stored = [], []
+    monkeypatch.setattr("Application.alert_email.send_alert_email_content",
+                        lambda to, subject, body: sent.append(body) or True)
+    monkeypatch.setattr("Application.alert_dispatcher._validate_url_once", lambda url, cache: True)
+    handler = MagicMock()
+    handler.claim_delivery.side_effect = lambda *args, **kw: stored.append(args[6]) or True
+    link = "/api/saved-searches/unsubscribe?token=" + "a" * 48
+    alert = {"_id": "free", "free": True, "confirmed": True, "email": "mieter@example.at",
+             "unsubscribe_token": "a" * 48}
+    assert dispatch(alert, _L(), False, handler, None)
+    assert link in sent[0] and link in stored[0]
+    assert "unsubscribe" not in build_alert_email(_L())[1]

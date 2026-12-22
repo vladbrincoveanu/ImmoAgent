@@ -14,6 +14,9 @@ test('free and forged sessions cannot subscribe, read, test or delete alerts', a
   expect((await page.request.get(alerts + '/telegram')).status()).toBe(402);
   expect((await page.request.get(alerts)).status()).toBe(402);
   expect((await page.request.post(alerts, { data: { telegram_chat_id: '-100123456' } })).status()).toBe(402);
+  for (const data of [{ email: 'a@example.org', telegram_chat_id: '-100123456' }, { email: 'a@example.org', kind: 'keyword' }]) {
+    expect((await page.request.post(alerts, { data })).status()).toBe(402);
+  }
   expect((await page.request.post(alerts + '/test', { data: { id } })).status()).toBe(402);
   expect((await page.request.delete(alerts + '?id=' + id)).status()).toBe(402);
 });
@@ -134,4 +137,66 @@ test('email confirmation from another device requires the original active reserv
     await seats.deleteOne({ reservation });
     await client.close();
   }
+});
+
+test('one free email search is confirmed, replaced and stopped by its inbox owner', async ({ request, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated local alerts');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const subs = client.db('immo').collection('alert_subscriptions');
+  const email = randomBytes(8).toString('hex') + '@example.org';
+  // Without a mail server the reader gets a 503. The saved row is what matters here.
+  const add = (district: string, language = 'de') => request.post(alerts, {
+    data: { email, language, filters: { district, max_price: 900 }, pro_reservation: 'forged' } });
+  const confirm = async (token: string) => (await request.post('/api/saved-searches/confirm?token=' + token,
+    { maxRedirects: 0 })).headers().location;
+  try {
+    await add('1100');
+    const first = (await subs.findOne({ email }))!;
+    expect(first).toMatchObject({ free: true, confirmed: false, telegram_chat_id: null, kind: 'mygewo',
+      filters: { district: '1100', max_price: 900 } });
+    expect(first).not.toHaveProperty('pro_reservation');
+    // Mail scanners open the link. Only the button starts the alert.
+    expect((await request.get('/api/saved-searches/confirm?token=' + first.confirm_token)).status()).toBe(200);
+    expect(await subs.countDocuments({ email, confirmed: true })).toBe(0);
+    expect(await confirm(first.confirm_token)).toContain('/de?confirmed=ok');
+    expect(await confirm(first.confirm_token + '&lang=de')).toContain('/de?confirmed=already');
+
+    // Someone who only knows the address cannot change the live search.
+    await add('1210', 'en');
+    expect(await subs.findOne({ email, confirmed: true })).toMatchObject({ filters: { district: '1100' } });
+    const next = (await subs.findOne({ email, confirmed: false }))!;
+    expect(await confirm(next.confirm_token)).toContain('/?confirmed=ok');
+    expect(await subs.find({ email }).toArray()).toMatchObject([{ filters: { district: '1210' }, confirmed: true }]);
+
+    // Three unopened confirmations a day.
+    for (let i = 0; i < 4; i++) await add('1100');
+    expect(await subs.countDocuments({ email, confirmed: false })).toBe(3);
+
+    // The replaced search's link must not claim to stop the live one.
+    expect((await request.post('/api/saved-searches/unsubscribe?token=' + first.unsubscribe_token)).status()).toBe(404);
+    const stop = '/api/saved-searches/unsubscribe?token=' + next.unsubscribe_token;
+    expect((await request.get(stop)).status()).toBe(200);
+    expect(await subs.countDocuments({ email, confirmed: true })).toBe(1);
+    expect((await request.post(stop)).status()).toBe(200);
+    expect(await subs.countDocuments({ email, confirmed: true })).toBe(0);
+    expect((await request.post(alerts, { headers: { origin: 'https://other.invalid' }, data: { email } })).status()).toBe(402);
+  } finally {
+    await subs.deleteMany({ email });
+    await client.close();
+  }
+});
+
+test('the German co-op page sends its budget with the free alert', async ({ page }) => {
+  let body: Record<string, unknown> = {};
+  await page.route('**' + alerts, route => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { ok: true, message: 'Fast geschafft.' } });
+  });
+  await page.goto('/de/genossenschaftswohnungen');
+  const form = page.getByTestId('free-alert');
+  await form.getByLabel('Höchste Monatsmiete').fill('900');
+  await form.getByLabel('E-Mail').fill('mieter@example.org');
+  await form.getByRole('button', { name: 'Kostenlosen Alarm starten' }).click();
+  await expect(page.getByTestId('free-alert-done')).toHaveText('Fast geschafft.');
+  expect(body).toMatchObject({ email: 'mieter@example.org', kind: 'mygewo', language: 'de', filters: { max_price: '900' } });
 });

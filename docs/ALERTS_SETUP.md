@@ -50,9 +50,11 @@ GitHub Actions as `coop-fast-poll`.
 
 Creating alerts requires a transaction-capable MongoDB deployment (Atlas, a replica set, or a sharded cluster). For local browser tests, use a single-node replica set on port 27017. The new alert and its queued confirmation become visible only when the membership check commits. If transactions are unavailable, creation returns 503 and sends no mail.
 
-Personal co-op alerts require an active [Immo-Wien Pro subscription](mcp-launch.md). The web app and poller must use the same MongoDB database. After checkout, claim the keys at `/mcp/account`. Open `/alerts` on that device, or use the management key to sign in on another device. Only hashes of the last five device sessions are kept. Sessions expire after 30 days. Signing out ends the current device session and leaves notifications running.
+One co-op alert by email is free for each confirmed address. Visitors create it on a co-op page or `/alerts`. Confirming a new one replaces the old one, and every email has a link that deletes the alert. Free alerts are rows with `free: true` in `alert_subscriptions`.
 
-Each alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
+Telegram alerts, other kinds of search and more than one search require an active [Immo-Wien Pro subscription](mcp-launch.md). The web app and poller must use the same MongoDB database. After checkout, claim the keys at `/mcp/account`. Open `/alerts` on that device, or use the management key to sign in on another device. Only hashes of the last five device sessions are kept. Sessions expire after 30 days. Signing out ends the current device session and leaves notifications running.
+
+Each Pro alert belongs to one paid reservation. The poller checks membership for new matches, queued retries and shared channel rules. Legacy alerts remain stored and inactive. Recreate them under a paid reservation, including any rules used for shared channels. Joining the waitlist or holding an operator MCP key does not enable alerts.
 
 Pro has 50 seats. Each subscription can keep 50 alert rules, including those awaiting email confirmation. Deleting a rule frees a slot. Free saved searches have no such limit.
 
@@ -95,7 +97,8 @@ For the GitHub Actions poll job, configure repository secrets without putting
 their values in this repository:
 
 - `MONGODB_URI` — database connection used by the poll.
-- `SMTP_USER` and `SMTP_PASSWORD` — required for email-only alert delivery.
+- `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` — the mailbox that sends
+  confirmations and matching listings by email.
 - `COOP_CHANNEL_ALERT_OWNERS` — email address(es) and/or Telegram chat ID(s) on
   email-confirmed alerts whose filters define the shared co-op channel feed.
 - Telegram secrets remain optional for Telegram delivery and the co-op channel
@@ -105,7 +108,7 @@ their values in this repository:
 
 The Python email sender defaults to `smtp.gmail.com:587`. A missing or failing
 SMTP configuration leaves the email channel pending so a later poll can retry
-it. The production dashboard sends confirmation and test emails directly when both `SMTP_USER` and `SMTP_PASSWORD` are configured on Vercel. Otherwise, it queues them for the scheduled mail worker using the existing `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` GitHub secrets. This fallback only applies to missing configuration. A direct SMTP failure is reported without a second send. Local and preview deployments never enqueue these messages. The worker checks active reservations before claiming them. Only confirmed addresses can receive tests and listing notifications.
+it. The production dashboard sends confirmation and test emails directly when both `SMTP_USER` and `SMTP_PASSWORD` are configured on Vercel. Otherwise, it queues them for the scheduled mail worker using the existing `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` GitHub secrets. This fallback only applies to missing configuration. A direct SMTP failure is reported without a second send. Local and preview deployments never enqueue these messages. The worker checks active reservations before claiming them. A free alert needs no reservation. Only confirmed addresses can receive tests and listing notifications.
 
 ## 4. What each poll delivers
 
@@ -202,8 +205,9 @@ confirmation stalls. For direct delivery check Vercel's SMTP configuration.
 After a final failure, check the address and recreate the alert.
 
 Once confirmed, use **Test notification**. For listing delivery, verify the
-poller's `SMTP_USER` and `SMTP_PASSWORD` in Actions. The poll retries pending
-listing emails on a later run while the alert and paid membership remain active.
+`WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` secrets in Actions. The poll
+retries pending listing emails on a later run while the alert is active and is
+either free or covered by a paid membership.
 
 Never include PATs, SMTP passwords, bot tokens, MongoDB URIs, or other secrets
 in this guide, issue reports, or chat.

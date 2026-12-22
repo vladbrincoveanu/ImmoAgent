@@ -3,8 +3,10 @@
 import { useRef, useState } from 'react';
 import { proName } from '@/lib/site';
 import { describeFilters, editSearch, rememberSearch, sampleDetails, type AlertFilters } from '@/lib/coop-alert';
+import { MAX_SAVED_ALERTS } from '@/lib/coop-limits';
 import { districts } from '@/lib/district-names';
 import { BetaOffer } from './BetaOffer';
+import { FreeAlert } from './FreeAlert';
 import { useProfilePro } from './AccountStatus';
 import { useOfferTracking } from './useOfferTracking';
 
@@ -29,6 +31,7 @@ export function AlertAccess({ onAccess, filters, transfers, offer }: {
         <h2 id="alert-about">Alert me about</h2>
         <p>{transfers ? 'Private transfers' : 'Developer offers'} in {location}</p>
         {summary && <p className="alert-criteria">{summary}</p>}
+        <FreeAlert filters={filters} transfers={transfers} />
         <figure className="alert-example">
           <figcaption>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -47,7 +50,7 @@ export function AlertAccess({ onAccess, filters, transfers, offer }: {
       </section>
       <section className="alert-plan" onSubmitCapture={rememberSearch}>
         <h2>{proName}</h2>
-        <p>Get new matches by email or Telegram.</p>
+        <p>Get alerts on Telegram, save up to {MAX_SAVED_ALERTS} searches and connect your AI assistant.</p>
         <BetaOffer {...offer} compact />
         <a className="beta-link" href="/mcp#access" onClick={event => { rememberSearch(); onClick(event); }}>
           <span ref={price}>Explore Pro</span>

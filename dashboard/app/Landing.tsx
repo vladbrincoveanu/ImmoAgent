@@ -83,7 +83,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
   const contact = de ? '/legal?lang=de#contact' : '/legal#contact';
   return (
     <>
-      {!de && <ConfirmBanner status={confirmed} />}
+      <ConfirmBanner status={confirmed} german={de} />
       <main id="top" tabIndex={-1} className="home" lang={lang}>
         <BudgetMap counts={counts} german={de}>
           <span>{de ? `Kostenlos ohne Konto: die ${freeListings} besten Treffer je Suche · Ergebnisse auf Englisch` : `Free without an account: the top ${freeListings} homes per search`}</span>
@@ -130,7 +130,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
     { href: '#area', name: 'Haltestellen, Geschäfte und Schulen in der Nähe', free: true },
     { href: mcpLink, name: 'Fragen über deinen KI-Assistenten', free: `${freeMcpQueries} Abfragen` },
     { href: '/dashboard/taken', name: 'Preissenkungen und Angebotsdauer nach Bezirk und Makler' },
-    { href: '/alerts', name: 'Suchaufträge für Genossenschaftswohnungen' },
+    { href: '/alerts', name: 'Suchaufträge für Genossenschaftswohnungen', free: '1 per Mail' },
   ] : [
     { href: '/dashboard', name: 'Search, map and saved searches', free: true },
     { href: '/dashboard', name: 'Every home for sale in a search', free: `Top ${freeListings}` },
@@ -138,7 +138,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
     { href: '#area', name: 'Nearby stops, shops and schools', free: true },
     { href: mcpLink, name: 'Questions through your AI assistant', free: `${freeMcpQueries} queries` },
     { href: '/dashboard/taken', name: 'Price cuts and time online by district and agency' },
-    { href: '/alerts', name: 'Co-op alerts by email or Telegram' },
+    { href: '/alerts', name: 'Co-op alerts by email or Telegram', free: '1 by email' },
   ];
   const canBuy = availability.checkout && !!availability.remaining;
   return (
@@ -259,14 +259,14 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             <details>
               <summary>{de ? 'Was kostet die Suche?' : 'What can I do for free?'}</summary>
               <p>{de
-                ? 'Du kannst ohne Anmeldung alle Genossenschaftswohnungen durchsuchen, die Karte nutzen und Suchanfragen speichern. Bei Kaufangeboten siehst du je Suche die ' + freeListings + ' besten Treffer, mit Pro alle. Im Inserat sind Preisverlauf, Kreditrechner und Bezirksvergleich kostenlos. Die Ergebnisse sind auf Englisch.'
-                : 'Search all co-op rentals, use the map and save searches without an account. For homes for sale, each search shows the top ' + freeListings + ' results, and Pro shows them all. Price history, loan estimates and the district comparison inside a listing are free.'}</p>
+                ? 'Du kannst ohne Anmeldung alle Genossenschaftswohnungen durchsuchen, die Karte nutzen und Suchanfragen speichern. Ein Alarm für Genossenschaftswohnungen per E-Mail ist kostenlos. Bei Kaufangeboten siehst du je Suche die ' + freeListings + ' besten Treffer, mit Pro alle. Im Inserat sind Preisverlauf, Kreditrechner und Bezirksvergleich kostenlos. Die Ergebnisse sind auf Englisch.'
+                : 'Search all co-op rentals, use the map and save searches without an account. One co-op alert by email is free too. For homes for sale, each search shows the top ' + freeListings + ' results, and Pro shows them all. Price history, loan estimates and the district comparison inside a listing are free.'}</p>
             </details>
             <details>
               <summary>{de ? 'Was passiert, wenn im Inserat ein Betrag fehlt?' : 'What if a listing leaves out a cost?'}</summary>
               <p>{de
                 ? 'Frag beim Anbieter nach, bevor du mit 0 € rechnest. Fehlt im Inserat ein Wert für deinen Suchauftrag, markieren wir den Treffer als ungeprüft.'
-                : 'Ask the provider before assuming the cost is zero. If a listing leaves out a detail you filter on, the Pro alert flags it as unverified.'}</p>
+                : 'Ask the provider before assuming the cost is zero. If a listing leaves out a detail you filter on, the alert flags it as unverified.'}</p>
             </details>
             <details>
               <summary>{de ? 'Brauche ich einen KI-Assistenten für Suchaufträge?' : 'Do I need an AI assistant for alerts?'}</summary>

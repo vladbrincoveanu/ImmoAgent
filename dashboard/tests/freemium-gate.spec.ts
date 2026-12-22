@@ -44,8 +44,8 @@ test.describe('free web features', () => {
     await expect(page.getByText('one too many')).toBeVisible();
   });
 
-  test('anonymous subscriptions require Pro even with a valid email address', async ({ page }) => {
-    const res = await page.request.post('/api/saved-searches/alert', { data: { email: 'gate-test@example.com' } });
+  test('anonymous Telegram alerts require Pro even with a valid email address', async ({ page }) => {
+    const res = await page.request.post('/api/saved-searches/alert', { data: { email: 'gate-test@example.com', telegram_chat_id: '-100123456' } });
     expect(res.status()).toBe(402);
   });
 
@@ -88,7 +88,7 @@ test.describe('free web features', () => {
     const me = await page.request.get('/api/me');
     expect((await me.json()).is_pro).toBe(false);
     const alert = await page.request.post('/api/saved-searches/alert', {
-      data: { email: 'pro-test@example.com', params: {}, frequency: 'daily' },
+      data: { email: 'pro-test@example.com', telegram_chat_id: '-100123456', params: {}, frequency: 'daily' },
     });
     expect(alert.status()).toBe(402);
   });

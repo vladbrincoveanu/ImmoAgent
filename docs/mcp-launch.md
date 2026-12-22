@@ -185,7 +185,7 @@ The admin grants read-only access for the current session. A verification cookie
 
 ## Waitlist mail
 
-The co-op polling workflow processes pending messages using the repository’s MongoDB connection. Set the GitHub Actions secrets `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` to the sending Gmail address and its Google app password. Recipients see the sender account in the From header. Missing credentials pause delivery without consuming retries. Listing alerts have separate credentials.
+The co-op polling workflow processes pending messages using the repository’s MongoDB connection. Set the GitHub Actions secrets `WAITLIST_SMTP_USER` and `WAITLIST_SMTP_PASSWORD` to the sending Gmail address and its Google app password. Recipients see the sender account in the From header. Missing credentials pause delivery without consuming retries.
 
 The owner receives a link to the private report. Set `WAITLIST_OWNER_EMAIL` to deliver directly to the owner's inbox when the sending account is also the destination of the forwarding rule. Otherwise the worker uses the public contact address. Signup details stay inside the report. Replies to the receipt go to the public contact address.
 

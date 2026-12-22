@@ -142,11 +142,13 @@ def _default_telegram(token: str) -> Callable[[str, str], bool]:
     return send
 
 
-def _default_email(unverified: bool = False) -> Callable[[str, object], bool]:
+def _default_email(unverified: bool = False,
+                   unsubscribe_token: Optional[str] = None) -> Callable[[str, object], bool]:
     from Application.alert_email import send_alert_email
 
     def send(address: str, listing) -> bool:
-        return bool(send_alert_email(address, listing, unverified=unverified))
+        extra = {"unsubscribe_token": unsubscribe_token} if unsubscribe_token else {}
+        return bool(send_alert_email(address, listing, unverified=unverified, **extra))
 
     return send
 
@@ -252,7 +254,8 @@ def dispatch(
         if email:
             from Application.alert_email import build_alert_email
 
-            email_subject, email_body = build_alert_email(listing, unverified)
+            email_subject, email_body = build_alert_email(
+                listing, unverified, alert.get("unsubscribe_token"))
     except Exception as e:
         logger.error(f"❌ alert {alert_id} payload/fingerprint preparation failed: {e}")
         return False
@@ -286,7 +289,7 @@ def dispatch(
             logger.error(f"❌ alert telegram send failed ({chat_id}): {e}")
 
     if email:
-        sender = send_email or _default_email(unverified)
+        sender = send_email or _default_email(unverified, alert.get("unsubscribe_token"))
         try:
             if sender(email, listing):
                 if _mark_delivery_channel_sent(handler, alert_id, key, "email"):
@@ -294,7 +297,7 @@ def dispatch(
                 else:
                     _release_delivery_channel(handler, alert_id, key, "email")
         except Exception as e:
-            logger.error(f"❌ alert email send failed ({email}): {e}")
+            logger.error(f"❌ alert {alert_id} email send failed: {type(e).__name__}")
 
     if delivered:
         logger.info(f"✅ alert {alert_id} delivery channel succeeded")
@@ -420,7 +423,7 @@ def retry_pending(
                     sent = bool(sender(email, email_subject, email_body))
                 except Exception as e:
                     _release_delivery_channel(handler, alert_id, key, "email")
-                    logger.error(f"❌ retry failed for {email}: {e}")
+                    logger.error(f"❌ alert {alert_id} email retry failed: {type(e).__name__}")
                 else:
                     if not sent:
                         _release_delivery_channel(handler, alert_id, key, "email")

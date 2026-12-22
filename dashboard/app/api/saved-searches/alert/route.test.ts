@@ -62,7 +62,7 @@ beforeEach(() => {
 describe('POST /api/saved-searches/alert kinds', () => {
   it('only accepts a matching active paid device, never a caller-provided reservation', async () => {
     mockSeatLookup.mockResolvedValueOnce(null);
-    const res = await POST(request({ email: 'tenant@example.org', pro_reservation: 'paid-reservation' }));
+    const res = await POST(request({ email: 'tenant@example.org', kind: 'keyword', pro_reservation: 'paid-reservation' }));
     expect(res.status).toBe(402);
     expect(mockSeatLookup).toHaveBeenCalledWith({
       _id: { $ne: 0 }, state: 'active', paid_until: { $gt: expect.any(Date) },
