@@ -56,13 +56,19 @@ function options() {
     ([points, label]) => <option value={points} key={points}>{label} · {points}</option>);
 }
 
+// Innere Stadt is one Grätzl, so an exception for it is the district's own choice.
+function mergeInnereStadt({ districts, graetzl, ...rest }: RankingPreferences): RankingPreferences {
+  const { 101: exception, ...others } = graetzl ?? {};
+  return { ...rest, districts: exception === undefined ? districts : { ...districts, 1010: exception }, graetzl: others };
+}
+
 export function RankingSettings({ settings }: { settings: Settings }) {
   const { preferences, marker, save } = settings;
   const [district, setDistrict] = useState(1);
   const [draft, setDraft] = useState<RankingPreferences>({});
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setDraft(preferences ?? {}); }, [preferences]);
+  useEffect(() => { setDraft(mergeInnereStadt(preferences ?? {})); }, [preferences]);
   const zip = 1000 + district * 10;
   const base = draft.districts?.[zip] ?? 8;
   return <details className="mb-5 text-sm">
@@ -77,7 +83,7 @@ export function RankingSettings({ settings }: { settings: Settings }) {
         <select className={select} aria-label="District preference" value={base} onChange={e =>
           setDraft({ ...draft, districts: { ...draft.districts, [zip]: Number(e.target.value) } })}>{options()}</select>
       </div>
-      <div className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
+      {district !== 1 && <div className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
         {Object.entries(names).filter(([id]) => Math.floor(Number(id) / 100) === district).map(([id, name]) =>
           <label key={id} className="flex items-center justify-between gap-2">{name}
             <select className={select} value={draft.graetzl?.[id] ?? ''} onChange={e => {
@@ -87,7 +93,7 @@ export function RankingSettings({ settings }: { settings: Settings }) {
               setDraft({ ...draft, graetzl });
             }}><option value="">District · {base}</option>{options()}</select>
           </label>)}
-      </div>
+      </div>}
       <div className="flex flex-wrap items-center gap-4">
         <button type="button" className={button} disabled={busy || !marker} onClick={async () => {
           setBusy(true);
@@ -102,7 +108,7 @@ export function RankingSettings({ settings }: { settings: Settings }) {
             try {
               const parsed = JSON.parse(await file.text());
               if (!parsed.districts && !parsed.graetzl) throw new Error();
-              setDraft({ districts: parsed.districts, graetzl: parsed.graetzl });
+              setDraft(mergeInnereStadt({ districts: parsed.districts, graetzl: parsed.graetzl }));
               setMessage('Imported. Apply preferences to update your results.');
             } catch { setMessage('Choose a JSON file with districts or Grätzl.'); }
           }} />
