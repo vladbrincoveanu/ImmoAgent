@@ -261,6 +261,8 @@ test('one result links publisher histories without inventing cuts between sites'
   await expect(page.getByRole('region', { name: 'Tips Immobilien price history' })).toContainText('Off market');
   const chart = page.getByRole('img', { name: 'Willhaben asking price over time' });
   await expect(chart.locator('title').last()).toContainText('€420,000');
+  // Dark Reader recolours strokes, so only opacity keeps the grid fainter than the price line.
+  await expect(chart.locator('line').first()).toHaveCSS('stroke-opacity', '0.2');
   // The end dot covers a recent period, so hovering the dot must still name the price.
   expect(await chart.locator('circle').evaluate(el => {
     el.scrollIntoView({ block: 'center' });

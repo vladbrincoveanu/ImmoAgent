@@ -34,5 +34,6 @@
 .history .chart { display: block; width: calc(100% - 64px); height: 140px; margin: 8px 4px 8px 60px; overflow: visible; }
 .chart text { fill: var(--p-muted); font-size: 13px; }
 .chart circle { fill: var(--p-ink); }
-.grid { stroke: var(--rule); }
+/* Dark Reader brightens a pale stroke to match the price line, but keeps its opacity. */
+.grid { stroke: var(--p-ink); stroke-opacity: .2; }
 .line { stroke: var(--p-ink); stroke-width: 2; stroke-linecap: round; }
