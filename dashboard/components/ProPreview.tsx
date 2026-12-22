@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { districts } from '@/lib/district-names';
+import { Arrow } from './Arrow';
 import { useDistrictPaths } from './useDistrictPaths';
 
 type Flat = { postcode: string; rent: number; funds: number; rooms: number; area: number; id: string; provider?: string };
 const sample = { postcode: '1020', rent: 845, funds: 7600, rooms: 3, area: 74 };
 
 function format(de: boolean) {
-  const locale = de ? 'de-AT' : 'en-GB';
+  const locale = de ? 'de-DE' : 'en-GB';
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const cents = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money = (amount: number) => {
@@ -34,7 +35,7 @@ export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean 
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/>
           </svg>
-          {de ? 'MCP fragen' : 'Ask via MCP'}
+          {de ? 'KI fragen' : 'Ask your assistant'}
         </button>
         <button type="button" aria-pressed={!ask} onClick={() => setAsk(false)}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -45,7 +46,7 @@ export function ProPreview({ flat, german: de }: { flat?: Flat; german: boolean 
       </div>
       <div className="example-foot">
         <span>{ask ? (de ? 'Beispielfrage zum Kauf' : 'Example buyer prompt') : flat ? (de ? 'Beispiel mit Inserat' : 'Listing example') : (de ? 'Fiktives Beispiel' : 'Illustrative example')}</span>
-        {!ask && flat && <a href={'/dashboard/listings/' + flat.id}>{de ? 'Zur Wohnung' : 'View this flat'} <span aria-hidden="true">↗</span></a>}
+        {!ask && flat && <a href={'/dashboard/listings/' + flat.id}>{de ? 'Zur Wohnung' : 'View this flat'} <Arrow /></a>}
       </div>
       <div className="example-body" aria-live="polite">
         {ask ? <>
@@ -122,7 +123,7 @@ export function CostComparison({ flats, german: de }: { flats: Flat[]; german: b
           ? <>Bei der Monatsmiete liegen diese Wohnungen <strong>{rentGap}</strong> auseinander, beim Finanzierungsbeitrag <strong>{fundsGap}</strong>.</>
           : <>The monthly rents differ by <strong>{rentGap}</strong>. The upfront contributions differ by <strong>{fundsGap}</strong>.</>}</p>
         {pairs.length > 1 && <button type="button" onClick={() => setIndex((index + 1) % pairs.length)}>
-          {de ? 'Nächster Vergleich' : 'Compare another pair'} <span aria-hidden="true">→</span>
+          {de ? 'Nächster Vergleich' : 'Compare another pair'} <Arrow />
         </button>}
       </div>
       <table>
@@ -134,7 +135,7 @@ export function CostComparison({ flats, german: de }: { flats: Flat[]; german: b
         </tr></thead>
         <tbody>{pair.map(flat => <tr key={flat.id}>
           <th scope="row">
-            <a href={'/dashboard/listings/' + flat.id}>{flat.postcode} {district(flat.postcode)}&nbsp;<span aria-hidden="true">↗</span>
+            <a href={'/dashboard/listings/' + flat.id}>{flat.postcode} {district(flat.postcode)}&nbsp;<Arrow />
               <small>{size(flat)}{flat.provider && ' · ' + flat.provider}</small>
             </a>
           </th>

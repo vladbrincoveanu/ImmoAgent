@@ -51,6 +51,7 @@ async function warm(name, load) {
 }
 
 await Promise.all([
+  warm('/', () => warmPage('/', 'class="budget-key"')),
   warm('/dashboard', () => warmPage('/dashboard')),
   warm('/dashboard/map', () => warmPage('/dashboard/map')),
   warm('/coop', () => warmPage('/coop', 'data-testid="coop-count"')),

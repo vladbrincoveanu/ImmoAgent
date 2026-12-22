@@ -1,7 +1,9 @@
+import type { CSSProperties } from 'react';
 import life from '@/data/vienna-life.json';
 import places from '@/data/vienna-places.json';
 import markets from '@/public/vienna-supermarkets.json';
 import type { Places, Transit } from '@/lib/types';
+import { Arrow } from './Arrow';
 import { displayDistance } from './TransitDistances';
 
 export type AreaHome = {
@@ -14,9 +16,9 @@ const walk = '/dashboard?' + new URLSearchParams({
 
 // Every number comes from the bundled city data, so the page cannot claim more than the app holds.
 export function AreaProof({ home, german: de = false }: { home?: AreaHome; german?: boolean }) {
-  const lang = de ? 'de-AT' : 'en-GB';
-  // de-AT writes 1 082 outside currency. The prices beside it use a dot, so the counts do too.
-  const count = (rows: unknown[]) => rows.length.toLocaleString(de ? 'de-DE' : lang);
+  // de-AT writes 1 082 and puts € first. The rest of the page uses 1.082 and a trailing €.
+  const lang = de ? 'de-DE' : 'en-GB';
+  const count = (rows: unknown[]) => rows.length.toLocaleString(lang);
   // Three of the stations report no particles, so the two counts differ.
   const particles = count(life.air.filter(station => station.pm25 != null));
   const facts = de ? [
@@ -38,30 +40,24 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
     ['/dashboard?below_avg_pct=10', 'Price against the district',
       'Show only homes whose asking price is below their district’s average. You can also filter by energy class, year built, rooms and commission-free offers.'],
   ];
-  const rows = home && [
+  const rows = home && ([
     ['U-Bahn', home.transit.metro], [de ? 'Straßenbahn' : 'Tram', home.transit.tram],
     [de ? 'Supermarkt' : 'Supermarket', home.places.supermarket!],
     [de ? 'Volksschule' : 'Primary school', home.places.primary_school],
     [de ? 'Apotheke' : 'Pharmacy', home.places.pharmacy], ['Park', home.places.park],
-  ] as const;
+  ] as const).toSorted((a, b) => a[1].distance_m - b[1].distance_m);
+  const farthest = rows ? rows.at(-1)![1].distance_m : 1;
   return (
     <section className="wrap area-proof" id="area">
-      <div>
+      <div className="area-lead">
         <h2>{de ? 'Prüf die Gegend, bevor du besichtigst' : 'Check the area before you book a viewing'}</h2>
         <p className="pro-lead">{de
           ? 'Wie weit ist es zum Einkaufen oder zur Schule? Bei bestätigter Adresse messen wir vom Hauseingang. Ist die Lage nur ungefähr bekannt, zeigen wir das im Inserat an.'
           : 'How far is the school run or the trip for groceries? We measure from the entrance when we can verify it. If we only know the street or an approximate location, the listing says so.'}</p>
-        <dl className="area-facts">
-          {facts.map(([href, title, text]) => <div key={href}>
-            <dt><a href={href}>{title}{'\u00a0'}<span aria-hidden="true">↗</span></a></dt>
-            <dd>{text}</dd>
-          </div>)}
-        </dl>
       </div>
-      {rows && <figure className="pro-example area-example">
+      {rows && <figure className="area-example">
         <figcaption>
-          <small>{de ? 'Rund um diese Wohnung' : 'Around this home'}</small>
-          <a href={'/dashboard/listings/' + home.id}>{home.label} <span aria-hidden="true">↗</span></a>
+          <a href={'/dashboard/listings/' + home.id}>{home.label} <Arrow /></a>
           <span>
             {home.rooms.toLocaleString(lang)} {de ? 'Zimmer' : home.rooms === 1 ? 'room' : 'rooms'} ·{' '}
             {home.price.toLocaleString(lang, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
@@ -69,14 +65,19 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
         </figcaption>
         <dl>
           {rows.map(([label, place]) => <div key={label}>
-            <dt>{label}</dt>
-            <dd>{place.name}{'lines' in place && <small> {place.lines}</small>}</dd>
-            <dd>{displayDistance(place.distance_m, false).replace('.', de ? ',' : '.')}</dd>
+            <dt>{label} <b>{place.name}{'lines' in place && <small> {place.lines}</small>}</b></dt>
+            <dd style={{ '--at': place.distance_m / farthest } as CSSProperties}>{displayDistance(place.distance_m, false).replace('.', de ? ',' : '.')}</dd>
           </div>)}
         </dl>
         <p>{de ? 'Luftlinie vom Hauseingang. Daten: Stadt Wien, Wiener Linien, OpenStreetMap.'
           : 'Straight-line distance from the building entrance. Data: Stadt Wien, Wiener Linien, OpenStreetMap.'}</p>
       </figure>}
+      <dl className="area-facts">
+        {facts.map(([href, title, text]) => <div key={href}>
+          <dt><a href={href}>{title} <Arrow /></a></dt>
+          <dd>{text}</dd>
+        </div>)}
+      </dl>
     </section>
   );
 }

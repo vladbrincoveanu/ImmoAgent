@@ -24,7 +24,7 @@ test.describe('Dashboard Smoke Tests', () => {
       await page.goto(from);
       await page.getByRole('link', { name: 'Immo-Wien', exact: true }).click();
       await expect(page).toHaveURL(home);
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(home === '/de' ? 'Finde dein Zuhause in Wien.' : 'Find a home in Vienna.');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(home === '/de' ? 'Wo in Wien kaufst du für 400.000 €?' : 'Where can you buy in Vienna for €400,000?');
       await expect(page.locator('#compare')).toBeAttached();
     }
   });
