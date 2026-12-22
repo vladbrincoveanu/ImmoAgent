@@ -710,7 +710,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
 
 def check_purchase_coverage(mongo, results, started, deferred_urls=()):
-    """Warn about each failed publisher. Fail for Willhaben without inventory or a third failure in a row."""
+    """Warn about each failed publisher. Fail for Willhaben without inventory, or once per outage elsewhere."""
     failed, fatal = [], []
     for source, result in results.items():
         if source not in PURCHASE_SOURCES:
@@ -730,7 +730,7 @@ def check_purchase_coverage(mongo, results, started, deferred_urls=()):
         if source == 'willhaben':
             if not mongo.has_purchase_observation(started - 86400, None, source=source):
                 fatal.append(source)
-        elif mongo.add_purchase_failure(source) >= 3:
+        elif mongo.add_purchase_failure(source) == 3:  # later misses only warn, so a red scan stays news
             fatal.append(source)
     if failed:
         problem = "Incomplete purchase coverage: " + ", ".join(sorted(failed))
