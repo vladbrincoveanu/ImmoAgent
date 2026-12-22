@@ -5,7 +5,6 @@ import { directory } from '@/lib/coop-directory';
 import { AccountLink, useProfileAdmin, useProfilePro } from './AccountStatus';
 import Link from 'next/link';
 import { ThemeToggle } from './ThemeToggle';
-import { ShareSearch } from './ShareSearch';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useRef, useState } from 'react';
 import { campaignLink } from '@/lib/campaign';
@@ -87,7 +86,6 @@ export function SiteHeader() {
               <SearchLinks pathname={pathname} close={close} />
             </Suspense>
           ) : <PageLinks pathname={pathname} close={close} />}
-          <ShareSearch key={pathname} pathname={pathname} />
           {admin && <Link href="/admin" onClick={close} aria-current={pathname.startsWith('/admin') ? 'page' : undefined}>Admin</Link>}
           <AccountLink de={de} close={close} />
         </nav>
