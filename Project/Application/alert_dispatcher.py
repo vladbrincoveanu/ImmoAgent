@@ -297,7 +297,7 @@ def dispatch(
                 else:
                     _release_delivery_channel(handler, alert_id, key, "email")
         except Exception as e:
-            logger.error(f"❌ alert email send failed ({email}): {e}")
+            logger.error(f"❌ alert {alert_id} email send failed: {type(e).__name__}")
 
     if delivered:
         logger.info(f"✅ alert {alert_id} delivery channel succeeded")
@@ -423,7 +423,7 @@ def retry_pending(
                     sent = bool(sender(email, email_subject, email_body))
                 except Exception as e:
                     _release_delivery_channel(handler, alert_id, key, "email")
-                    logger.error(f"❌ retry failed for {email}: {e}")
+                    logger.error(f"❌ alert {alert_id} email retry failed: {type(e).__name__}")
                 else:
                     if not sent:
                         _release_delivery_channel(handler, alert_id, key, "email")

@@ -15,7 +15,7 @@ export function ConfirmBanner({ status, german: de = false }: Props) {
   if (status === 'already') {
     return (
       <div className="bg-bg border-b border-line text-ink-2 text-sm text-center py-3 px-4">
-        {de ? 'Dieser Link wurde schon verwendet oder ist abgelaufen.' : 'This alert is already confirmed.'}
+        {de ? 'Dieser Link wurde schon verwendet oder ist abgelaufen.' : 'This link was already used or has expired.'}
       </div>
     );
   }

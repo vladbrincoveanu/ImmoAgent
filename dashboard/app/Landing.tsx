@@ -130,7 +130,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
     { href: '#area', name: 'Haltestellen, Geschäfte und Schulen in der Nähe', free: true },
     { href: mcpLink, name: 'Fragen über deinen KI-Assistenten', free: `${freeMcpQueries} Abfragen` },
     { href: '/dashboard/taken', name: 'Preissenkungen und Angebotsdauer nach Bezirk und Makler' },
-    { href: '/alerts', name: 'Suchaufträge für Genossenschaftswohnungen', free: '1 per E-Mail' },
+    { href: '/alerts', name: 'Suchaufträge für Genossenschaftswohnungen', free: '1 per Mail' },
   ] : [
     { href: '/dashboard', name: 'Search, map and saved searches', free: true },
     { href: '/dashboard', name: 'Every home for sale in a search', free: `Top ${freeListings}` },

@@ -147,7 +147,7 @@ test('one free email search is confirmed, replaced and stopped by its inbox owne
   // Without a mail server the reader gets a 503. The saved row is what matters here.
   const add = (district: string, language = 'de') => request.post(alerts, {
     data: { email, language, filters: { district, max_price: 900 }, pro_reservation: 'forged' } });
-  const confirm = async (token: string) => (await request.get('/api/saved-searches/confirm?token=' + token,
+  const confirm = async (token: string) => (await request.post('/api/saved-searches/confirm?token=' + token,
     { maxRedirects: 0 })).headers().location;
   try {
     await add('1100');
@@ -155,7 +155,11 @@ test('one free email search is confirmed, replaced and stopped by its inbox owne
     expect(first).toMatchObject({ free: true, confirmed: false, telegram_chat_id: null, kind: 'mygewo',
       filters: { district: '1100', max_price: 900 } });
     expect(first).not.toHaveProperty('pro_reservation');
+    // Mail scanners open the link. Only the button starts the alert.
+    expect((await request.get('/api/saved-searches/confirm?token=' + first.confirm_token)).status()).toBe(200);
+    expect(await subs.countDocuments({ email, confirmed: true })).toBe(0);
     expect(await confirm(first.confirm_token)).toContain('/de?confirmed=ok');
+    expect(await confirm(first.confirm_token + '&lang=de')).toContain('/de?confirmed=already');
 
     // Someone who only knows the address cannot change the live search.
     await add('1210', 'en');
@@ -168,6 +172,8 @@ test('one free email search is confirmed, replaced and stopped by its inbox owne
     for (let i = 0; i < 4; i++) await add('1100');
     expect(await subs.countDocuments({ email, confirmed: false })).toBe(3);
 
+    // The replaced search's link must not claim to stop the live one.
+    expect((await request.post('/api/saved-searches/unsubscribe?token=' + first.unsubscribe_token)).status()).toBe(404);
     const stop = '/api/saved-searches/unsubscribe?token=' + next.unsubscribe_token;
     expect((await request.get(stop)).status()).toBe(200);
     expect(await subs.countDocuments({ email, confirmed: true })).toBe(1);

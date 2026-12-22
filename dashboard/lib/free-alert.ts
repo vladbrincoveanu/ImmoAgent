@@ -31,6 +31,6 @@ export async function confirmFreeAlert(db: Db, alert: Document, token: string) {
 }
 
 export async function deleteFreeAlert(db: Db, token: string) {
-  if (!/^[a-f0-9]{48}$/.test(token)) return;
-  await collection(db).deleteOne({ free: true, unsubscribe_token: token });
+  if (!/^[a-f0-9]{48}$/.test(token)) return false;
+  return (await collection(db).deleteOne({ free: true, unsubscribe_token: token })).deletedCount > 0;
 }

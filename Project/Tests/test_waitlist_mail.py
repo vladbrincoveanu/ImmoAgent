@@ -229,3 +229,15 @@ def test_free_confirmation_needs_no_membership():
     assert probe["pro_reservation"] == {"$in": []} and "$or" not in probe
     text = mail.build_message(send.call_args.args[0], "confirmation", "a@example.at").get_content()
     assert "Wohnungsalarm" in text and "confirm?token=" + "a" * 48 in text
+
+
+def test_malformed_address_fails_alone_without_stopping_the_queue(monkeypatch):
+    monkeypatch.setenv("SMTP_USER", "sender@example.org")
+    monkeypatch.setenv("SMTP_PASSWORD", "test")
+    alerts = MagicMock()
+    alerts.find_one_and_update.return_value = {
+        "_id": "free", "free": True, "email": "a@b..at", "confirm_token": "a" * 48,
+        "mail": {"confirmation": {"attempts": 5}},
+    }
+    assert mail.deliver_one(alerts, "confirmation", datetime.now(timezone.utc), [])
+    assert alerts.update_one.call_args.args[1]["$set"]["mail.confirmation"]["status"] == "failed"

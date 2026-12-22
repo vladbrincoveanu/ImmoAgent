@@ -62,7 +62,7 @@ def build_alert_email(listing, unverified: bool = False,
     body = _body(listing, unverified)
     if unsubscribe_token:
         # Free alerts have no account, so the link is the only way to stop them.
-        body += f"\n\nAlarm beenden: {SITE}/api/saved-searches/unsubscribe?token={unsubscribe_token}"
+        body += f"\n\nAlarm beenden / Stop alert: {SITE}/api/saved-searches/unsubscribe?token={unsubscribe_token}"
     return ALERT_EMAIL_SUBJECT, body
 
 
@@ -75,8 +75,7 @@ def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
     password = os.environ.get("SMTP_PASSWORD")
     if not user or not password:
         # Loud, because a silently unsent alert is indistinguishable from no match.
-        logger.error("SMTP_USER/SMTP_PASSWORD unset — alert email NOT sent to "
-                     f"{to_addr}")
+        logger.error("SMTP_USER/SMTP_PASSWORD unset — alert email NOT sent")
         return False
 
     try:
@@ -92,7 +91,8 @@ def send_alert_email_content(to_addr: str, subject: str, body: str) -> bool:
             server.send_message(msg)
         return True
     except Exception as e:
-        logger.error(f"alert email to {to_addr} failed: {e}")
+        # The Actions log is public and SMTP errors repeat the address.
+        logger.error(f"alert email failed: {type(e).__name__}")
         return False
 
 

@@ -8,6 +8,7 @@ import smtplib
 import ssl
 import time
 from datetime import datetime, timedelta, timezone
+from email.errors import MessageError
 from email.message import EmailMessage
 from email.headerregistry import Address
 from pathlib import Path
@@ -44,7 +45,7 @@ def build_message(signup, channel, sender):
             message["Subject"] = f"Bestätige deinen {BRAND} Wohnungsalarm"
             message.set_content(
                 "Mit diesem Link startest du deinen kostenlosen Wohnungsalarm per E-Mail.\n\n"
-                f"{SITE}/api/saved-searches/confirm?token={signup['confirm_token']}\n\n"
+                f"{SITE}/api/saved-searches/confirm?token={signup['confirm_token']}&lang=de\n\n"
                 "Ein bestehender kostenloser Alarm für diese Adresse wird dabei ersetzt.\n\n"
                 "Falls du das nicht angefordert hast, ignoriere diese E-Mail."
             )
@@ -183,7 +184,7 @@ def deliver_one(requests, channel, now, reservations=None):
     attempt = signup["mail"][channel]["attempts"]
     try:
         send(signup, channel)
-    except (OSError, smtplib.SMTPException, ValueError, KeyError) as exc:
+    except (OSError, smtplib.SMTPException, MessageError, ValueError, KeyError) as exc:
         # SMTP errors can contain recipient addresses and server responses.
         # Record the category only, including in the public Actions logs.
         category = type(exc).__name__

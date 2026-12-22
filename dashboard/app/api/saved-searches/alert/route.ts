@@ -154,7 +154,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid frequency' }, { status: 400 });
   }
 
-  const params = body.params ?? {};
+  // The direct confirmation prints these, so a visitor must not choose the text.
+  const params = alerts ? body.params ?? {} : {};
   const confirmToken = crypto.randomBytes(24).toString('hex');
   const queued = hasEmail && queueAlertMail();
   const doc = {
