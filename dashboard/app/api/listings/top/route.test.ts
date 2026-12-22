@@ -5,6 +5,7 @@ import type { NextRequest } from 'next/server';
 import { coopBaseQuery } from '@/lib/coop-query';
 import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
+import { freeListings } from '@/lib/site';
 
 const mockAggregate = jest.fn();
 const mockCollection = {
@@ -333,33 +334,33 @@ describe('without Pro', () => {
     ({ _id: 'home' + i, title: 'Flat', price_total: 300000, bezirk: '1010', ...more }));
   beforeEach(() => { mockMembership.mockReturnValue(null); });
 
-  it('shows the first five results whatever page or size is requested', async () => {
-    mockAggregate.mockReturnValue({ toArray: async () => [{ rows: homes(6), count: [{ n: 41 }] }] });
+  it('shows only the free results whatever page or size is requested', async () => {
+    mockAggregate.mockReturnValue({ toArray: async () => [{ rows: homes(freeListings + 1), count: [{ n: 41 }] }] });
     const response = await getTop(request('http://localhost/api/listings/top?district=1010&limit=100&offset=20'));
     const body = await response.json();
-    expect(body).toMatchObject({ total: 5, inventoryTotal: 41, nextOffset: null, locked: true });
-    expect(body.listings).toHaveLength(5);
+    expect(body).toMatchObject({ total: freeListings, inventoryTotal: 41, nextOffset: null, locked: true });
+    expect(body.listings).toHaveLength(freeListings);
     expect(response.headers.get('cache-control')).toContain('private');
     const rows = (mockAggregate.mock.calls[0][0] as Document[]).find(stage => stage.$facet)!.$facet.rows;
-    expect(rows).toEqual(expect.arrayContaining([{ $skip: 0 }, { $limit: 6 }]));
+    expect(rows).toEqual(expect.arrayContaining([{ $skip: 0 }, { $limit: freeListings + 1 }]));
   });
 
   it('chooses homes within the walking limit before cutting the results', async () => {
     const near = { address: 'Schottengasse 1, 1010 Wien' };
-    const far = homes(8, { address: 'Taborstraße 20, 1020 Wien', bezirk: '1020' });
+    const far = homes(freeListings + 3, { address: 'Taborstraße 20, 1020 Wien', bezirk: '1020' });
     mockAggregate.mockReturnValue({ toArray: async () => [
-      { rows: [...far, { ...homes(1, near)[0], _id: 'near' }], count: [{ n: 9 }] }] });
+      { rows: [...far, { ...homes(1, near)[0], _id: 'near' }], count: [{ n: 24 }] }] });
     const response = await getTop(request('http://localhost/api/listings/top?dest_lat=48.2138&dest_lon=16.3637&max_commute=5'));
     const body = await response.json();
     expect(body.listings[0]._id).toBe('near');
-    expect(body).toMatchObject({ total: 5, locked: false, inventoryTotal: null });
+    expect(body).toMatchObject({ total: freeListings, locked: false, inventoryTotal: null });
   });
 
   it('limits purchase pins but keeps every co-op', async () => {
-    mockAggregate.mockReturnValue({ toArray: async () => homes(9) });
+    mockAggregate.mockReturnValue({ toArray: async () => homes(freeListings + 4) });
     const pins = async (query: string) => (await getMap(request('http://localhost/api/listings/map' + query))).json();
-    expect(await pins('?district=1010')).toMatchObject({ total: 5, locked: true });
-    expect(await pins('?genossenschaft=true')).toMatchObject({ total: 9, locked: false });
+    expect(await pins('?district=1010')).toMatchObject({ total: freeListings, locked: true });
+    expect(await pins('?genossenschaft=true')).toMatchObject({ total: freeListings + 4, locked: false });
     expect(mockMembership).toHaveBeenCalledTimes(1);
   });
 });

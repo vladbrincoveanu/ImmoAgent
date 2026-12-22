@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
+import { freeListings } from '../lib/site';
 import { proTest } from './pro-fixture';
 
 for (const query of ['dest_lat=48.2&dest_lon=16.37&max_commute=15', 'unfinanceable=true']) {
@@ -52,7 +53,7 @@ proTest('the first 40 purchases are shared until Refresh, while filtered searche
     // Device time can be behind the server that generated the snapshot.
     await guest.clock.setFixedTime(new Date(Date.now() - 2 * 60_000));
     await guest.goto('/dashboard');
-    await expect(guest.locator('.listing-card')).toHaveCount(5);
+    await expect(guest.locator('.listing-card')).toHaveCount(freeListings);
     await expect(guest.locator('.listing-card').first()).toContainText(run + ' flat 0');
     expect(requests).toEqual([]);
     await guest.close();

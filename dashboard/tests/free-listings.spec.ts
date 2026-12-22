@@ -1,30 +1,36 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { purchases, seedListings } from './listings-fixture';
+import { freeListings } from '../lib/site';
 import { proTest } from './pro-fixture';
 
-// Nine homes for sale, so a free search always leaves some out.
-seedListings(() => [...purchases(), ...purchases().slice(0, 3).map((home, i) => ({
-  ...home, title: 'Extra flat ' + i, address: 'Praterstraße ' + (40 + i) + ', 1020 Wien', bezirk: '1020',
-}))]);
+// Four more homes than a free search shows. The best scored ones need the most equity.
+const total = freeListings + 4;
+seedListings(() => {
+  const homes = purchases();
+  return [...homes, ...Array.from({ length: total - homes.length }, (_, i) => ({
+    ...homes[4], url: 'https://fixture.invalid/extra/' + i, title: 'Extra flat ' + i, score: 90,
+    address: 'Praterstraße ' + (40 + i) + ', 1020 Wien', price_total: 500000 + i * 1000, estimated_equity_eur: 100000,
+  }))];
+});
 
-test('a free search shows five homes in the list and on the map', async ({ page, request }) => {
+test('a free search shows only the top homes in the list and on the map', async ({ page, request }) => {
   await page.goto('/dashboard');
-  await expect(page.locator('.listing-card')).toHaveCount(5);
-  await expect(page.getByTestId('pro-results')).toContainText('Pro shows all 9 for €19 a month');
+  await expect(page.locator('.listing-card')).toHaveCount(freeListings);
+  await expect(page.getByTestId('pro-results')).toContainText(`Pro shows all ${total} for €19 a month`);
   await expect(page.getByRole('button', { name: /Load more/ })).toHaveCount(0);
 
   await page.goto('/dashboard?sort=price_asc');
-  await expect(page.locator('.listing-card')).toHaveCount(5);
+  await expect(page.locator('.listing-card')).toHaveCount(freeListings);
   await expect(page.getByTestId('pro-results')).toBeVisible();
 
   await page.goto('/dashboard/map');
   await expect(page.getByTestId('pro-results')).toBeVisible();
-  await expect(page.getByTestId('slim-listing-card')).toHaveCount(5);
+  await expect(page.getByTestId('slim-listing-card')).toHaveCount(freeListings);
 
   // Paging, larger pages and a made-up session do not reveal more.
   const seen = new Set<string>();
-  for (const query of ['', '&offset=5', '&limit=100', '&offset=5&limit=100']) {
+  for (const query of ['', '&offset=20', '&limit=100', '&offset=20&limit=100']) {
     for (const path of ['top', 'map']) {
       const response = await request.get('/api/listings/' + path + '?sort=price_asc' + query,
         { headers: { Cookie: 'immo_alerts=made-up; immo_session=made-up' } });
@@ -33,30 +39,29 @@ test('a free search shows five homes in the list and on the map', async ({ page,
       for (const { _id } of listings) seen.add(_id);
     }
   }
-  expect(seen.size).toBe(5);
+  expect(seen.size).toBe(freeListings);
 });
 
-test('a search with five or fewer matches has no Pro offer', async ({ page }) => {
+test('a search that shows every match has no Pro offer', async ({ page }) => {
   await page.goto('/dashboard?district=1010');
   await expect(page.locator('.listing-card')).toHaveCount(3);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
 });
 
 test('a free search applies the equity limit before choosing homes', async ({ page, request }) => {
-  // Six of the nine homes need more than €60,000, including the best scored.
   const { listings, inventoryTotal } = await (await request.get('/api/listings/top?max_equity=60000')).json();
-  expect(inventoryTotal).toBe(3);
-  expect(listings.map((home: { price_total: number }) => home.price_total).sort()).toEqual([280000, 300000, 300000]);
+  expect(inventoryTotal).toBe(2);
+  expect(listings.map((home: { price_total: number }) => home.price_total).sort()).toEqual([280000, 300000]);
   await page.goto('/dashboard?max_equity=60000');
-  await expect(page.locator('.listing-card')).toHaveCount(3);
+  await expect(page.locator('.listing-card')).toHaveCount(2);
 });
 
 proTest('Pro shows every home in the list and on the map', async ({ page }) => {
   await page.goto('/dashboard');
-  await expect(page.locator('.listing-card')).toHaveCount(9);
+  await expect(page.locator('.listing-card')).toHaveCount(total);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
   await page.goto('/dashboard/map');
-  await expect(page.getByTestId('slim-listing-card')).toHaveCount(9);
+  await expect(page.getByTestId('slim-listing-card')).toHaveCount(total);
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
 });
 
