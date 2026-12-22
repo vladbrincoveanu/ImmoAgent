@@ -11,7 +11,7 @@ import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
-import { AroundVienna, HomeTypes } from '@/components/AroundVienna';
+import { HomeTypes, MoreHomes } from '@/components/MoreHomes';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { ViewSwitch } from '@/components/ViewSwitch';
@@ -385,7 +385,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           </section>
         )}
         </>}
-        <AroundVienna homeType={homeType} maxPrice={maxPrice} minRooms={requirements.minRooms} minArea={requirements.minArea} />
+        <MoreHomes homeType={homeType} district={district} maxPrice={maxPrice}
+          minRooms={requirements.minRooms} minArea={requirements.minArea} />
       </div>
 
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}

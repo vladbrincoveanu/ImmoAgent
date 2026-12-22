@@ -89,8 +89,9 @@ test('the dashboard switches between apartments and houses with checkable labels
   await apartments.click();
   await expect(apartments).not.toBeChecked();
   await expect(page).toHaveURL(/type=house/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Houses');
-  await expect(page.getByRole('status')).toHaveText('2 homes');
+  await expect(page.locator('#around-vienna').getByRole('status')).toHaveText('2 homes');
+  await expect(page.locator('#vienna-houses')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toHaveCount(0);
   await expect(rows).toHaveCount(2);
   await expect(page.getByRole('link', { name: 'Filter by train station' })).toHaveAttribute('href', '/around-vienna?type=house&maxPrice=650000');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -99,7 +100,8 @@ test('the dashboard switches between apartments and houses with checkable labels
   await houses.click();
   await expect(apartments).toBeChecked();
   await expect(houses).not.toBeChecked();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vienna apartments');
+  await expect(page.locator('#vienna-houses')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Apartment · 3 rooms · 75 m²');
 

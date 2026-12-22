@@ -100,7 +100,7 @@ Coverage checks run with `--purchase-refresh` or `--require-fresh-purchases`. A 
 
 ### Homes around Vienna
 
-[/around-vienna](https://immo-wien.xyz/around-vienna) lists houses and flats for sale in Lower Austria within 40 km of Stephansplatz, each with its closest railway station and any direct trains to Praterstern. The dashboard shows the first of them under the Vienna apartments, and its Apartments and Houses labels choose the home type. `umland-scan.yml` reads [immo.SN](https://immo.sn.at/kaufen/haus/niederoesterreich) twice a day. To run it by hand, use `python -m Application.scraping.umland` from `Project/`. It writes to its own `umland_homes` collection, so Vienna prices, rankings and alerts never include these homes.
+[/around-vienna](https://immo-wien.xyz/around-vienna) lists houses and flats for sale in Lower Austria within 40 km of Stephansplatz, each with its closest railway station and any direct trains to Praterstern. The dashboard shows the first of these homes and of the Vienna houses under the Vienna apartments, and its Apartments and Houses labels choose the home type. `umland-scan.yml` reads [immo.SN](https://immo.sn.at/kaufen/haus/niederoesterreich) twice a day. To run it by hand, use `python -m Application.scraping.umland` from `Project/`. It writes to its own `umland_homes` collection, so Vienna prices, rankings and alerts never include these homes.
 
 ### Vienna houses
 

@@ -272,8 +272,9 @@ html { scroll-padding-top: var(--nav); }
 .home-types label:has(:focus-visible) { outline: 2px solid var(--p-action); outline-offset: 2px; }
 .home-types input { width: 18px; height: 18px; accent-color: var(--p-action); }
 .home-types a { margin-left: 6px; text-decoration: underline; text-underline-offset: 4px; }
-#around-vienna { scroll-margin-top: calc(var(--nav) + 16px); }
-#around-vienna h2 { font-size: clamp(21px, 2vw, 26px); font-weight: 550; letter-spacing: -.03em; }
+.more-homes { margin-top: 48px; scroll-margin-top: calc(var(--nav) + 16px); }
+.more-homes h2 { display: inline-block; margin-right: 14px; font-size: clamp(21px, 2vw, 26px); font-weight: 550; letter-spacing: -.03em; }
+.more-homes h2 + span { font-size: 15px; color: var(--p-muted); font-variant-numeric: tabular-nums; }
 .search-title h1 { font-size: clamp(24px, 2.4vw, 32px); line-height: 1.15; font-weight: 550; letter-spacing: -.04em; }
 .view-switch { display: flex; flex: none; padding: 3px; border: 1px solid var(--rule); border-radius: 9px; }
 .view-switch a {
