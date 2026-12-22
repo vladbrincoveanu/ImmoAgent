@@ -45,10 +45,12 @@ test('list, map and details use the selected score before paging', async ({ page
   const db = await MongoClient.connect(uri);
   const homes = db.db('immo').collection('listings');
   const run = randomUUID();
+  // One time for every home, so equal scores always sort the same way.
+  const now = new Date();
   // The scraper ran as Owner-Occupier. Sorting by the old score hides the switch.
   const home = (name: string, price: number, score: number, scores?: Record<string, number>) => ({
     run, title: run + ' ' + name, url: 'https://fixture.invalid/' + run + '/' + name, bezirk: '1010',
-    processed_at: new Date(), area_m2: 40, rooms: 2, price_total: price, image_url: '/vienna-small.webp',
+    processed_at: now, area_m2: 40, rooms: 2, price_total: price, image_url: '/vienna-small.webp',
     address: 'Schottengasse 1, 1010 Wien', score, scores,
   });
   const search = 'district=1010&max_price=50000';

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
+import { freeListings } from '../lib/site';
+import { proTest } from './pro-fixture';
 
 for (const query of ['dest_lat=48.2&dest_lon=16.37&max_commute=15', 'unfinanceable=true']) {
   test('browser filters keep the full page for ' + query, async ({ page }) => {
@@ -10,7 +12,7 @@ for (const query of ['dest_lat=48.2&dest_lon=16.37&max_commute=15', 'unfinanceab
   });
 }
 
-test('the first 40 purchases are shared until Refresh, while filtered searches stay live', async ({ page, request, baseURL }) => {
+proTest('the first 40 purchases are shared until Refresh, while filtered searches stay live', async ({ page, request, baseURL, browser }) => {
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
   test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri), 'isolated database only');
   const client = await MongoClient.connect(uri);
@@ -43,18 +45,25 @@ test('the first 40 purchases are shared until Refresh, while filtered searches s
     // A new visitor gets the shared results with the page, even if the
     // listings API is unreachable from their browser.
     const requests: string[] = [];
-    await page.route('**/api/listings/top**', route => {
+    const guest = await browser.newPage({ baseURL, storageState: { cookies: [], origins: [] } });
+    await guest.route('**/api/listings/top**', route => {
       requests.push(route.request().url());
       return route.abort();
     });
     // Device time can be behind the server that generated the snapshot.
+    await guest.clock.setFixedTime(new Date(Date.now() - 2 * 60_000));
+    await guest.goto('/dashboard');
+    await expect(guest.locator('.listing-card')).toHaveCount(freeListings);
+    await expect(guest.locator('.listing-card').first()).toContainText(run + ' flat 0');
+    expect(requests).toEqual([]);
+    await guest.close();
+
+    // Pro loads the rest of the shared page.
     await page.clock.setFixedTime(new Date(Date.now() - 2 * 60_000));
     await page.goto('/dashboard');
     const cards = page.locator('.listing-card');
     await expect(cards).toHaveCount(40);
     await expect(cards.first()).toContainText(run + ' flat 0');
-    expect(requests).toEqual([]);
-    await page.unroute('**/api/listings/top**');
     const district = await top('district=1010&unfinanceable=false');
     expect(district.listings[0].title).toBe(run + ' updated');
 

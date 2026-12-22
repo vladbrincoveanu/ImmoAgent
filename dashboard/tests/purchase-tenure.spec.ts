@@ -1,17 +1,20 @@
 import { test, expect } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
+import { proTest } from './pro-fixture';
 
-test('purchase filters exclude indefinite tenancies and leased land independently before paging', async ({ request, baseURL, page }) => {
+proTest('purchase filters exclude indefinite tenancies and leased land independently before paging', async ({ request, baseURL, page }) => {
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
   test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri), 'local fixtures only');
   const db = await MongoClient.connect(uri);
   const homes = db.db('immo').collection('listings');
   const run = randomUUID();
+  // One time for every home, so equal scores always sort the same way.
+  const now = new Date();
   const home = (title: string, extra = {}) => ({
     run, title: run + ' ' + title, url: 'https://fixture.invalid/' + randomUUID(),
     bezirk: '1010', address: 'Schottengasse 1', price_total: 290000, area_m2: 73, rooms: 3,
-    year_built: 2011, score: 90, processed_at: new Date(), image_url: '/vienna-small.webp', ...extra,
+    year_built: 2011, score: 90, processed_at: now, image_url: '/vienna-small.webp', ...extra,
   });
   const criteria = 'district=1010&min_year=2010';
   const tenants = 'include_indefinitely_rented=true';

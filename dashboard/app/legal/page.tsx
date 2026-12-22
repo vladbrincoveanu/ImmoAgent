@@ -1,4 +1,4 @@
-import { brand, freeMcpQueries, monthlyEuro } from '@/lib/site';
+import { brand, freeListings, freeMcpQueries, monthlyEuro } from '@/lib/site';
 import contact from '@/lib/contact.json';
 import { operator } from '@/lib/operator';
 import { Disclosure } from './Disclosure';
@@ -49,12 +49,12 @@ export default async function Legal({ searchParams }: { searchParams: Promise<{ 
       {de ? <>
         <p>{brand} hilft beim Vergleich von Wohnungsangeboten in Wien. Wir vermitteln keine Immobilien. Angebote, Fotos und Beschreibungen stammen von Dritten. Rechte bleiben bei den jeweiligen Inhabern. Bitte melde Fehler oder Rechteverletzungen mit dem Link zum Inserat.</p>
         <p>Preise, Verfügbarkeit, Förderbedingungen, Adressen und Entfernungen können unvollständig, geschätzt oder veraltet sein. Prüfe sie direkt beim Anbieter. Ein entferntes Inserat belegt keinen Verkauf. Bewertungen, Finanzierungsbeispiele und Renditen dienen der Orientierung. Sie ersetzen weder eine Kreditentscheidung noch eine Finanz-, Rechts- oder Steuerberatung.</p>
-        <p>Die Suche auf der Website und das Suchprofil sind kostenlos. Für MCP sind {freeMcpQueries} Datenabfragen pro IP-Adresse kostenlos. Weitere Abfragen erfordern Pro. Die Testphase startet kein Abo. Pro kostet €{monthlyEuro} pro Monat und verlängert sich monatlich bis zur Kündigung über <a href="/mcp/account">Keys &amp; billing</a>. Die Warteliste ist kostenlos. Das Löschen des Suchprofils beendet das Abo nicht. Benachrichtigungen können ausfallen oder verspätet eintreffen.</p>
+        <p>Die Suche auf der Website und das Suchprofil sind kostenlos. Bei Kaufangeboten zeigt eine kostenlose Suche in Liste und Karte die {freeListings} besten Treffer. Alle Treffer erfordern Pro. Für MCP sind {freeMcpQueries} Datenabfragen pro IP-Adresse kostenlos. Weitere Abfragen erfordern Pro. Die Testphase startet kein Abo. Pro kostet €{monthlyEuro} pro Monat und verlängert sich monatlich bis zur Kündigung über <a href="/mcp/account">Keys &amp; billing</a>. Die Warteliste ist kostenlos. Das Löschen des Suchprofils beendet das Abo nicht. Benachrichtigungen können ausfallen oder verspätet eintreffen.</p>
         <p>Schütze deine Schlüssel, verwende nur eigene Kontaktwege und umgehe keine Zugriffsbeschränkungen. Gesetzliche Verbraucherrechte und zwingende Haftung bleiben unberührt.</p>
       </> : <>
         <p>{brand} helps you compare homes in Vienna. We do not broker transactions. Third parties supply listings, photos and descriptions and retain their rights. To report an error or request removal, email us the listing link.</p>
         <p>Prices, availability, eligibility, addresses and distances may be incomplete, approximate or out of date. Verify them with the advertiser. A removed listing does not prove a sale. Scores, financing examples and yield estimates are for comparison only. They are neither loan approvals nor financial, legal or tax advice.</p>
-        <p>Website search and search profiles are free. The MCP trial includes {freeMcpQueries} data queries per IP address. Further queries require Pro. The trial never starts a subscription. Pro costs €{monthlyEuro} per month and renews monthly until cancelled in <a href="/mcp/account">Keys &amp; billing</a>. The waitlist is free. Deleting a profile leaves Pro billing and alerts active. Alerts may arrive late or fail to arrive.</p>
+        <p>Website search and search profiles are free. For homes for sale, a free search shows the top {freeListings} results in the list and on the map. Seeing every result requires Pro. The MCP trial includes {freeMcpQueries} data queries per IP address. Further queries require Pro. The trial never starts a subscription. Pro costs €{monthlyEuro} per month and renews monthly until cancelled in <a href="/mcp/account">Keys &amp; billing</a>. The waitlist is free. Deleting a profile leaves Pro billing and alerts active. Alerts may arrive late or fail to arrive.</p>
         <p>Protect your keys, use only contact details you control and respect access limits. These terms preserve statutory consumer rights and any liability that cannot be excluded by law.</p>
       </>}
     </section>

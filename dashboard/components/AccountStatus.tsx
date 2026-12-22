@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { historyLimit } from '@/lib/site';
 
-type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; available: boolean; profilePro: boolean; admin: boolean };
+type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; available: boolean; profilePro: boolean; pro: boolean; admin: boolean };
 type Mark = 'viewed' | 'shared';
 const Context = createContext<Status | null>(null);
 const Marks = createContext<{ marks: Record<string, Mark>; add: (id: string, mark: Mark) => void }>({ marks: {}, add: () => {} });
@@ -14,6 +14,11 @@ export function useProfileMarker() {
 
 export function useProfilePro() {
   return useContext(Context)?.profilePro === true;
+}
+
+/** Pro through the profile or this device's management key. */
+export function usePro() {
+  return useContext(Context)?.pro === true;
 }
 
 export function useProfileAdmin() {

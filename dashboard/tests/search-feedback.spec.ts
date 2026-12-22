@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { MongoClient, ObjectId, type Document } from 'mongodb';
+import { proTest } from './pro-fixture';
 
 const marker = 'Vienna feedback ' + new ObjectId();
 const geo = 'https://www.gesiba.at/immobilien/wohnungen/';
@@ -143,7 +144,7 @@ test('deal labels account for the whole district even when a budget hides compar
   await expect(card.getByTestId('price-drop-badge')).toHaveCount(0);
 });
 
-test('project evidence is consistent across the list and map, without grouping unrelated flats', async ({ request }) => {
+proTest('project evidence is consistent across the list and map, without grouping unrelated flats', async ({ request }) => {
   for (const endpoint of ['top', 'map']) {
     const data = await (await request.get('/api/listings/' + endpoint + '?district=1020&sources=willhaben')).json();
     const rows = data.listings.filter((row: Document) => row.title.includes(marker));

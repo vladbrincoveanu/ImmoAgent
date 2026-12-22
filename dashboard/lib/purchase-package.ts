@@ -93,6 +93,9 @@ export function purchaseBudget(params: URLSearchParams) {
     ? priceForCash(Number(cash), ltv, fees) : undefined;
   const price = Number(params.get('max_price'));
   const max = Math.min(price > 0 ? price : Infinity, cap ?? Infinity);
-  if (Number.isFinite(max)) return [{ $match: { package_eur: { $gt: 0, $lte: max } } }];
-  return cash ? [{ $match: { package_eur: { $gt: 0 } } }] : [];
+  // Without a loan percentage, compare the listing's own estimate. Keep homes that have none.
+  const equity = ltv == null && cash && Number.isFinite(Number(cash))
+    ? { estimated_equity_eur: { $not: { $gt: Number(cash) } } } : {};
+  if (Number.isFinite(max)) return [{ $match: { package_eur: { $gt: 0, $lte: max }, ...equity } }];
+  return cash ? [{ $match: { package_eur: { $gt: 0 }, ...equity } }] : [];
 }

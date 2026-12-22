@@ -15,11 +15,13 @@ import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
 import { ActiveProfile, ProfileSelector } from '@/components/ProfileSelector';
+import { usePro } from '@/components/AccountStatus';
+import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { financing, financingParams } from '@/lib/financing';
-import { setFinancingParams, setHomeRequirements } from '@/lib/filters';
+import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
@@ -39,7 +41,7 @@ function MapLoadingState() {
   );
 }
 
-export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListing[]> | null }) {
+export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listings: MapListing[]; locked: boolean }> | null }) {
   const searchParams = useSearchParams();
   const focus = validateObjectId(searchParams.get('focus'))?.toLowerCase() ?? null;
   const filters = useFilters();
@@ -51,9 +53,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListin
     update,
   } = filters;
 
-  const [{ rows, query }, setResults] = useState(() => {
+  const [{ rows, query, locked }, setResults] = useState(() => {
     const initial = searchParams.size ? null : initialPurchasePage(snapshot);
-    return { rows: initial ?? [], query: initial ? DEFAULT_MAP_QUERY : '' };
+    return { rows: initial?.listings ?? [], query: initial ? DEFAULT_MAP_QUERY : '', locked: !!initial?.locked };
   });
   const initialExpiry = useRef(query && snapshot ? snapshot.loadedAt + MAX_PURCHASE_AGE_MS : 0);
   const { listings, onPhotoError } = useListingPhotos(rows);
@@ -134,6 +136,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListin
         setHomeRequirements(params, { ...requirements, genossenschaft });
         setFinancingParams(params, { maxEquity, ltv, fees });
         if (rate) params.set('rate', rate);
+        setWalkParams(params, { maxCommute, destLat, destLon, includeUnknownWalk });
         if (showUnfinanceable) params.set('unfinanceable', 'true');
         if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
         if (genossenschaft) params.set('genossenschaft', 'true');
@@ -153,11 +156,11 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListin
           return;
         }
         expiresAt = 0;
-        setResults({ rows: data.listings ?? [], query });
+        setResults({ rows: data.listings ?? [], query, locked: !!data.locked });
         setFailed(false);
       } catch {
         if (controller.signal.aborted || background) return;
-        setResults({ rows: [], query: '' });
+        setResults({ rows: [], query: '', locked: false });
         setFailed(true);
       } finally {
         fetching = false;
@@ -185,7 +188,11 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListin
       controller.abort();
     };
   }, [focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, rate, showUnfinanceable,
-      belowAvgPct, genossenschaft, updatesPending, retry]);
+      belowAvgPct, maxCommute, destLat, destLon, includeUnknownWalk, genossenschaft, updatesPending, retry]);
+
+  // The shared first page holds the free homes. Load the rest once Pro is confirmed.
+  const pro = usePro();
+  useEffect(() => { if (pro && locked) setRetry(n => n + 1); }, [pro, locked]);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
@@ -352,6 +359,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<MapListin
       {focus && selectedListingId === focus && !loading && !failed && !selectedListing?.coordinates && (
         <p role="status" className="py-2 text-center text-sm">This listing is unavailable on the map with these filters.</p>
       )}
+      {locked && !pro && <ProResults className="border-b border-[var(--rule)] px-[var(--gut)] py-2 text-sm" />}
       {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} verifiedOnly={verifiedOnly} />}
 
       <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
