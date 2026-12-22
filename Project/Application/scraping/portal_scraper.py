@@ -156,6 +156,8 @@ class PortalScraper(PurchaseScraper):
                 else:
                     params = {'seite' if self.source == 'wohnnet' else 'page': page}
             response = self._get(search_url, params=params)
+            if self.source == 'wohnnet' and page > 1 and response.is_redirect:  # Past the last page, back to page 1.
+                return []
             response.raise_for_status()
             if response.status_code != 200:
                 raise ValueError('Unexpected search response')

@@ -45,6 +45,18 @@ def test_a_vienna_house_scan_takes_houses_but_no_flats_or_rental_buildings():
     assert kept[0].bezirk == '1210' and kept[1:] == [None, None]
 
 
+def test_the_redirect_after_wohnnets_last_page_ends_the_search_normally():
+    search = 'https://www.wohnnet.at/immobilien/haeuser-kaufen/wien/'
+    end = response(search, '', 302)
+    end.headers['Location'] = search
+    scraper = PortalScraper('wohnnet', None, {}, houses=True)
+    ad = '<a href="/immobilien/einfamilienhaus-1210-wien-kauf-5-zimmer-1"></a>'
+    with patch.object(scraper.session, 'get', side_effect=[response(search, ad), end]), \
+         patch('Application.scraping.portal_scraper.smart_sleep'):
+        assert len(list(scraper.listing_pages(search, 60))) == 1
+    assert scraper.source_available is True
+
+
 def test_vienna_searches_still_reject_houses_and_other_towns():
     assert read(HOUSE, near=False) is None
     assert read(NEWS) is None  # A Vienna flat never enters the Umland list either.
