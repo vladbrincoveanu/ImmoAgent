@@ -408,7 +408,7 @@ class WatchQueue:
         """Yield (account, watch, listing, event). The event is 'gone', 'drop' or 'rebase'."""
         accounts = list(self.accounts.find({"watching.0": {"$exists": True}}, {"email": 1, "watching": 1}))
         ids = {ObjectId(watch["id"]) for account in accounts for watch in account["watching"]}
-        fields = ("url processed_at title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
+        fields = ("url processed_at purchase_reserved title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
                   "price_total price_is_estimated price_history area_m2")
         rows = {str(row["_id"]): row for row in self.listings.find(
             {"_id": {"$in": list(ids)}}, dict.fromkeys(fields.split(), 1))} if ids else {}

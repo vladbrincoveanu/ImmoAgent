@@ -74,7 +74,7 @@ test('a signed-in visitor watches one home for free and more with Pro', async ({
       const res = await route.fetch();
       await route.fulfill({ response: res, json: { ...await res.json(), available: true } });
     });
-    await guest.goto('/dashboard/listings/' + ids[0]);
+    await guest.goto('/dashboard/listings/' + ids[1]);
     await guest.getByRole('button', { name: 'Watch this flat' }).click();
     await expect(guest.locator('.watch-listing').getByRole('link', { name: 'Sign in with Google' })).toHaveAttribute('href', '/account');
     expect((await guest.request.post('/api/account/watch', { headers: { origin: baseURL! }, data: { id: ids[0], watch: true } })).status()).toBe(409);

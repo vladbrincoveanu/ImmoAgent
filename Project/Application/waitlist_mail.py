@@ -274,8 +274,9 @@ def watch_message(account, watch, row, event):
     # A publisher's headline can contain line breaks, which a mail subject must not.
     title = " ".join(str(row.get("title") or f"Apartment in {row.get('bezirk') or 'Vienna'}").split())[:100]
     if event == "drop":
-        # Our page hides an ad that no scan has found for a week, although the daily price check still follows it.
-        fresh = (observation_seconds(row.get("processed_at")) or 0) > time.time() - 6 * 86400
+        # Our page hides reserved ads and those no scan has found for a week. The daily price check still follows both.
+        fresh = (not row.get("purchase_reserved")
+                 and (observation_seconds(row.get("processed_at")) or 0) > time.time() - 6 * 86400)
         links = ([f"Price history and costs: {SITE}/dashboard/listings/{watch['id']}"] if fresh else [])
         if validate_url(row["url"]):
             links.append(f"Original ad: {row['url']}")
