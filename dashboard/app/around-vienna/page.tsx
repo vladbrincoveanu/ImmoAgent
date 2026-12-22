@@ -1,9 +1,10 @@
 import { cookies } from 'next/headers';
 import { ProResults } from '@/components/ProResults';
+import { UmlandRows } from '@/components/UmlandRows';
 import { membership } from '@/lib/mcp/alert-access';
 import { getDb } from '@/lib/mongodb';
 import { freeListings, pageInfo } from '@/lib/site';
-import { filterUmland, loadUmland, praterLines, stationLimits, umlandFilters, type UmlandHome } from '@/lib/umland';
+import { filterUmland, loadUmland, stationLimits, umlandFilters } from '@/lib/umland';
 import styles from '../_rentals/directory.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -11,14 +12,6 @@ export const dynamic = 'force-dynamic';
 const title = 'Houses and apartments around Vienna near a train station';
 export const metadata = pageInfo('/around-vienna', title,
   'Homes for sale within 40 km of central Vienna, with the closest train station and how far away it is.');
-
-const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
-const euro = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
-
-function distance({ exact, km }: UmlandHome) {
-  if (!exact) return `About ${km} km`;
-  return km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} m` : `${number.format(km)} km`;
-}
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filters = umlandFilters(await searchParams);
@@ -62,6 +55,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <label>Min rooms
           <input type="number" name="minRooms" min="0" step="0.5" placeholder="Any" defaultValue={filters.minRooms ?? ''} />
         </label>
+        <label>Min size (m²)
+          <input type="number" name="minArea" min="0" step="any" placeholder="Any" defaultValue={filters.minArea ?? ''} />
+        </label>
         <label>Train station within
           <select name="station" defaultValue={filters.station ?? ''}>
             <option value="">Any distance</option>
@@ -81,25 +77,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <span>Closest to a station first, one home per location at a time</span>
       </div>
       {!found.length && <p>No home matches all your filters. Try changing one limit.</p>}
-      <ul className={styles.results}>
-        {shown.map(home => <li key={home.url}>
-          <a href={home.url} target="_blank" rel="noopener noreferrer" data-provider>
-            <div className={styles.facts}>
-              <strong>{home.town} <span>· {home.postcode}</span></strong>
-              <span lang="de">{home.title}</span>
-              <span>{home.kind === 'house' ? 'House' : 'Apartment'}
-                {home.rooms ? ` · ${number.format(home.rooms)} ${home.rooms === 1 ? 'room' : 'rooms'}` : ''} · {number.format(home.area_m2)} m²</span>
-              {praterLines(home.station).length > 0 && <span>Direct to Praterstern: {praterLines(home.station).join(', ')}</span>}
-            </div>
-            <div><span>Price</span><strong>{euro.format(home.price_total)}</strong></div>
-            <div><span className={styles.basis}>{home.station}</span><strong>{distance(home)}</strong></div>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 12h16m-7-7 7 7-7 7" />
-            </svg>
-          </a>
-        </li>)}
-      </ul>
+      <UmlandRows homes={shown} />
       {shown.length < found.length && <ProResults total={found.length} className="mt-8 rounded-lg border border-border p-5" />}
     </>}
     <section className={styles.guide}>

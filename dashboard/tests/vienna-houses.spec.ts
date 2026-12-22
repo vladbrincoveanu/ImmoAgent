@@ -28,7 +28,7 @@ test.afterAll(async () => {
   await client.close();
 });
 
-test('the switch opens Vienna houses, which filter by district', async ({ page }) => {
+test('the dashboard lists Vienna houses and opens their page, which filter by district', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -36,9 +36,16 @@ test('the switch opens Vienna houses, which filter by district', async ({ page }
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vienna apartments and houses');
   const types = page.getByRole('navigation', { name: 'Home type' });
-  await expect(types.getByRole('link', { name: 'Apartments' })).toHaveAttribute('aria-current', 'page');
+  const section = page.getByRole('region', { name: 'Vienna houses' });
+  await expect(section).toContainText(total + ' homes');
+  await expect(section.locator('li')).toHaveCount(freeListings);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await types.getByRole('link', { name: 'Houses' }).click();
+  const district = page.getByRole('combobox', { name: 'District', exact: true });
+  await district.selectOption('1220');
+  await expect(section.locator('li')).toHaveCount(1);
+  await district.selectOption('');
+  await expect(section.locator('li')).toHaveCount(freeListings);
+  await section.getByRole('link', { name: 'Open the full list of Vienna houses' }).click();
 
   const rows = page.locator('main li');
   await expect(page).toHaveURL(/\/vienna-houses$/);

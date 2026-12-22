@@ -14,7 +14,7 @@
 .jumps { display: flex; flex-wrap: wrap; column-gap: 18px; margin-bottom: 12px; }
 .jumps a { display: inline-flex; align-items: center; min-height: 44px; font-size: .9375rem; font-weight: 500; color: var(--p-action); }
 .jumps a:hover { text-decoration: underline; }
-.page strong { color: var(--p-ink); font-weight: 560; }
+.page strong, .results strong { color: var(--p-ink); font-weight: 560; }
 .areas { gap: 8px; padding-bottom: 28px; margin-bottom: 32px; border-bottom: 1px solid var(--rule); }
 .areas a { gap: 5px; padding: 8px 14px; border: 1px solid var(--rule); border-radius: 22px; font-size: .95rem; }
 .areas a:is(:hover, [aria-current]) { background-color: var(--p-ink); color: var(--p-bg); }

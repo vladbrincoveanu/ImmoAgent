@@ -12,6 +12,7 @@ function parseSort(raw: string | null): SortOption {
 }
 
 export type FilterState = {
+  homeType: '' | 'apartment' | 'house';
   minScore: string;
   district: string;
   sortBy: SortOption;
@@ -44,7 +45,9 @@ export function filtersFromParams(searchParams: Pick<URLSearchParams, 'get'>, pa
   const rawProfile = searchParams.get('profile');
   // Only the map can switch to co-ops. Its list link can carry the map flag.
   const genossenschaft = pathname !== '/dashboard' && searchParams.get('genossenschaft') === 'true';
+  const homeType = searchParams.get('type');
   return {
+    homeType: homeType === 'apartment' || homeType === 'house' ? homeType : '',
     minScore: searchParams.get('min_score') ?? '0',
     district: searchParams.get('district') ?? '',
     sortBy: parseSort(searchParams.get('sort')),
@@ -129,6 +132,7 @@ export function coopListSearch(filters: FilterState): URLSearchParams {
 
 export function paramsFromFilters(filters: FilterState): URLSearchParams {
   const params = new URLSearchParams();
+  if (filters.homeType) params.set('type', filters.homeType);
   if (filters.minScore && filters.minScore !== '0') params.set('min_score', filters.minScore);
   if (filters.district) params.set('district', filters.district);
   if (filters.sortBy && filters.sortBy !== 'score_desc') params.set('sort', filters.sortBy);

@@ -13,17 +13,20 @@ export function rankHouses(rows: StoredHouse[]) {
   ))).values()].sort((a, b) => a.price_total - b.price_total);
 }
 
+export type House = ReturnType<typeof rankHouses>[number];
+
 export function houseFilters(params: Record<string, string | string[] | undefined>) {
   const positive = (key: string) => {
     const value = Number(params[key]);
     return Number.isFinite(value) && value > 0 ? value : null;
   };
-  return { district: positive('district'), maxPrice: positive('maxPrice'), minRooms: positive('minRooms') };
+  return { district: positive('district'), maxPrice: positive('maxPrice'), minRooms: positive('minRooms'), minArea: positive('minArea') };
 }
 
-export function filterHouses(houses: ReturnType<typeof rankHouses>, { district, maxPrice, minRooms }: ReturnType<typeof houseFilters>) {
+export function filterHouses(houses: House[], { district, maxPrice, minRooms, minArea }: ReturnType<typeof houseFilters>) {
   return houses.filter(house => (!district || Number(house.postcode) === district)
-    && (!maxPrice || house.price_total <= maxPrice) && (!minRooms || (house.rooms ?? 0) >= minRooms));
+    && (!maxPrice || house.price_total <= maxPrice) && (!minRooms || (house.rooms ?? 0) >= minRooms)
+    && (!minArea || house.area_m2 >= minArea));
 }
 
 export function loadHouses(db: Db) {
