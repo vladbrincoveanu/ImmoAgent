@@ -74,7 +74,9 @@ export type LandingProps = {
 
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
   const db = getDb();
-  const [{ confirmed, utm_source }, counts] = await Promise.all([searchParams, db && budgetCounts(db)]);
+  // Read these first. They keep a build from prerendering the page and counting the whole market.
+  const { confirmed, utm_source } = await searchParams;
+  const counts = db && await budgetCounts(db);
   preload('/vienna-districts.geojson', { as: 'fetch', crossOrigin: 'anonymous' });
   const lang = de ? 'de-AT' : 'en';
   const mcpLink = campaignLink('/mcp', utm_source);

@@ -8,12 +8,12 @@ import { PHOTO_QUERY } from './listing-photo';
 import { purchasePreferences } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { purchaseInventoryStages } from './purchase-quality';
-import { standardScoreStages } from './ranked-purchases';
+import { recentlySlow, rememberSlow, standardScoreStages } from './ranked-purchases';
 
 const refreshSeconds = 15 * 60;
 const maxAgeSeconds = 12 * 3600;
 
-// Use the dashboard's rules, so each count matches the search it opens.
+// Use the dashboard's rules, so each count agrees with the search it opens. Either can lag behind new ads.
 export async function countHomes(db: Db): Promise<BudgetCounts> {
   const search = new URLSearchParams();
   const rows = await db.collection(COLLECTIONS.LISTINGS).aggregate<{
@@ -41,7 +41,12 @@ export async function countHomes(db: Db): Promise<BudgetCounts> {
 // The page never waits long for a citywide count. A slow first read finishes after
 // the response and fills the cache for the next visitor.
 export async function budgetCounts(db: Db) {
-  const read = (seconds: number) => budgetMap.read('counts', () => countHomes(db),
+  const count = async () => {
+    // Do not let every visitor restart a citywide read that just failed.
+    if (recentlySlow('budget-map')) throw new Error('Counting failed in the last five minutes');
+    return countHomes(db).catch(error => { rememberSlow('budget-map'); throw error; });
+  };
+  const read = (seconds: number) => budgetMap.read('counts', count,
     { revalidate: seconds, maxAgeMs: seconds * 1000 });
   const snapshot = read(maxAgeSeconds).catch(error => {
     console.error('[/] Could not count homes by budget', error);

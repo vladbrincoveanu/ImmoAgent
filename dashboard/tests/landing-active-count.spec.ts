@@ -96,12 +96,14 @@ test.afterAll(async () => {
   }
 });
 
-test('every map count matches the search it opens', async ({ request }) => {
+test('every map count matches the search it opens', async ({ page, request }) => {
   const db = client!.db('immo');
   const listings = db.collection('listings');
   const sale = { ...purchaseRow('budget'), fixture: FIXTURE_ID, bezirk: '1130' };
   const variants = [
     { price_total: 90000 }, { price_total: 100000 }, { price_total: 100001 }, { price_total: 325000 }, { price_total: 1000001 },
+    // The list hides homes like this unless the link asks for them.
+    { price_total: 330000, title: 'Needs 40% down', estimated_down_pct: 40, bank_score_confidence: 'high' },
     // Required parking moves this home from the €375,000 step to €400,000.
     { price_total: 370000, description: 'Kaufpreis zzgl. Stellplatz € 20.000.' },
     { price_total: 210000, description: 'Die Wohnung ist unbefristet vermietet.' },
@@ -117,6 +119,10 @@ test('every map count matches the search it opens', async ({ request }) => {
       expect(homesWithin(counts, budget, district), `${district || 'city'} up to ${budget}`).toBe((await search.json()).inventoryTotal);
     }
     expect(homesWithin(counts, 400000, '1130') - homesWithin(counts, 375000, '1130')).toBe(1);
+    await page.goto('/');
+    await page.locator('.budget select').selectOption('1130');
+    await page.locator('.budget-go button').click();
+    await expect(page.getByText('Needs 40% down').first()).toBeVisible();
   } finally {
     await listings.deleteMany({ fixture: FIXTURE_ID });
   }

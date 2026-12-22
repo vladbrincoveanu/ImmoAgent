@@ -17,6 +17,8 @@ function searchLink(district: string, budget: number) {
   const search = new URLSearchParams();
   if (district) search.set('district', district);
   search.set('max_price', String(budget));
+  // The list otherwise hides homes that need more than 30% down, which the map counts.
+  search.set('unfinanceable', 'true');
   return '/dashboard?' + search;
 }
 
@@ -52,6 +54,7 @@ export function BudgetMap({ counts, german: de = false, children }: {
 
         <form role="search" aria-label={de ? 'Wohnungen kaufen' : 'Homes for sale'} action="/dashboard"
           onSubmit={event => { event.preventDefault(); location.assign(searchLink(district, budget)); }}>
+          <input type="hidden" name="unfinanceable" value="true" />
           <div className="budget-ruler" style={{ '--at': across(budget) } as CSSProperties}>
             <label htmlFor="budget">{de ? 'Dein Budget' : 'Your budget'}{steps && <span aria-hidden="true">{de ? 'Balken: Angebote je Preis' : 'Bars show homes at each price'}</span>}</label>
             <div className="budget-steps" aria-hidden="true">
