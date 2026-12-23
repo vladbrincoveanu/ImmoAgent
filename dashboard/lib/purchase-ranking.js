@@ -224,7 +224,7 @@ function purchaseScorer(market, preferences = {}) {
       preference, preferenceSource: exception != null ? 'Grätzl' : 'District', district,
       graetzl: place.name ?? null, graetzlId: place.id || null, verified: !!ad.entrance,
       location, walking, access, walkDate: place.date, surroundings, value,
-      verification: !ad.entrance ? 'Walks need a house number in the ad’s address' : pendingWalks ? 'Walking route pending' : null };
+      verification: !ad.entrance ? 'Address needs verification' : pendingWalks ? 'Walking route pending' : null };
   };
 }
 

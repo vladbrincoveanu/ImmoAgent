@@ -75,7 +75,7 @@ describe('location-led purchase search', () => {
     expect(corrected.revision).not.toBe(page.revision);
     expect(corrected.listings[0].ranking).toMatchObject({ preference: 0, graetzlId: 203, verification: 'Walking route pending' });
     expect(JSON.stringify(corrected)).not.toContain('Taborstraße 9');
-    expect((await search([c], [], buyer)).listings[0].ranking?.verification).toBe('Walks need a house number in the ad’s address');
+    expect((await search([c], [], buyer)).listings[0].ranking?.verification).toBe('Address needs verification');
   });
 
   it.each([[3, 12], [4, 11.7], [5, 11.4], [7, 9.6], [10, 6.6], [12, 4.2], [15, 1.8], [20, 0], [25, 0]])(

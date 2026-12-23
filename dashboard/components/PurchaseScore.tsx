@@ -18,7 +18,7 @@ export function ScoreSummary({ result }: { result: Ranking }) {
       {access[0].minutes != null && <> · {Math.max(1, Math.round(access[0].minutes))} min to U-Bahn</>}</p>
     <p>{result.pending > 0 ? Math.ceil(result.pending) + ' of 100 points not checked yet' : 'All active criteria assessed'}
       {' · '}{result.confidence} confidence</p>
-    {verification && <p>{verification}</p>}
+    {verification && <p>{result.verified ? verification : 'Walks need a house number in the ad’s address'}</p>}
     {value.exceptional && <strong className="text-[var(--p-positive)]">Exceptional value · verify the asking price</strong>}
     {surroundings.warnings.filter(w => w.loss).map((w, i) =>
       <p key={i} className="font-medium text-[var(--p-action)]">{names[w.kind]} · {w.loss} point impact</p>)}
