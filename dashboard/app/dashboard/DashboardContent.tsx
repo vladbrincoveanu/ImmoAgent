@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { usePhotographedListings } from '@/components/ListingPhoto';
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -108,6 +109,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const { id: selectedId, open: openListing, close: closeListing } = useOpenListing();
   const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [houseCount, setHouseCount] = useState(0);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
@@ -281,7 +283,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               {nextOffset !== null && <span className="sr-only"> · {nextOffset}{inventoryTotal !== null && ` of ${inventoryTotal}`} ads loaded</span>}
               {updating && ' · Updating…'}
             </span>
-            {limited && <a href="/mcp#access">See all with Pro</a>}</div>}
+            {limited && <a href="/mcp#access">See all with Pro</a>}
+            {houseCount > 0 && <Link href="#vienna-houses">{houseCount} {houseCount === 1 ? 'house' : 'houses'} below</Link>}</div>}
           </div>
           {homeType !== 'house' && <div className="search-actions">
             <SaveSearchButton />
@@ -386,7 +389,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           </section>
         )}
         </>}
-        <MoreHomes homeType={homeType} district={district} maxPrice={maxPrice}
+        <MoreHomes onHouseCount={setHouseCount} homeType={homeType} district={district} maxPrice={maxPrice}
           minRooms={requirements.minRooms} minArea={requirements.minArea} />
       </div>
 
