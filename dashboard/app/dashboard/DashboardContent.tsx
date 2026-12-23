@@ -11,7 +11,7 @@ import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
-import { HomeTypes, MoreHomes } from '@/components/MoreHomes';
+import { MoreHomes } from '@/components/MoreHomes';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { ViewSwitch } from '@/components/ViewSwitch';
@@ -297,7 +297,6 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
-        <HomeTypes value={homeType} change={homeType => update({ homeType })} />
         {homeType !== 'house' && <>
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
@@ -389,7 +388,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           minRooms={requirements.minRooms} minArea={requirements.minArea} />
       </div>
 
-      {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
+      {filterDrawerOpen && <FilterDrawer homeTypes onClose={() => setFilterDrawerOpen(false)} />}
 
       {selectedId && (
         <ListingDetail

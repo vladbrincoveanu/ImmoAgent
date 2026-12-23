@@ -99,7 +99,7 @@ test('returning from the co-op map shows both purchase filters', async ({ page }
 test('all three exclusions are checked by default at the end of the apartment filters', async ({ page }) => {
   await page.goto('/dashboard');
   await page.getByRole('button', { name: 'Open filters' }).click();
-  const apartment = page.getByRole('dialog').getByRole('group', { name: 'Apartment' });
+  const apartment = page.getByRole('dialog').getByRole('group', { name: 'Home', exact: true });
   const boxes = apartment.getByRole('checkbox');
   const labels = await boxes.evaluateAll(inputs => inputs.map(input => input.closest('label')?.textContent ?? ''));
   expect(labels.slice(-3)).toEqual([

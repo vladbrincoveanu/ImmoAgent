@@ -76,36 +76,47 @@ test('homes around Vienna show the closest station and filter by distance', asyn
   expect(errors).toEqual([]);
 });
 
-test('the dashboard switches between apartments and houses with checkable labels', async ({ page }) => {
+test('the filters switch the dashboard between apartments and houses', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/dashboard?max_price=650000');
   const apartments = page.getByRole('checkbox', { name: 'Apartments' });
   const houses = page.getByRole('checkbox', { name: 'Houses' });
   const rows = page.locator('#around-vienna li');
+  const filters = page.getByRole('button', { name: 'Open filters' });
+  const apply = page.getByRole('button', { name: 'Apply filters' });
+  await expect(rows).toHaveCount(3);
+  await expect(apartments).toHaveCount(0);
+  await filters.click();
   await expect(apartments).toBeChecked();
   await expect(houses).toBeChecked();
-  await expect(rows).toHaveCount(3);
 
   await apartments.click();
   await expect(apartments).not.toBeChecked();
+  await apply.click();
   await expect(page).toHaveURL(/type=house/);
+  await expect(filters).toContainText('1');
   await expect(page.locator('#around-vienna').getByRole('status')).toHaveText('2 homes');
-  await expect(page.locator('#vienna-houses')).toBeVisible();
+  // An empty section only repeats that nothing matches.
+  await expect(page.locator('#vienna-houses')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Refresh' })).toHaveCount(0);
   await expect(rows).toHaveCount(2);
   await expect(page.getByRole('link', { name: 'Filter by train station' })).toHaveAttribute('href', '/around-vienna?type=house&maxPrice=650000');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
   // Unticking the last type switches to the other one.
+  await filters.click();
   await houses.click();
   await expect(apartments).toBeChecked();
   await expect(houses).not.toBeChecked();
+  await apply.click();
   await expect(page.locator('#vienna-houses')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Apartment · 75 m² · 3 rooms');
 
+  await filters.click();
   await houses.click();
+  await apply.click();
   await expect(page).not.toHaveURL(/type=/);
   await expect(rows).toHaveCount(3);
 });
