@@ -107,11 +107,10 @@ test('a shared search still catches up with new homes', async ({ page }) => {
   await page.getByLabel('Sort').selectOption('price_asc');
   await expect.poll(() => calls.at(-1)?.get('sort')).toBe('price_asc');
   expect(live()).toBe(0);
-  await page.clock.fastForward(15_000);
-  await expect.poll(live).toBe(1);
+  // A tick is skipped while a search is still loading, so keep moving the clock.
+  await expect.poll(async () => { await page.clock.fastForward(15_000); return live(); }).toBe(1);
 
   await page.getByLabel('Sort').selectOption('score_desc');
   await expect.poll(() => calls.at(-1)?.get('sort')).toBe('score_desc');
-  await page.clock.fastForward(6 * 60_000);
-  await expect.poll(live).toBe(2);
+  await expect.poll(async () => { await page.clock.fastForward(6 * 60_000); return live(); }).toBe(2);
 });
