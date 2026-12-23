@@ -44,10 +44,15 @@ async function search(params: DirectoryProps['params'], language: Language) {
 }
 
 export async function directoryMetadata({ params }: DirectoryProps, language: Language) {
-  const { path, paths, district, zero, areas, title } = await search(params, language);
+  const { path, paths, district, zero, rows, areas, title } = await search(params, language);
   const de = language === 'de';
-  const description = de
-    ? zero ? 'Welche Wiener Inserate nennen ausdrücklich 0 € Finanzierungsbeitrag? Prüfe die Treffer und vergleiche Alternativen mit niedrigen Eigenmitteln.'
+  const place = district ? de ? `${district.postcode} Wien, ${district.name}` : `${district.name}, ${district.postcode} Vienna` : de ? 'Wien' : 'Vienna';
+  const lowest = Math.min(...rows.flatMap(r => r.funds ?? []));
+  const rents = rows.length > 1 && [rows[0], rows[rows.length - 1]].map(r => euros(r.rent, language));
+  const description = !zero && rents ? de
+    ? `${rows.length} Angebote für Genossenschaftswohnungen in ${place}. Miete ${rents.join(' bis ')} im Monat${Number.isFinite(lowest) ? `, Eigenmittel ab ${euros(lowest)}` : ''}. Bauträger und private Weitergaben im Vergleich.`
+    : `${rows.length} co-op flat listings in ${place}. Rent ${rents.join(' to ')} a month${Number.isFinite(lowest) ? `, upfront contribution from ${euros(lowest, 'en')}` : ''}. Compare providers and private transfers.`
+    : de ? zero ? 'Welche Wiener Inserate nennen ausdrücklich 0 € Finanzierungsbeitrag? Prüfe die Treffer und vergleiche Alternativen mit niedrigen Eigenmitteln.'
       : `Vergleiche Genossenschaftswohnungen in ${district?.name ?? 'Wien'} nach Miete, Eigenmitteln und Zimmerzahl. Prüfe Kosten und öffne das Originalinserat.`
     : zero ? 'Find co-op flats in Vienna that explicitly list a €0 Finanzierungsbeitrag. Check other move-in costs and compare low-contribution alternatives.'
       : `Compare monthly rent, upfront contributions and room counts for co-op flats in ${district?.name ?? 'Vienna'}. See provider listings and private transfers together.`;

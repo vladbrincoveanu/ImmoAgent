@@ -183,6 +183,7 @@ test('a purchase keeps both links and costs on screen, preserving financing and 
   const overview = page.getByRole('region', { name: 'Listing overview' });
   await expect(overview.getByRole('heading', { level: 1 })).toHaveText('Schottengasse 1');
   await expect(page.getByRole('main').getByText(title)).toBeVisible();
+  await expect(page).toHaveTitle(title + ' · 76,51 m² · 1010 Wien · Immo-Wien');
   await expect(overview).toContainText('€495,000');
   await expect(overview).toContainText('€6,469.74');
   await expect(page.getByText('Floor', { exact: true })).toHaveCount(0);

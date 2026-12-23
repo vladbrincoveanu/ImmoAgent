@@ -172,6 +172,16 @@ test('falls back to the exact host on a domain property and separates German fro
   expect(allListings.test(origin + listingPath)).toBe(false);
 });
 
+test('asks Google for searches of eight or more words within the selected page', async () => {
+  await read(await connect(), filters + '&long=1');
+  const [page, long] = body().dimensionFilterGroups[0].filters;
+  expect(page.dimension).toBe('page');
+  expect(long).toMatchObject({ dimension: 'query', operator: 'includingRegex' });
+  const regex = new RegExp(long.expression);
+  expect(regex.test('genossenschaftswohnung wien 1220 mit balkon ohne hohe eigenmittel')).toBe(true);
+  expect(regex.test('genossenschaftswohnung wien 1220 mit balkon ohne eigenmittel')).toBe(false);
+});
+
 test('never requests future Pacific days and handles an empty result', async () => {
   jest.setSystemTime(new Date('2026-03-29T22:30:00Z'));
   const token = await connect();

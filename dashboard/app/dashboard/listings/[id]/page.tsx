@@ -68,7 +68,9 @@ export async function generateMetadata({ params }: Props) {
   if (!await db.collection('listings').findOne(
     { _id: listing._id, ...indexableListing }, { projection: { _id: 1 } }
   )) return hidden
-  return pageInfo('/dashboard/listings/' + listing._id, String(listing.title).slice(0, 100),
+  const headline = String(listing.title).trim().slice(0, 100)
+  const facts = [quantity(listing.area_m2) + ' m²', listing.bezirk + ' Wien'].filter(fact => !headline.includes(fact))
+  return pageInfo('/dashboard/listings/' + listing._id, [headline, ...facts].join(' · '),
     `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ${brand}.`)
 }
 

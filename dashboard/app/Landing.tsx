@@ -29,8 +29,8 @@ export function landingMetadata(de: boolean) {
   const meta = de
     ? pageInfo('/de', 'Wohnung kaufen in Wien | Angebote nach Budget und Bezirk',
       'Stell dein Budget ein und sieh, wie viele Wohnungen in jedem Wiener Bezirk angeboten werden. Mit Preisverlauf, Eigenkapital und Kreditrate, kostenlos und ohne Konto.')
-    : pageInfo('/', 'Vienna apartments for sale | Search by budget and district',
-      'Set your budget and see how many homes are for sale in each Vienna district. Check past asking prices, the cash you need and the loan payment for free.');
+    : pageInfo('/', 'Vienna apartments for sale and co-op flats by budget',
+      'See how many Vienna homes fit your budget in each district, with past asking prices and loan costs. Compare co-op flats and get free email alerts.');
   const image = {
     url: de ? '/immo-wien-de.png' : '/immo-wien-en.png', width: 1200, height: 630,
     alt: de ? 'Karte der 23 Wiener Bezirke mit der Frage: Wo in Wien kaufst du für 400.000 €?'

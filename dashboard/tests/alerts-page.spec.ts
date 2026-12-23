@@ -337,6 +337,16 @@ test('the empty state shows when there are no alerts', async ({ page }) => {
   await expect(page.getByTestId('alerts-empty')).toBeVisible();
 });
 
+test('entitlement failure shows retry without exposing the create form', async ({ page }) => {
+  await page.route('**/api/me', route => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/alerts');
+  await expect(page.locator('main').getByRole('alert')).toContainText('Could not load');
+  await expect(page.getByTestId('alert-form')).toHaveCount(0);
+  await page.unroute('**/api/me');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('alerts-page')).toBeVisible();
+});
+
 test('the alerts page logs no console errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

@@ -68,6 +68,9 @@ test('admin can explore the Google queries behind a landing page separately from
     await expect(conversions.getByText('Paid')).toBeVisible();
     await report.getByRole('button', { name: 'Next' }).click();
     await expect(table.getByText('flats in vienna 10')).toBeVisible();
+    await report.getByLabel('Only searches with 8 or more words').check();
+    await expect.poll(() => params.get('long')).toBe('1');
+    await expect(table.getByText('günstige wohnungen in wien')).toBeVisible();
     await page.getByLabel('Landing language').selectOption('EN');
     await expect(report).toContainText('no visible queries');
     expect(params.get('page')).toBe('');
