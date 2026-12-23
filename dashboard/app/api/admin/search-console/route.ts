@@ -22,6 +22,8 @@ const response = z.object({
 const json = (body: object) => Response.json(body, { headers: privateHeaders });
 const canonical = '^' + site.replaceAll('.', '\\.') + '/';
 const german = canonical + 'de(/|[?]|$)';
+// Eight or more words. Google must filter these: they rarely reach the top 100 by clicks.
+const longQuery = { dimension: 'query', operator: 'includingRegex', expression: '^(\\S+\\s+){7,}\\S+$' };
 
 function pageFilters({ page, lang }: Selection, domain: boolean) {
   const filter = (operator: string, expression: string) => ({ dimension: 'page', operator, expression });
@@ -45,14 +47,14 @@ function dates(selection: Selection, now: Date) {
   return { startDate: day(to), endDate: day(from) > pacific ? pacific : day(from) };
 }
 
-async function query(token: string, selection: Selection) {
+async function query(token: string, selection: Selection, long: boolean) {
   const range = dates(selection, new Date());
   if (range.startDate > range.endDate) return json({ status: 'pending' });
   const signal = AbortSignal.timeout(8000);
   // Only try the domain property when this account lacks URL-prefix access.
   for (const domain of [false, true]) {
     const property = domain ? 'sc-domain:' + new URL(site).hostname : site + '/';
-    const filters = pageFilters(selection, domain);
+    const filters = [...pageFilters(selection, domain), ...(long ? [longQuery] : [])];
     const url = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
     const res = await fetch(url, {
       method: 'POST', cache: 'no-store', redirect: 'error', signal,
@@ -93,7 +95,7 @@ export async function GET(req: NextRequest) {
   if (!token) return json({ status: 'connect' });
   if (await limited(db, req, 'search-console', 120)) return json({ status: 'limited' });
   try {
-    return await query(token, selection);
+    return await query(token, selection, req.nextUrl.searchParams.get('long') === '1');
   } catch {
     // Do not log Google response bodies, authorization headers or query text.
     return error(502, 'Search Console unavailable');

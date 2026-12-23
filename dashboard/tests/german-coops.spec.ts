@@ -57,6 +57,11 @@ test('German and English rental pages share the same eligibility, deduplication 
     expect(await reopened.json()).toMatchObject({ transfer_status: 'active', own_funds: 2300, abloese_eur: 25000 });
     const html = await (await request.get(district)).text();
     expect(html).toContain('href="' + path(0) + '"');
+    for (const [url, facts] of [[district, /3 Angebote.*1220 Wien.*798,56 bis .*945,00 im Monat, Eigenmittel ab .*0,00/],
+      [enDistrict, /3 co-op flat listings.*1220 Vienna.*€798\.56 to €945\.00 a month, upfront contribution from €0\.00/]] as const) {
+      await page.goto(url);
+      await expect(page.locator('meta[name=description]')).toHaveAttribute('content', facts);
+    }
     expect(html).not.toContain(path(3));
     expect(html).not.toContain('Wohnung ' + run);
     for (const id of [0, 1]) {

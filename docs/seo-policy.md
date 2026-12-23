@@ -100,6 +100,20 @@ Three routes need attention. Check the rendered pages and existing traffic befor
 
 The [static sitemap index](../dashboard/app/sitemap.xml/route.ts) points to three files. Check each file's status and URL count separately. The public pages file needs no database. The rentals file includes the eligible districts in both languages and the purchase file groups reposts. Investigate `[sitemap]` errors in Vercel if a file stops refreshing. Split purchases into additional files before the 45,000-ad cap discards eligible URLs.
 
+### Query baseline, 23 December 2026
+
+First-page Google results for Austria, read through a search API without a personal profile. Positions move between checks. Repeat the same queries after a change has been live for two weeks.
+
+| Query | Our result |
+| --- | --- |
+| *Vienna co-op email telegram alerts new listings private transfers* | About 3, homepage with its earlier co-op title |
+| *private co-op transfers Vienna outgoing tenants* | About 7, homepage with its earlier co-op title |
+| *Vienna co-op apartments compare rent upfront costs*, *co-op apartment Vienna rent English* | Not on the first page |
+| *Genossenschaftswohnung 1210 Wien*, *1220 Wien*, *ohne Eigenmittel*, *wenig Eigenmittel*, *Weitergabe Wien privat* | Not on the first page |
+| *Preissenkungen Eigentumswohnungen Wien*, *Vienna apartment price reductions* | Not on the first page |
+
+Keep co-op flats in the English homepage title until `/coop/vienna` or `/alerts` ranks for these queries itself. German district queries go to sites with more ads. On this date we listed 11 in 1210, while mygewo.at showed 36.
+
 ## How to earn repeat visits and links
 
 Publish a dated, reproducible example in both directories. A housing adviser should be able to link to it every month. Show the rent cap, how many ads met it, how many also fit the contribution cap, how many omitted that figure and the link to check today’s offers. State which providers and transfer sources are covered. Keep the URL stable. Add trends only after storing comparable snapshots with coverage gaps flagged.

@@ -45,12 +45,13 @@ export function GoogleQueries({ marker, filters, source, callback }: {
 }) {
   const [report, setReport] = useState<Report>();
   const [refresh, setRefresh] = useState(0);
+  const [long, setLong] = useState(false);
   useEffect(() => {
     if (!marker) return;
     const controller = new AbortController();
     const { signal } = controller;
     setReport(undefined);
-    fetch('/api/admin/search-console?' + filters, {
+    fetch('/api/admin/search-console?' + filters + (long ? '&long=1' : ''), {
       signal, headers: { 'X-Immo-Profile': marker }, cache: 'no-store', referrerPolicy: 'no-referrer',
     }).then(async res => {
       if (res.status === 403) return { status: 'session' } as const;
@@ -62,7 +63,7 @@ export function GoogleQueries({ marker, filters, source, callback }: {
       if (!signal.aborted) setReport({ status: 'failed' });
     });
     return () => controller.abort();
-  }, [marker, filters, refresh]);
+  }, [marker, filters, refresh, long]);
 
   const status = report?.status;
   const connect = status === 'connect' || status === 'expired' || status === 'denied';
@@ -70,6 +71,10 @@ export function GoogleQueries({ marker, filters, source, callback }: {
   return <section id="google-queries" aria-label="Google Search Console" className="text-base border-t border-[var(--rule)] mt-6 pt-5">
     <h3 className="text-xl font-medium mb-2">Google search queries</h3>
     <p className="!mb-3">Up to 100 Google web searches by clicks for the selected landing pages. Google hides some queries. A phrase can’t be linked to a specific payment.</p>
+    {marker && <label className="flex gap-2 items-center min-h-11 mb-2">
+      <input type="checkbox" checked={long} onChange={e => setLong(e.target.checked)} />
+      Only searches with 8 or more words
+    </label>}
     {callback === 'cancelled' && <p role="status">Connection cancelled.</p>}
     {callback === 'failed' && <p role="status">The Google connection failed. Try connecting again.</p>}
     {!marker ? <p><a className="beta-link" href="/account">Sign in with an admin profile</a> to connect Search Console.</p>

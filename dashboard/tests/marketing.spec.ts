@@ -23,6 +23,7 @@ test('English and German campaign links identify Immo-Wien on the page and in so
     await page.goto(path);
     await expect(page.getByRole('link', { name: 'Immo-Wien', exact: true })).toBeVisible();
     await expect(page).toHaveTitle(/ · Immo-Wien$/);
+    if (lang === 'en') await expect(page).toHaveTitle(/apartments for sale and co-op flats/);
     await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'Immo-Wien');
     for (const [attr, prefix] of [['property', 'og'], ['name', 'twitter']]) {
       await expect(page.locator(`meta[${attr}="${prefix}:title"]`)).toHaveAttribute('content', / · Immo-Wien$/);

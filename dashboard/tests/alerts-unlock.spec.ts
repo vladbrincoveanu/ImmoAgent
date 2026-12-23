@@ -6,6 +6,10 @@ const alerts = '/api/saved-searches/alert';
 
 test('free and forged sessions cannot subscribe, read, test or delete alerts', async ({ context, page, baseURL }) => {
   await context.addCookies([{ name: 'immo_alerts', value: 'bogus', url: baseURL! }]);
+  // Search engines read this response before any script runs.
+  const html = await (await page.request.get('/alerts')).text();
+  expect(html).toContain('Vienna co-op alerts</h1>');
+  expect(html).not.toContain('Checking membership');
   await page.goto('/alerts');
   await expect(page.getByTestId('alerts-locked')).toBeVisible();
   await expect(page.getByTestId('alert-form')).toHaveCount(0);

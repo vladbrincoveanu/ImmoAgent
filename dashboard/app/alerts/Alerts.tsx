@@ -81,7 +81,7 @@ function errorMessages(value: unknown): string[] {
   }).filter(Boolean);
 }
 
-export function Alerts({ offer }: { offer: { checkout: boolean; remaining: number | null } }) {
+export function Alerts({ offer, locked }: { offer: { checkout: boolean; remaining: number | null }; locked: boolean }) {
   const profilePro = useProfilePro();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -103,7 +103,7 @@ export function Alerts({ offer }: { offer: { checkout: boolean; remaining: numbe
   const [chatId, setChatId] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [access, setAccess] = useState<'loading' | 'member' | 'locked' | 'error'>('loading');
+  const [access, setAccess] = useState<'loading' | 'member' | 'locked' | 'error'>(locked ? 'locked' : 'loading');
 
   const load = useCallback(async (cursor?: string) => {
     const request = ++latestLoad.current;

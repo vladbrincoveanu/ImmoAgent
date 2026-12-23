@@ -23,9 +23,10 @@ export function AlertAccess({ onAccess, filters, transfers, offer }: {
   const { rooms, area, rent, funds } = sampleDetails(filters);
   return <main className="wrap beta alert-access" id="top" tabIndex={-1} data-testid="alerts-locked">
     <header>
-      <h1>Co-op alerts</h1>
+      <h1>Vienna co-op alerts</h1>
       <a className="beta-link" href={editSearch(filters, transfers)}>Edit search</a>
     </header>
+    <p>Hear about new co-op flats and private transfers in Vienna. Email is free for one search, and Pro adds Telegram.</p>
     <div className="alert-columns">
       <section data-testid="alert-summary" aria-labelledby="alert-about">
         <h2 id="alert-about">Alert me about</h2>
