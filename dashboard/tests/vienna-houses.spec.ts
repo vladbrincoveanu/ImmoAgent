@@ -43,13 +43,24 @@ test('the dashboard lists Vienna houses and opens their page, which filter by di
   await expect(section).toContainText(total + ' homes');
   await expect(section.locator('li')).toHaveCount(freeListings);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // The section starts below every apartment card, so the top of the page has to point to it.
+  const jump = page.getByRole('link', { name: total + ' houses below' });
+  await expect(jump).toBeInViewport();
+  await jump.click();
+  await expect(section.getByRole('heading', { name: 'Vienna houses' })).toBeInViewport();
+  await expect(section).toBeFocused();
   const district = page.getByRole('combobox', { name: 'District', exact: true });
   await district.selectOption('1220');
   await expect(section.locator('li')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: '1 house below' })).toBeVisible();
   await expect(section.locator('li img')).toHaveAttribute('src', photo);
+  // A plain hash link leaves a history entry that Next ignores, so Back would keep the filter.
+  await page.goBack();
+  await expect(district).toHaveValue('');
   await district.selectOption('1010');
   await expect(page.getByRole('region', { name: 'Homes around Vienna' }).getByText(/^\d+ homes?$/)).toBeVisible();
   await expect(section).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'below' })).toHaveCount(0);
   await district.selectOption('');
   await expect(section.locator('li')).toHaveCount(freeListings);
   await section.getByRole('link', { name: 'Open the full list of Vienna houses' }).click();

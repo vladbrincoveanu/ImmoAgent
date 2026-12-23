@@ -28,7 +28,7 @@ function Section<T>({ id, title, note, found, failed, announce, cards, href, lin
   id: string; title: string; note: string; found?: Found<T>; failed: boolean; announce: boolean;
   cards: (homes: T[]) => ReactNode; href: string; link: string;
 }) {
-  return <section id={id} className="more-homes" aria-labelledby={id + '-title'}>
+  return <section id={id} tabIndex={-1} className="more-homes" aria-labelledby={id + '-title'}>
     <h2 id={id + '-title'}>{title}</h2>
     {found && <span role={announce ? 'status' : undefined}>{found.total} {found.total === 1 ? 'home' : 'homes'}</span>}
     <p className="mt-2 mb-4 text-sm text-neutral-600">{note}</p>
@@ -40,8 +40,8 @@ function Section<T>({ id, title, note, found, failed, announce, cards, href, lin
   </section>;
 }
 
-export function MoreHomes({ homeType, district, maxPrice, minRooms, minArea }:
-  Pick<FilterState, 'homeType' | 'district' | 'maxPrice' | 'minRooms' | 'minArea'>) {
+export function MoreHomes({ homeType, district, maxPrice, minRooms, minArea, onHouseCount }:
+  Pick<FilterState, 'homeType' | 'district' | 'maxPrice' | 'minRooms' | 'minArea'> & { onHouseCount: (count: number) => void }) {
   // Saved searches can use 2 or 02 instead of 1020.
   const query = new URLSearchParams(Object.entries({ type: homeType, district: validateDistrict(district) ?? '', maxPrice, minRooms, minArea })
     .filter(([, value]) => value)).toString();
@@ -63,10 +63,12 @@ export function MoreHomes({ homeType, district, maxPrice, minRooms, minArea }:
   }, [query]);
 
   const current = result?.query === query ? result : undefined;
+  const houseCount = current?.houses?.total ?? 0;
+  useEffect(() => onHouseCount(houseCount), [houseCount, onHouseCount]);
   const shared = { failed: !!current?.error, announce: homeType === 'house' };
   const search = query && '?' + query;
   return <>
-    {!!current?.houses?.total && <Section {...shared} id="vienna-houses" title="Vienna houses" found={current.houses}
+    {!!houseCount && <Section {...shared} id="vienna-houses" title="Vienna houses" found={current?.houses}
       note="Lowest price first, without a score. Your district, price, rooms and size filters apply here."
       cards={houses => <HouseCards houses={houses} />} href={'/vienna-houses' + search} link="Open the full list of Vienna houses" />}
     <Section {...shared} id="around-vienna" title={names[homeType] + ' around Vienna'} found={current?.around}
