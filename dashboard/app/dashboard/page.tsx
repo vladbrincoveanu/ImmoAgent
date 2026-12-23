@@ -3,6 +3,7 @@ import type { DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { freeSearch } from '@/lib/free-listings';
 import { getDb } from '@/lib/mongodb';
 import { topListings } from '@/lib/top-listings';
+import { firstHouses, loadHouses } from '@/lib/vienna-houses';
 import { DashboardContent, DashboardFirstPaint } from './DashboardContent';
 
 // Keep the public first page at the edge, with the homes a free search shows. The shared query tag also evicts
@@ -25,11 +26,22 @@ async function dashboardSnapshot(): Promise<DashboardSnapshot | null> {
   }
 }
 
+async function dashboardHouses() {
+  try {
+    const db = getDb();
+    return db && firstHouses((await loadHouses(db)).page);
+  } catch (error) {
+    // The browser asks for them again.
+    console.error('[/dashboard] Could not preload houses', error);
+    return null;
+  }
+}
+
 export default async function DashboardPage() {
-  const snapshot = await dashboardSnapshot();
+  const [snapshot, houses] = await Promise.all([dashboardSnapshot(), dashboardHouses()]);
   return (
-    <Suspense fallback={<DashboardFirstPaint snapshot={snapshot} />}>
-      <DashboardContent snapshot={snapshot} />
+    <Suspense fallback={<DashboardFirstPaint snapshot={snapshot} houses={houses} />}>
+      <DashboardContent snapshot={snapshot} houses={houses} />
     </Suspense>
   );
 }

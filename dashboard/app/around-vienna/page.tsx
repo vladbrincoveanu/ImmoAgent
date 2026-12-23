@@ -39,6 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {!report ? 'We couldn’t load the homes. Please try again later.'
         : !homes.length ? 'We have no current homes here right now. Please check again tomorrow.'
         : <>Homes for sale in Lower Austria within 40 km of Stephansplatz. Each one shows its closest train station.</>}
+      {' '}<a href="/vienna-houses">See houses in Vienna</a>
     </p>
     {homes.length > 0 && <>
       <form className={`${styles.filters} ${styles.twoRows}`} role="search" aria-label="Filter homes around Vienna">

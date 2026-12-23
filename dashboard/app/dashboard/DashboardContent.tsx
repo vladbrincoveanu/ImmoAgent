@@ -1,7 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { usePhotographedListings } from '@/components/ListingPhoto';
+import { useListingPhotos, usePhotographedListings } from '@/components/ListingPhoto';
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { PlaceCredit } from '@/components/Neighbourhood';
@@ -12,6 +11,7 @@ import { ListingCard } from '@/components/ListingCard';
 import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
+import { HouseCard } from '@/components/HomeCards';
 import { MoreHomes } from '@/components/MoreHomes';
 import { ListingDetail } from '@/components/ListingDetail';
 import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
@@ -22,9 +22,11 @@ import { buyerFinancing, financingParams } from '@/lib/financing';
 import { paramsFromFilters, setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
+import { mixHomes } from '@/lib/mix-homes';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
 import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
+import { useHouses, type FoundHouses } from '@/lib/useHouses';
 import { useRankingSettings } from '@/components/RankingSettings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
 import { DEFAULT_PROFILE } from '@/lib/profile';
@@ -55,17 +57,19 @@ async function loadPurchasePage(url: string, signal: AbortSignal, preferences?: 
   }
 }
 
+type Preloaded = { snapshot: DashboardSnapshot | null; houses: FoundHouses | null };
+
 /** The shared page's homes as plain HTML, visible before any script runs. The interactive page replaces it. */
-export function DashboardFirstPaint({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+export function DashboardFirstPaint(preloaded: Preloaded) {
   // The HTML is the same for every URL. A filtered link only keeps the heading until its own search starts.
   return <FirstPaint.Provider value={true}>
-    <DashboardContent snapshot={snapshot} />
+    <DashboardContent {...preloaded} />
     <script dangerouslySetInnerHTML={{ __html: `if(location.search)document.currentScript.previousElementSibling
       .querySelectorAll('.search-heading~*,.search-heading .result-count').forEach(e=>e.remove())` }} />
   </FirstPaint.Provider>;
 }
 
-export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloaded) {
   const searchParams = useSearch();
   const filters = useFilters();
   const requirements = useHomeRequirements(filters);
@@ -109,7 +113,6 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const { id: selectedId, open: openListing, close: closeListing } = useOpenListing();
   const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [houseCount, setHouseCount] = useState(0);
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
@@ -255,16 +258,27 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     if (maxEquity && cash != null && cash > Number(maxEquity)) linkSearch.delete('max_equity');
   }
   const selected = listings.find(row => row._id === selectedId);
-  const empty = !filteredListings.length;
-  const limited = locked && !pro && !empty;
-  const cards = empty ? closest : filteredListings.map(listing => ({ listing, reason: undefined }));
-  const noInventory = !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
-  const loadMore = nextOffset !== null && (
+  const houses = useHouses(filters, preloadedHouses);
+  const { listings: housePhotos, onPhotoError: onHousePhotoError } = useListingPhotos(houses.homes);
+  const onlyHouses = homeType === 'house';
+  const failed = fetchError && !onlyHouses;
+  // Apartments don't wait for the houses, but an empty result does.
+  const pending = onlyHouses ? houses.pending : loading || (houses.pending && !failed && !filteredListings.length);
+  const matches = mixHomes(onlyHouses ? [] : filteredListings, housePhotos, sortBy, nextOffset !== null || locked);
+  const empty = !matches.length;
+  const suggested = empty && !onlyHouses ? closest : [];
+  const freeOnly = !pro && ((locked && !onlyHouses) || houses.total > houses.homes.length);
+  const limited = freeOnly && !empty;
+  const total = onlyHouses ? houses.total : inventoryTotal === null ? null : inventoryTotal + houses.total;
+  const cards = empty ? suggested.map(row => ({ ...row, house: undefined })) : matches.map(card => ({ ...card, reason: undefined }));
+  const shownHouses = matches.filter(card => card.house).length;
+  const noInventory = !onlyHouses && empty && !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
+  const loadMore = nextOffset !== null && !onlyHouses && (
     <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
       <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
         disabled={loadingMore || updating} onClick={() => fetchListings(nextOffset, { standardScores: rankingUnavailable })}>
-        {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset}${inventoryTotal === null ? ' shown' : ` of ${inventoryTotal}`}`}
+        {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset + shownHouses}${total === null ? ' shown' : ` of ${total}`}`}
       </button>
     </div>
   );
@@ -276,17 +290,16 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           <div className="search-title">
             <h1>Vienna apartments and houses</h1>
             <ViewSwitch view="list" />
-            {homeType !== 'house' && !loading && !fetchError && <div className="result-count"><span role="status">
-              {limited ? `Top ${filteredListings.length}${inventoryTotal ? ' of ' + inventoryTotal.toLocaleString('en') : ''}`
-                : `${filteredListings.length} ${filteredListings.length === 1 ? 'listing' : 'listings'}`}
-              {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
-              {nextOffset !== null && <span className="sr-only"> · {nextOffset}{inventoryTotal !== null && ` of ${inventoryTotal}`} ads loaded</span>}
+            {!pending && !failed && !(onlyHouses && houses.failed) && <div className="result-count"><span role="status">
+              {limited ? `Top ${matches.length}${total ? ' of ' + total.toLocaleString('en') : ''}`
+                : `${matches.length} ${matches.length === 1 ? 'listing' : 'listings'}`}
+              {suggested.length > 0 && <span className="sr-only"> · {suggested.length} alternatives below</span>}
+              {loadMore && <span className="sr-only"> · {nextOffset + shownHouses}{total !== null && ` of ${total}`} ads loaded</span>}
               {updating && ' · Updating…'}
             </span>
-            {limited && <a href="/mcp#access">See all with Pro</a>}
-            {houseCount > 0 && <Link href="#vienna-houses">{houseCount} {houseCount === 1 ? 'house' : 'houses'} below</Link>}</div>}
+            {limited && <a href="/mcp#access">See all with Pro</a>}</div>}
           </div>
-          {homeType !== 'house' && <div className="search-actions">
+          {!onlyHouses && <div className="search-actions">
             <SaveSearchButton />
             <button type="button" aria-label="Market overview" aria-expanded={statsOpen}
               title="Market overview" onClick={() => setStatsOpen(value => !value)}>
@@ -303,7 +316,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
         <ActiveProfile className="-mt-2 mb-5" />
-        {homeType !== 'house' && <>
+        {!onlyHouses && <>
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}
@@ -320,10 +333,12 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} />}
 
         {statsOpen && <SmartInsightsPanel listings={filteredListings} />}
+        </>}
+        {houses.failed && !pending && !failed && <p role="alert" className="mb-5">Couldn’t load the houses. Please try again later.</p>}
 
-        {loading ? (
+        {pending ? (
           <p role="status" className="text-gray-500">Loading...</p>
-        ) : fetchError ? (
+        ) : failed ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-6" data-testid="dashboard-error">
             <h2 className="text-base font-semibold text-red-900">Unable to load purchase listings</h2>
             <p className="mt-1 text-sm text-red-800">The listing service is temporarily unavailable. Try again in a moment.</p>
@@ -343,10 +358,12 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           </div>
         ) : (
           <>
-            {empty && (
+            {empty && !(onlyHouses && houses.failed) && (
               <div className="search-empty" data-testid="dashboard-empty">
-                <h2>{nextOffset !== null || locked ? 'No exact matches so far' : 'No exact matches'}</h2>
-                {nextOffset !== null ? loadMore : minEnergyClass || commissionFree ? <>
+                <h2>{!onlyHouses && (nextOffset !== null || locked) ? 'No exact matches so far' : 'No exact matches'}</h2>
+                {onlyHouses && houses.unknown && !minEnergyClass && !commissionFree && <p>Houses have no score, year built,
+                  walking time or district comparison here, so a filter on one of these hides them all.</p>}
+                {loadMore ? loadMore : minEnergyClass || commissionFree ? <>
                   <p>{minEnergyClass
                     ? 'Homes without a confirmed HWB class are excluded.'
                     : 'Only ads that explicitly waive buyer commission qualify.'}</p>
@@ -359,10 +376,12 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
                 )}
               </div>
             )}
-            {closest.length > 0 && <h2 className="closest-title">Closest matches</h2>}
+            {suggested.length > 0 && <h2 className="closest-title">Closest matches</h2>}
             {cards.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {cards.map(({ listing, reason }) => (
+                {cards.map(({ listing, house, reason }) => house ? (
+                  <article key={house.url}><HouseCard house={house} onPhotoError={onHousePhotoError} /></article>
+                ) : (
                   <ListingCard key={listing._id} listing={listing} reason={reason} profile={profile}
                     onPhotoError={onPhotoError} onClick={openListing}
                     destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined}
@@ -371,13 +390,13 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               </div>
             )}
             {!empty && loadMore}
-            {locked && !pro && <ProResults total={inventoryTotal} className="mt-8 rounded-lg border border-border p-5" />}
-            {cards.some(({ listing }) => listing.transit) && (
+            {freeOnly && <ProResults total={total} shown={matches.length || undefined} className="mt-8 rounded-lg border border-border p-5" />}
+            {cards.some(({ listing }) => listing?.transit) && (
               <div className="flex flex-wrap items-baseline gap-x-3"><TransitCredit /><PlaceCredit /></div>
             )}
           </>
         )}
-        {(loading || fetchError) && recent.length > 0 && (
+        {!onlyHouses && (loading || fetchError) && recent.length > 0 && (
           <section className="mt-6" data-testid="recent-listings" aria-labelledby="recent-listings">
             <h2 id="recent-listings" className="closest-title">Recently loaded homes</h2>
             <p className="mb-4 text-sm">These may not match your current filters.</p>
@@ -388,8 +407,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
             </div>
           </section>
         )}
-        </>}
-        <MoreHomes onHouseCount={setHouseCount} homeType={homeType} district={district} maxPrice={maxPrice}
+        <MoreHomes homeType={homeType} maxPrice={maxPrice}
           minRooms={requirements.minRooms} minArea={requirements.minArea} />
       </div>
 
