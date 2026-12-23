@@ -27,7 +27,7 @@ function HomeCards<T extends House | UmlandHome>({ homes, source, place, kind, c
       const photo = listings[i].image_url;
       return <li key={home.url}>
         <a href={home.url} target="_blank" rel="noopener noreferrer" data-provider
-          className="group listing-card block h-full bg-white rounded-xl border border-[var(--rule)] overflow-hidden hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
+          className="group block h-full bg-white rounded-xl border border-[var(--rule)] overflow-hidden hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
           <div className="aspect-[16/10] overflow-hidden bg-neutral-100">
             {photo ? <ListingPhoto src={photo} onPhotoError={onPhotoError}
               className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
