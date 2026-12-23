@@ -18,6 +18,8 @@ seedListings(() => {
 test('a free search shows only the top homes in the list and on the map', async ({ page, request }) => {
   await page.goto('/dashboard');
   await expect(page.locator('.listing-card')).toHaveCount(freeListings);
+  await expect(page.locator('.search-title').getByRole('status')).toContainText(`Top ${freeListings} of ${total}`);
+  await expect(page.getByRole('link', { name: 'See all with Pro' })).toBeVisible();
   await expect(page.getByTestId('pro-results')).toContainText(`Pro shows all ${total} for €19 a month`);
   await expect(page.getByRole('button', { name: /Load more/ })).toHaveCount(0);
 
@@ -47,7 +49,19 @@ test('a free search shows only the top homes in the list and on the map', async 
 test('a search that shows every match has no Pro offer', async ({ page }) => {
   await page.goto('/dashboard?district=1010');
   await expect(page.locator('.listing-card')).toHaveCount(3);
+  await expect(page.locator('.search-title').getByRole('status')).toContainText('3 listings');
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
+});
+
+test('the Market tab shows every visitor the current district prices', async ({ page }) => {
+  await page.goto('/dashboard/taken?district=1020');
+  const prices = page.getByRole('region', { name: 'Median asking price per m² by district' });
+  await expect(prices.getByRole('listitem')).toHaveCount(23);
+  await expect(prices.getByRole('listitem').filter({ hasText: 'Leopoldstadt' })).toContainText(/€[4-9],\d{3}/);
+  await expect(prices.getByRole('listitem').filter({ hasText: 'Innere Stadt' })).toContainText('Under 5 ads');
+  await expect(page.getByLabel('Management key')).toBeVisible();
+  await prices.getByRole('link', { name: /Leopoldstadt/ }).click();
+  await expect(page).toHaveURL(/\/dashboard\?district=1020$/);
 });
 
 // Cash at the default 95% LTV is 16% of the price with fees. Auto compares each home's own estimate.

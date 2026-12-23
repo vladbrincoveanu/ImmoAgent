@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { defaultLtv, financing, financingParams, priceForCash } from './financing';
+import { buyerFinancing, defaultLtv, financing, financingParams, priceForCash } from './financing';
 import { filtersFromParams, paramsFromFilters } from './filters';
 
 test('100% LTV covers the purchase price and leaves only fees upfront', () => {
@@ -35,4 +35,16 @@ test('saved LTV filters round-trip zero, custom rates and cash limits, and defau
   expect(auto.toString()).toBe('ltv=auto');
   expect(filtersFromParams(auto).ltv).toBe('');
   expect(financingParams(auto).ltv).toBeUndefined();
+});
+
+test('the buyer’s cash decides the loan, up to the highest loan share', () => {
+  const plan = (query: string, price = 400000, down?: number) => buyerFinancing(price, financingParams(new URLSearchParams(query)), down);
+  // €44,000 in fees leaves €100,000 for the price.
+  expect(plan('max_equity=144000')).toMatchObject({ ltv_pct: 75, down_payment_eur: 100000, loan_eur: 300000, cash_needed_eur: 144000 });
+  expect(plan('max_equity=144000').monthly_payment_eur).toBe(financing(400000, 75).monthly_payment_eur);
+  expect(plan('')).toEqual(financing(400000, 95));
+  expect(plan('max_equity=20000')).toEqual(financing(400000, 95));
+  expect(plan('ltv=60&max_equity=100000')).toEqual(financing(400000, 60));
+  expect(plan('max_equity=9999999')).toMatchObject({ ltv_pct: 0, loan_eur: 0, cash_needed_eur: 444000, monthly_payment_eur: 0 });
+  expect(plan('ltv=auto&max_equity=144000', 400000, 30)).toEqual(financing(400000, 70));
 });

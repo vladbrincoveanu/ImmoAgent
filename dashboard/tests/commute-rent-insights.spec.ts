@@ -111,16 +111,10 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
     const cards = page.locator('.listing-card');
     await cards.first().click();
     await page.waitForTimeout(1500);
-    await expect(page.locator('[data-testid="commute-rent-section"]')).toBeVisible();
     await expect(page.locator('[data-testid="commute-panel"]')).toBeVisible();
+    await expect(page.locator('[data-testid="rent-panel"]')).toBeHidden();
+    await page.getByText('Figures for renting it out').click();
     await expect(page.locator('[data-testid="rent-panel"]')).toBeVisible();
-  });
-
-  test('rent yield badge shows on listing cards', async ({ page }) => {
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    const yields = page.locator('[data-testid="rent-yield-badge"]');
-    expect(await yields.count()).toBeGreaterThan(0);
   });
 
   test('zone vs avg filter URL param reduces results', async ({ page, request }) => {

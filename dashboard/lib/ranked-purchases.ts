@@ -149,13 +149,20 @@ function marketPrices(market: Document[]): PriceContext {
     const n = ads.length;
     const rates = ads.map(x => x.price_total / x.area_m2).sort((a, b) => a - b);
     const median_m2 = (rates[Math.floor((n - 1) / 2)] + rates[Math.floor(n / 2)]) / 2;
-    return { _id, n, median_m2, avg_price: ads.reduce((sum, x) => sum + x.price_total, 0) / n };
+    return { _id, n, median_m2, avg_m2: rates.reduce((sum, rate) => sum + rate, 0) / n };
   });
   const projects = [...groups.values()].flatMap(ads => {
     const sizes = ads.map(x => x.area_m2);
     return Math.max(...sizes) >= Math.min(...sizes) * 1.05 ? [{ ids: ads.map(x => x._id) }] : [];
   });
   return { zones, projects };
+}
+
+/** Whether this ad's price needs checking, by the same rules as the list. */
+export async function listingPriceWarning(db: Db, row: Document) {
+  const ad = rankingInput(row);
+  const market = await withRankingDeadline(signal => rankingMarket(db, ad.bezirk ?? UNKNOWN_DISTRICT, loadMarket, signal));
+  return market && priceCheck(market.prices)(ad).price_warning;
 }
 
 export async function listingRanking(db: Db, row: Document, preferences: RankingPreferences = {}) {

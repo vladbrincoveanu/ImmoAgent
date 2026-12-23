@@ -274,7 +274,6 @@ test('narrow screens keep the price, room count and original link in view with s
   }
   const comparison = panel.getByTestId('district-comparison');
   await expect(comparison).toContainText('Price per m² · 25% below district average');
-  await expect(comparison).toContainText('Total asking price10% below district average');
   await panel.getByText('Monthly prices').click();
   const march = panel.getByRole('row', { name: /2026-03/ });
   await expect(march).toContainText('15');

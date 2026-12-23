@@ -17,7 +17,6 @@ interface DistrictStats {
   max_price: number | null;
   this_listing: {
     price_per_m2: number | null;
-    price_vs_avg_pct: number | null;
     price_per_m2_vs_avg_pct: number | null;
   };
   matching_budget: number;
@@ -26,7 +25,7 @@ interface DistrictStats {
 }
 
 type Comparable = Pick<ListingBase, '_id' | 'url' | 'image_url' | 'title' | 'rooms' | 'area_m2' |
-  'price_total' | 'score' | 'transit'> & { price_per_m2: number; better_deal: boolean };
+  'price_total' | 'transit'> & { price_per_m2: number; better_deal: boolean };
 
 function difference(value: number | null) {
   if (value == null) return null;
@@ -56,7 +55,6 @@ function Comparison({ stats }: { stats: DistrictStats }) {
       <Facts rows={[
         ['Listings', stats.total_in_district], ['Up to €500,000', stats.matching_budget],
         ['Average price', stats.avg_price != null ? eur(stats.avg_price) : null],
-        ['Total asking price', difference(stats.this_listing.price_vs_avg_pct)],
         ['Price range', stats.min_price && stats.max_price ? eur(stats.min_price) + ' – ' + eur(stats.max_price) : null],
         ['Avg. walk to U-Bahn', stats.avg_ubahn_minutes != null ? stats.avg_ubahn_minutes + ' min' : null],
         ['Avg. walk to school', stats.avg_school_minutes != null ? stats.avg_school_minutes + ' min' : null],
@@ -104,7 +102,7 @@ export function ListingMarket({ listing }: { listing: ListingDetail }) {
               <strong>{home.price_total != null && eur(home.price_total)} <Icon path="M5 19 19 5M6 5h13v13" /></strong>
               <p>{home.title || 'Apartment in ' + listing.bezirk}</p>
               <p>{[home.area_m2 + ' m²', home.rooms && home.rooms + (home.rooms === 1 ? ' room' : ' rooms'),
-                eur(home.price_per_m2) + '/m²', home.score != null && 'Default score ' + home.score].filter(Boolean).join(' · ')}</p>
+                eur(home.price_per_m2) + '/m²'].filter(Boolean).join(' · ')}</p>
               {home.better_deal && <span>Lower price per m²</span>}
             </div>
             <TransitDistances transit={home.transit} variant="compact" />

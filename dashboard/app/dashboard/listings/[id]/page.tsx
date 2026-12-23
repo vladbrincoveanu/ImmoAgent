@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
-import { listingRanking } from '@/lib/ranked-purchases'
+import { listingPriceWarning, listingRanking } from '@/lib/ranked-purchases'
 import { PurchaseScore } from '@/components/PurchaseScore'
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit, WatchListing } from '@/components/AccountStatus'
@@ -154,6 +154,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const gallery = db ? await photoGallery(db, listing.url) : []
   const ranking = !coop && profile.key === DEFAULT_PROFILE && query.ranking === 'location' && db
     ? await listingRanking(db, listing, (await currentAccount(db, await cookies()))?.ranking) : undefined
+  if (!coop && db) facts.price_warning = await listingPriceWarning(db, listing)
   const score = ranking ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [

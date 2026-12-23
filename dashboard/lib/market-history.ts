@@ -353,6 +353,7 @@ export async function buildMarketReport(rows: AsyncIterable<Document> | Document
   };
 }
 export type MarketReport = Awaited<ReturnType<typeof buildMarketReport>>;
+export type DistrictPrices = { id: string; live: Pick<Group, 'n' | 'median'> }[];
 
 // The dashboard has 25 calendar buckets including empty months. Drop the
 // month in progress before picking the most recent full year for both clients.

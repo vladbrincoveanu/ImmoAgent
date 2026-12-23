@@ -11,6 +11,8 @@ const possession = {
 
 export function purchaseWarning(facts: PurchaseFacts, price: number | null) {
   const warnings = [];
+  if (facts.price_warning === 'project') warnings.push('Possible project price. Check the price for this flat.');
+  if (facts.price_warning === 'low') warnings.push('Price per m² is below half the district median. Check with the seller.');
   if (facts.possession?.endsWith('tenancy')) warnings.push(possession[facts.possession]);
   if (facts.leasehold_disclosed) warnings.push('Check the land lease and ground rent.');
   if (price && facts.package_eur === null) warnings.push('Full price unclear. Ask for an itemised total.');

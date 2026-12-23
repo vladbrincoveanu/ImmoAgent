@@ -2,7 +2,7 @@
 
 import { ListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
-import { ScoreSummary, points } from './PurchaseScore';
+import { ScoreSummary } from './PurchaseScore';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { AreaSummary } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
@@ -13,9 +13,6 @@ import { useSearch } from '@/lib/useFilters';
 import { ListingBase } from '@/lib/types';
 import { SOURCE_LABELS, formatPrice } from '@/lib/utils';
 import { EquityBadge } from './EquityBadge';
-import { ZoneVsAvgBadge } from './ZoneVsAvgBadge';
-import { DealScoreBadge } from './DealScoreBadge';
-import { RentYieldBadge } from './RentYieldBadge';
 import { CommuteBadge } from './CommuteBadge';
 import { TimeOnMarketBadge, PriceDropBadge } from './MarketBadges';
 import { locationLabel } from '@/lib/location-label';
@@ -36,12 +33,8 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
   const search = listingSearch(useSearch(), listing.financing);
   if (listing.ranking) search.set('ranking', 'location');
   const id = (part: string) => 'home-' + listing._id + '-' + part;
-  const priceWarning = listing.price_warning === 'project'
-    ? 'Possible project price. Check the price for this flat.'
-    : listing.price_warning === 'low'
-      ? 'Price per m² is below half the district median. Check with the seller.'
-      : undefined;
-  const warning = [priceWarning, purchaseWarning(listing, listing.price_total)].filter(Boolean).join(' ');
+  const warning = purchaseWarning(listing, listing.price_total);
+  const average = listing.price_vs_avg_pct;
   return (
     <article className="group listing-card relative isolate bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
       <div id={id('photo')} className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
@@ -54,8 +47,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         <div className="flex items-center justify-between gap-2 text-sm text-neutral-600">
           <span>{SOURCE_LABELS[listing.source_enum] ?? listing.source_enum}</span>
           {listing.score != null
-            ? <span className="font-medium text-neutral-900">Score {points(listing.score)}
-              {listing.ranking && <> / {points(100 - listing.ranking.pending)}</>}</span>
+            ? <span className="font-medium text-neutral-900">Score {Math.round(listing.score)} / 100</span>
             : profile && profile !== DEFAULT_PROFILE && <span>No profile score</span>}
         </div>
         <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
@@ -97,7 +89,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         {listing.financing && (
           <div data-testid="listing-financing" className="text-sm mb-2 tabular-nums">
             {listing.customLtv && <p className="text-neutral-600">
-              {listing.financing.ltv_pct}% LTV · {eur(listing.financing.down_payment_eur)} down
+              {Math.round(listing.financing.ltv_pct)}% loan · {eur(listing.financing.down_payment_eur)} down
             </p>}
             <p className="text-neutral-800 font-medium">
               {eur(listing.financing.monthly_payment_eur)}/mo · {eur(listing.financing.cash_needed_eur)} cash
@@ -159,8 +151,10 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> District
             </span>
           )}
-          {!warning && listing.price_vs_avg_pct != null && (
-            <ZoneVsAvgBadge pct={listing.price_vs_avg_pct} />
+          {!warning && average != null && average !== 0 && (
+            <span data-testid="price-comparison" className={'text-xs font-medium px-1.5 py-0.5 rounded ' + (average <= -10 ? 'text-green-700 bg-green-50' : 'text-neutral-600 bg-neutral-100')}>
+              {Math.abs(average)}% {average < 0 ? 'below' : 'above'} district average per m²
+            </span>
           )}
           {listing.ubahn_walk_minutes != null && (
             <span
@@ -174,8 +168,6 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               <span className="w-1.5 h-1.5 rounded-full bg-[#1d4ed8]" /> {listing.ubahn_walk_minutes} min walk to U-Bahn
             </span>
           )}
-          <DealScoreBadge listing={listing} />
-          {!warning && <RentYieldBadge area_m2={listing.area_m2} price_total={listing.price_total} bezirk={listing.bezirk} />}
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           {!warning && <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />}
           {destLat != null && destLon != null && destName && (

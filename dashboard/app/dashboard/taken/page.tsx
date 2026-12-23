@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { getDb } from '@/lib/mongodb';
 import { canReadReport } from '@/lib/market-access';
+import { districtMedians } from '@/lib/market-report';
 import { validateDistrict } from '@/lib/validators';
 import { Market } from './Market';
 import '../../mcp/mcp.css';
@@ -18,5 +19,10 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
       <a className="beta-button" href={retry}>Try again</a>
     </main>;
   }
-  return <Market locked={!allowed} initialDistrict={initialDistrict} />;
+  // The page still works as a sign-in screen without the prices.
+  const prices = allowed || !db ? undefined : await Promise.race([
+    districtMedians(db).catch(error => { console.error('[/dashboard/taken] Could not load district prices', error); }),
+    new Promise<undefined>(resolve => setTimeout(resolve, 3_000)),
+  ]) || undefined;
+  return <Market locked={!allowed} prices={prices} initialDistrict={initialDistrict} />;
 }

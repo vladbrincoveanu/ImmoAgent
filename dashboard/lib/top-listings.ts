@@ -2,7 +2,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { districtStages, listingProjection, missedDeadline, normalizeDistrict, rankedPurchases, ranksLive, recentlySlow, rememberSlow,
   standardScoreStages, withRankingDeadline } from './ranked-purchases';
 import type { RankingPreferences, Ranking } from './purchase-ranking';
-import { priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
+import { averageRate, priceCheck, priceFacets, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, livingAreaStages, purchaseInventoryStages, purchaseSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { packageStages, purchaseBudget } from '@/lib/purchase-package';
 import { loadListingById } from '@/lib/listing-queries';
@@ -97,9 +97,9 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
     let discounted: Document[] = [];
     if (benchmark && belowAvgPct > 0) {
       // Keep priceCheck's order of operations. Math.round ties go toward +infinity.
-      const discounts = benchmark.zones?.map(({ _id, avg_price }) => ({
-        bezirk: _id, price_total: { $gt: 0 }, $expr: { $lt: [
-          { $multiply: [{ $divide: [{ $subtract: ['$price_total', avg_price] }, avg_price] }, 100] },
+      const discounts = benchmark.zones?.map(zone => ({
+        bezirk: zone._id, price_total: { $gt: 0 }, area_m2: { $gt: 0 }, $expr: { $lt: [
+          { $multiply: [{ $subtract: [{ $divide: [{ $divide: ['$price_total', '$area_m2'] }, averageRate(zone)] }, 1] }, 100] },
           0.5 - Math.ceil(belowAvgPct),
         ] },
       }));

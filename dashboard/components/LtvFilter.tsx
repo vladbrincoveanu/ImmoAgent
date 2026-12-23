@@ -4,9 +4,9 @@ export function LtvFilter({ value, change }: { value: string; change: (value: st
   const options = [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 40, 30, 20, 10, 0];
   if (value && !options.includes(Number(value))) options.push(Number(value));
   return (
-    <label title="Loan as a percentage of the purchase price">LTV (%)
+    <label title="Loan as a percentage of the purchase price (LTV)">Highest loan share
       <select value={value} onChange={event => change(event.target.value)} data-testid="ltv-filter">
-        <option value="">Auto</option>
+        <option value="">Bank estimate</option>
         {options.map(n => <option key={n} value={n}>{n}%</option>)}
       </select>
     </label>

@@ -36,7 +36,7 @@ export function TimeOnMarketBadge({ processedAt }: TimeOnMarketBadgeProps) {
   }
   return (
     <span
-      className={`inline-flex items-center gap-0.5 text-[10px] font-medium rounded px-1.5 py-0.5 ${cls}`}
+      className={`inline-flex items-center gap-0.5 text-xs font-medium rounded px-1.5 py-0.5 ${cls}`}
       data-testid="time-on-market-badge"
       data-days={days}
     >
@@ -60,7 +60,7 @@ export function PriceDropBadge({ priceHistory, currentPrice }: PriceDropBadgePro
   if (pct < 1) return null;
   return (
     <span
-      className="inline-flex items-center gap-0.5 text-[10px] font-semibold rounded px-1.5 py-0.5 bg-red-100 text-red-800"
+      className="inline-flex items-center gap-0.5 text-xs font-semibold rounded px-1.5 py-0.5 bg-red-100 text-red-800"
       data-testid="price-drop-badge"
       data-drop-pct={pct}
       title={`Originally ${first.price_total.toLocaleString('de-AT')} €, now ${currentPrice.toLocaleString('de-AT')} €`}

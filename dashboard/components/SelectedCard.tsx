@@ -41,14 +41,14 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
         {address && <div className="map-address">{address}</div>}
         {warning && <p className="text-sm">{warning}</p>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
-          {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
+          {Math.round(listing.financing.ltv_pct)}% loan · {eur(listing.financing.cash_needed_eur)} cash
         </span>}
         <div className="map-specs">
           {area_m2 != null && <span data-testid="fact-m2">{area_m2.toFixed(1)} m²</span>}
           {!is_genossenschaft && !!price_total && !!area_m2 && (
             <span data-testid="fact-eur-m2">€{Math.round(price_total / area_m2).toLocaleString('en-GB')}/m²</span>
           )}
-          {score != null && <span data-testid="fact-score">Score {score.toFixed(1)}</span>}
+          {score != null && <span data-testid="fact-score">Score {Math.round(score)}</span>}
         </div>
         <div className="mt-2"><TransitDistances transit={listing.transit} variant="compact" /></div>
         <button data-testid="view-listing-cta" className="map-cta" onClick={() => onViewDetails(listing._id)}>

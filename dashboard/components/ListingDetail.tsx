@@ -2,18 +2,21 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { financing, financingParams } from '@/lib/financing';
+import { buyerFinancing, financingParams } from '@/lib/financing';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
 import { filtersFromParams, listingSearch, paramsFromFilters } from '@/lib/filters';
 import { listingMapUrl } from '@/lib/location-label';
 import { validateCoordinates, validateDistrict } from '@/lib/validators';
-import type { ListingDetail as Property } from '@/lib/types';
+import type { ListingDetail as Property, PurchaseFacts } from '@/lib/types';
+import type { Ranking } from '@/lib/purchase-ranking';
+import { PurchaseScore } from './PurchaseScore';
+import { PrivateAddress, type RankingSettingsState } from './RankingSettings';
 import { ListingVisit, WatchListing } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
 import { BuyerSummary } from './BuyerSummary';
 import { AskMuse } from './AskMuse';
 import { BankFinancingPanel } from './BankFinancingPanel';
-import { CommuteAndRentPanel } from './CommuteAndRentPanel';
+import { CommutePanel, RentPanel } from './CommuteAndRentPanel';
 import { FinancingEstimate } from './FinancingEstimate';
 import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { Neighbourhood } from './Neighbourhood';
@@ -28,19 +31,23 @@ import styles from './ListingDetail.module.css';
 interface ListingDetailProps {
   id: string;
   search?: URLSearchParams;
-  ranking?: ReactNode;
+  /** What the list already knows about this home. */
+  ranking?: Ranking;
+  priceWarning?: PurchaseFacts['price_warning'];
+  settings?: RankingSettingsState;
   onClose: () => void;
 }
 
-export function ListingDetail({ id, onClose, search, ranking }: ListingDetailProps) {
+export function ListingDetail({ id, onClose, search, ranking, priceWarning, settings }: ListingDetailProps) {
   const current = useSearchParams();
   const params = search ?? current;
   const profile = usePathname() === '/dashboard/map' && params.get('genossenschaft') === 'true' ? null : params.get('profile');
   const query = isValidProfile(profile) && profile !== DEFAULT_PROFILE ? '?profile=' + profile : '';
-  return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} params={params} ranking={ranking} />;
+  return <PropertyDialog key={id + query} id={id} onClose={onClose} query={query} params={params}
+    ranking={ranking} priceWarning={priceWarning} settings={settings} />;
 }
 
-function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailProps & { query: string; params: URLSearchParams }) {
+function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, settings }: ListingDetailProps & { query: string; params: URLSearchParams }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const path = usePathname();
   const fromMap = path === '/dashboard/map';
@@ -84,7 +91,7 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
   const scenario = financingParams(params);
   const price = listing?.package_eur === undefined ? listing?.price_total : listing.package_eur;
   const plan = listing && price && price > 0 && !rental
-    ? financing(price, scenario.ltv ?? (100 - (listing.estimated_down_pct ?? 20)), scenario.fees, scenario.rate)
+    ? buyerFinancing(price, scenario, listing.estimated_down_pct ?? undefined)
     : undefined;
   const builder = rental && listing?.coop_kind !== 'private_transfer';
   const source = builder ? providerLink(listing?.builder_url, listing?.url) : sourceLink(listing?.url);
@@ -136,12 +143,12 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
             sections={{
               Details: <>
                 {available !== false && <WatchListing id={id} rental={rental} />}
-                {ranking}
-                {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
-                {builder && !source && <p>Provider link unavailable</p>}
-                {!rental && <BuyerSummary facts={listing} id={id} price={listing.price_total} plan={plan} />}
+                {!rental && <BuyerSummary facts={{ ...listing, price_warning: priceWarning }} id={id} price={listing.price_total} plan={plan} />}
                 {!rental && <PriceHistory sources={listing.price_sources} />}
                 <PropertyFacts listing={ranking ? { ...listing, score_breakdown: null } : listing} rental={rental} />
+                {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
+                {builder && !source && <p>Provider link unavailable</p>}
+                {ranking && <PurchaseScore result={ranking} />}
               </>,
               Area: <>
                 <AddressBlock address={address} bezirk={listing.bezirk} coordinateSource={listing.coordinate_source}
@@ -149,7 +156,8 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
                   destLon={destination?.lon} destName={destination?.name} variant="detail" />
                 <NearbyMap listing={listing} mapHref={mapHref} />
                 {!ranking && <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />}
-                <CommuteAndRentPanel listing={listing} destination={destination} rental={rental} />
+                <CommutePanel listing={listing} destination={destination} />
+                {ranking && settings && <PrivateAddress settings={settings} id={id} />}
                 {!ranking && <LocalDistances listing={listing} />}
               </>,
               Financing: plan && <>
@@ -157,8 +165,12 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
                 {plan.loan_eur > 0 && <BankFinancingPanel priceTotal={price ?? null}
                   downPaymentPct={Number((100 - plan.ltv_pct).toFixed(2))} years={plan.years} />}
                 {scenario.ltv == null && price === listing.price_total && <EquityDetails listing={listing} />}
-                <InvestmentMetricsPanel priceTotal={price ?? null} areaM2={listing.area_m2}
-                  bezirk={listing.bezirk} plan={plan} />
+                <details className={styles.breakdown} data-testid="investor-figures">
+                  <summary>Figures for renting it out</summary>
+                  <RentPanel listing={listing} />
+                  <InvestmentMetricsPanel priceTotal={price ?? null} areaM2={listing.area_m2}
+                    bezirk={listing.bezirk} plan={plan} />
+                </details>
               </>,
               Market: !rental && <ListingMarket listing={listing} />,
             }} />

@@ -15,8 +15,8 @@ export function ScoreSummary({ result }: { result: Ranking }) {
   const { verification, graetzl, value, access, surroundings } = result;
   return <div className="space-y-1 text-sm text-[var(--p-muted)]">
     <p className="font-medium text-[var(--p-ink)]">{graetzl ?? 'Grätzl unknown'}
-      {access[0].minutes != null && <> · {points(access[0].minutes)} min to U-Bahn</>}</p>
-    <p>{result.pending > 0 ? points(result.pending) + ' points pending' : 'All active criteria assessed'}
+      {access[0].minutes != null && <> · {Math.max(1, Math.round(access[0].minutes))} min to U-Bahn</>}</p>
+    <p>{result.pending > 0 ? Math.ceil(result.pending) + ' of 100 points not checked yet' : 'All active criteria assessed'}
       {' · '}{result.confidence} confidence</p>
     {verification && <p>{verification}</p>}
     {value.exceptional && <strong className="text-[var(--p-positive)]">Exceptional value · verify the asking price</strong>}
@@ -27,9 +27,12 @@ export function ScoreSummary({ result }: { result: Ranking }) {
 
 export function PurchaseScore({ result }: { result: Ranking }) {
   const { value, surroundings: env } = result;
-  return <section className="my-4 space-y-3 rounded-xl border border-[var(--rule)] p-4 text-sm tabular-nums">
-    <h3 className="text-lg font-medium">{result.pending > 0 ? 'Provisional score' : 'Purchase score'} · {points(result.score)} / {points(100 - result.pending)}</h3>
+  return <section aria-label="Score" className="my-4 space-y-3 rounded-xl border border-[var(--rule)] p-4 text-sm tabular-nums">
+    <h3 className="text-lg font-medium">{result.pending > 0 ? 'Provisional score' : 'Score'} {Math.round(result.score)} / 100</h3>
     <ScoreSummary result={result} />
+    <details>
+    <summary className="cursor-pointer font-medium min-h-11 content-center">How this score is calculated</summary>
+    <div className="space-y-3">
     <p>{points(result.earned)} of {points(result.assessed)} assessed · {result.fixed} of 25 neutral</p>
     <details>
       <summary className="cursor-pointer font-medium">Location · {points(result.location)} of 45</summary>
@@ -65,5 +68,7 @@ export function PurchaseScore({ result }: { result: Ranking }) {
     </details>
     <p className="text-xs text-[var(--p-muted)]">All homes receive 5 for energy, 2.5 for condition and 5 for other preferences while those categories are in development.</p>
     <p className="text-xs text-[var(--p-muted)]">APA · Stadt Wien, data.wien.gv.at (CC BY 4.0) · Wiener Linien · <a className="underline" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> (ODbL)</p>
+    </div>
+    </details>
   </section>;
 }

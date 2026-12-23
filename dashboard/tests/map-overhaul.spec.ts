@@ -58,19 +58,11 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     expect(filtered.below_avg_count).toBeGreaterThan(0);
   });
 
-  test('Zone vs avg badge visible on listings with computed data', async ({ page }) => {
+  test('Cards compare the price per m² with the district', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
-    const zoneBadges = page.locator('text=/[+-]?\\d+%\\s*zone/');
-    expect(await zoneBadges.count()).toBeGreaterThan(0);
-  });
-
-  test('Deal Score badge visible on listings', async ({ page }) => {
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    const dealScores = page.locator('text=/^\\d+ · (Great deal|Good deal|Fair|Risky)$/');
-    expect(await dealScores.count()).toBeGreaterThan(0);
+    await expect(page.getByTestId('price-comparison').first()).toHaveText(/^\d+% (below|above) district average per m²$/);
   });
 
   test('Smart Insights panel shows 7 cards (listings/avg price/ppm²/score/districts/below avg/transit)', async ({ page }) => {

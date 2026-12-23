@@ -6,7 +6,7 @@ import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
 import { SOURCE_LABELS } from '@/lib/utils';
 import { MemberSignIn, SignOut } from '@/components/AlertAccess';
-import { buyingSignals, fullMarketMonths, type Group, type Grouping, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
+import { buyingSignals, type DistrictPrices, fullMarketMonths, type Group, type Grouping, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
 import { DistrictMap, districtName } from './DistrictMap';
 import s from './market.module.css';
 
@@ -38,7 +38,7 @@ type Comparison = keyof typeof comparisons;
 
 const mapCredit = <a href="https://www.data.gv.at/katalog/datasets/1d5c2411-9719-4c8f-b99d-57a5f4a4ae41">District boundaries · Stadt Wien · CC BY 4.0</a>;
 
-function GuestMap({ district }: { district: string }) {
+function GuestMap({ district, prices, choose }: { district: string; prices?: DistrictPrices; choose: (district: string) => void }) {
   const map = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = map.current;
@@ -53,7 +53,7 @@ function GuestMap({ district }: { district: string }) {
   }, []);
   return <div className={s.guestMap} ref={map}>
     <div data-moment="cursor-spotlight" data-moment-opts='{"rest":[0.44,0.54],"radius":280}'>
-      <DistrictMap district={district} />
+      <DistrictMap district={district} data={prices} choose={prices && choose} />
     </div>
     <div className={s.credit}>{mapCredit}</div>
   </div>;
@@ -382,7 +382,7 @@ function Method({ report }: { report: MarketReport }) {
   </details>;
 }
 
-export function Market({ locked, initialDistrict }: { locked: boolean; initialDistrict: string }) {
+export function Market({ locked, initialDistrict, prices }: { locked: boolean; initialDistrict: string; prices?: DistrictPrices }) {
   const [access, setAccess] = useState(!locked);
   const [selectedDistrict, setDistrict] = useState(initialDistrict);
   const district = validateDistrict(selectedDistrict) ?? '';
@@ -431,14 +431,15 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
         <div className={`hero-text ${s.locked}`}>
           <div className="beta">
             <h1>Vienna property market<span>.</span></h1>
-            <p>Compare asking prices, price cuts and time online across Vienna’s 23 districts with {proName}.</p>
+            <p>{prices ? <>Today’s median asking prices are free. See price cuts, time online and monthly trends with {proName}.</>
+              : <>Compare asking prices, price cuts and time online across Vienna’s 23 districts with {proName}.</>}</p>
             <MemberSignIn market label="Open market dashboard" onAccess={() => setAccess(true)} />
             <div className={s.keyLinks}>
               <a className="beta-link" href="/mcp/account">Claim your keys</a>
               <a className="beta-link" href="/mcp#access">Get {proName}</a>
             </div>
           </div>
-          <GuestMap district={district} />
+          <GuestMap district={district} prices={prices} choose={setDistrict} />
         </div>
       </div>
     </section> : <div className="wrap">
@@ -477,6 +478,15 @@ export function Market({ locked, initialDistrict }: { locked: boolean; initialDi
             <Method report={report} />
           </>}
       </div>}
+      {!access && prices && <section className={`wrap ${s.prices}`} aria-labelledby="district-prices">
+        <h2 id="district-prices">Median asking price per m² by district</h2>
+        <ul>
+          {prices.toSorted((a, b) => a.id.localeCompare(b.id)).map(({ id, live }) => <li key={id}>
+            <a href={'/dashboard?district=' + id}>{districtName(id)}</a>
+            <span>{live.n >= 5 ? euro(live.median!) : 'Under 5 ads'}</span>
+          </li>)}
+        </ul>
+      </section>}
       {access && <footer className={`wrap ${s.credit}`}>{mapCredit}</footer>}
   </main>;
 }

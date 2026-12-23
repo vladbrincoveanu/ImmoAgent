@@ -71,7 +71,7 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
       const pct = listing.price_vs_avg_pct;
       if (pct == null) miss('District average unknown');
       else if (pct > -discount) {
-        miss(`${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'} district average`, (pct + discount) / 100);
+        miss(`${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'} district average per m²`, (pct + discount) / 100);
       }
     }
     const time = walk?.estimate(listing);

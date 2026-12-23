@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const home = {
   _id: '000000000000000000000001', title: 'Vienna flat', image_url: '/vienna-small.webp',
@@ -14,11 +14,31 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/listings/' + home._id, r => r.fulfill({ json: home }));
 });
 
+async function chooseShare(page: Page, value: string) {
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  await page.getByTestId('ltv-filter').selectOption(value);
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+}
+
+test('the buyer’s cash sets the loan in the list, the opened listing and the map', async ({ page }) => {
+  await page.goto('/dashboard?sort=price_asc');
+  const card = page.getByRole('article').filter({ hasText: home.title });
+  await expect(card).toContainText('€64,000 cash');
+  await page.getByLabel('Cash you have (€)').fill('144000');
+  await expect(card).toContainText('75% loan · €100,000 down');
+  await expect(card).toContainText('€144,000 cash');
+  await card.getByRole('link').click();
+  await expect(page.getByTestId('financing-estimate')).toContainText('Loan€300,000');
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await expect(page.getByTestId('map-financing').first()).toContainText('75% loan · €144,000 cash');
+});
+
 test('fees-only financing overrides the generic equity gate across cards, detail and map', async ({ page }) => {
   await page.goto('/dashboard');
-  await page.getByTestId('ltv-filter').selectOption('100');
+  await chooseShare(page, '100');
   await page.getByRole('button', { name: 'Open filters' }).click();
-  await page.getByLabel('Max cash (€)').fill('44000');
+  await page.getByRole('dialog').getByLabel('Cash you have (€)').fill('44000');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page.getByRole('article').filter({ hasText: home.title }).getByTestId('listing-financing')).toContainText('€44,000 cash (fees only)');
   await page.getByText('Vienna flat').click();
@@ -32,10 +52,11 @@ test('fees-only financing overrides the generic equity gate across cards, detail
   await page.getByRole('button', { name: 'Open filters' }).click();
   await page.getByLabel('Fees & charges (%)').fill('8');
   await page.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(page.getByTestId('listing-financing')).toContainText('€32,000 cash');
+  // Lower fees leave more of the same cash for the price.
+  await expect(page.getByTestId('listing-financing')).toContainText('97% loan · €12,000 down');
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/ltv=100/);
-  await expect(page.getByTestId('map-financing').first()).toContainText('€32,000 cash');
+  await expect(page.getByTestId('map-financing').first()).toContainText('97% loan · €44,000 cash');
   await page.getByTestId('filters-btn').click();
   await page.getByRole('dialog').getByTestId('ltv-filter').selectOption('90');
   await page.getByRole('button', { name: 'Apply filters' }).click();
@@ -45,24 +66,22 @@ test('fees-only financing overrides the generic equity gate across cards, detail
 
 test('financing starts at 95% LTV and Auto restores the bank estimate', async ({ page }) => {
   await page.goto('/dashboard');
-  await expect(page.getByTestId('ltv-filter')).toHaveValue('95');
   const card = page.getByRole('article').filter({ hasText: home.title });
   // Refresh replaces the server-rendered inventory with the mocked home.
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(card.getByTestId('listing-financing')).toContainText('95% LTV · €20,000 down');
+  await expect(card.getByTestId('listing-financing')).toContainText('95% loan · €20,000 down');
   await expect(card.getByTestId('listing-financing')).toContainText('€64,000 cash');
   await card.click();
   await expect(page.getByTestId('financing-estimate')).toContainText('95% LTV');
   await page.keyboard.press('Escape');
   await page.goto('/dashboard/map?district=1010');
-  await expect(page.getByTestId('map-financing').first()).toContainText('95% LTV · €64,000 cash');
+  await expect(page.getByTestId('map-financing').first()).toContainText('95% loan · €64,000 cash');
   await page.goto('/dashboard');
-  await page.getByTestId('ltv-filter').selectOption('');
+  await chooseShare(page, '');
   await expect(page).toHaveURL(/\?ltv=auto$/);
   await page.reload();
-  await expect(page.getByTestId('ltv-filter')).toHaveValue('');
   await expect(page.locator('.listing-card')).toContainText('~45% down payment');
-  await page.getByTestId('ltv-filter').selectOption('95');
+  await chooseShare(page, '95');
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
