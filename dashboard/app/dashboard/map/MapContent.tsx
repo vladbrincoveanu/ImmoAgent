@@ -147,6 +147,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         const query = params.toString();
         const selected = selection.current;
         if (background && selected) params.set('focus', selected);
+        // New homes must not wait for the shared copy of this search to expire.
+        if (background) params.set('refresh', '1');
         const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal,
           ...(preferences && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(preferences) }),
         });

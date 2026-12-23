@@ -3,7 +3,8 @@ import { MAX_PURCHASE_AGE_MS, type DashboardSnapshot } from './dashboard-snapsho
 
 class PageInvalidated extends Error {}
 
-// Only use bounded, shared keys. Validate filters and check access before reading.
+// Only share results that do not depend on the visitor, and check access before reading.
+// A key must name everything that changes its result.
 function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
   const pending = new Map<string, Promise<unknown>>();
   let revision = 0;
