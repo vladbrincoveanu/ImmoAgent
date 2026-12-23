@@ -24,7 +24,7 @@ import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapsho
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
 import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
-import { RankingSettings, useRankingSettings } from '@/components/RankingSettings';
+import { useRankingSettings } from '@/components/RankingSettings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
@@ -197,7 +197,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     // Load immediately on entry. Group rapid changes (especially price digits)
     // into one request without delaying the input or the shareable URL.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Location preferences reorder the same homes, so keep those on screen.
+    // Private address corrections reorder the same homes, so keep those on screen.
     const reordered = applied.current.profile === profile && applied.current.preferences !== preferences;
     applied.current = { profile, preferences };
     if (reordered) {
@@ -304,10 +304,9 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}
-          <RankingSettings settings={settings} />
           {!loading && !fetchError && rankingUnavailable && (
             <p role="status" className="mb-5 text-sm">
-              Showing standard scores while location ranking is unavailable. Refresh to try your location preferences again.
+              Showing standard scores while location ranking is unavailable. Refresh to try again.
             </p>
           )}
         </>}
