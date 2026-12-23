@@ -43,7 +43,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
       : undefined;
   const warning = [priceWarning, purchaseWarning(listing, listing.price_total)].filter(Boolean).join(' ');
   return (
-    <article className="group listing-card relative bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
+    <article className="group listing-card relative isolate bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
       <div id={id('photo')} className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
         <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError}
           className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
@@ -61,7 +61,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
           {/* The link covers the card. A plain click opens the panel here; a new tab gets the full page. */}
           <a href={'/dashboard/listings/' + listing._id + (search.size ? '?' + search : '')}
-            className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[var(--p-action)]"
+            className="after:absolute after:inset-0 after:z-10 after:rounded-xl focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[var(--p-action)]"
             aria-describedby={['photo', 'price', 'facts'].map(id).join(' ')}
             onClick={event => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { financing, financingParams } from '@/lib/financing';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
@@ -50,7 +50,8 @@ function PropertyDialog({ id, onClose, query, params, ranking }: ListingDetailPr
   const [attempt, setAttempt] = useState(0);
   const [available, setAvailable] = useState<boolean | null>();
 
-  useEffect(() => {
+  // Browser Back removes the dialog. Close it while it is still in the page, so focus returns to the card.
+  useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
     element.showModal();

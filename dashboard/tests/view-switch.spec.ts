@@ -31,11 +31,11 @@ test('the map shows the homes of the list, in the same order', async ({ page, re
     expect(list.length).toBeGreaterThan(1);
     expect(await ids('map?')).toEqual(list);
   }
-  // A home linked from the end of the list comes first, but only if it passes the filters.
+  // A linked home keeps its place, and only shows if it passes the filters.
   const { listings: all } = await (await request.get('/api/listings/map')).json();
   const last = all.at(-1);
   const focused = async (search: string) => (await (await request.get(`/api/listings/map?focus=${last._id}${search}`)).json()).listings;
-  expect((await focused(''))[0]._id).toBe(last._id);
+  expect((await focused('')).at(-1)._id).toBe(last._id);
   expect((await focused('&min_score=' + Math.ceil(last.score))).map((home: { _id: string }) => home._id)).not.toContain(last._id);
   expect((await focused('&sort=price_asc&max_price=' + (last.price_total - 1))).map((home: { _id: string }) => home._id)).not.toContain(last._id);
   // Both open with the same shared first page.
@@ -69,6 +69,7 @@ for (const path of ['/dashboard', '/dashboard/map']) {
     await expect(page).toHaveURL(/district=1010&listing=[a-f0-9]{24}$/);
     await page.goBack();
     await expect(dialog).toBeHidden();
+    await expect(path === '/dashboard' ? page.locator('.listing-card a').first() : page.getByTestId('view-listing-cta')).toBeFocused();
     await expect(page).toHaveURL(new RegExp(path + '\\?district=1010$'));
 
     // Closing uses up the same history entry, and a reloaded listing closes in place.
@@ -88,6 +89,14 @@ test('a listing card is a link with the price in its description', async ({ page
   const [tab] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })]);
   await expect(tab).toHaveURL(/\/dashboard\/listings\/[a-f0-9]{24}\?district=1010/);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // The whole card opens the listing, including its transit times.
+  await page.goto('/dashboard?district=1010&profile=retiree');
+  const distances = page.getByTestId('transit-distances').first();
+  await distances.scrollIntoViewIfNeeded();
+  const box = (await distances.boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + 5);
+  await expect(page.getByRole('dialog', { name: 'Property details' })).toBeVisible();
 });
 
 test('the co-op map switches to the co-op list with the same filters', async ({ page }) => {

@@ -237,7 +237,7 @@ export async function topListings(db: Db, searchParams: URLSearchParams, prefere
         estimated_down_pct_kimv: l.estimated_down_pct_kimv ?? undefined,
         estimated_equity_eur: l.estimated_equity_eur ?? undefined,
         bank_score_confidence: l.bank_score_confidence ?? undefined,
-        ...(ranking ? listingLocation({ ...l, title: undefined }) : listingWithArea(l)),
+        ...(ranking ? listingLocation(l) : listingWithArea(l)),
         ...check(l),
         ubahn_walk_minutes: walkMinutes(l),
         price_history: (l as { price_history?: import('@/lib/types').PreviousAsk[] }).price_history ?? null,

@@ -5,7 +5,8 @@ import { MapListing } from '@/lib/types';
 import { type Db, Document, ObjectId, WithId } from 'mongodb';
 import { validateDistrict, validateLimit, validateMinScore, validateObjectId } from '@/lib/validators';
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile';
-import { listingWithTransit } from '@/lib/transit';
+import { listingWithTransit, nearestTransit } from '@/lib/transit';
+import { freeListings } from '@/lib/site';
 import { listingOrder, purchaseFacts } from '@/lib/purchase-listing-query';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
 import { listingProjection, listingRanking } from '@/lib/ranked-purchases';
@@ -15,7 +16,7 @@ import { topListings } from '@/lib/top-listings';
 export async function mapListings(db: Db, searchParams: URLSearchParams,
   { preferences, limit }: { preferences?: RankingPreferences; limit?: number } = {}) {
   if (searchParams.get('genossenschaft') === 'true') {
-    return { rows: await pins(db, searchParams, validateLimit(searchParams.get('limit'), 200)), loadedAt: Date.now() };
+    return { rows: await pins(db, searchParams, validateLimit(searchParams.get('limit'), 200)), more: false, rankingUnavailable: undefined, loadedAt: Date.now() };
   }
   const focus = validateObjectId(searchParams.get('focus'));
   const params = new URLSearchParams(searchParams);
@@ -23,14 +24,17 @@ export async function mapListings(db: Db, searchParams: URLSearchParams,
   if (limit) params.set('limit', String(limit));
   if (buyerProfile(params.get('profile')).key === DEFAULT_PROFILE) params.set('ranking', 'location');
   const { page, loadedAt } = await topListings(db, params, preferences, limit);
-  const rows: MapListing[] = page.listings.map(row => ({ ...row, landmark_hint: null,
-    entrance_label: undefined, street_label: undefined, ...listingWithTransit({ ...row }) }));
-  if (!focus) return { rows, loadedAt };
+  const rows = page.listings.map((row): MapListing => {
+    const pin = { coordinates: row.coordinates ?? null, coordinate_source: row.coordinate_source ?? 'none' };
+    return { ...row, ...pin, landmark_hint: null, transit: nearestTransit(pin) };
+  });
+  const result = { rows, more: page.nextOffset !== null, rankingUnavailable: page.rankingUnavailable, loadedAt };
+  // A free search keeps only the first homes.
+  if (!focus || (limit ? rows : rows.slice(0, freeListings)).some(row => row._id === focus)) return result;
   // A link from a later results page should still open its pin, if the home passes the same filters.
-  // Put it first, because a free search keeps only the first homes.
   const shown = rows.filter(row => row._id === focus);
   const focused = shown.length ? shown : await pins(db, params, 1, focus, preferences);
-  return { rows: [...focused, ...rows.filter(row => row._id !== focus)], loadedAt };
+  return { ...result, rows: [...focused, ...rows.filter(row => row._id !== focus)] };
 }
 
 async function pins(db: Db, searchParams: URLSearchParams, limit: number, focus?: string, preferences?: RankingPreferences) {

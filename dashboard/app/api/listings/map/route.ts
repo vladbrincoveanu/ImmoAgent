@@ -12,8 +12,8 @@ async function search(request: NextRequest, preferences?: RankingPreferences) {
     if (!db) return error(503, 'Database unavailable');
     const { searchParams } = new URL(request.url);
     const free = await needsPro(db, request, searchParams) ? freeSearch(searchParams) : null;
-    const { rows } = await mapListings(db, free?.params ?? searchParams, { preferences, limit: free ? undefined : 200 });
-    const { listings, locked } = free ? free.pick(rows) : { listings: rows, locked: false };
+    const { rows, more } = await mapListings(db, free?.params ?? searchParams, { preferences, limit: free ? undefined : 200 });
+    const { listings, locked } = free ? free.pick(rows, more) : { listings: rows, locked: false };
     return NextResponse.json({ listings, total: listings.length, locked }, { headers: privateHeaders });
   } catch (err) {
     console.error('[/api/listings/map]', err);
