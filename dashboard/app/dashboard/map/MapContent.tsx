@@ -53,7 +53,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     update,
   } = filters;
 
-  // Rank by the buyer's own location preferences, like the list.
+  // Rank by the buyer's own address corrections, like the list.
   const settings = useRankingSettings();
   const preferences = !genossenschaft && profile === DEFAULT_PROFILE ? settings.preferences : undefined;
 

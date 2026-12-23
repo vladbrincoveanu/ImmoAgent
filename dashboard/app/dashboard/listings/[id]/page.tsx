@@ -157,7 +157,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const gallery = db ? await photoGallery(db, listing.url) : []
   const [ranking, priceWarning] = coop || !db ? [] : await Promise.all([
     profile.key === DEFAULT_PROFILE && query.ranking === 'location'
-      ? listingRanking(db, listing, (await currentAccount(db, await cookies()))?.ranking) : undefined,
+      ? listingRanking(db, listing, { addresses: (await currentAccount(db, await cookies()))?.ranking?.addresses }) : undefined,
     listingPriceWarning(db, listing).catch(error => {
       console.error('[/dashboard/listings] Could not check the price', error)
       return undefined
