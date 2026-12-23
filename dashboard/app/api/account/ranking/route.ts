@@ -29,7 +29,6 @@ export async function POST(req: NextRequest) {
   const input = change.safeParse(await req.json().catch(() => null));
   if (!input.success) return error(400, 'Check the property address.');
   const update = input.data;
-  const fields: Record<string, unknown> = {};
   if (update.address) {
     const row = await db.collection('listings').findOne({ _id: new ObjectId(update.listing),
       is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } }, { projection: { bezirk: 1 } });
@@ -38,15 +37,14 @@ export async function POST(req: NextRequest) {
     if (!bezirk || pin.coordinate_source !== 'exact') {
       return error(400, 'No unique entrance in this district. Check the street and house number.');
     }
-    fields['ranking.addresses.' + update.listing] = update.address;
   }
   // Guests retain the verified change only in the current React view.
   if (account) {
     const session = sessionFilter(req.cookies);
     if (!session) return error(401, 'Please sign in again.');
-    const remove = !update.address;
+    const field = 'ranking.addresses.' + update.listing;
     const owner = await accounts(db).updateOne({ _id: account._id, ...session },
-      remove ? { $unset: { ['ranking.addresses.' + update.listing]: '' } } : { $set: fields });
+      update.address ? { $set: { [field]: update.address } } : { $unset: { [field]: '' } });
     if (!owner.matchedCount) return error(409, 'Account changed. Reload this page.');
   }
   return NextResponse.json(update, { headers: privateHeaders });

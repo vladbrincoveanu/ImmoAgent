@@ -36,7 +36,7 @@ export function PurchaseScore({ result }: { result: Ranking }) {
     <p>{points(result.earned)} of {points(result.assessed)} assessed · {result.fixed} of 25 neutral</p>
     <details>
       <summary className="cursor-pointer font-medium">Location · {points(result.location)} of 45</summary>
-      <p className="my-2">Area · {points(result.preference)} of 15 · same for every district</p>
+      <p className="my-2">Area · {points(result.preference)} of 15{result.preference != null && ' · same for every district'}</p>
       <p className="font-medium">Walks · {points(result.walking)} of 26</p>
       {result.access.map((route, i) => <div key={i} className="flex items-baseline justify-between gap-3 border-b border-[var(--rule)] py-2">
         <div>{names[route.kind]}{route.second && ' · alternative'}
