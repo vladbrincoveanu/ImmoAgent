@@ -7,9 +7,10 @@ import { ProfileSelector } from './ProfileSelector';
 import { BasicFields, SortField } from './FilterBar';
 import { LtvFilter, FeesFilter } from './LtvFilter';
 import { HomeRequirements } from './HomeRequirements';
+import { HomeTypes } from './MoreHomes';
 import { CommuteFilter } from './CommuteFilter';
 
-export function FilterDrawer({ onClose }: { onClose: () => void }) {
+export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; homeTypes?: boolean }) {
   const { update, ...filters } = useFilters();
   const [draft, setDraft] = useState(filters);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -43,8 +44,9 @@ export function FilterDrawer({ onClose }: { onClose: () => void }) {
         </div>
         <div className="sheet-scroll">
           <fieldset>
-            <legend>Apartment</legend>
+            <legend>{homeTypes ? 'Home' : 'Apartment'}</legend>
             <div className="purchase-filters">
+              {homeTypes && <HomeTypes value={draft.homeType} change={homeType => change({ homeType })} />}
               <BasicFields value={draft} change={change} />
               <HomeRequirements value={draft} change={change} />
               {!draft.genossenschaft && <label>Min score

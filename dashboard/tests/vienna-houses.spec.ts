@@ -48,9 +48,8 @@ test('the dashboard lists Vienna houses and opens their page, which filter by di
   await expect(section.locator('li')).toHaveCount(1);
   await expect(section.locator('li img')).toHaveAttribute('src', photo);
   await district.selectOption('1010');
-  await expect(section).toContainText('No home matches these filters.');
-  // The full list must not repeat the filters that found nothing.
-  await expect(section.getByRole('link')).toHaveAttribute('href', '/vienna-houses');
+  await expect(page.getByRole('region', { name: 'Homes around Vienna' }).getByText(/^\d+ homes?$/)).toBeVisible();
+  await expect(section).toHaveCount(0);
   await district.selectOption('');
   await expect(section.locator('li')).toHaveCount(freeListings);
   await section.getByRole('link', { name: 'Open the full list of Vienna houses' }).click();

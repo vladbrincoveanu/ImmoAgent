@@ -11,16 +11,14 @@ const types = [['apartment', 'Apartments'], ['house', 'Houses']] as const;
 const names = { '': 'Homes', apartment: 'Apartments', house: 'Houses' };
 
 export function HomeTypes({ value, change }: { value: FilterState['homeType']; change: (value: FilterState['homeType']) => void }) {
-  return <fieldset className="home-types">
-    <legend className="sr-only">Home type</legend>
-    {types.map(([type, label]) => <label key={type}>
+  return <div role="group" aria-label="Home type" className="col-span-full grid grid-cols-2 gap-x-3">
+    {types.map(([type, label]) => <label key={type} className="flex items-center gap-2 min-h-11 cursor-pointer">
       {/* Unticking the last type switches to the other one, so a search always has a type. */}
       <input type="checkbox" checked={value !== (type === 'house' ? 'apartment' : 'house')}
         onChange={() => change(value && value !== type ? '' : type === 'house' ? 'apartment' : 'house')} />
       {label}
     </label>)}
-    {!value && <a href="#vienna-houses">Houses and homes around Vienna are below</a>}
-  </fieldset>;
+  </div>;
 }
 
 type Found<T> = { total: number; homes: T[] };
@@ -68,9 +66,9 @@ export function MoreHomes({ homeType, district, maxPrice, minRooms, minArea }:
   const shared = { failed: !!current?.error, announce: homeType === 'house' };
   const search = query && '?' + query;
   return <>
-    {homeType !== 'apartment' && <Section {...shared} id="vienna-houses" title="Vienna houses" found={current?.houses}
+    {!!current?.houses?.total && <Section {...shared} id="vienna-houses" title="Vienna houses" found={current.houses}
       note="Lowest price first, without a score. Your district, price, rooms and size filters apply here."
-      cards={houses => <HouseCards houses={houses} />} href={'/vienna-houses' + (current?.houses?.total === 0 ? '' : search)} link="Open the full list of Vienna houses" />}
+      cards={houses => <HouseCards houses={houses} />} href={'/vienna-houses' + search} link="Open the full list of Vienna houses" />}
     <Section {...shared} id="around-vienna" title={names[homeType] + ' around Vienna'} found={current?.around}
       note="Within 40 km of the centre, closest to a train station first. Only your price, rooms and size filters apply here."
       cards={homes => <UmlandCards homes={homes} />} href={'/around-vienna' + search}
