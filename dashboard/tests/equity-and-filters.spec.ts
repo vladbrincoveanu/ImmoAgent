@@ -20,10 +20,7 @@ test.describe('Equity fix + max equity filter + coord precision badge', () => {
   test('max equity filter input is present and accepts input', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
-    await page.getByRole('button', { name: 'Open filters' }).click();
-    await expect(page.getByLabel('Max cash (€)')).toBeVisible({ timeout: 15000 });
-    await page.getByLabel('Max cash (€)').fill('200000');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await page.getByLabel('Cash you have (€)').fill('200000');
     await expect(page).toHaveURL(/max_equity=200000/);
   });
 

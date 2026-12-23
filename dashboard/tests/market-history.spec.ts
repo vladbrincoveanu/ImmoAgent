@@ -112,7 +112,7 @@ test('the signed-out screen keeps the map attribution and key form together', as
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await page.locator('#site-links').getByRole('link', { name: 'Market' }).click();
-  const entry = page.locator('main > section');
+  const entry = page.locator('main > section').first();
   await expect(entry.locator('svg path')).toHaveCount(23);
   const field = await entry.locator('input').boundingBox();
   const button = await entry.getByRole('button', { name: 'Open market dashboard' }).boundingBox();

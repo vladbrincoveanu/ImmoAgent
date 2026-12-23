@@ -86,19 +86,19 @@ export async function GET(request: NextRequest) {
     let goodTransitCount = 0;
     let reportedWalkCount = 0;
     if (districts.length > 0) {
-      const zoneAvgs = await db.collection('listings').aggregate<{ _id: string; avg_price: number }>(
+      const zoneAvgs = await db.collection('listings').aggregate<{ _id: string; avg_m2: number }>(
         districtPriceStages(districts)
       ).toArray();
       const zoneAvgMap: Record<string, number> = {};
-      for (const z of zoneAvgs) zoneAvgMap[z._id] = z.avg_price;
+      for (const z of zoneAvgs) zoneAvgMap[z._id] = z.avg_m2;
 
       const allListings = await db.collection('listings').aggregate([
         ...inventory,
-        { $project: { price_total: 1, bezirk: 1, ubahn_walk_minutes: 1, ubahn_walk_source: 1 } },
+        { $project: { price_total: 1, area_m2: 1, bezirk: 1, ubahn_walk_minutes: 1, ubahn_walk_source: 1 } },
       ]).toArray();
       for (const l of allListings) {
         const za = zoneAvgMap[l.bezirk as string];
-        if (za && l.price_total != null && l.price_total <= za * 0.9) belowAvgCount += 1;
+        if (za && l.price_total != null && l.price_total / l.area_m2 <= za * 0.9) belowAvgCount += 1;
         const minutes = walkMinutes(l);
         if (minutes !== null) {
           reportedWalkCount += 1;

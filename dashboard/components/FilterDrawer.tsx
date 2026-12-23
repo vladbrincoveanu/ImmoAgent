@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { filtersFromParams, type FilterState } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
 import { ProfileSelector } from './ProfileSelector';
-import { BasicFields, SortField } from './FilterBar';
+import { BasicFields, CashField, SortField } from './FilterBar';
 import { LtvFilter, FeesFilter } from './LtvFilter';
 import { HomeRequirements } from './HomeRequirements';
 import { HomeTypes } from './MoreHomes';
@@ -58,16 +58,13 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
           {!draft.genossenschaft && <fieldset>
             <legend>Financing</legend>
             <div className="purchase-filters">
+              <CashField value={draft} change={change} />
               <LtvFilter value={draft.ltv} change={ltv => change({ ltv })} />
-              <label data-testid="max-equity-filter">{draft.ltv ? 'Max cash (€)' : 'Max equity (€)'}
-                <input type="number" min="0" step="any" placeholder="No limit" value={draft.maxEquity}
-                  onChange={e => change({ maxEquity: e.target.value })} />
-              </label>
               <FeesFilter value={draft.fees} change={fees => change({ fees })} />
               <label>Interest rate (%)
                 <input type="number" min="0" step="any" value={draft.rate} onChange={e => change({ rate: e.target.value })} />
               </label>
-              <label data-testid="below-avg-filter" className="col-span-full">Below district average (%)
+              <label data-testid="below-avg-filter" className="col-span-full">Below district average per m² (%)
                 <input type="number" min="0" max="100" step="any" placeholder="Any" value={draft.belowAvgPct}
                   onChange={e => change({ belowAvgPct: e.target.value })} />
               </label>

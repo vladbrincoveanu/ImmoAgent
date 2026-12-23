@@ -28,7 +28,7 @@ export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
     { label: 'Avg €/m²', value: perMeter ? `€${perMeter}` : '—' },
     { label: 'Avg Score', value: String(score ?? '—') },
     { label: 'Districts', value: String(districts.size) },
-    { label: 'Below zone avg', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
+    { label: 'Below average per m²', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
     { label: 'U-Bahn ≤5 min', value: reported ? String(nearTransit) : '—', sub: reported ? 'Of ' + reported + ' reported' : 'No walks reported' },
   ];
 

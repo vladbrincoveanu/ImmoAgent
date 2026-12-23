@@ -30,7 +30,7 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
     ['/dashboard/location', 'Luftqualität auf der Stadtkarte',
       `Schalte „Air levels“ ein und sieh die Jahresmittel für NO₂ von ${count(life.air)} Messstellen der Stadt Wien und für PM2,5 und PM10 von ${particles}, dazu eine Lagebewertung für die Adresse, die du eingibst.`],
     ['/dashboard?below_avg_pct=10', 'Preis im Vergleich zum Bezirk',
-      'Zeig nur Wohnungen, deren Kaufpreis unter dem Schnitt ihres Bezirks liegt. Dazu Filter nach Energieklasse, Baujahr, Zimmern und provisionsfreien Angeboten.'],
+      'Zeig nur Wohnungen, deren Preis pro m² unter dem Schnitt ihres Bezirks liegt. Dazu Filter nach Energieklasse, Baujahr, Zimmern und provisionsfreien Angeboten.'],
   ] : [
     ['/dashboard/map', 'Browse homes on the map',
       `For homes we can locate, the listing details show the nearest of ${count(markets.supermarket)} supermarkets, ${count(places.pharmacy)} pharmacies, ${count(places.primary_school)} public primary schools, ${count(places.kindergarten)} kindergartens, ${count(places.park)} parks and ${count(places.playground)} playgrounds, plus Wiener Linien stops with their lines.`],
@@ -39,7 +39,7 @@ export function AreaProof({ home, german: de = false }: { home?: AreaHome; germa
     ['/dashboard/location', 'Air quality on a city map',
       `Switch on Air levels to see annual averages for NO₂ from ${count(life.air)} Stadt Wien measuring stations and for PM2.5 and PM10 from ${particles}, next to a location score for the address you enter.`],
     ['/dashboard?below_avg_pct=10', 'Price against the district',
-      'Show only homes whose asking price is below their district’s average. You can also filter by energy class, year built, rooms and commission-free offers.'],
+      'Show only homes whose asking price per m² is below their district’s average. You can also filter by energy class, year built, rooms and commission-free offers.'],
   ];
   const rows = home && ([
     ['U-Bahn', home.transit.metro], [de ? 'Straßenbahn' : 'Tram', home.transit.tram],

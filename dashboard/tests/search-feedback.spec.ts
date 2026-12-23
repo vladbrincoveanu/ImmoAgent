@@ -142,6 +142,15 @@ test('deal labels account for the whole district even when a budget hides compar
   await expect(card.getByRole('link')).toHaveAccessibleDescription(/Possible project price/);
   await expect(card).not.toContainText(/Great deal|Good deal/);
   await expect(card.getByTestId('price-drop-badge')).toHaveCount(0);
+
+  // The warning stays where the buyer decides, ahead of the facts and the score.
+  await card.getByRole('link').click();
+  const details = page.getByRole('region', { name: 'Details' });
+  await expect(details.getByRole('region', { name: 'Before you make an offer' })).toContainText('Possible project price');
+  await expect(details.getByRole('heading')).toContainText([/^Before you make an offer$/, /^Apartment$/, /^(Provisional score|Score) \d+ \/ 100$/]);
+  await expect(details.getByText(/points? assessed|of \d+ assessed/)).toBeHidden();
+  await page.goto((await page.getByRole('link', { name: 'Full page' }).getAttribute('href'))!);
+  await expect(page.getByRole('region', { name: 'Before you make an offer' })).toContainText('Possible project price');
 });
 
 proTest('project evidence is consistent across the list and map, without grouping unrelated flats', async ({ request }) => {

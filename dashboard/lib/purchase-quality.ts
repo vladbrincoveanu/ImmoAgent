@@ -268,6 +268,6 @@ function groupedPurchases(match: Document, { historical, excludeId, search, cand
 export function districtPriceStages(districts: string[], checkPrices = false): Document[] {
   return [
     ...groupedPurchases({ bezirk: { $in: districts }, $and: purchasePricePerSqmConditions() }, { search: true }),
-    checkPrices ? { $facet: priceFacets } : { $group: { _id: '$bezirk', avg_price: { $avg: '$price_total' } } },
+    checkPrices ? { $facet: priceFacets } : { $group: { _id: '$bezirk', avg_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } } } },
   ];
 }

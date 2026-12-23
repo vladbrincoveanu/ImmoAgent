@@ -51,14 +51,14 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
             {is_genossenschaft && <small> / month</small>}
           </strong>
           {!listing.image_url && <ListingMark id={listing._id} />}
-          {score != null && <span data-testid="score">Score {score.toFixed(1)}</span>}
+          {score != null && <span data-testid="score">Score {Math.round(score)}</span>}
         </span>
         <span data-testid="title" className="map-title">{listing.title}</span>
         {address && <span className="map-address">{address}</span>}
         <span data-testid="sub" className="map-specs">{facts.join(' · ')}</span>
         {warning && <span className="text-sm">{warning}</span>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
-          {listing.financing.ltv_pct}% LTV · {eur(listing.financing.cash_needed_eur)} cash
+          {Math.round(listing.financing.ltv_pct)}% loan · {eur(listing.financing.cash_needed_eur)} cash
         </span>}
         <TransitDistances transit={listing.transit} variant="compact" />
         <span className="map-line map-location">

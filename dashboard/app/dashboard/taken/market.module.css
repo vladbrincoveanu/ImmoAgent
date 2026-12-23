@@ -162,8 +162,8 @@
 .guestMap .credit { border: 0; padding-block: 4px 0; text-align: center; }
 .locked .map { width: 100%; background: transparent; padding: 0; }
 .locked svg { max-height: none; margin-block: 0; }
-.locked path { fill: light-dark(#f5cfc2, #683932); fill-opacity: .84; }
-.locked g:hover path { fill: light-dark(#efa78e, #864235); }
+.locked [data-prices=false] path { fill: light-dark(#f5cfc2, #683932); fill-opacity: .84; }
+.locked [data-prices=false] g:hover path { fill: light-dark(#efa78e, #864235); }
 .locked form button { background: var(--p-button); color: white; font-weight: 550; }
 .locked form button:not(:disabled):hover { background: #b7231a; }
 .locked form button:disabled { opacity: .7; cursor: wait; }
@@ -173,6 +173,14 @@
   .locked { animation: arrive .4s var(--ease); }
   .locked form button:not(:disabled):hover { transform: translateY(-2px); }
 }
+.locked .mapHead p { margin-block: 6px 0; max-width: none; }
+.locked .legend { justify-content: center; }
+.prices { padding-block: 8px 56px; }
+.prices h2 { font-size: 1.25rem; margin-bottom: 12px; }
+.prices ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 32px; }
+.prices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.prices a { display: inline-flex; align-items: center; min-height: 44px; }
+.prices a:hover { text-decoration: underline; text-underline-offset: 4px; }
 @keyframes arrive { from { opacity: .65; transform: translateY(8px); } }
 .loading, .empty { padding: 40px 0; min-height: 360px; }
 .loading { background: var(--subtle); border-radius: 10px; padding: 32px; }
@@ -220,12 +228,15 @@
 @media (max-width: 640px) {
   .page h2 { font-size: 1.375rem; }
   .heading h1 { font-size: 1.875rem; }
-  .locked { padding-block: 24px 12px; gap: 16px; }
-  .locked p { margin-block: 16px 24px; }
+  .locked { padding-block: 24px 12px; gap: 8px; }
+  .locked p { margin-block: 12px 18px; }
   .keyLinks { column-gap: 12px; margin-top: 8px; }
   .keyLinks a { font-size: .9375rem; }
   .guestMap { --mo-light: transparent; --ink: transparent; }
-  .guestMap .credit { font-size: .8125rem; }
+  .guestMap .credit { font-size: .8125rem; padding-top: 0; }
+  /* The price list follows right below, and the map credit has to stay on the first screen. */
+  .guestMap .legend { display: none; }
+  .locked .mapHead p { margin-top: 0; }
   .filters { display: grid; width: 100%; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px; }
   .filters label { min-width: 0; }
   .page select { padding-inline: 8px 26px; background-position: right 6px center; }

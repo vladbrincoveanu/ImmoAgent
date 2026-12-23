@@ -86,6 +86,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     for (let i = 0; i < Math.min(count, 3); i++) {
       await cards.nth(i).click();
       await page.waitForTimeout(2000);
+      await page.getByText('Figures for renting it out').click();
       const panel = page.locator('[data-testid="investment-metrics-panel"]');
       if (await panel.count() > 0) {
         await expect(panel).toBeVisible();
@@ -119,7 +120,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     await expect(page.getByTestId('open-alerts')).toHaveCount(0);
     await expect(page.getByText('More filters')).toHaveCount(0);
     await expect(page.getByTestId('ltv-summary')).toHaveCount(0);
-    await expect(page.getByTestId('ltv-filter')).toHaveValue('100');
+    await expect(page.getByTestId('ltv-filter')).toHaveCount(0);
   });
 
   test('MapLayersPopover lets user toggle U-Bahn / Schools layers on the map', async ({ page }) => {

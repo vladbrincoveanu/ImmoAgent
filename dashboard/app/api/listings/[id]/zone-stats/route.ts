@@ -51,11 +51,7 @@ export async function GET(
   const ds = districtStats[0] ?? { count: 0, avg_price: null, avg_price_per_m2: null, min_price: null, max_price: null, avg_area: null, avg_rooms: null };
   const infra = infraNearby[0] ?? {};
 
-  let priceVsAvg: number | null = null;
   let pricePerM2VsAvg: number | null = null;
-  if (price && area && ds.avg_price) {
-    priceVsAvg = Math.round(((price - ds.avg_price) / ds.avg_price) * 100);
-  }
   if (price && area && ds.avg_price_per_m2) {
     pricePerM2VsAvg = Math.round(((price / area - ds.avg_price_per_m2) / ds.avg_price_per_m2) * 100);
   }
@@ -72,7 +68,6 @@ export async function GET(
     this_listing: {
       price,
       price_per_m2: price && area ? Math.round(price / area) : null,
-      price_vs_avg_pct: priceVsAvg,
       price_per_m2_vs_avg_pct: pricePerM2VsAvg,
     },
     matching_budget: budgetMatchCount,

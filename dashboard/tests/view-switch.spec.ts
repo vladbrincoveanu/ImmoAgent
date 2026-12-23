@@ -59,6 +59,7 @@ for (const path of ['/dashboard', '/dashboard/map']) {
   test(`browser Back closes a listing opened on ${path}`, async ({ page }) => {
     await page.goto('/legal');
     await page.goto(path + '?district=1010');
+    await expect(page.getByTestId('recent-listings')).toHaveCount(0);
     if (path === '/dashboard') await page.locator('.listing-card a').first().click();
     else {
       await page.getByTestId('slim-listing-card').first().click();

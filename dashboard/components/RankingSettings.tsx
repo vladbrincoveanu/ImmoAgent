@@ -46,7 +46,8 @@ export function useRankingSettings() {
   }
   return { preferences, save, marker, failure };
 }
-type Settings = ReturnType<typeof useRankingSettings>;
+export type RankingSettingsState = ReturnType<typeof useRankingSettings>;
+type Settings = RankingSettingsState;
 
 const select = 'rounded-md border border-[var(--rule)] bg-[var(--p-bg)] px-2 py-2 min-w-0 text-sm';
 const button = 'rounded-lg bg-[var(--p-ink)] px-4 py-2 text-sm font-medium text-[var(--p-bg)] disabled:opacity-50';

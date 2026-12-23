@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
-import { listingRanking } from '@/lib/ranked-purchases'
+import { listingPriceWarning, listingRanking } from '@/lib/ranked-purchases'
 import { PurchaseScore } from '@/components/PurchaseScore'
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit, WatchListing } from '@/components/AccountStatus'
@@ -20,7 +20,7 @@ import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
-import { financing, financingParams, financingQuery } from '@/lib/financing'
+import { financing, financingParams, financingQuery, percent } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
 import { currentListingById, mapSearchStages } from '@/lib/purchase-quality'
 import { providerLink, sourceLink } from '@/lib/listing-link'
@@ -131,7 +131,10 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const provider = builder && company
   const available = typeof listing.available_from === 'string' && listing.available_from.trim()
   const seen = shortDate(listing.first_seen_at ?? listing.first_scraped_at)
-  const mapSearch = listingSearch(search, estimate)
+  const highestShare = percent(search.get('max_ltv'))
+  const searchPlan = estimate && highestShare != null ? { ...estimate, ltv_pct: highestShare } : estimate
+  const mapSearch = listingSearch(search, searchPlan)
+  mapSearch.delete('max_ltv')
   if (builder) mapSearch.set('genossenschaft', 'true')
   else mapSearch.delete('genossenschaft')
   if (listing.price_on_request) mapSearch.set('include_price_on_request', 'true')
@@ -152,8 +155,15 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const profile = buyerProfile(coop ? null : query.profile)
   const db = getDb()
   const gallery = db ? await photoGallery(db, listing.url) : []
-  const ranking = !coop && profile.key === DEFAULT_PROFILE && query.ranking === 'location' && db
-    ? await listingRanking(db, listing, (await currentAccount(db, await cookies()))?.ranking) : undefined
+  const [ranking, priceWarning] = coop || !db ? [] : await Promise.all([
+    profile.key === DEFAULT_PROFILE && query.ranking === 'location'
+      ? listingRanking(db, listing, (await currentAccount(db, await cookies()))?.ranking) : undefined,
+    listingPriceWarning(db, listing).catch(error => {
+      console.error('[/dashboard/listings] Could not check the price', error)
+      return undefined
+    }),
+  ])
+  facts.price_warning = priceWarning
   const score = ranking ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
@@ -190,7 +200,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
       <ListingVisit id={String(listing._id)} />
       <section className={styles.top} aria-label="Listing overview">
         <div className={styles.tools}>
-          <Link href={'/dashboard' + financingQuery(estimate, profile.key)} aria-label="Back to Dashboard">
+          <Link href={'/dashboard' + financingQuery(searchPlan, profile.key)} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
           {offer && <AskMuse source={offer} kind={transfer ? 'transfer' : builder ? 'coop' : 'sale'}

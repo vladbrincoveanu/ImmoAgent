@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './streamed-page';
 import { randomUUID } from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { offerReport, recordOffer } from '../lib/mcp/offer-reach';

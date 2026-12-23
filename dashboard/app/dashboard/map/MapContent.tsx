@@ -10,8 +10,7 @@ import { MapTopBar } from '@/components/MapTopBar';
 import { MapLayersPopover } from '@/components/MapLayersPopover';
 import { ListingRail } from '@/components/ListingRail';
 import { ListingDetail } from '@/components/ListingDetail';
-import { PurchaseScore } from '@/components/PurchaseScore';
-import { PrivateAddress, useRankingSettings } from '@/components/RankingSettings';
+import { useRankingSettings } from '@/components/RankingSettings';
 import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
@@ -21,7 +20,7 @@ import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
-import { defaultLtv, financing, financingParams } from '@/lib/financing';
+import { buyerFinancing, defaultLtv, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
@@ -200,12 +199,13 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
-  const scenario = financingParams(searchParams);
+  const { ltv: share, cash: available, fees: feeShare, rate: yearlyRate } = financingParams(searchParams);
+  const scenario = useMemo(() => ({ ltv: share, cash: available, fees: feeShare, rate: yearlyRate }), [share, available, feeShare, yearlyRate]);
   const matches = useMemo(() => {
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
     const maxEquityNum = maxEquity ? Number(maxEquity) : null;
     return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total || l.package_eur === null ? l : {
-      ...l, financing: financing(l.package_eur ?? l.price_total, scenario.ltv, scenario.fees, scenario.rate),
+      ...l, financing: buyerFinancing(l.package_eur ?? l.price_total, scenario),
     }).filter((l) => {
       if (!l.is_genossenschaft && !l.image_url) return false;
       if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && (l.package_eur === null || (l.package_eur ?? l.price_total) > maxPriceNum)) return false;
@@ -223,7 +223,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       }
       return !walk || walk.matches(l);
     });
-  }, [listings, scenario.ltv, scenario.fees, scenario.rate, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, walk]);
+  }, [listings, scenario, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, walk]);
 
   const verified = useMemo(() => matches.filter(l => l.coordinate_source === 'exact'), [matches]);
   const filteredListings = verifiedOnly ? verified : matches;
@@ -247,7 +247,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     [filteredListings, selectedListingId]
   );
 
-  const ranking = rows.find(row => row._id === detailId)?.ranking;
+  const opened = rows.find(row => row._id === detailId);
 
   // Active filter count for top-bar badge
   const activeFilterCount = useMemo(() => {
@@ -384,10 +384,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         <a href="/legal" className="py-2 text-center text-sm underline">Privacy, terms &amp; legal notice</a>
       )}
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
-      {detailId && <ListingDetail id={detailId} onClose={closeListing} ranking={ranking && <>
-        <PurchaseScore result={ranking} />
-        <PrivateAddress settings={settings} id={detailId} />
-      </>} />}
+      {detailId && <ListingDetail id={detailId} onClose={closeListing} settings={settings}
+        ranking={opened?.ranking} priceWarning={opened?.price_warning} />}
     </main>
   );
 }

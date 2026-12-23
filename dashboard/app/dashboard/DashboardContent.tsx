@@ -17,15 +17,14 @@ import { SmartInsightsPanel } from '@/components/SmartInsightsPanel';
 import { ViewSwitch } from '@/components/ViewSwitch';
 import { SaveSearchButton } from '@/components/SaveSearchButton';
 import { ListingBase } from '@/lib/types';
-import { financing, financingParams } from '@/lib/financing';
+import { buyerFinancing, financingParams } from '@/lib/financing';
 import { paramsFromFilters, setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
 import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
-import { PurchaseScore } from '@/components/PurchaseScore';
-import { RankingSettings, PrivateAddress, useRankingSettings } from '@/components/RankingSettings';
+import { RankingSettings, useRankingSettings } from '@/components/RankingSettings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 
@@ -61,7 +60,7 @@ export function DashboardFirstPaint({ snapshot }: { snapshot: DashboardSnapshot 
   return <FirstPaint.Provider value={true}>
     <DashboardContent snapshot={snapshot} />
     <script dangerouslySetInnerHTML={{ __html: `if(location.search)document.currentScript.previousElementSibling
-      .querySelectorAll('.search-heading~*,.search-heading [role=status]').forEach(e=>e.remove())` }} />
+      .querySelectorAll('.search-heading~*,.search-heading .result-count').forEach(e=>e.remove())` }} />
   </FirstPaint.Provider>;
 }
 
@@ -231,13 +230,12 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
     return () => window.removeEventListener('online', reload);
   }, [fetchError, loading, fetchListings]);
 
-  const scenario = financingParams(searchParams);
+  const { ltv: ltvShare, cash, fees: feeShare, rate: yearlyRate } = financingParams(searchParams);
   const enrichedListings = useMemo(() => listings.map(l => {
     const price = l.package_eur === undefined ? l.price_total : l.package_eur;
     if (!price) return l;
-    const percent = scenario.ltv ?? 100 - (l.estimated_down_pct ?? 20);
-    return { ...l, customLtv: scenario.ltv != null, financing: financing(price, percent, scenario.fees, scenario.rate) };
-  }), [listings, scenario.ltv, scenario.fees, scenario.rate]);
+    return { ...l, customLtv: ltvShare != null, financing: buyerFinancing(price, { ltv: ltvShare, cash, fees: feeShare, rate: yearlyRate }, l.estimated_down_pct) };
+  }), [listings, ltvShare, cash, feeShare, yearlyRate]);
 
   const { matches: filteredListings, closest } = purchaseMatches(enrichedListings, filters, walk);
   // Open a suggestion with the search that found it. Keep the original
@@ -247,6 +245,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   if (suggestion) {
     linkSearch = paramsFromFilters(filters);
     if ('alternative' in suggestion && suggestion.alternative) linkSearch = alternativeSearch(linkSearch) ?? linkSearch;
+    // The wider search drops the cash limit, but the cash still sets this home's loan, if its price is known.
+    if (maxEquity && suggestion.financing) linkSearch.set('max_equity', maxEquity);
     if (walk && !walk.matches(suggestion)) linkSearch.delete('max_commute');
     if (!ltv && (suggestion.estimated_down_pct ?? 0) > 30) linkSearch.set('unfinanceable', 'true');
     const cash = ltv ? suggestion.financing?.cash_needed_eur : suggestion.estimated_equity_eur;
@@ -254,6 +254,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   }
   const selected = listings.find(row => row._id === selectedId);
   const empty = !filteredListings.length;
+  const limited = locked && !pro && !empty;
   const cards = empty ? closest : filteredListings.map(listing => ({ listing, reason: undefined }));
   const noInventory = !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
   const loadMore = nextOffset !== null && (
@@ -273,12 +274,14 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
           <div className="search-title">
             <h1>Vienna apartments and houses</h1>
             <ViewSwitch view="list" />
-            {homeType !== 'house' && !loading && !fetchError && <span role="status">
-              {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
+            {homeType !== 'house' && !loading && !fetchError && <div className="result-count"><span role="status">
+              {limited ? `Top ${filteredListings.length}${inventoryTotal ? ' of ' + inventoryTotal.toLocaleString('en') : ''}`
+                : `${filteredListings.length} ${filteredListings.length === 1 ? 'listing' : 'listings'}`}
               {closest.length > 0 && <span className="sr-only"> · {closest.length} alternatives below</span>}
               {nextOffset !== null && <span className="sr-only"> · {nextOffset}{inventoryTotal !== null && ` of ${inventoryTotal}`} ads loaded</span>}
               {updating && ' · Updating…'}
-            </span>}
+            </span>
+            {limited && <a href="/mcp#access">See all with Pro</a>}</div>}
           </div>
           {homeType !== 'house' && <div className="search-actions">
             <SaveSearchButton />
@@ -394,10 +397,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
         <ListingDetail
           id={selectedId}
           search={linkSearch}
-          ranking={selected?.ranking && <>
-            <PurchaseScore result={selected.ranking} />
-            <PrivateAddress settings={settings} id={selectedId} />
-          </>}
+          ranking={selected?.ranking} priceWarning={selected?.price_warning} settings={settings}
           onClose={closeListing}
         />
       )}

@@ -14,10 +14,12 @@ export function percent(value: string | null): number | undefined {
 }
 
 export function financingParams(params: Pick<URLSearchParams, 'get'>) {
-  const ltv = params.get('ltv');
+  const auto = params.get('ltv') === 'auto';
+  const cash = Number(params.get('max_equity'));
   return {
     // "auto" uses the bank estimate stored on each home.
-    ltv: ltv === 'auto' ? undefined : percent(ltv) ?? defaultLtv,
+    ltv: auto ? undefined : percent(params.get('ltv')) ?? defaultLtv,
+    cash: !auto && cash > 0 ? cash : undefined,
     fees: percent(params.get('fees_pct')) ?? defaultFees,
     rate: percent(params.get('rate')) ?? defaultRate,
   };
@@ -43,6 +45,21 @@ export function financing(price: number, ltv: number, fees = defaultFees, rate =
 }
 
 export type Financing = ReturnType<typeof financing>;
+
+/** Borrows only what the buyer's cash leaves open. The LTV is the highest loan share, so a home
+ * they cannot afford keeps the least cash it needs. */
+export function buyerFinancing(price: number, { ltv, cash = 0, fees, rate }: ReturnType<typeof financingParams>, downPct = 20): Financing {
+  const plan = financing(price, ltv ?? 100 - downPct, fees, rate);
+  if (cash <= plan.cash_needed_eur) return plan;
+  const down = Math.min(price, Math.round((cash - plan.estimated_fees_eur) * 100) / 100);
+  const loan = Math.round((price - down) * 100) / 100;
+  return { ...plan, loan_eur: loan, down_payment_eur: down,
+    // Round up, but not because of a floating-point remainder.
+    ltv_pct: Math.ceil(Number((loan / price * 10000).toFixed(6))) / 100,
+    cash_needed_eur: Math.round((down + plan.estimated_fees_eur) * 100) / 100,
+    monthly_payment_eur: Math.round(monthlyPayment(loan, plan.annual_rate_pct) * 100) / 100,
+  };
+}
 
 // Internal listing links carry only the score and financing choices, never commute details.
 export function financingQuery(plan?: Financing, profile?: string | null) {

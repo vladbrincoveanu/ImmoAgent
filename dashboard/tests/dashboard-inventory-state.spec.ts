@@ -142,7 +142,7 @@ test('the shortest extra walks appear until a later page has an exact match', as
   const cards = page.locator('.listing-card');
   await expect(cards).toContainText(['Closest', 'Second', 'Farther']);
   await expect(cards.first()).toContainText('42 min walk');
-  await expect(cards.first()).toContainText('95% LTV');
+  await expect(cards.first()).toContainText('95% loan');
   await page.getByRole('button', { name: 'Market overview' }).click();
   await expect(page.getByTestId('smart-insights')).toHaveCount(0);
 
