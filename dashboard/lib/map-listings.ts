@@ -26,6 +26,8 @@ export async function mapListings(db: Db, searchParams: URLSearchParams,
   // Live updates read the database, except on the shared first page, which every open map would reload.
   const live = params.has('refresh') && !isDefaultPurchasePage(params);
   params.delete('refresh');
+  // The walking limit applies after this search, so everyone's destination can share it.
+  for (const key of ['dest_lat', 'dest_lon', 'max_commute', 'include_unknown_walk']) params.delete(key);
   // A free search asks for as many homes as Pro does with a walking limit, but may load fewer.
   const key = `map ${limit} ${params}`;
   if (params.get('genossenschaft') === 'true') {

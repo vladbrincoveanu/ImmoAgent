@@ -122,7 +122,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     let expiresAt = initialExpiry.current;
     async function fetchListings(background = false) {
       fetching = true;
-      updatesPending.current = false;
+      // Another search may be a shared copy from before the new home.
+      if (background) updatesPending.current = false;
       if (!background) {
         setFailed(false);
         setLoading(true);
@@ -160,7 +161,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           updatesPending.current = true;
           return;
         }
-        expiresAt = 0;
+        expiresAt = background ? 0 : Date.now() + MAX_PURCHASE_AGE_MS;
         setResults({ rows: data.listings ?? [], query, locked: !!data.locked });
         setFailed(false);
       } catch {

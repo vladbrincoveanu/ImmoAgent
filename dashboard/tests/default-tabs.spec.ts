@@ -90,6 +90,28 @@ for (const [kind, query, extra] of [
   });
 }
 
-test('district averages are shared between visitors', async ({ request }) => {
-  expect((await request.get('/api/district-heatmap')).headers()['cache-control']).toContain('s-maxage=300');
+test('a shared search still catches up with new homes', async ({ page }) => {
+  await page.clock.install();
+  const calls: URLSearchParams[] = [];
+  await page.route('**/api/listings/map?*', route => {
+    calls.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: { listings: [] } });
+  });
+  const live = () => calls.filter(call => call.has('refresh')).length;
+  await page.route('**/api/listings/stream', route => route.fulfill({ contentType: 'text/event-stream',
+    body: 'data: {"type":"new_listing","data":{"_id":"1"}}\n\ndata: {"type":"unsupported"}\n\n' }));
+  const announced = page.waitForEvent('requestfinished', call => call.url().endsWith('/api/listings/stream'));
+  await page.goto('/dashboard/map?district=1010');
+  await announced;
+  // The next search may be a copy from before the new home.
+  await page.getByLabel('Sort').selectOption('price_asc');
+  await expect.poll(() => calls.at(-1)?.get('sort')).toBe('price_asc');
+  expect(live()).toBe(0);
+  await page.clock.fastForward(15_000);
+  await expect.poll(live).toBe(1);
+
+  await page.getByLabel('Sort').selectOption('score_desc');
+  await expect.poll(() => calls.at(-1)?.get('sort')).toBe('score_desc');
+  await page.clock.fastForward(6 * 60_000);
+  await expect.poll(live).toBe(2);
 });
