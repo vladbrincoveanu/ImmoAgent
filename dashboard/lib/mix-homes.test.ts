@@ -9,6 +9,8 @@ const order = (...input: Parameters<typeof mixHomes>) => mixHomes(...input).map(
 test('price order compares apartments and houses, and later houses wait for the apartments before them', () => {
   expect(order(flats, houses, 'price_asc', true)).toEqual(['flat1', 'house150', 'flat2', 'flat3', 'house350', 'flat4']);
   expect(order(flats, houses, 'price_asc', false).at(-1)).toBe('house900');
+  // The full price of flat4 is unknown, so it comes last.
+  expect(order([...flats.slice(0, 3), { ...flats[3], package_eur: null }], houses, 'price_asc', true).slice(-2)).toEqual(['house900', 'flat4']);
   expect(order([...flats].reverse(), [...houses].reverse(), 'price_desc', true)).toEqual(
     ['house900', 'flat4', 'house350', 'flat3', 'flat2', 'house150', 'flat1']);
 });

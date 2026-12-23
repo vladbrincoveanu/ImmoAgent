@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     if (!db) throw new Error('No database');
     const params = Object.fromEntries(request.nextUrl.searchParams);
     const [{ page }, member] = await Promise.all([loadHouses(db),
-      params.all ? membership(db, request.cookies).catch(() => null) : null]);
+      params.all ? membership(db, request.cookies) : null]);
     const found = sortHouses(filterHouses(page, houseFilters(params)), params.sort);
     return Response.json(member ? { total: found.length, homes: found } : firstHouses(found),
       { headers: params.all ? privateHeaders : { 'Cache-Control': 'public, s-maxage=60' } });

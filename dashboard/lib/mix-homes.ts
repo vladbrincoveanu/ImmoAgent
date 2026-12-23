@@ -4,9 +4,12 @@ import type { House } from './vienna-houses';
 
 type Card = { listing: ListingBase; house?: undefined } | { house: House; listing?: undefined };
 
+// Homes without a known full price come last in both price orders.
+const price = (home: ListingBase) => home.package_eur === undefined ? home.price_total : home.package_eur;
+
 const comesFirst: Partial<Record<SortOption, (house: House, home: ListingBase) => boolean>> = {
-  price_asc: (house, home) => house.price_total < (home.package_eur ?? home.price_total ?? 0),
-  price_desc: (house, home) => house.price_total > (home.package_eur ?? home.price_total ?? 0),
+  price_asc: (house, home) => house.price_total < (price(home) ?? Infinity),
+  price_desc: (house, home) => house.price_total > (price(home) ?? 0),
   area_desc: (house, home) => house.area_m2 > (home.area_m2 ?? 0),
 };
 
