@@ -37,14 +37,23 @@ test('the buyer’s cash sets the loan in the list, the opened listing and the m
 });
 
 test('a closest match keeps the loan of its card when opened', async ({ page }) => {
+  let match: object = home;
   await page.route('**/api/listings/top**', r => r.fulfill({ json: {
-    listings: r.request().url().includes('min_year') ? [] : [home], total: 1, nextOffset: null } }));
+    listings: r.request().url().includes('min_year') ? [] : [match], total: 1, nextOffset: null } }));
   await page.goto('/dashboard?max_equity=144000&min_year=2020');
   await expect(page.getByRole('heading', { name: 'Closest matches' })).toBeVisible();
   const card = page.getByRole('article').filter({ hasText: home.title });
   await expect(card).toContainText('75% loan');
   await card.getByRole('link').click();
   await expect(page.getByTestId('financing-estimate')).toContainText('Loan€300,000');
+  await expect(page.getByRole('link', { name: 'Show on map' })).toHaveAttribute('href', /max_equity=144000/);
+
+  // A cash limit would hide a home with an unclear price from the map.
+  match = { ...home, package_eur: null };
+  await page.goto('/dashboard?max_equity=144000&min_year=2020');
+  await expect(card).toContainText('Full price unknown');
+  await card.getByRole('link').click();
+  await expect(page.getByRole('link', { name: 'Show on map' })).toHaveAttribute('href', /^(?!.*max_equity)/);
 });
 
 test('fees-only financing overrides the generic equity gate across cards, detail and map', async ({ page }) => {

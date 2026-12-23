@@ -245,8 +245,8 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   if (suggestion) {
     linkSearch = paramsFromFilters(filters);
     if ('alternative' in suggestion && suggestion.alternative) linkSearch = alternativeSearch(linkSearch) ?? linkSearch;
-    // The wider search drops the cash limit, but the cash still sets this home's loan.
-    if (maxEquity) linkSearch.set('max_equity', maxEquity);
+    // The wider search drops the cash limit, but the cash still sets this home's loan, if its price is known.
+    if (maxEquity && suggestion.financing) linkSearch.set('max_equity', maxEquity);
     if (walk && !walk.matches(suggestion)) linkSearch.delete('max_commute');
     if (!ltv && (suggestion.estimated_down_pct ?? 0) > 30) linkSearch.set('unfinanceable', 'true');
     const cash = ltv ? suggestion.financing?.cash_needed_eur : suggestion.estimated_equity_eur;
