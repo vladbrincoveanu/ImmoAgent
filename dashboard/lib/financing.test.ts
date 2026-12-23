@@ -43,6 +43,7 @@ test('the buyer’s cash decides the loan, up to the highest loan share', () => 
   expect(plan('max_equity=144000')).toMatchObject({ ltv_pct: 75, down_payment_eur: 100000, loan_eur: 300000, cash_needed_eur: 144000 });
   expect(plan('max_equity=144000').monthly_payment_eur).toBe(financing(400000, 75).monthly_payment_eur);
   expect(plan('')).toEqual(financing(400000, 95));
+  expect(plan('max_equity=220000').ltv_pct).toBe(56);
   expect(plan('max_equity=20000')).toEqual(financing(400000, 95));
   expect(plan('ltv=60&max_equity=100000')).toEqual(financing(400000, 60));
   expect(plan('max_equity=9999999')).toMatchObject({ ltv_pct: 0, loan_eur: 0, cash_needed_eur: 444000, monthly_payment_eur: 0 });

@@ -29,9 +29,22 @@ test('the buyer’s cash sets the loan in the list, the opened listing and the m
   await expect(card).toContainText('€144,000 cash');
   await card.getByRole('link').click();
   await expect(page.getByTestId('financing-estimate')).toContainText('Loan€300,000');
+  // The full page gets this home's loan, and the highest share for the way back. Never the cash itself.
+  await expect(page.getByRole('link', { name: 'Full page' })).toHaveAttribute('href', /\?(?!.*max_equity).*ltv=75&fees_pct=11&rate=3\.8&max_ltv=95$/);
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page.getByTestId('map-financing').first()).toContainText('75% loan · €144,000 cash');
+});
+
+test('a closest match keeps the loan of its card when opened', async ({ page }) => {
+  await page.route('**/api/listings/top**', r => r.fulfill({ json: {
+    listings: r.request().url().includes('min_year') ? [] : [home], total: 1, nextOffset: null } }));
+  await page.goto('/dashboard?max_equity=144000&min_year=2020');
+  await expect(page.getByRole('heading', { name: 'Closest matches' })).toBeVisible();
+  const card = page.getByRole('article').filter({ hasText: home.title });
+  await expect(card).toContainText('75% loan');
+  await card.getByRole('link').click();
+  await expect(page.getByTestId('financing-estimate')).toContainText('Loan€300,000');
 });
 
 test('fees-only financing overrides the generic equity gate across cards, detail and map', async ({ page }) => {

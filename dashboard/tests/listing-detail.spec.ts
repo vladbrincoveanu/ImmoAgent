@@ -193,6 +193,10 @@ test('a purchase keeps both links and costs on screen, preserving financing and 
   await checkOverview(page, overview);
   await page.getByText('Score breakdown').click();
   await expect(page.getByRole('meter', { name: 'location' })).toHaveAttribute('value', '92');
+  // The buyer's cash can lower this home's loan. The search keeps their highest loan share.
+  await page.goto('/dashboard/listings/' + insertedId + '?ltv=62.5&max_ltv=80&fees_pct=11&rate=4');
+  await expect(page.getByTestId('financing-estimate')).toContainText('62.5% LTV');
+  await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/dashboard' + query);
 });
 
 test('long district and street names keep the provider fallback reachable in landscape', async ({ page, data }) => {

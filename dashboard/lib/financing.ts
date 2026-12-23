@@ -54,7 +54,8 @@ export function buyerFinancing(price: number, { ltv, cash = 0, fees, rate }: Ret
   const down = Math.min(price, Math.round((cash - plan.estimated_fees_eur) * 100) / 100);
   const loan = Math.round((price - down) * 100) / 100;
   return { ...plan, loan_eur: loan, down_payment_eur: down,
-    ltv_pct: Math.ceil(loan / price * 10000) / 100,
+    // Round up, but not because of a floating-point remainder.
+    ltv_pct: Math.ceil(Number((loan / price * 10000).toFixed(6))) / 100,
     cash_needed_eur: Math.round((down + plan.estimated_fees_eur) * 100) / 100,
     monthly_payment_eur: Math.round(monthlyPayment(loan, plan.annual_rate_pct) * 100) / 100,
   };

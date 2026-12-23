@@ -38,7 +38,7 @@ export function BasicFields({ value, change }: {
 
 export function CashField({ value, change }: { value: FilterState; change: (patch: Partial<FilterState>) => void }) {
   return <label data-testid="max-equity-filter">{value.ltv ? 'Cash you have (€)' : 'Max equity (€)'}
-    <input type="number" min="0" step="any" placeholder="Sets your loan" value={value.maxEquity}
+    <input type="number" min="0" step="any" placeholder={value.ltv ? 'Sets your loan' : 'No limit'} value={value.maxEquity}
       onChange={e => change({ maxEquity: e.target.value })} />
   </label>;
 }

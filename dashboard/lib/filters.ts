@@ -85,6 +85,9 @@ export function listingSearch(params: Pick<URLSearchParams, 'get'>, plan?: Finan
     minScore: filters.genossenschaft ? '0' : filters.minScore, ltv: String(defaultLtv), fees: '', rate: '' });
   const scenario = financingQuery(plan, filters.genossenschaft ? null : filters.profile);
   for (const [key, value] of new URLSearchParams(scenario)) search.set(key, value);
+  // The buyer's cash can lower this home's loan. Links back to the search still need the highest share they accept.
+  const { ltv } = financingParams(params);
+  if (plan && ltv != null && plan.ltv_pct !== ltv) search.set('max_ltv', String(ltv));
   return search;
 }
 
