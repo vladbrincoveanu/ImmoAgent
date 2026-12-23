@@ -4,7 +4,7 @@ import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { listingLocation } from './listing-location';
-import { warmRankings } from './ranked-purchases';
+import { warmRankings, districtMedians } from './ranked-purchases';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
@@ -170,8 +170,13 @@ describe('location-led purchase search', () => {
     try {
       // Searches never download the market themselves.
       expect((await search([near], [], prefs)).rankingUnavailable).toBe(true);
+      expect(await districtMedians(database([], []))).toBeUndefined();
       const market = [sold, near, far, ...sample(15)];
       await warmRankings(database([], market));
+      // The free district prices use the same prepared market.
+      const medians = await districtMedians(database([], []));
+      expect(medians).toHaveLength(23);
+      expect(medians).toContainEqual({ id: '1020', live: { n: market.length, median: expect.any(Number) } });
       // The market is empty from here on, so any second download would lose these scores.
       const personal = await search([near, far], [], { graetzl: { '203': 15 } }, 'limit=2', []);
       expect(personal).toMatchObject({ inventoryTotal: 2, nextOffset: null, listings: [{ _id: near._id }, { _id: far._id }] });

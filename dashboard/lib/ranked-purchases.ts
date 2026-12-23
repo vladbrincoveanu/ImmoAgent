@@ -11,6 +11,7 @@ import { commissionFreeExpression } from './commission-free';
 import { districts, rankingMarket, UNKNOWN_DISTRICT, warmRankingMarkets } from './ranking-snapshot';
 import { indefinitelyRented, leasedLand } from './tenure-patterns';
 import { priceCheck, priceProject, type PriceContext } from './price-check';
+import type { DistrictPrices } from './market-history';
 
 // Keep photos and price histories out of the market. The original ad text supplies tenure disclosures.
 const fields = ('unit_number url description purchase_description special_features available_from ' +
@@ -156,6 +157,19 @@ function marketPrices(market: Document[]): PriceContext {
     return Math.max(...sizes) >= Math.min(...sizes) * 1.05 ? [{ ids: ads.map(x => x._id) }] : [];
   });
   return { zones, projects };
+}
+
+/** The current median asking price per m² in each district, free for every visitor. The prepared
+ * markets answer at once. The full market report can take longer than a page may wait. */
+export async function districtMedians(db: Db): Promise<DistrictPrices | undefined> {
+  const names = districts.filter(name => name !== UNKNOWN_DISTRICT);
+  const markets = await withRankingDeadline(signal =>
+    Promise.all(names.map(name => rankingMarket(db, name, loadMarket, signal))));
+  if (!markets?.every(market => market)) return undefined;
+  return names.map((id, i) => {
+    const zone = markets[i]!.prices.zones?.find(zone => zone._id === id);
+    return { id, live: { n: zone?.n ?? 0, median: zone?.median_m2 ?? null } };
+  });
 }
 
 /** Whether this ad's price needs checking, by the same rules as the list. */
