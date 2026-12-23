@@ -48,7 +48,7 @@ test('homes around Vienna show the closest station and filter by distance', asyn
   await expect(page.getByRole('status')).toHaveText(total + ' homes');
   await expect(rows).toHaveCount(freeListings);
   await expect(page.getByTestId('pro-results')).toContainText(`Pro shows all ${total}`);
-  for (const text of ['Mödling', '2340', 'House · 5 rooms · 120 m²', '€640,000', '400 m']) await expect(rows.first()).toContainText(text);
+  for (const text of ['Mödling', '2340', 'House · 120 m² · 5 rooms', 'Salzburger Nachrichten', 'Closest train station', '€640,000', '400 m']) await expect(rows.first()).toContainText(text);
   // The ad gives no street, so its 300 m would be false precision.
   await expect(rows.nth(1)).toContainText('About 1 km');
   await expect(rows.first().getByRole('link')).toHaveAttribute('href', prefix + 'near');
@@ -59,7 +59,7 @@ test('homes around Vienna show the closest station and filter by distance', asyn
   await page.getByLabel('Max price (€)').fill('300000');
   await page.getByRole('button', { name: 'Show homes' }).click();
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText('Apartment · 3 rooms · 75 m²');
+  await expect(rows).toContainText('Apartment · 75 m² · 3 rooms');
   await expect(rows).toContainText('1.8 km');
   await expect(page.getByTestId('pro-results')).toHaveCount(0);
   await expect(page.getByLabel('Max price (€)')).toHaveValue('300000');
@@ -103,7 +103,7 @@ test('the dashboard switches between apartments and houses with checkable labels
   await expect(page.locator('#vienna-houses')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText('Apartment · 3 rooms · 75 m²');
+  await expect(rows).toContainText('Apartment · 75 m² · 3 rooms');
 
   await houses.click();
   await expect(page).not.toHaveURL(/type=/);

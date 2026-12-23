@@ -2,7 +2,7 @@ import { filterHouses, houseFilters, rankHouses } from './vienna-houses';
 
 jest.mock('./default-tab-cache', () => ({ purchaseTabs: {} }));
 
-const house = (_id: string, extra = {}) => ({ _id, title: _id, postcode: '1210', price_total: 700000, area_m2: 140, rooms: 5, ...extra });
+const house = (_id: string, extra = {}) => ({ _id, source: 'wohnnet', title: _id, postcode: '1210', price_total: 700000, area_m2: 140, rooms: 5, ...extra });
 
 test('a house on two websites shows once, the cheapest house comes first and filters combine', () => {
   const houses = rankHouses([house('a'), house('same', { area_m2: 140.2 }), house('cheap', { postcode: '1220', price_total: 400000, rooms: null })]);
