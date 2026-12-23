@@ -32,6 +32,8 @@ test('Map opens with cached pins, keeps searches live and follows Listings refre
     // Wait for the lazy map chunk before advancing past its load timeout.
     await expect(page.locator('.leaflet-container').first()).toBeVisible();
     await page.unroute('**/api/listings/map?*');
+    // The page's clock jumps ahead, but the server's shared page still expires in real time.
+    expect((await refresh()).ok()).toBe(true);
     // Price updates do not send insert events. A long-open map must catch up on its own.
     await page.clock.fastForward(6 * 60_000);
     await expect(price).toContainText('390,000');

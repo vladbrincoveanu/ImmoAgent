@@ -80,6 +80,7 @@ export interface ListingBase extends PurchaseFacts {
 }
 
 export interface MapListing extends PurchaseFacts {
+  ranking?: import('./purchase-ranking').Ranking;
   transit?: Transit | null;
   financing?: Financing;
   _id: string;

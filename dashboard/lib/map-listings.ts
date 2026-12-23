@@ -1,54 +1,69 @@
 import { priceCheck, type PriceContext } from '@/lib/price-check';
-import { districtPriceStages, mapSearchStages, type PurchaseWindow, walkMinutes } from '@/lib/purchase-quality';
+import { districtPriceStages, mapSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
 import { MapListing } from '@/lib/types';
 import { type Db, Document, ObjectId, WithId } from 'mongodb';
-import { validateDistrict, validateLimit, validateObjectId } from '@/lib/validators';
-import { buyerProfile, currentScores, profileScore } from '@/lib/profile';
-import { listingWithTransit } from '@/lib/transit';
+import { validateDistrict, validateLimit, validateMinScore, validateObjectId } from '@/lib/validators';
+import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile';
+import { listingWithTransit, nearestTransit } from '@/lib/transit';
+import { freeListings } from '@/lib/site';
 import { listingOrder, purchaseFacts } from '@/lib/purchase-listing-query';
-import { listingProjection, missedDeadline } from '@/lib/ranked-purchases';
-import { districts as names } from '@/lib/district-names';
+import type { RankingPreferences } from '@/lib/purchase-ranking';
+import { listingProjection, listingRanking } from '@/lib/ranked-purchases';
+import { topListings } from '@/lib/top-listings';
 
-export async function mapListings(db: Db, searchParams: URLSearchParams) {
+/** The map shows the homes of the list, in the same order. Co-ops for rent have their own feed. */
+export async function mapListings(db: Db, searchParams: URLSearchParams,
+  { preferences, limit }: { preferences?: RankingPreferences; limit?: number } = {}) {
+  if (searchParams.get('genossenschaft') === 'true') {
+    return { rows: await pins(db, searchParams, validateLimit(searchParams.get('limit'), 200)), more: false, rankingUnavailable: undefined, loadedAt: Date.now() };
+  }
   const focus = validateObjectId(searchParams.get('focus'));
-  const limit = validateLimit(searchParams.get('limit'), 200);
+  const params = new URLSearchParams(searchParams);
+  params.delete('focus');
+  if (limit) params.set('limit', String(limit));
+  if (buyerProfile(params.get('profile')).key === DEFAULT_PROFILE) params.set('ranking', 'location');
+  const { page, loadedAt } = await topListings(db, params, preferences, limit);
+  const rows = page.listings.map((row): MapListing => {
+    const pin = { coordinates: row.coordinates ?? null, coordinate_source: row.coordinate_source ?? 'none' };
+    return { ...row, ...pin, landmark_hint: null, transit: nearestTransit(pin) };
+  });
+  const result = { rows, more: page.nextOffset !== null, rankingUnavailable: page.rankingUnavailable, loadedAt };
+  // A free search keeps only the first homes.
+  if (!focus || (limit ? rows : rows.slice(0, freeListings)).some(row => row._id === focus)) return result;
+  // A link from a later results page should still open its pin, if the home passes the same filters.
+  const shown = rows.filter(row => row._id === focus);
+  const focused = shown.length ? shown : await pins(db, params, 1, focus, preferences);
+  return { ...result, rows: [...focused, ...rows.filter(row => row._id !== focus)] };
+}
+
+async function pins(db: Db, searchParams: URLSearchParams, limit: number, focus?: string, preferences?: RankingPreferences) {
   const district = validateDistrict(searchParams.get('district'));
   const profile = buyerProfile(searchParams.get('profile')).key;
-  const sortBy = { ...listingOrder(searchParams), _id: 1 };
-
   if (district === null && searchParams.get('district') !== null) {
     console.warn('[/api/listings/map] Invalid district rejected:', searchParams.get('district'));
   }
-  const coop = searchParams.get('genossenschaft') === 'true';
+  const ranked = searchParams.has('ranking');
+  const search = new URLSearchParams(searchParams);
+  // The minimum applies to the ranking, not to the stored score.
+  if (ranked) search.delete('min_score');
   const collection = db.collection('listings');
-  function pins(window?: PurchaseWindow) {
-    return collection.aggregate<WithId<Document>>([
-      ...mapSearchStages(searchParams, window),
-      // A link from a later results page should still open its pin. Keep
-      // eligibility, filters and deduplication ahead of the priority sort.
-      ...(focus ? [{ $set: { _focused: { $eq: ['$_id', new ObjectId(focus)] } } }] : []),
-      { $sort: focus ? { _focused: -1, ...sortBy } : sortBy }, { $limit: limit }, ...(coop ? [] : [listingProjection]),
-    ], { signal: AbortSignal.timeout(10_000) }).toArray();
-  }
-  // The map and list share the same district evidence, independent of filters.
-  // Pins are useful without it, so never hold them back for a slow average.
-  const prices = coop ? undefined : collection.aggregate<PriceContext>(
-    districtPriceStages(district ? [district] : names.map((_, i) => String(1010 + i * 10)), true),
-    { signal: AbortSignal.timeout(5_000) }).toArray().then(rows => rows[0]).catch(() => undefined);
-  let listings = coop ? [] : await pins({ size: limit + 500, focus });
-  // A strict filter may leave too few of the first candidates. Then search the whole inventory.
-  if (listings.length < limit) {
-    try {
-      listings = await pins();
-    } catch (error) {
-      if (!listings.length || !missedDeadline(error)) throw error;
-    }
-  }
-  const context = await prices;
+  const listings = await collection.aggregate<WithId<Document>>([
+    ...mapSearchStages(search, focus ? { size: 1, focus } : undefined),
+    ...(focus ? [{ $match: { _id: new ObjectId(focus) } }] : []),
+    { $sort: { ...listingOrder(searchParams), _id: 1 } }, { $limit: limit }, ...(focus ? [listingProjection] : []),
+  ], { signal: AbortSignal.timeout(10_000) }).toArray();
+  const home = focus ? listings[0] : undefined;
+  const [context, ranking] = home ? await Promise.all([
+    // The pin is useful without the district average, so never hold it back for a slow one.
+    collection.aggregate<PriceContext>(districtPriceStages([home.bezirk], true), { signal: AbortSignal.timeout(5_000) })
+      .toArray().then(rows => rows[0]).catch(() => undefined),
+    ranked ? listingRanking(db, home, preferences) : undefined,
+  ]) : [];
+  if (ranking && ranking.score < validateMinScore(searchParams.get('min_score'))) return [];
   const check = priceCheck(context);
 
-  const result: MapListing[] = listings.map((l: WithId<Document>) => {
+  return listings.map((l): MapListing => {
     const price_total = l.price_total ?? null;
 
     return {
@@ -61,9 +76,8 @@ export async function mapListings(db: Db, searchParams: URLSearchParams) {
       ...purchaseFacts(l),
       area_m2: l.area_m2,
       rooms: l.rooms,
-      score: profileScore(l, profile),
-      scores: currentScores(l),
-      profile,
+      score: ranking?.score ?? profileScore(l, profile),
+      ...(ranking && { ranking }),
       image_url: listingPhoto(l),
       ...listingWithTransit(l),
       landmark_hint: l.landmark_hint || null,
@@ -77,5 +91,4 @@ export async function mapListings(db: Db, searchParams: URLSearchParams) {
       is_genossenschaft: l.is_genossenschaft === true,
     };
   });
-  return result;
 }

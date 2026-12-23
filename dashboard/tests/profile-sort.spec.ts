@@ -68,7 +68,14 @@ test('list, map and details use the selected score before paging', async ({ page
         expect(response.ok()).toBe(true);
         return response.json();
       };
-      expect((await results('')).listings.map((row: { score: number }) => row.score)).toEqual([98, 80, 60, 0]);
+      if (feed === 'top') {
+        expect((await results('')).listings.map((row: { score: number }) => row.score)).toEqual([98, 80, 60, 0]);
+      } else {
+        // The map ranks by location, like the Listings page.
+        const list = await (await request.get('/api/listings/top?ranking=location&' + search)).json();
+        const order = (page: { listings: { _id: string; score: number }[] }) => page.listings.map(row => [row._id, row.score]);
+        expect(order(await results(''))).toEqual(order(list));
+      }
       // An old high-floor score must not outrank a home scored for lift access.
       expect((await results('&profile=retiree')).listings.map((row: { score: number }) => row.score)).toEqual([73, null, null, null]);
       expect((await results('&profile=retiree&min_score=70')).listings).toHaveLength(1);

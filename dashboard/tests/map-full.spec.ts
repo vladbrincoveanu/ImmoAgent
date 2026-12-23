@@ -69,12 +69,12 @@ test.describe('Map page structure', () => {
     await waitForMapReady(page);
 
     await page.getByTestId('filters-btn').click();
-    const filters = page.getByTestId('filter-popover');
+    const filters = page.getByRole('dialog', { name: 'Filters' });
     await expect(filters.getByLabel('Min score')).toBeVisible();
-    await expect(filters.getByLabel('District')).toBeVisible();
+    await expect(filters.getByRole('combobox', { name: 'District', exact: true })).toBeVisible();
     await expect(filters.getByLabel('Max price (€)')).toBeVisible();
     await expect(filters.getByLabel('Commute to')).toBeVisible();
-    await expect(filters.getByTestId('filter-apply')).toBeVisible();
+    await expect(filters.getByRole('button', { name: 'Apply filters' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(filters).toBeHidden();
 
@@ -192,12 +192,12 @@ test.describe('Sidebar interactions', () => {
     await waitForMapReady(page);
 
     await page.getByTestId('filters-btn').click();
-    const districtInput = page.getByTestId('filter-popover').getByLabel('District', { exact: true });
+    const districtInput = page.getByRole('dialog', { name: 'Filters' }).getByRole('combobox', { name: 'District', exact: true });
     await expect(districtInput).toBeVisible({ timeout: 10000 });
     await expect(districtInput.locator('option')).toHaveCount(24);
     await districtInput.selectOption({ label: '2. Leopoldstadt' });
     await expect(districtInput).toHaveValue('1020');
-    await page.getByTestId('filter-apply').click();
+    await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/district=1020/);
 
     const unexpected = errors.filter(isUnexpectedError);

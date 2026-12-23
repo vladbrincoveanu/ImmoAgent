@@ -37,6 +37,29 @@ export function useFilters() {
   return { ...state, update };
 }
 
+function listingUrl(id?: string) {
+  const { pathname, search } = window.location;
+  const params = new URLSearchParams(search);
+  if (id) params.set('listing', id);
+  else params.delete('listing');
+  return params.size ? `${pathname}?${params}` : pathname;
+}
+
+/** The opened listing is part of the URL, so browser Back closes it and a reload keeps it open. */
+export function useOpenListing() {
+  const id = useSearch().get('listing');
+  const open = useCallback((listing: string) => {
+    window.history.pushState({ openedListing: true }, '', listingUrl(listing));
+  }, []);
+  const close = useCallback(() => {
+    // Leave a visitor who arrived on the open listing on this page.
+    if (window.history.state?.openedListing) window.history.back();
+    else window.history.replaceState(null, '', listingUrl());
+  }, []);
+  // The ID becomes part of a request path.
+  return { id: id && /^[\w-]{1,64}$/.test(id) ? id : null, open, close };
+}
+
 // Keep the list and map requests stable when unrelated URL preferences change.
 export function useHomeRequirements({
   minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,

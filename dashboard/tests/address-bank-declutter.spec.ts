@@ -18,7 +18,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     // Try each card until we find one that opens a detail with address
-    const cards = page.locator('.grid > div.cursor-pointer');
+    const cards = page.locator('.listing-card');
     const count = await cards.count();
     let found = false;
     for (let i = 0; i < count; i++) {
@@ -44,7 +44,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     await page.goto('/dashboard?dest_name=Stephansplatz%20(city%20center)&dest_lat=48.2082&dest_lon=16.3738&max_commute=30', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
-    const cards = page.locator('.grid > div.cursor-pointer');
+    const cards = page.locator('.listing-card');
     await cards.first().click();
     await page.waitForTimeout(1500);
     const dirLink = page.locator('[data-testid="directions-link"]');
@@ -60,7 +60,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     await page.goto('/dashboard?max_price=2000000', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     // Try up to 3 cards to find one with a valid price+area
-    const cards = page.locator('.grid > div.cursor-pointer');
+    const cards = page.locator('.listing-card');
     const count = await cards.count();
     for (let i = 0; i < Math.min(count, 3); i++) {
       await cards.nth(i).click();
@@ -81,7 +81,7 @@ test.describe('Address + directions + bank financing + map declutter', () => {
   test('InvestmentMetricsPanel shows cap rate + cash flow + sensitivity', async ({ page }) => {
     await page.goto('/dashboard?max_price=2000000', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
-    const cards = page.locator('.grid > div.cursor-pointer');
+    const cards = page.locator('.listing-card');
     const count = await cards.count();
     for (let i = 0; i < Math.min(count, 3); i++) {
       await cards.nth(i).click();

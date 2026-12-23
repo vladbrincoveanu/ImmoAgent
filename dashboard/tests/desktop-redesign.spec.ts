@@ -26,13 +26,13 @@ test('Shared header shows Immo-Wien once above map controls', async ({ page }) =
   await expect(top.locator('[data-testid="layers-btn"]')).toBeVisible();
 });
 
-test('MapFilterPopover opens on Filters click, Apply sets badge, closes popover', async ({ page }) => {
+test('the filter drawer opens on Filters click, Apply sets the badge and closes it', async ({ page }) => {
   await page.goto('/dashboard/map');
   await page.locator('[data-testid="filters-btn"]').click();
-  const pop = page.locator('[data-testid="filter-popover"]');
+  const pop = page.getByRole('dialog', { name: 'Filters' });
   await expect(pop).toBeVisible();
-  await pop.locator('[data-testid="filter-min-score"]').fill('25');
-  await pop.locator('[data-testid="filter-apply"]').click();
+  await pop.getByLabel('Min score').fill('25');
+  await pop.getByRole('button', { name: 'Apply filters' }).click();
   await expect(pop).toBeHidden();
   await expect(page.locator('[data-testid="filter-count-badge"]')).toHaveText('1');
 });

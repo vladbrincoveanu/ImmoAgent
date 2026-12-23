@@ -22,9 +22,9 @@ test('area advice follows the buyer profile and keeps unclear locations honest',
         coordinate_source: 'publisher', coordinates: { lat: 48.21, lon: 16.37 } }),
     ]);
     await page.goto('/dashboard?district=1010&profile=growing_family');
-    const card = page.getByRole('button', { name: run + ' exact' });
+    const card = page.getByRole('article').filter({ hasText: run + ' exact' });
     await expect(card.getByTestId('area-summary')).toContainText(/school/i);
-    await expect(page.getByRole('button', { name: run + ' unknown' }).getByTestId('area-summary')).toHaveCount(0);
+    await expect(page.getByRole('article').filter({ hasText: run + ' unknown' }).getByTestId('area-summary')).toHaveCount(0);
     await page.setViewportSize({ width: 1320, height: 600 });
     await card.click();
     await page.getByRole('button', { name: 'Map & nearby' }).click();

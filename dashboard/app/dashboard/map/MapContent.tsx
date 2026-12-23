@@ -7,10 +7,11 @@ import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { type ViewportBounds, type LayerState, type StationFeature, type SchoolFeature } from '@/components/MapView';
 import { MapTopBar } from '@/components/MapTopBar';
-import { MapFilterPopover, type MapFilterState, COMMUTE_COORDS } from '@/components/MapFilterPopover';
 import { MapLayersPopover } from '@/components/MapLayersPopover';
 import { ListingRail } from '@/components/ListingRail';
 import { ListingDetail } from '@/components/ListingDetail';
+import { PurchaseScore } from '@/components/PurchaseScore';
+import { PrivateAddress, useRankingSettings } from '@/components/RankingSettings';
 import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
@@ -25,7 +26,7 @@ import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/fi
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters, useHomeRequirements } from '@/lib/useFilters';
+import { useFilters, useHomeRequirements, useOpenListing } from '@/lib/useFilters';
 import { DEFAULT_MAP_QUERY, MAX_PURCHASE_AGE_MS, initialPurchasePage, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 
 const MapViewDynamic = dynamic(
@@ -48,10 +49,14 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const requirements = useHomeRequirements(filters);
   const {
     minScore, district, sortBy, maxPrice, showUnfinanceable,
-    ltv, fees, rate, maxEquity, profile, belowAvgPct,
+    ltv, fees, maxEquity, profile, belowAvgPct,
     destName, destLat, destLon, maxCommute, includeUnknownWalk, genossenschaft,
     update,
   } = filters;
+
+  // Rank by the buyer's own location preferences, like the list.
+  const settings = useRankingSettings();
+  const preferences = !genossenschaft && profile === DEFAULT_PROFILE ? settings.preferences : undefined;
 
   const [{ rows, query, locked }, setResults] = useState(() => {
     const initial = searchParams.size ? null : initialPurchasePage(snapshot);
@@ -66,11 +71,10 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const selection = useRef(selectedListingId);
   useEffect(() => { selection.current = selectedListingId; }, [selectedListingId]);
   const [bounds, setBounds] = useState<ViewportBounds | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const { id: detailId, open: openListing, close: closeListing } = useOpenListing();
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [layers, setLayers] = useState<LayerState>({
@@ -103,7 +107,6 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     const onChange = () => {
       setMobile(narrow.matches);
       setFilterDrawerOpen(false);
-      setFiltersOpen(false);
       setLayersOpen(false);
     };
     onChange();
@@ -135,7 +138,6 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         if (maxPrice) params.set('max_price', maxPrice);
         setHomeRequirements(params, { ...requirements, genossenschaft });
         setFinancingParams(params, { maxEquity, ltv, fees });
-        if (rate) params.set('rate', rate);
         setWalkParams(params, { maxCommute, destLat, destLon, includeUnknownWalk });
         if (showUnfinanceable) params.set('unfinanceable', 'true');
         if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
@@ -146,7 +148,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         const query = params.toString();
         const selected = selection.current;
         if (background && selected) params.set('focus', selected);
-        const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal });
+        const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal,
+          ...(preferences && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(preferences) }),
+        });
         if (!res.ok) throw new Error('Map unavailable');
         const data = await res.json();
         if (controller.signal.aborted) return;
@@ -187,8 +191,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       clearInterval(timer);
       controller.abort();
     };
-  }, [focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, rate, showUnfinanceable,
-      belowAvgPct, maxCommute, destLat, destLon, includeUnknownWalk, genossenschaft, updatesPending, retry]);
+  }, [focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, showUnfinanceable,
+      belowAvgPct, maxCommute, destLat, destLon, includeUnknownWalk, genossenschaft, updatesPending, retry, preferences]);
 
   // The shared first page holds the free homes. Load the rest once Pro is confirmed.
   const pro = usePro();
@@ -243,27 +247,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     [filteredListings, selectedListingId]
   );
 
-  // MapFilterState translation: useFilters (URL) state ↔ MapFilterPopover local state
-  const mapFilterState: MapFilterState = useMemo(() => ({
-    district,
-    minScore: Number(minScore) || 0,
-    maxPrice, ...requirements, ltv, fees, maxEquity, genossenschaft,
-    commuteTo: destName,
-    maxCommute: Number(maxCommute) || 45,
-  }), [district, minScore, maxPrice, requirements, ltv, fees, maxEquity, genossenschaft, destName, maxCommute]);
-
-  const applyMapFilters = useCallback((next: MapFilterState) => {
-    const { minScore, commuteTo, maxCommute, ...fields } = next;
-    const coords = COMMUTE_COORDS[commuteTo] ?? null;
-    update({
-      ...fields,
-      minScore: String(minScore),
-      destName: commuteTo,
-      destLat: coords?.lat ?? '',
-      destLon: coords?.lon ?? '',
-      maxCommute: commuteTo ? String(maxCommute) : '',
-    });
-  }, [update]);
+  const ranking = rows.find(row => row._id === detailId)?.ranking;
 
   // Active filter count for top-bar badge
   const activeFilterCount = useMemo(() => {
@@ -293,38 +277,25 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     setSelectedListingId(listing._id);
   }, []);
 
-  const handleCloseDetail = useCallback(() => {
-    setDetailId(null);
-    setSelectedListingId(null);
-  }, []);
-
-  const handleViewDetails = useCallback((id: string) => {
-    // Keep the selected card mounted so the dialog can return focus to it.
-    setDetailId(id);
-  }, []);
+  const handleCloseDetail = useCallback(() => setSelectedListingId(null), []);
 
   return (
     <main id="top" tabIndex={-1} className="map-page">
       <MapTopBar
         mobile={mobile}
         activeFilterCount={activeFilterCount}
-        filtersOpen={filtersOpen}
+        filtersOpen={filterDrawerOpen}
         onFiltersClick={() => {
-          if (mobile) setFilterDrawerOpen(true);
-          else setFiltersOpen((o) => !o);
+          setFilterDrawerOpen(true);
           setLayersOpen(false);
         }}
         layersOpen={layersOpen}
-        onLayersClick={() => {
-          setLayersOpen((o) => !o);
-          setFiltersOpen(false);
-        }}
+        onLayersClick={() => setLayersOpen((o) => !o)}
         genossenschaftOnly={genossenschaft}
         onGenossenschaftClick={() => {
           handleCloseDetail();
           setLayersOpen(false);
-          setFiltersOpen(false);
-          update({ genossenschaft: !genossenschaft });
+              update({ genossenschaft: !genossenschaft });
         }}
         profileSlot={!genossenschaft &&
           <ProfileSelector
@@ -343,14 +314,6 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
             verifiedCount={verified.length}
             verifiedOnly={verifiedOnly}
             onVerifiedChange={setVerifiedOnly}
-          />
-        }
-        filterPopover={
-          <MapFilterPopover
-            open={filtersOpen}
-            onClose={() => setFiltersOpen(false)}
-            initial={mapFilterState}
-            onApply={applyMapFilters}
           />
         }
       />
@@ -402,7 +365,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
             />
           )}
           {selectedListing && !loading && !mobile && (
-            <SelectedCard onPhotoError={onPhotoError} listing={selectedListing} onClose={handleCloseDetail} onViewDetails={handleViewDetails} />
+            <SelectedCard onPhotoError={onPhotoError} listing={selectedListing} onClose={handleCloseDetail} onViewDetails={openListing} />
           )}
         </div>
 
@@ -412,7 +375,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
               listings={filteredListings}
               onPhotoError={onPhotoError}
               highlightedId={selectedListingId}
-              onClick={(l) => l._id === selectedListingId ? handleViewDetails(l._id) : setSelectedListingId(l._id)}
+              onClick={(l) => l._id === selectedListingId ? openListing(l._id) : setSelectedListingId(l._id)}
             />
           </div>
         )}
@@ -421,7 +384,10 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         <a href="/legal" className="py-2 text-center text-sm underline">Privacy, terms &amp; legal notice</a>
       )}
       {filterDrawerOpen && <FilterDrawer onClose={() => setFilterDrawerOpen(false)} />}
-      {detailId && <ListingDetail id={detailId} onClose={() => setDetailId(null)} />}
+      {detailId && <ListingDetail id={detailId} onClose={closeListing} ranking={ranking && <>
+        <PurchaseScore result={ranking} />
+        <PrivateAddress settings={settings} id={detailId} />
+      </>} />}
     </main>
   );
 }

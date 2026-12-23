@@ -108,7 +108,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     // Click first listing card
-    const firstCard = page.locator('.grid > div.cursor-pointer').first();
+    const firstCard = page.locator('.listing-card').first();
     await firstCard.click();
     await expect(page.locator('[data-testid="comparables-section"]')).toBeVisible({ timeout: 10000 });
   });

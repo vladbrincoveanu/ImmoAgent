@@ -58,12 +58,12 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
 
     await page.getByRole('link', { name: 'Map', exact: true }).click();
     await page.getByTestId('filters-btn').click();
-    const map = page.getByTestId('filter-popover');
+    const map = page.getByRole('dialog', { name: 'Filters' });
     await expect(map.getByRole('checkbox', rentCheck)).not.toBeChecked();
     await expect(map.getByRole('checkbox', landCheck)).toBeChecked();
     await map.getByRole('checkbox', rentCheck).check();
     await map.getByRole('checkbox', landCheck).uncheck();
-    await map.getByTestId('filter-apply').click();
+    await map.getByRole('button', { name: 'Apply filters' }).click();
     const pins = page.getByTestId('slim-listing-card');
     await expect(pins).toHaveCount(3);
     await expect(pins.first()).toContainText('Baurechtswohnung');
@@ -85,9 +85,10 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
 test('returning from the co-op map shows both purchase filters', async ({ page }) => {
   await page.goto('/dashboard/map?genossenschaft=true');
   await page.getByTestId('filters-btn').click();
-  const map = page.getByTestId('filter-popover');
+  const map = page.getByRole('dialog', { name: 'Filters' });
   await expect(map).toBeVisible();
   await expect(map.getByRole('checkbox', { name: /Hide homes|Hide indefinitely/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Listings', exact: true }).click();
   await page.getByRole('button', { name: 'Open filters' }).click();
   const drawer = page.getByRole('dialog');
