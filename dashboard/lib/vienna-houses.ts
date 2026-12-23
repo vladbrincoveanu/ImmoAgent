@@ -3,13 +3,14 @@ import { purchaseTabs } from './default-tab-cache';
 import { freshSeconds } from './umland';
 
 type StoredHouse = {
-  _id: string; title: string; postcode: string; price_total: number; area_m2: number; rooms: number | null;
+  _id: string; source: string; title: string; postcode: string; price_total: number; area_m2: number; rooms: number | null;
+  image_url?: string | null;
 };
 
 /** Cheapest first. Agents advertise one house on several websites, so keep it once. */
 export function rankHouses(rows: StoredHouse[]) {
-  return [...new Map(rows.map(({ _id: url, title, postcode, price_total, area_m2, rooms }) => (
-    [[postcode, price_total, Math.round(area_m2)].join('/'), { url, title, postcode, price_total, area_m2, rooms }]
+  return [...new Map(rows.map(({ _id: url, source, title, postcode, price_total, area_m2, rooms, image_url = null }) => (
+    [[postcode, price_total, Math.round(area_m2)].join('/'), { url, source, title, postcode, price_total, area_m2, rooms, image_url }]
   ))).values()].sort((a, b) => a.price_total - b.price_total);
 }
 

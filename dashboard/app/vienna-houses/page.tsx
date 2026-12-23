@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { HouseRows } from '@/components/HouseRows';
+import { HouseCards } from '@/components/HomeCards';
 import { HomeTypeSwitch } from '@/components/HomeTypeSwitch';
 import { ProResults } from '@/components/ProResults';
 import { districts } from '@/lib/district-names';
@@ -61,7 +61,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <span>Lowest price first</span>
       </div>
       {!found.length && <p>No house matches all your filters. Try changing one limit.</p>}
-      <HouseRows houses={shown} />
+      <HouseCards houses={shown} />
       {shown.length < found.length && <ProResults total={found.length} className="mt-8 rounded-lg border border-border p-5" />}
     </>}
     <section className={styles.guide}>

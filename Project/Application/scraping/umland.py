@@ -31,7 +31,7 @@ def umland_home(kind, ad):
     return {
         'url': ad.url, 'kind': kind, 'title': ad.title, 'postcode': ad.bezirk, 'town': town,
         'price_total': ad.price_total, 'area_m2': ad.area_m2, 'rooms': ad.rooms,
-        'processed_at': ad.processed_at,
+        'image_url': ad.image_url, 'processed_at': ad.processed_at,
         'station': station, 'station_m': round(metres),
         # Without a street the publisher only pins the town, often rounded to about a kilometre.
         'exact_pin': bool(re.search(r'\w', street)),

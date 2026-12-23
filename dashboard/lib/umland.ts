@@ -5,7 +5,7 @@ import { purchaseTabs } from './default-tab-cache';
 type StoredHome = {
   _id: string; kind: 'house' | 'apartment'; title: string; postcode: string; town: string;
   price_total: number; area_m2: number; rooms: number | null; station: string; station_m: number;
-  exact_pin: boolean; processed_at: number;
+  exact_pin: boolean; processed_at: number; image_url?: string | null;
 };
 export const stationLimits = [1, 2, 5];
 // The scan reads every ad again twice a day. An ad it has missed for three days is gone.
@@ -23,8 +23,8 @@ export function stationKm({ station_m, exact_pin }: Pick<StoredHome, 'station_m'
 
 export function rankUmland(rows: StoredHome[]) {
   const seen = new Set<string>();
-  return rows.map(({ _id, station_m, exact_pin, processed_at: _, ...home }) => (
-    { ...home, url: _id, exact: exact_pin, km: stationKm({ station_m, exact_pin }), prater: praterLines(home.station) }
+  return rows.map(({ _id, station_m, exact_pin, processed_at: _, image_url = null, ...home }) => (
+    { ...home, image_url, url: _id, exact: exact_pin, km: stationKm({ station_m, exact_pin }), prater: praterLines(home.station) }
   )).sort((a, b) => Number(b.exact) - Number(a.exact)).filter(home => {
     // Agents repeat a home under several headlines. Keep the one that names its street.
     const key = [home.postcode, home.price_total, Math.round(home.area_m2)].join('/');

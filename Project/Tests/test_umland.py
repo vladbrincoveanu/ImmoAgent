@@ -30,6 +30,9 @@ def test_a_house_near_vienna_gets_its_closest_station():
     assert (home['postcode'], home['town'], home['price_total'], home['rooms']) == ('2500', 'Baden', 349500, 2.5)
     assert home['station'] == 'Baden' and 0 < home['station_m'] < 1000
     assert home['exact_pin'] is False
+    photo = 'https://immo.sn.at/photo.jpg'
+    with_photo = umland.umland_home('house', read(HOUSE + f'<meta property="og:image" content="{photo}">'))
+    assert with_photo['image_url'] == photo and home['image_url'] is None
     street = umland.umland_home('house', read(HOUSE.replace('2500 Baden', 'Antonsgasse 19, 2500 Baden')))
     assert street['exact_pin'] is True and street['town'] == 'Baden'
 

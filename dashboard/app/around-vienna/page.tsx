@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
+import { UmlandCards } from '@/components/HomeCards';
 import { ProResults } from '@/components/ProResults';
-import { UmlandRows } from '@/components/UmlandRows';
 import { membership } from '@/lib/mcp/alert-access';
 import { getDb } from '@/lib/mongodb';
 import { freeListings, pageInfo } from '@/lib/site';
@@ -77,7 +77,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <span>Closest to a station first, one home per location at a time</span>
       </div>
       {!found.length && <p>No home matches all your filters. Try changing one limit.</p>}
-      <UmlandRows homes={shown} />
+      <UmlandCards homes={shown} />
       {shown.length < found.length && <ProResults total={found.length} className="mt-8 rounded-lg border border-border p-5" />}
     </>}
     <section className={styles.guide}>
