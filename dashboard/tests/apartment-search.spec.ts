@@ -159,7 +159,7 @@ test('buyer preferences persist across the map, mobile drawer and unlimited pric
   await expect(page.getByLabel('Min rooms')).toHaveValue('2.5');
   await expect(page.getByLabel('Max price (€)')).toHaveValue('');
   await page.getByLabel('Min rooms').fill('3');
-  await page.getByTestId('filter-apply').click();
+  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/min_rooms=3&min_area=55&min_year=1964$/);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard' + new URL(page.url()).search);

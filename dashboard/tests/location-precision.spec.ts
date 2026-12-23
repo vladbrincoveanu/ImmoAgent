@@ -179,7 +179,7 @@ test('a later result opens at the same registered entrance on the map, keeping s
       expect.objectContaining({ _id: id }));
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/dashboard?district=1210&max_price=390000&include_leasehold=true');
-    const card = page.getByRole('button', { name: title });
+    const card = page.getByRole('article').filter({ hasText: title });
     await expect(card).toContainText(label);
     await card.click();
     await expect(page.getByTestId('directions-link')).toHaveAttribute('href', /query=48\.299814,16\.389026$/);

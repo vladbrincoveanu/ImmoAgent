@@ -361,7 +361,7 @@ describe('without Pro', () => {
     for (const handler of [getTop, getMap]) {
       const pipeline = async (query: string) => {
         mockAggregate.mockClear();
-        await handler(request('http://localhost/api/listings?district=1010' + query));
+        await handler(request('http://localhost/api/listings?district=1010&profile=growing_family' + query));
         return JSON.stringify(mockAggregate.mock.calls);
       };
       expect(await pipeline('&ltv=auto')).toContain(JSON.stringify(usualDownPayment));
@@ -370,9 +370,10 @@ describe('without Pro', () => {
   });
 
   it('limits purchase pins but keeps every co-op', async () => {
-    mockAggregate.mockReturnValue({ toArray: async () => homes(freeListings + 4) });
+    mockAggregate.mockReturnValue({ toArray: async () => [{ rows: homes(freeListings + 4), count: [{ n: freeListings + 4 }] }] });
     const pins = async (query: string) => (await getMap(request('http://localhost/api/listings/map' + query))).json();
-    expect(await pins('?district=1010')).toMatchObject({ total: freeListings, locked: true });
+    expect(await pins('?district=1010&profile=growing_family')).toMatchObject({ total: freeListings, locked: true });
+    mockAggregate.mockReturnValue({ toArray: async () => homes(freeListings + 4) });
     expect(await pins('?genossenschaft=true')).toMatchObject({ total: freeListings + 4, locked: false });
     expect(mockMembership).toHaveBeenCalledTimes(1);
   });

@@ -18,11 +18,11 @@ import { listingOrder, profileScoreExpression, purchaseFacts, purchasePreference
 
 type ListingDocument = Document;
 
-export async function topListings(db: Db, searchParams: URLSearchParams, preferences?: RankingPreferences) {
+export async function topListings(db: Db, searchParams: URLSearchParams, preferences?: RankingPreferences, maxLimit = 100) {
   const genossenschaft = searchParams.get('genossenschaft') === 'true';
   const firstPage = isDefaultPurchasePage(searchParams);
   const financeableOnly = !genossenschaft && searchParams.get('unfinanceable') === 'false';
-  const limit = validateLimit(searchParams.get('limit'), firstPage ? 40 : 100);
+  const limit = validateLimit(searchParams.get('limit'), firstPage ? 40 : maxLimit);
   const offsetParam = Number(searchParams.get('offset'));
   const offset = Number.isSafeInteger(offsetParam) && offsetParam > 0 ? offsetParam : 0;
   const district = validateDistrict(searchParams.get('district'));

@@ -36,8 +36,8 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   page.on('pageerror', e => errors.push(e));
   await fixtures(page);
   await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private');
-  const card = page.getByRole('button', { name: home.title });
-  await expect(card).toContainText('€360,000');
+  const card = page.getByRole('link', { name: home.title });
+  await expect(page.getByRole('article').filter({ hasText: home.title })).toContainText('€360,000');
   await card.press('Enter');
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await expect(panel).toBeVisible();
@@ -82,7 +82,7 @@ test('Ask Muse copies the edited task with the original ad and opens a clean Mus
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await context.route('https://muse.ai/**', route => route.fulfill({ contentType: 'text/html', body: 'Muse' }));
   await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private&token=secret');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const ask = page.getByRole('button', { name: 'Ask Muse' });
   await ask.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
@@ -112,7 +112,7 @@ test('Email Muse prepares the edited request for one Muse address and only remem
   await fixtures(page);
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const ask = page.getByRole('button', { name: 'Ask Muse' });
   const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
   const email = dialog.getByLabel('Your Muse address');
@@ -212,7 +212,7 @@ test('Share copies a clean listing link with a mouse and opens the share sheet o
   await fixtures(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await panel.getByRole('button', { name: 'Share listing' }).click();
   await expect(panel.getByRole('button', { name: 'Link copied' })).toBeVisible();
@@ -226,7 +226,7 @@ test('Share copies a clean listing link with a mouse and opens the share sheet o
     navigator.share = data => (window as typeof window & { captureShare(data?: ShareData): Promise<void> }).captureShare(data);
   });
   await phone.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
-  await phone.getByRole('button', { name: home.title }).tap();
+  await phone.getByRole('link', { name: home.title }).tap();
   const toolbar = phone.getByRole('dialog', { name: 'Property details' }).locator('header');
   await expect(toolbar.getByRole('link', { name: 'Original listing' })).toBeInViewport({ ratio: 1 });
   expect(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -242,7 +242,7 @@ test('a broken listing photo falls back to the same image in the summary and vie
   } }));
   await page.route('**/missing-panel-photo.jpg', route => route.fulfill({ status: 404 }));
   await page.goto('/dashboard?sort=score_desc');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   await page.getByText('Scoring factors').click();
   await expect(page.getByRole('dialog')).toContainText('83.5');
   const expand = page.getByRole('button', { name: 'Enlarge photo' });
@@ -256,7 +256,7 @@ test('narrow screens keep the price, room count and original link in view with s
   await fixtures(page);
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/dashboard?sort=score_desc');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByText('€360,000', { exact: true }).first()).toBeInViewport({ ratio: 1 });
   await expect(panel.getByText('3 rooms')).toBeInViewport({ ratio: 1 });
@@ -301,7 +301,7 @@ test('district trends need at least two months with positive prices', async ({ p
     zero, { ...zero, ym: '2026-03' },
   ] } }), { times: 1 });
   await page.goto('/dashboard?sort=score_desc');
-  const card = page.getByRole('button', { name: home.title });
+  const card = page.getByRole('link', { name: home.title });
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await card.click();
   await panel.getByRole('button', { name: 'Market' }).click();
@@ -350,12 +350,12 @@ test('closing a loading property cancels its request and keeps the next home sel
   });
   await page.goto('/dashboard?sort=score_desc');
   const pending = page.waitForRequest(path);
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const first = await pending;
   const cancelled = page.waitForEvent('requestfailed', req => req === first);
   const panel = page.getByRole('dialog');
   await panel.getByRole('button', { name: 'Back to dashboard' }).click();
-  await page.getByRole('button', { name: next.title }).click();
+  await page.getByRole('link', { name: next.title }).click();
   await expect(panel.getByRole('heading', { name: next.title })).toBeVisible();
   release();
   await cancelled;
@@ -367,7 +367,7 @@ test('directions preserve zero coordinates and skip invalid district data', asyn
   await fixtures(page);
   await page.route(path, r => r.fulfill({ json: { ...home, bezirk: '9999', coordinate_source: 'exact' } }));
   await page.goto('/dashboard?dest_lat=0&dest_lon=0');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByTestId('directions-link')).toHaveAttribute('href', /destination=0,0&/);
   await expect(panel).not.toContainText('9999');
@@ -386,7 +386,7 @@ test('a failed detail request can be retried without losing the result list', as
     return route.fulfill({ json: home });
   });
   await page.goto('/dashboard?sort=score_desc');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const panel = page.getByRole('dialog');
   const retry = panel.getByRole('button', { name: 'Try again' });
   await retry.click();
@@ -429,7 +429,7 @@ test('removed properties and failed availability checks have distinct messages',
   await page.route(path, r => r.fulfill({ status: 404, json: { error: 'Not found' } }), { times: 1 });
   await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: false } }));
   await page.goto('/dashboard?sort=score_desc');
-  const card = page.getByRole('button', { name: home.title });
+  const card = page.getByRole('link', { name: home.title });
   await card.click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByRole('alert')).toContainText('no longer available');
@@ -471,7 +471,7 @@ test('the panel browses every photo by button, key and swipe, and skips broken o
     ...home, photos: ['/gallery/1.webp', '/gallery/broken.webp', '/gallery/2.webp', '/gallery/3.webp'] } }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard?ltv=90');
-  await page.getByRole('button', { name: home.title }).click();
+  await page.getByRole('link', { name: home.title }).click();
   const panel = page.getByRole('dialog', { name: 'Property details' });
   const enlarge = panel.getByRole('button', { name: 'Enlarge photo' });
   const shown = enlarge.locator('img');

@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
 import { DEFAULT_MAP_QUERY } from '@/lib/dashboard-snapshot';
-import { purchaseTabs } from '@/lib/default-tab-cache';
 import { mapListings } from '@/lib/map-listings';
 import { freeSearch } from '@/lib/free-listings';
 import { getDb } from '@/lib/mongodb';
@@ -14,8 +13,8 @@ async function mapSnapshot() {
   if (!db) return null;
   try {
     const search = freeSearch(new URLSearchParams(DEFAULT_MAP_QUERY));
-    const { page, loadedAt } = await purchaseTabs.read('map', () => mapListings(db, search.params));
-    return { page: search.pick(page), loadedAt };
+    const { rows, loadedAt } = await mapListings(db, search.params);
+    return { page: search.pick(rows), loadedAt };
   } catch (error) {
     console.error('[/dashboard/map] Could not preload pins', error);
     return null;

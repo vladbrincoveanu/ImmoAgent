@@ -1,6 +1,6 @@
 'use client';
 
-import { ListingMark, useListingMark } from './AccountStatus';
+import { ListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
 import { ScoreSummary, points } from './PurchaseScore';
 import { DEFAULT_PROFILE } from '@/lib/profile';
@@ -8,6 +8,8 @@ import { AreaSummary } from './Neighbourhood';
 import { TransitDistances } from './TransitDistances';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 import { eur } from '@/lib/financing';
+import { listingSearch } from '@/lib/filters';
+import { useSearch } from '@/lib/useFilters';
 import { ListingBase } from '@/lib/types';
 import { SOURCE_LABELS, formatPrice } from '@/lib/utils';
 import { EquityBadge } from './EquityBadge';
@@ -31,7 +33,9 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ listing, reason, onPhotoError, onClick, profile, destLat, destLon, destName }: ListingCardProps) {
-  const mark = useListingMark(listing._id);
+  const search = listingSearch(useSearch(), listing.financing);
+  if (listing.ranking) search.set('ranking', 'location');
+  const id = (part: string) => 'home-' + listing._id + '-' + part;
   const priceWarning = listing.price_warning === 'project'
     ? 'Possible project price. Check the price for this flat.'
     : listing.price_warning === 'low'
@@ -39,21 +43,8 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
       : undefined;
   const warning = [priceWarning, purchaseWarning(listing, listing.price_total)].filter(Boolean).join(' ');
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={listing.title || 'View listing'}
-      aria-description={[mark, warning, reason].filter(Boolean).join(' ') || undefined}
-      onKeyDown={event => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onClick(listing._id);
-        }
-      }}
-      onClick={() => onClick(listing._id)}
-      className="group listing-card bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200"
-    >
-      <div className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
+    <article className="group listing-card relative bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
+      <div id={id('photo')} className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
         <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError}
           className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
         <ListingMark id={listing._id} />
@@ -68,8 +59,19 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
             : profile && profile !== DEFAULT_PROFILE && <span>No profile score</span>}
         </div>
         <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
-          {listing.title || 'Untitled'}
+          {/* The link covers the card. A plain click opens the panel here; a new tab gets the full page. */}
+          <a href={'/dashboard/listings/' + listing._id + (search.size ? '?' + search : '')}
+            className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-[var(--p-action)]"
+            aria-describedby={['photo', 'price', 'facts'].map(id).join(' ')}
+            onClick={event => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              onClick(listing._id);
+            }}>
+            {listing.title || 'Untitled'}
+          </a>
         </h2>
+        <div id={id('price')}>
         <p className="text-2xl font-medium tracking-tight mb-1">
           {formatPrice(listing.price_total, listing.price_is_estimated)}
         </p>
@@ -82,6 +84,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
             {warning}
           </p>
         )}
+        </div>
         {!listing.customLtv && (listing.package_eur === undefined || listing.package_eur === listing.price_total) && listing.estimated_down_pct != null && <div className="mb-2 text-sm text-neutral-600">
           Equity {' '}<EquityBadge
             downPct={listing.estimated_down_pct}
@@ -117,9 +120,9 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         )}
 
         <div className="flex items-center justify-between">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-600">
+          <div id={id('facts')} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-600">
             {listing.area_m2 != null && <span>{listing.area_m2} m²</span>}
-            {listing.rooms != null && <span>· {listing.rooms} rooms</span>}
+            {listing.rooms != null && <span>· {listing.rooms} {listing.rooms === 1 ? 'room' : 'rooms'}</span>}
             {listing.hwb_grade && <span>· HWB {listing.hwb_grade}</span>}
             {listing.commission_free && <span className="font-medium text-[var(--p-positive)]">Provisionsfrei</span>}
           </div>
@@ -182,6 +185,6 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 }

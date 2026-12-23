@@ -136,10 +136,10 @@ test('deal labels account for the whole district even when a budget hides compar
   expect(homes.filter((row: Document) => row.price_warning === 'project')).toHaveLength(2);
   expect(homes.find((row: Document) => row.title.startsWith('Low')).price_warning).toBe('low');
   await page.goto('/dashboard?district=1020&max_price=215000');
-  const card = page.getByRole('button', { name: 'Pool penthouse ' + marker });
+  const card = page.getByRole('article').filter({ hasText: 'Pool penthouse ' + marker });
   await expect(card).toContainText('Possible project price');
   await expect(card).toContainText('fixed-term tenancy');
-  await expect(card).toHaveAccessibleDescription(/Possible project price/);
+  await expect(card.getByRole('link')).toHaveAccessibleDescription(/Possible project price/);
   await expect(card).not.toContainText(/Great deal|Good deal/);
   await expect(card.getByTestId('price-drop-badge')).toHaveCount(0);
 });

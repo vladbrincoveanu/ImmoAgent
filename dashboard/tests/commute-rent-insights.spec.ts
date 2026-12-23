@@ -92,13 +92,13 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
   test('commute filter narrows listings when max_commute set', async ({ page }) => {
     await page.goto('/dashboard?profile=default', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
-    const cardsBefore = await page.locator('.grid > div.cursor-pointer').count();
+    const cardsBefore = await page.locator('.listing-card').count();
 
     await page.goto('/dashboard?profile=default&dest_name=Stephansplatz%20(city%20center)&dest_lat=48.2082&dest_lon=16.3738&max_commute=30', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(800);
 
-    const cardsAfter = await page.locator('.grid > div.cursor-pointer').count();
+    const cardsAfter = await page.locator('.listing-card').count();
     expect(cardsAfter).toBeLessThanOrEqual(cardsBefore);
     expect(cardsAfter).toBeGreaterThan(0);
     expect(page.url()).toContain('max_commute=30');
@@ -108,7 +108,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
   test('listing detail modal shows commute + rent panels when destination set', async ({ page }) => {
     await page.goto('/dashboard?dest_name=Stephansplatz%20(city%20center)&dest_lat=48.2082&dest_lon=16.3738&max_commute=30', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
-    const cards = page.locator('.grid > div.cursor-pointer');
+    const cards = page.locator('.listing-card');
     await cards.first().click();
     await page.waitForTimeout(1500);
     await expect(page.locator('[data-testid="commute-rent-section"]')).toBeVisible();

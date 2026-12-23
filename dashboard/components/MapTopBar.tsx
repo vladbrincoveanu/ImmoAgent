@@ -27,7 +27,6 @@ interface MapTopBarProps {
   genossenschaftOnly: boolean;
   onGenossenschaftClick: () => void;
   profileSlot: ReactNode;
-  filterPopover: ReactNode;
   layersPopover: ReactNode;
 }
 
@@ -41,19 +40,17 @@ export function MapTopBar({
   genossenschaftOnly,
   onGenossenschaftClick,
   profileSlot,
-  filterPopover,
   layersPopover,
 }: MapTopBarProps) {
   const toolbar = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!filtersOpen && !layersOpen) return;
-    const dismiss = filtersOpen ? onFiltersClick : onLayersClick;
+    if (!layersOpen) return;
     function outside(event: PointerEvent) {
-      if (!toolbar.current?.contains(event.target as Node)) dismiss();
+      if (!toolbar.current?.contains(event.target as Node)) onLayersClick();
     }
     function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') dismiss();
+      if (event.key === 'Escape') onLayersClick();
     }
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
@@ -61,7 +58,7 @@ export function MapTopBar({
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape);
     };
-  }, [filtersOpen, layersOpen, onFiltersClick, onLayersClick]);
+  }, [layersOpen, onLayersClick]);
 
   return (
     <header
@@ -81,13 +78,11 @@ export function MapTopBar({
         Layers
       </button>
       <button data-testid="filters-btn" className="map-filter-toggle"
-        aria-label={mobile ? 'Open filters' : undefined}
-        aria-expanded={filtersOpen} onClick={onFiltersClick}>
+        aria-label="Open filters" aria-haspopup="dialog" aria-expanded={filtersOpen} onClick={onFiltersClick}>
         {FILTER_SVG}
         Filters
         {activeFilterCount > 0 && <span data-testid="filter-count-badge">{activeFilterCount}</span>}
       </button>
-      {filterPopover}
       {layersPopover}
     </header>
   );

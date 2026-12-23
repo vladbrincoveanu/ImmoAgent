@@ -20,7 +20,7 @@ test('fees-only financing overrides the generic equity gate across cards, detail
   await page.getByRole('button', { name: 'Open filters' }).click();
   await page.getByLabel('Max cash (€)').fill('44000');
   await page.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(page.getByRole('button', { name: home.title }).getByTestId('listing-financing')).toContainText('€44,000 cash (fees only)');
+  await expect(page.getByRole('article').filter({ hasText: home.title }).getByTestId('listing-financing')).toContainText('€44,000 cash (fees only)');
   await page.getByText('Vienna flat').click();
   const panel = page.getByTestId('financing-estimate');
   await expect(panel).toContainText('100% LTV');
@@ -37,8 +37,8 @@ test('fees-only financing overrides the generic equity gate across cards, detail
   await expect(page).toHaveURL(/ltv=100/);
   await expect(page.getByTestId('map-financing').first()).toContainText('€32,000 cash');
   await page.getByTestId('filters-btn').click();
-  await page.getByTestId('ltv-filter').selectOption('90');
-  await page.getByTestId('filter-apply').click();
+  await page.getByRole('dialog').getByTestId('ltv-filter').selectOption('90');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/ltv=90/);
   await expect(page.getByText('No listings match your filters.')).toBeVisible();
 });
@@ -46,7 +46,7 @@ test('fees-only financing overrides the generic equity gate across cards, detail
 test('financing starts at 95% LTV and Auto restores the bank estimate', async ({ page }) => {
   await page.goto('/dashboard');
   await expect(page.getByTestId('ltv-filter')).toHaveValue('95');
-  const card = page.getByRole('button', { name: home.title });
+  const card = page.getByRole('article').filter({ hasText: home.title });
   // Refresh replaces the server-rendered inventory with the mocked home.
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(card.getByTestId('listing-financing')).toContainText('95% LTV · €20,000 down');
@@ -75,7 +75,7 @@ test('mobile draft and reset preserve explicit zero fees without a division by z
   await dialog.getByLabel('Fees & charges (%)').fill('0');
   await dialog.getByRole('button', { name: 'Apply filters' }).click();
   // The server-rendered page may still show real inventory while the mocked response loads.
-  await expect(page.getByRole('button', { name: home.title }).getByTestId('listing-financing')).toContainText('€0 cash');
+  await expect(page.getByRole('article').filter({ hasText: home.title }).getByTestId('listing-financing')).toContainText('€0 cash');
   await page.getByText('Vienna flat').click();
   await expect(page.getByTestId('investment-metrics-panel')).not.toContainText(/Infinity|NaN/);
   await page.keyboard.press('Escape');

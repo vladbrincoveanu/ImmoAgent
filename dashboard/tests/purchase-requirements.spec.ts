@@ -118,7 +118,7 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     expect((await results(criteria + '&commission_free=true')).inventoryTotal).toBe(5);
     expect((await results(criteria + '&min_energy_class=A%2B')).inventoryTotal).toBe(2);
     expect((await results(criteria + '&min_energy_class=A%2B%2B')).inventoryTotal).toBe(1);
-    expect((await results(query, 'map')).listings.map((row: { _id: string }) => row._id)).toEqual([String(ids[1]), String(ids[0])]);
+    expect((await results(query, 'map')).listings.map((row: { _id: string }) => row._id).sort()).toEqual([String(ids[0]), String(ids[1])].sort());
 
     expect(await (await request.get('/api/insights?' + query)).json()).toMatchObject({ total: 2 });
     expect(await (await request.get('/api/listings/' + ids[0])).json()).toMatchObject({
@@ -139,10 +139,10 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     await page.getByRole('link', { name: 'Map', exact: true }).click();
     await expect(page).toHaveURL(/commission_free=true&min_energy_class=B/);
     await page.getByTestId('filters-btn').click();
-    const popover = page.getByTestId('filter-popover');
+    const popover = page.getByRole('dialog', { name: 'Filters' });
     await expect(popover.getByRole('checkbox', { name: /Commission-free only/i })).toBeChecked();
     await popover.getByLabel('Energy class (HWB)').selectOption('A+');
-    await popover.getByTestId('filter-apply').click();
+    await popover.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/min_energy_class=A%2B(&|$)/);
     await expect(page.getByTestId('slim-listing-card')).toHaveCount(1);
     await expect(page.getByTestId('slim-listing-card')).toContainText('excellent');
@@ -184,7 +184,8 @@ proTest('choose websites before grouping reposts on the list, map and insights',
     const list = await (await request.get('/api/listings/top?' + query + '&limit=1')).json();
     expect(list).toMatchObject({ inventoryTotal: 2, nextOffset: 1, listings: [{ source_enum: 'wohnnet' }] });
     const map = await (await request.get('/api/listings/map?' + query)).json();
-    expect(map.listings.map((item: { source_enum: string }) => item.source_enum)).toEqual(['wohnnet', 'findmyhome']);
+    expect(map.listings.map((item: { source_enum: string }) => item.source_enum)).toEqual(expect.arrayContaining(['wohnnet', 'findmyhome']));
+    expect(map.listings).toHaveLength(2);
     expect(await (await request.get('/api/insights?' + filter + '&sources=wohnnet')).json()).toMatchObject({ total: 1 });
 
     const leasehold = await request.get('/api/listings/top?' + filter + '&sources=wohnnet&include_leasehold=true');
@@ -205,7 +206,7 @@ proTest('choose websites before grouping reposts on the list, map and insights',
     await page.getByTestId('filters-btn').click();
     await expect(sites.getByLabel('wohnnet')).toBeChecked();
     await sites.getByLabel('FindMyHome').uncheck();
-    await page.getByTestId('filter-apply').click();
+    await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page.getByTestId('slim-listing-card')).toHaveCount(1);
     await expect(page.getByTestId('slim-listing-card')).toContainText('wohnnet');
     await page.setViewportSize({ width: 375, height: 812 });

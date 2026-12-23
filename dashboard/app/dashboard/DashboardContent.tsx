@@ -23,7 +23,7 @@ import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { walkLimit } from '@/lib/walk-limit';
-import { FirstPaint, useFilters, useHomeRequirements, useSearch } from '@/lib/useFilters';
+import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
 import { PurchaseScore } from '@/components/PurchaseScore';
 import { RankingSettings, PrivateAddress, useRankingSettings } from '@/components/RankingSettings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
@@ -106,7 +106,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
   const [updating, setUpdating] = useState(false);
   const [fetchError, setFetchError] = useState(false);
   const [rankingUnavailable, setRankingUnavailable] = useState(!!initial?.rankingUnavailable);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { id: selectedId, open: openListing, close: closeListing } = useOpenListing();
   const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
@@ -360,7 +360,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {cards.map(({ listing, reason }) => (
                   <ListingCard key={listing._id} listing={listing} reason={reason} profile={profile}
-                    onPhotoError={onPhotoError} onClick={setSelectedId}
+                    onPhotoError={onPhotoError} onClick={openListing}
                     destLat={destLat ? Number(destLat) : undefined} destLon={destLon ? Number(destLon) : undefined}
                     destName={destName || undefined} />
                 ))}
@@ -379,7 +379,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
             <p className="mb-4 text-sm">These may not match your current filters.</p>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {recent.slice(0, 40).map(listing => (
-                <ListingCard key={listing._id} listing={listing} profile={profile} onPhotoError={onPhotoError} onClick={setSelectedId} />
+                <ListingCard key={listing._id} listing={listing} profile={profile} onPhotoError={onPhotoError} onClick={openListing} />
               ))}
             </div>
           </section>
@@ -399,7 +399,7 @@ export function DashboardContent({ snapshot }: { snapshot: DashboardSnapshot | n
             <PurchaseScore result={selected.ranking} />
             <PrivateAddress settings={settings} id={selectedId} />
           </>}
-          onClose={() => setSelectedId(null)}
+          onClose={closeListing}
         />
       )}
 

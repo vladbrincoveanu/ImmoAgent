@@ -251,7 +251,7 @@ test('one result links publisher histories without inventing cuts between sites'
     { at: (now - 2 * 86400) * 1000, price: 460000 }, { at: changedAt.getTime(), price: 420000 },
   ]);
   await page.goto('/dashboard?district=1010');
-  await page.getByRole('button', { name: title }).click();
+  await page.getByRole('link', { name: title }).click();
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await expect(panel.getByRole('region', { name: 'Willhaben price history' })).toContainText('−€40,000');
   await expect(panel.getByRole('region', { name: 'derStandard price history' })).toContainText('€395,000');
