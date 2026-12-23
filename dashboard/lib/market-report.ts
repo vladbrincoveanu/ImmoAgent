@@ -2,7 +2,7 @@ import type { Db, Document } from 'mongodb';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { after } from 'next/server';
 import { purchaseTabs } from './default-tab-cache';
-import { buildMarketReport, dayOf, marketProjection, type DistrictPrices, type MarketReport } from './market-history';
+import { buildMarketReport, dayOf, marketProjection } from './market-history';
 import { marketSaleAd } from './purchase-quality';
 import { purchasePricePerSqmConditions } from './purchase-listing-query';
 import { DISTRICT_CENTROIDS } from './district-centroids';
@@ -39,12 +39,6 @@ export async function dashboardMarketJson(db: Db, district: string | null, size:
     after(async () => { await marketSnapshot(db, district, size, refreshSeconds); });
   }
   return gunzipSync(Buffer.from(page, 'base64')).toString();
-}
-
-/** Today's median asking price per m² in each district, free for every visitor. The history stays with Pro. */
-export async function districtMedians(db: Db): Promise<DistrictPrices> {
-  const report: MarketReport = JSON.parse(await dashboardMarketJson(db, null, 'all'));
-  return report.districts.map(({ id, live: { n, median } }) => ({ id, live: { n, median } }));
 }
 
 export async function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas, summary?: { sourceFilter: Document }) {

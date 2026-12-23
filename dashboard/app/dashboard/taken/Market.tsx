@@ -431,7 +431,7 @@ export function Market({ locked, initialDistrict, prices }: { locked: boolean; i
         <div className={`hero-text ${s.locked}`}>
           <div className="beta">
             <h1>Vienna property market<span>.</span></h1>
-            <p>{prices ? <>Today’s median asking prices are free. See price cuts, time online and monthly trends with {proName}.</>
+            <p>{prices ? <>Current median asking prices are free. See price cuts, time online and monthly trends with {proName}.</>
               : <>Compare asking prices, price cuts and time online across Vienna’s 23 districts with {proName}.</>}</p>
             <MemberSignIn market label="Open market dashboard" onAccess={() => setAccess(true)} />
             <div className={s.keyLinks}>
