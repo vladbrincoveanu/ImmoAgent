@@ -10,6 +10,8 @@ test('free and forged sessions cannot subscribe, read, test or delete alerts', a
   const html = await (await page.request.get('/alerts')).text();
   expect(html).toContain('Vienna co-op alerts</h1>');
   expect(html).not.toContain('Checking membership');
+  // robots.txt blocks /api/ for crawlers that do run scripts.
+  await page.route('**/api/me', route => route.abort());
   await page.goto('/alerts');
   await expect(page.getByTestId('alerts-locked')).toBeVisible();
   await expect(page.getByTestId('alert-form')).toHaveCount(0);
@@ -23,16 +25,6 @@ test('free and forged sessions cannot subscribe, read, test or delete alerts', a
   }
   expect((await page.request.post(alerts + '/test', { data: { id } })).status()).toBe(402);
   expect((await page.request.delete(alerts + '?id=' + id)).status()).toBe(402);
-});
-
-test('entitlement failure shows retry without exposing the create form', async ({ page }) => {
-  await page.route('**/api/me', route => route.fulfill({ status: 503, json: {} }));
-  await page.goto('/alerts');
-  await expect(page.locator('main').getByRole('alert')).toContainText('Could not load');
-  await expect(page.getByTestId('alert-form')).toHaveCount(0);
-  await page.unroute('**/api/me');
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByTestId('alerts-locked')).toBeVisible();
 });
 
 test('one live device cannot extend another device’s expired session', async ({ context, baseURL }) => {

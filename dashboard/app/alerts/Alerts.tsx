@@ -145,8 +145,9 @@ export function Alerts({ offer, locked }: { offer: { checkout: boolean; remainin
     setMaxRooms(fields.max_rooms);
     setMaxPrice(fields.max_price);
     setMaxContribution(fields.max_contribution);
-    void load();
-  }, [load]);
+    // The server already found no membership, and crawlers cannot call /api/.
+    if (!locked) void load();
+  }, [load, locked]);
 
   // Keep the budget with its inputs. Restore the other criteria only on their original feed.
   const selection: Selection = search?.transfers === privateOnly
