@@ -1,3 +1,6 @@
+import { AsyncResource } from 'node:async_hooks';
+import { developerOffers, purchaseTabs } from '@/lib/default-tab-cache';
+import { isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { priceCheck, type PriceContext } from '@/lib/price-check';
 import { districtPriceStages, mapSearchStages, walkMinutes } from '@/lib/purchase-quality';
 import { listingPhoto } from '@/lib/listing-photo';
@@ -15,15 +18,29 @@ import { topListings } from '@/lib/top-listings';
 /** The map shows the homes of the list, in the same order. Co-ops for rent have their own feed. */
 export async function mapListings(db: Db, searchParams: URLSearchParams,
   { preferences, limit }: { preferences?: RankingPreferences; limit?: number } = {}) {
-  if (searchParams.get('genossenschaft') === 'true') {
-    return { rows: await pins(db, searchParams, validateLimit(searchParams.get('limit'), 200)), more: false, rankingUnavailable: undefined, loadedAt: Date.now() };
-  }
   const focus = validateObjectId(searchParams.get('focus'));
   const params = new URLSearchParams(searchParams);
   params.delete('focus');
   if (limit) params.set('limit', String(limit));
+  params.sort();
+  // Live updates read the database, except on the shared first page, which every open map would reload.
+  const live = params.has('refresh') && !isDefaultPurchasePage(params);
+  params.delete('refresh');
+  // The walking limit applies after this search, so everyone's destination can share it.
+  for (const key of ['dest_lat', 'dest_lon', 'max_commute', 'include_unknown_walk']) params.delete(key);
+  // A free search asks for as many homes as Pro does with a walking limit, but may load fewer.
+  const key = `map ${limit} ${params}`;
+  if (params.get('genossenschaft') === 'true') {
+    const load = () => pins(db, params, validateLimit(params.get('limit'), 200));
+    const { page: rows, loadedAt } = live ? { page: await load(), loadedAt: Date.now() } : await developerOffers.read(key, load);
+    return { rows, more: false, rankingUnavailable: undefined, loadedAt };
+  }
   if (buyerProfile(params.get('profile')).key === DEFAULT_PROFILE) params.set('ranking', 'location');
-  const { page, loadedAt } = await topListings(db, params, preferences, limit);
+  // The first page has its own shared entry. Next ignores cached values inside another cached call,
+  // so load the prepared market outside this one.
+  const load = AsyncResource.bind(() => topListings(db, params, preferences, limit));
+  const { page, loadedAt } = live || preferences || isDefaultPurchasePage(params) ? await load()
+    : (await purchaseTabs.read(key, load)).page;
   const rows = page.listings.map((row): MapListing => {
     const pin = { coordinates: row.coordinates ?? null, coordinate_source: row.coordinate_source ?? 'none' };
     return { ...row, ...pin, landmark_hint: null, transit: nearestTransit(pin) };

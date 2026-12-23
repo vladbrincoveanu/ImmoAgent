@@ -30,7 +30,8 @@ export async function GET() {
       }
     }
 
-    return NextResponse.json({ districts });
+    // Averages move slowly. Show the last ones at once and update them in the background.
+    return NextResponse.json({ districts }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400' } });
   } catch (err) {
     console.error('[/api/district-heatmap]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
