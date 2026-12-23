@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { freeListings } from '../lib/site';
+import { purchases, seedListings } from './listings-fixture';
 import { proTest } from './pro-fixture';
 
 const prefix = 'https://fixture.invalid/house/';
@@ -29,7 +30,9 @@ test.afterAll(async () => {
   await client.close();
 });
 
-test('the dashboard lists Vienna houses and opens their page, which filter by district', async ({ page }) => {
+seedListings(purchases);
+
+test('the dashboard shows Vienna houses among the apartments and follows the filters', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -38,32 +41,76 @@ test('the dashboard lists Vienna houses and opens their page, which filter by di
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vienna apartments and houses');
-  const types = page.getByRole('navigation', { name: 'Home type' });
-  const section = page.getByRole('region', { name: 'Vienna houses' });
-  await expect(section).toContainText(total + ' homes');
-  await expect(section.locator('li')).toHaveCount(freeListings);
+  const cards = page.getByRole('article');
+  const status = page.locator('.search-title').getByRole('status');
+  const flats = 6;
+  // One house after every two apartments, then the rest. A free search shows some of them.
+  await expect(cards).toHaveCount(flats + freeListings);
+  await expect(status).toHaveText(`Top ${flats + freeListings} of ${flats + total}`);
+  await expect(page.getByTestId('pro-results')).toContainText(`the top ${flats + freeListings} homes`);
+  await expect(cards.nth(0)).toContainText('Fixture flat');
+  await expect(cards.nth(1)).toContainText('Fixture flat');
+  await expect(cards.nth(2)).toContainText('Fixture cheap');
+  await expect(cards.nth(2)).toContainText('House · 96.5 m² · 4 rooms');
+  await expect(cards.nth(2).getByRole('link')).toHaveAttribute('href', prefix + 'cheap');
+  await expect(cards.nth(2).locator('img')).toHaveAttribute('src', photo);
+  await expect(cards.nth(3)).toContainText('Fixture flat');
+  await expect(cards.nth(5)).toContainText('House · 140 m²');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  // The section starts below every apartment card, so the top of the page has to point to it.
-  const jump = page.getByRole('link', { name: total + ' houses below' });
-  await expect(jump).toBeInViewport();
-  await jump.click();
-  await expect(section.getByRole('heading', { name: 'Vienna houses' })).toBeInViewport();
-  await expect(section).toBeFocused();
-  const district = page.getByRole('combobox', { name: 'District', exact: true });
-  await district.selectOption('1220');
-  await expect(section.locator('li')).toHaveCount(1);
-  await expect(page.getByRole('link', { name: '1 house below' })).toBeVisible();
-  await expect(section.locator('li img')).toHaveAttribute('src', photo);
-  // A plain hash link leaves a history entry that Next ignores, so Back would keep the filter.
-  await page.goBack();
-  await expect(district).toHaveValue('');
-  await district.selectOption('1010');
-  await expect(page.getByRole('region', { name: 'Homes around Vienna' }).getByText(/^\d+ homes?$/)).toBeVisible();
-  await expect(section).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'below' })).toHaveCount(0);
-  await district.selectOption('');
-  await expect(section.locator('li')).toHaveCount(freeListings);
-  await section.getByRole('link', { name: 'Open the full list of Vienna houses' }).click();
+
+  await page.goto('/dashboard?sort=price_asc&max_price=450000');
+  await expect(cards.locator('h2')).toHaveText(
+    ['Fixture flat 4', 'Fixture flat 1', 'Fixture flat 5', 'Fixture flat 2', 'Fixture cheap', 'Fixture flat 6']);
+  await page.goto('/dashboard?sort=price_desc&max_price=450000');
+  await expect(cards.nth(1)).toContainText('Fixture cheap');
+  await expect(cards.nth(0)).toContainText('Fixture flat 6');
+
+  // €410,000 needs €65,600 in cash at the default loan share and fees.
+  await page.goto('/dashboard?max_equity=65600');
+  await expect(cards.filter({ hasText: 'House ·' })).toHaveCount(1);
+  await page.goto('/dashboard?max_equity=65500');
+  await expect(status).toHaveText('4 listings');
+  await expect(cards.filter({ hasText: 'House ·' })).toHaveCount(0);
+
+  // A district with one house and no apartment still counts as a result.
+  await page.goto('/dashboard?district=1220');
+  await expect(status).toHaveText('1 listing');
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByTestId('dashboard-empty')).toHaveCount(0);
+
+  await page.goto('/dashboard?type=apartment');
+  await expect(status).toHaveText(flats + ' listings');
+  await page.goto('/dashboard?type=house');
+  await expect(status).toHaveText(`Top ${freeListings} of ${total}`);
+  await expect(cards).toHaveCount(freeListings);
+  // House ads don't name a year, so the filter can't confirm any of them.
+  await page.goto('/dashboard?type=house&min_year=2000');
+  await expect(page.getByTestId('dashboard-empty')).toContainText('Houses have no score, year built');
+  await page.goto('/dashboard?min_score=1');
+  await expect(cards.first()).toBeVisible();
+  await expect(cards.filter({ hasText: 'House ·' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the page contains the houses before any script runs, and a failed update says so', async ({ page, request }) => {
+  const html = await (await request.get('/dashboard')).text();
+  expect(html).toContain('Fixture cheap');
+  await page.route('**/api/vienna-houses?*', route => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/dashboard?district=1010');
+  await expect(page.locator('.listing-card')).toHaveCount(3);
+  await expect(page.getByText('Couldn’t load the houses.')).toBeVisible();
+});
+
+test('the houses page lists them and filters by district', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.route(photo, route => route.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"/>' }));
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/around-vienna');
+  await page.getByRole('link', { name: 'See houses in Vienna' }).click();
+  const types = page.getByRole('navigation', { name: 'Home type' });
 
   const rows = page.locator('main li');
   await expect(page).toHaveURL(/\/vienna-houses$/);
@@ -86,4 +133,17 @@ test('the dashboard lists Vienna houses and opens their page, which filter by di
 proTest('Pro lists every Vienna house', async ({ page }) => {
   await page.goto('/vienna-houses');
   await expect(page.locator('main li')).toHaveCount(total);
+
+  await page.goto('/dashboard');
+  await expect(page.getByRole('article').filter({ hasText: 'House ·' })).toHaveCount(total);
+  await expect(page.locator('.search-title').getByRole('status')).toHaveText(6 + total + ' listings');
+  await expect(page.getByTestId('pro-results')).toHaveCount(0);
+});
+
+test('a made-up session does not reveal more houses', async ({ request }) => {
+  const response = await request.get('/api/vienna-houses?all=1', { headers: { Cookie: 'immo_alerts=made-up; immo_session=made-up' } });
+  expect(response.headers()['cache-control']).toContain('no-store');
+  const { total: found, homes } = await response.json();
+  expect(found).toBe(total);
+  expect(homes).toHaveLength(freeListings);
 });
