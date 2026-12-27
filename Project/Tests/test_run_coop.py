@@ -142,6 +142,7 @@ def _mongo_mock(get_listing_ret=None, alerts=None):
     h.collection = object()          # not None → run() proceeds
     h.get_listing.return_value = get_listing_ret
     h.get_listings_by_urls.return_value = {}
+    h.get_unsaved_ads.return_value = {}
     # One owner-verified alert = "everything on this feed", which is what these
     # tests assumed before the channel filter existed. Zero alerts now means
     # silence.
@@ -710,6 +711,44 @@ class TestWillhabenPrivateCoopWiring(unittest.TestCase):
         handler.upsert_coop_listing.assert_called_once()
         saved = handler.upsert_coop_listing.call_args.args[0]
         self.assertEqual((saved["url"], saved["coop_kind"]), (fresh, "private_transfer"))
+
+    @patch("Application.alert_dispatcher.validate_url", return_value=True)
+    @patch("run_coop.WillhabenScraper")
+    @patch("run_coop.poll_source")
+    @patch("run_coop.MongoDBHandler")
+    def test_refused_ads_are_downloaded_once(self, MH, poll, WS, vurl):
+        handler = MH.return_value = _mongo_mock()
+        memory = {}
+        handler.get_unsaved_ads.side_effect = lambda urls: {u: memory[u] for u in urls if u in memory}
+        handler.remember_unsaved_ad.side_effect = lambda url, found: memory.setdefault(url, {}).update(found)
+        handler.upsert_coop_listing.side_effect = (
+            lambda doc: "duplicate" if "mygewo" in doc["url"] else "invalid")
+        poll.side_effect = lambda *a, **k: [_l(url="https://mygewo.at/angebot/copy")]
+        rental = "https://www.willhaben.at/iad/immobilien/d/mietwohnungen/wien/wien-1100-favoriten/flat-1/"
+        scraper = WS.return_value
+        scraper._fetch_with_retry.return_value = _resp()
+        scraper.extract_listing_urls.return_value = [rental]
+        scraper.scrape_single_listing.side_effect = lambda url: Listing(url=url, source=Source.WILLHABEN)
+        with patch.dict(run_coop.coop.SOURCES, {"T": {}}, clear=True), \
+                patch.object(run_coop.coop, "resolve_builder_image", return_value=None) as image, \
+                patch.object(run_coop.coop, "resolve_offer_details", return_value={
+                    "builder_url": "https://builder.at/1", "image_url": "https://builder.at/1.jpg"}) as details:
+            run_coop.run(no_send=True)
+            self.assertEqual(memory, {})  # A dry run sends no alerts, so the ad stays new.
+            handler.get_active_alerts.side_effect = RuntimeError("mongo down")
+            run_coop.run()
+            self.assertNotIn(rental, memory)  # Alerts never saw it. Try again on the next poll.
+            handler.get_active_alerts.side_effect = None
+            handler.get_active_alerts.return_value = []
+            run_coop.run()
+            self.assertIn(rental, memory)
+            for fetch in (scraper.scrape_single_listing, details, image):
+                fetch.reset_mock()
+            run_coop.run()
+            run_coop.run()
+        scraper.scrape_single_listing.assert_not_called()
+        self.assertLessEqual(details.call_count, 1)  # An image miss is probed once more, then settles.
+        image.assert_not_called()
 
     @patch("run_coop.validate_url", return_value=True)
     @patch("run_coop.crawl_newest")

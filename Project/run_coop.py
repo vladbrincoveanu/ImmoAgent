@@ -125,10 +125,16 @@ def deliver_user_alerts(handler, listings: List[Listing],
 
     Returns the number of successful deliveries. Never raises: an alert-delivery
     failure must not fail the poll that feeds the website."""
+    def defer():
+        # Refused ads are remembered after this poll. Keep Willhaben ads new until alerts have seen them.
+        if validation_failures is not None:
+            validation_failures.update(item.url for item in listings if not is_mygewo_listing(item))
+
     try:
         alerts = handler.get_active_alerts(USER_ALERT_KINDS)
     except Exception as e:
         logger.error(f"❌ could not load user alerts: {e}")
+        defer()
         return 0
     if not alerts:
         return 0
@@ -137,9 +143,11 @@ def deliver_user_alerts(handler, listings: List[Listing],
         index_ready = handler.ensure_delivery_index()
     except Exception as e:
         logger.error(f"❌ user alert delivery index check failed: {e}")
+        defer()
         return 0
     if not index_ready:
         logger.error("❌ user alert delivery index unavailable; skipping delivery")
+        defer()
         return 0
     token = os.environ.get("TELEGRAM_MAIN_BOT_TOKEN")
 
@@ -445,7 +453,7 @@ def run(no_send: bool = False) -> int:
             known_ids = cache(handler.known_transfer_ids)
 
             def is_new(url):
-                if handler.get_listing(url) is not None:
+                if handler.get_listing(url) is not None or handler.get_unsaved_ads([url]):
                     return False
                 ad_id = transfer_ad_id(url)
                 return not ad_id or ad_id not in known_ids()
@@ -508,6 +516,8 @@ def run(no_send: bool = False) -> int:
     # terminal. Downstream both are falsy — `builder_url || url` and CoopThumb's
     # `!src` placeholder already treat "" exactly like None.
     detail_fetches = 0
+    # Duplicate units never get a row under their own URL, so their details are kept separately.
+    unsaved = handler.get_unsaved_ads(_mygewo_urls(seen))
     # Use the same representative as the alerts. In particular, never persist
     # a second URL while the preferred URL is waiting for a validation retry.
     for listing in preferred_units(seen):
@@ -523,7 +533,7 @@ def run(no_send: bool = False) -> int:
         # resolved on an earlier poll.
         if is_mygewo_listing(listing) and (
                 listing.builder_url is None or listing.image_url is None):
-            existing = (source_existing or {}).get(listing.url, {})
+            existing = (source_existing or {}).get(listing.url) or unsaved.get(listing.url, {})
             if listing.builder_url is None:
                 listing.builder_url = existing.get("builder_url")
             if listing.image_url is None:
@@ -561,7 +571,13 @@ def run(no_send: bool = False) -> int:
                 )
                 listing.image_url = probed["image_url"] or None
                 listing.image_probe_v = probed["image_probe_v"]
-        handler.upsert_coop_listing(_to_doc(listing))
+        outcome = handler.upsert_coop_listing(_to_doc(listing))
+        # A dry run delivers no alerts, so it must leave the ad new for the next real poll.
+        if not no_send and outcome in ("invalid", "duplicate"):
+            details = {key: getattr(listing, key) for key in ("builder_url", "image_url", "image_probe_v")
+                       if getattr(listing, key) is not None}
+            if listing_url not in unsaved or details.items() - unsaved[listing_url].items():
+                handler.remember_unsaved_ad(listing_url, details)
 
     # What the channel carries is whatever a live alert asks for. Zero alerts is
     # therefore zero messages, where the old static filter meant "send
