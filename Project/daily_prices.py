@@ -722,6 +722,7 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
 def run(mongo, sources, apply, *, recent=False):
     deadline = time.monotonic() + 290 * 60
     failed = []
+    refused = []
     with ThreadPoolExecutor(max_workers=len(sources)) as pool:
         # Discovery can refresh even a completely checked source while slower sites finish.
         # Reread all eligible sources once, sharing the deadline and respecting publisher pauses.
@@ -731,7 +732,7 @@ def run(mongo, sources, apply, *, recent=False):
                     break
                 print('Checking for missed ads and concurrent imports')
             jobs = {pool.submit(check_source, mongo, source, apply=apply, deadline=deadline,
-                                recent=recent or retry): source for source in sources if source not in failed}
+                                recent=recent or retry): source for source in sources if source not in failed + refused}
             for job in as_completed(jobs):
                 source = jobs[job]
                 try:
@@ -743,8 +744,12 @@ def run(mongo, sources, apply, *, recent=False):
                 count = stats['changed'] + stats['recalculated'] + stats['unchanged'] - stats['checkpoint_conflict']
                 count += stats['removed']
                 due = stats['total'] - stats['unsupported']
-                if stats['blocked'] or stats['timeout'] or (not count and due and (retry or not apply)):
+                # A publisher that hid most of a long list hides it again minutes later. Leave it to the next run.
+                hopeless = stats['unverified'] > max(100, due / 2)
+                if stats['blocked'] or stats['timeout'] or (not count and due and (retry or hopeless or not apply)):
                     failed.append(source)
+                elif hopeless:
+                    refused.append(source)
                 print(('::warning::' if count < due else '') + f'{source} {dict(stats)}')
     if failed:
         raise SystemExit(f'Incomplete price run. Failed sources {failed}')
