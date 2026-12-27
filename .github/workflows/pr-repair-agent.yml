@@ -25,6 +25,8 @@ permissions:
 
 jobs:
   prepare:
+    # Vercel edits its status comment several times per push. It never contains a review finding.
+    if: github.actor != 'vercel[bot]'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -46,7 +48,7 @@ jobs:
        (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.actor == 'vladbrincoveanu' || github.actor == 'sentry[bot]' ||
        github.actor == 'greptile-apps[bot]' || github.actor == 'github-actions[bot]' ||
-       github.actor == 'vercel[bot]' || github.actor == 'cursor[bot]'))
+       github.actor == 'cursor[bot]'))
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
