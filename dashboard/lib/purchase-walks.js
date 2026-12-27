@@ -4,20 +4,33 @@ const { join } = require('node:path');
 const { gunzipSync } = require('node:zlib');
 const neighbourhoods = require('../data/graetzl.json');
 
+// Keep each entrance's row as text and parse it when asked for: 147,000 parsed
+// rows held 135 MB of heap in every server process.
+function readWalks(json) {
+  const start = json.indexOf('"entrances":{') + '"entrances":{'.length;
+  const { entrances, ...index } = JSON.parse(json.toString('utf8', 0, start) + '}}');
+  const rows = new Map(json.toString('latin1', start, json.length - 2).split(/,(?=")/).map(row => {
+    const colon = row.indexOf(':');
+    return [row.slice(1, colon - 1), row.slice(colon + 1)];
+  }));
+  return { ...index, rows };
+}
+
 let index;
 function atEntrance(key) {
   if (!key) return {};
   if (!index) {
     const file = join(process.cwd(), 'data/vienna-walks.json.gz');
     try {
-      index = JSON.parse(gunzipSync(readFileSync(file)).toString('utf8'));
+      index = readWalks(gunzipSync(readFileSync(file)));
     } catch {
       console.error('Pedestrian route index unavailable. Walks are pending.');
-      index = { entrances: {} };
+      index = { rows: new Map() };
     }
   }
-  const row = index.entrances[key];
-  if (!row) return {};
+  const text = index.rows.get(key);
+  if (!text) return {};
+  const row = JSON.parse(text);
   const [id, green] = row;
   const routes = {};
   index.kinds.forEach((kind, i) => {
