@@ -55,6 +55,9 @@ describe('move-in status', () => {
     ['Die Wohnung ist bis Ende 2028 vermietet', 'Let until Ende 2028'],
     ['Aktuell vermietet. Der Mietvertrag endet am 30.06.2028.', 'Let until 30.06.2028'],
     ['Vermietet bis 30.06.2028, danach bestandsfrei', 'Let until 30.06.2028'],
+    ['Vermietet bis 30.06.2028, Übergabe am 30.06.2028', 'Let until 30.06.2028'],
+    ['Vermietet bis 30.06.2028 auf Baurechtsgrund', 'Leased land · Let until 30.06.2028'],
+    ['Vermietet auf Baurechtsgrund bis 2099', 'Leased land · Let · end date not stated'],
     ['Rented until December 2028', 'Let until December 2028'],
     ['Baurecht bis 2099, vermietet bis 2028.', 'Leased land · Let until 2028'],
     ['Baurechtsgeber ist die Stadt Wien. Vermietet bis 2028.', 'Leased land · Let until 2028'],
@@ -75,6 +78,7 @@ describe('move-in status', () => {
     ['Baubeginn Q1 2026, Fertigstellung Q4 2028', 'Planned handover · Q4 2028'],
     ['Eine Hauptwohnsitzmeldung ist leider nicht möglich', 'No full-time residence · Move-in status not stated'],
     ['Ein Hauptwohnsitz kann nicht begründet werden', 'No full-time residence · Move-in status not stated'],
+    ['Hauptwohnsitz: nein', 'No full-time residence · Move-in status not stated'],
     ['Dauerhaftes Wohnen ist nicht gestattet', 'No full-time residence · Move-in status not stated'],
   ])('reads "%s"', (purchase_description, expected) => expect(status({ purchase_description })).toBe(expected));
 

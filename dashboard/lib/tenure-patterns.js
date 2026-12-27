@@ -80,6 +80,7 @@ const letUntil = disclosure([
   String.raw`${lease}\s+(?:[^.;,]{1,30}\s+)?(?:endet|läuft|bis)|mietdauer|miet(?:vertrags)?ende|befristung|tenancy|mieter(?:in)?\s+(?:[^.;,\s]+\s+){0,3}bis`,
 ]);
 const leaseEnd = new RegExp(String.raw`(?:\b(?:bis|until)\b(?:\s+(?:zum|einschließlich|inkl\.?|längstens|spätestens|voraussichtlich))*|\b(?:endet|ends|läuft)\b(?:\s+(?:am|mit|im|per|on|in))*|\bmiet(?:vertrags)?ende\b|\bablauf\s+des\s+(?:befristeten\s+)?${lease}(?:\s+(?:am|im|mit|per))?)\s*:?\s*(${date})(?!\s*(?:saniert|renoviert|errichtet))`, 'i');
+const landEnd = new RegExp(leasedLand.source + String.raw`[\s:,-]*` + leaseEnd.source, 'gi');
 const built = String.raw`(?:bau|gesamt)?fertigstellung(?:stermin|sdatum)?|bezugsfertig|fertiggestellt|completion`;
 const moveIn = String.raw`(?:wohnungs|schlüssel)?übergabe(?:termin|datum)?|beziehbar|bezugsbereit|bezugsfrei|bestands?frei|mieterfrei|leerstehend|frei(?=\s+ab\b)|verfügbar|(?:erst)?bezug(?:stermin)?|handover|available`;
 const filler = String.raw`(?:[\s:,(–-]|(?:ca|vorauss)\.|(?:ca|geplant(?:e[mnrs]?)?|voraussichtlich(?:e[mnrs]?)?|erfolgt|ist|sind|wird|im|in|für|de[mnrs]|das|die|mit|ab|am|per|zum|bis|spätestens|etwa|frühestens|wohnung(?:en)?|projekt(?:e?s)?|gebäudes|from|by|for|the|is|expected|planned)\b){0,12}`;
@@ -141,12 +142,10 @@ function tenureFacts(ad, now = Date.now()) {
   const open = status === 'rented_unbefristet' ? 'availability_status' : find(indefinitelyRented);
   let end = null, dated;
   for (const { key, text } of current) {
-    // A ground lease and a tenancy can have different end dates in the same sentence.
-    for (const part of leasedLand.test(text) ? text.split(',') : [text]) {
-      const found = [letUntil, existingTenant, fixedTerm].some(p => p.test(part)) && !leasedLand.test(part) && part.match(leaseEnd);
-      if (found && found[1] !== part.match(dateAfter)?.[2]) { end = shown(found[1]); dated = key; break; }
-    }
-    if (end) break;
+    // Remove the handover and land deadlines in place. The tenancy may end on the same date.
+    const tenancy = text.replace(dateAfter, ' ').replace(landEnd, ' ');
+    const found = [letUntil, existingTenant, fixedTerm].some(p => p.test(tenancy)) && tenancy.match(leaseEnd);
+    if (found) { end = shown(found[1]); dated = key; break; }
   }
   const fixed = status === 'rented_befristet' ? 'availability_status' : find(fixedTerm) || dated;
   const explicit = status === 'vacant' ? 'availability_status' : find(vacant);

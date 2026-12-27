@@ -39,6 +39,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     </p>
     {houses.length > 0 && <>
       <form className={`${styles.filters} ${styles.twoRows}`} role="search" aria-label="Filter Vienna houses">
+        {filters.includeLeasehold && <input type="hidden" name="include_leasehold" value="true" />}
+        {filters.includeIndefinitelyRented && <input type="hidden" name="include_indefinitely_rented" value="true" />}
         <label>District
           <select name="district" defaultValue={filters.district ?? ''}>
             <option value="">All districts</option>

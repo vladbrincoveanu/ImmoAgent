@@ -40,6 +40,11 @@ test('a house on leased land with a tenant needs both opt-ins and keeps both war
   await expect(page.getByTestId('dashboard-empty')).toBeVisible();
   await page.goto(search + '&include_indefinitely_rented=true');
   await expect(page.getByRole('article')).toContainText('Leased land · Let until 30.06.2028');
+  await page.goto('/vienna-houses?include_leasehold=true&include_indefinitely_rented=true');
+  await page.getByLabel('District').selectOption('1140');
+  await page.getByRole('button', { name: 'Show houses' }).click();
+  await expect(page).toHaveURL(/district=1140/);
+  await expect(page.locator('main li')).toContainText('Leased land · Let until 30.06.2028');
   await page.goto('/dashboard?type=house&district=1140');
   await expect(page.getByTestId('dashboard-empty')).toBeVisible();
 });
