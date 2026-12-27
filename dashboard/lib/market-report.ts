@@ -3,13 +3,10 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { after } from 'next/server';
 import { purchaseTabs } from './default-tab-cache';
 import { buildMarketReport, dayOf, marketProjection } from './market-history';
-import { marketSaleAd } from './purchase-quality';
-import { purchasePricePerSqmConditions } from './purchase-listing-query';
+import { areas, latestMarketReports, marketMatch, sizeFilter, storedMarketReport } from './prepared-market';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 
-export const areas = {
-  all: { $gt: 0 }, small: { $gt: 0, $lt: 50 }, medium: { $gte: 50, $lt: 80 }, large: { $gte: 80 },
-};
+export { areas };
 
 const refreshSeconds = 60;
 const maxAgeSeconds = 4 * 3600;
@@ -24,12 +21,25 @@ function marketSnapshot(db: Db, district: string | null, size: keyof typeof area
   }, { revalidate: seconds, maxAgeMs: seconds * 1000 });
 }
 
-// The scheduled job should wait for a refresh so it can retry a failed rebuild.
+// Reads the set of reports the scheduled job last published. A set never changes, so its copies
+// can stay cached. The live calculation below only serves until the first set exists or after
+// the last one has grown too old.
+async function preparedSnapshot(db: Db, district: string | null, size: keyof typeof areas) {
+  const generation = await latestMarketReports(db);
+  return generation && purchaseTabs.read(`market:${generation}:${district ?? 'city'}:${size}`,
+    () => storedMarketReport(db, generation, district, size), { revalidate: 24 * 3600, maxAgeMs: Infinity });
+}
+
+// The scheduled job checks here that the site can read the published city report.
+// Without one it should wait for a refresh so it can retry a failed rebuild.
 export async function warmMarketReport(db: Db) {
+  if (await preparedSnapshot(db, null, 'all')) return;
   await marketSnapshot(db, null, 'all', refreshSeconds);
 }
 
 export async function dashboardMarketJson(db: Db, district: string | null, size: keyof typeof areas) {
+  const prepared = await preparedSnapshot(db, district, size);
+  if (prepared) return gunzipSync(Buffer.from(prepared.page, 'base64')).toString();
   // The city report is warmed every two hours. Readers can use today's
   // snapshot for one availability-check cycle while Next refreshes it.
   const { page, loadedAt } = await marketSnapshot(db, district, size, maxAgeSeconds);
@@ -52,18 +62,10 @@ export async function loadMarketReport(db: Db, district: string | null, size: ke
 }
 
 async function readMarketReport(db: Db, district: string | null, size: keyof typeof areas, signal: AbortSignal, sourceFilter?: Document) {
-  // Catch-up days are judged on a portal's ads across Vienna, so a district report reads all 23 districts too.
-  const bezirk = { $in: Object.keys(DISTRICT_CENTROIDS) };
   const options = { maxTimeMS: 12000, signal };
   const scans = await db.collection('scan_runs').find({}, { ...options, projection: { _id: 0, started_at: 1 } }).toArray();
   const rows = db.collection('listings').aggregate([
-    { $match: { ...marketSaleAd, bezirk,
-      price_total: { $gt: 0 }, area_m2: areas.all } },
-    { $match: { $and: [...purchasePricePerSqmConditions(), ...(sourceFilter ? [sourceFilter] : [])] } },
-    { $project: marketProjection },
+    ...marketMatch({ $in: Object.keys(DISTRICT_CENTROIDS) }, sourceFilter), { $project: marketProjection },
   ], options);
-  // Catch-up is also judged on every floor area, so the size selection is applied to the rows afterwards.
-  const { $gte = 0, $lt = Infinity } = areas[size] as { $gte?: number; $lt?: number };
-  return buildMarketReport(rows, district, Date.now(), scans.map(run => run.started_at),
-    row => row.area_m2 >= $gte && row.area_m2 < $lt);
+  return buildMarketReport(rows, district, Date.now(), scans.map(run => run.started_at), sizeFilter(size));
 }

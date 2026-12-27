@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { unstable_cache } from 'next/cache';
 import { NextRequest } from 'next/server';
-import type { Db } from 'mongodb';
+import type { Db, Document } from 'mongodb';
+import { gzipSync } from 'node:zlib';
 import { warmMarketReport } from '@/lib/market-report';
 import { GET } from './route';
 
@@ -29,7 +30,10 @@ const now = Date.parse('2026-03-19T13:00Z');
 const ad = { bezirk: '1010', area_m2: 60, price_total: 300000, first_scraped_at: now - 86400000 };
 const aggregate = jest.fn<() => (typeof ad)[] | AsyncIterable<typeof ad>>(() => [ad]);
 const find = jest.fn(() => ({ toArray: async () => [] }));
-const db = { collection: () => ({ aggregate, find }) };
+// No prepared report yet, unless a test publishes one.
+const stored = new Map<string, Document>();
+const findOne = jest.fn(async ({ _id }: { _id: string }) => stored.get(_id) ?? null);
+const db = { collection: () => ({ aggregate, find, findOne }) };
 const request = (query = '') => GET(new NextRequest('http://localhost/api/stats/market' + query));
 
 beforeEach(() => {
@@ -37,6 +41,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(now);
   mockAccess.mockResolvedValue(db);
   mockCache.clear();
+  stored.clear();
 });
 
 afterEach(() => { jest.restoreAllMocks(); });
@@ -128,4 +133,57 @@ it('keeps a large agency breakdown under the data cache limit without losing any
   expect(JSON.stringify([...mockCache.values()]).length).toBeLessThan(2 * 1024 * 1024);
   expect((await (await request()).json()).agencies).toHaveLength(ads.length);
   expect(aggregate).toHaveBeenCalledTimes(1);
+});
+
+function prepare(created: number, generation = 'one') {
+  stored.set('market-v1', { created: new Date(created), generation });
+  for (const [id, tracked] of [['city/all', 7], ['1010/medium', 3]] as const) {
+    stored.set(`${generation}/${id}`, { payload: gzipSync(JSON.stringify({ asOf: created, tracked })) });
+  }
+}
+
+it('serves the prepared report without reading any ads and rereads it only after the next run', async () => {
+  prepare(now - 7 * 3_600_000);
+  expect(await (await request()).json()).toEqual({ asOf: now - 7 * 3_600_000, tracked: 7 });
+  expect(await (await request('?district=1&size=medium')).json()).toMatchObject({ tracked: 3 });
+  findOne.mockClear();
+  await request();
+  expect(findOne.mock.calls.map(([query]) => query._id)).toEqual(['market-v1']);
+  prepare(now, 'two');
+  expect((await (await request()).json()).asOf).toBe(now);
+  await warmMarketReport(db as unknown as Db);
+  expect(aggregate).not.toHaveBeenCalled();
+  expect(mockAfter).not.toHaveBeenCalled();
+});
+
+it('checks access before it reads a prepared report', async () => {
+  prepare(now);
+  mockAccess.mockResolvedValueOnce(new Response(null, { status: 402 }));
+  expect((await request()).status).toBe(402);
+  expect(findOne).not.toHaveBeenCalled();
+});
+
+it('keeps the prepared report and its date past Vienna midnight', async () => {
+  const evening = Date.parse('2026-03-31T21:59Z');
+  prepare(evening);
+  jest.mocked(Date.now).mockReturnValue(evening + 120_000);
+  expect((await (await request()).json()).asOf).toBe(evening);
+  expect(aggregate).not.toHaveBeenCalled();
+});
+
+it('calculates live again once the prepared report is over a day old', async () => {
+  prepare(now - 24 * 3_600_000);
+  expect((await (await request()).json()).tracked).toBe(7);
+  prepare(now - 24 * 3_600_000 - 1);
+  expect(await (await request()).json()).toMatchObject({ asOf: now, tracked: 1 });
+  expect(aggregate).toHaveBeenCalledTimes(1);
+});
+
+it('fails instead of reading the city history when a prepared report cannot be loaded', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  prepare(now);
+  stored.delete('one/city/all');
+  expect((await request()).status).toBe(503);
+  await expect(warmMarketReport(db as unknown as Db)).rejects.toThrow('Missing market report');
+  expect(aggregate).not.toHaveBeenCalled();
 });

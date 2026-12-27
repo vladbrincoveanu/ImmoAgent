@@ -377,7 +377,7 @@ function Method({ report }: { report: MarketReport }) {
   return <details className={s.method}>
     <summary>How we check availability and calculate the figures</summary>
     <p>Checks are scheduled every four hours for recent ads and daily for older ones. Portals can block or delay checks.</p>
-    <p>Of {number.format(report.active)} active ads, {number.format(report.checked)} returned a reachable page or active status in the last 24 hours. An active ad needs a price observation within seven days. Reservations and known removals are excluded.</p>
+    <p>Of {number.format(report.active)} active ads, {number.format(report.checked)} returned a reachable page or active status in the 24 hours before this report. An active ad needs a price observation within seven days. Reservations and known removals are excluded.</p>
     <p>Current asking prices use active ads only. The middle half runs from the 25th to the 75th percentile. A group with fewer than five ads shows no price. One home advertised on two portals counts twice.</p>
     <p>Months follow Vienna time. Each new ad counts once. Time online is the median from first discovery or relisting until we detect removal. Ads still online and intervals without reliable dates are excluded from that median.{report.months.some(m => m.sold) && ' Time to sold uses only intervals where the publisher marked the ad sold.'} Relisting starts a new interval.</p>
     <p>The share gone within a number of days follows every ad we saw appear in the last 180 days, including those still online. Each period needs at least 20 ads that could have been followed that long.</p>

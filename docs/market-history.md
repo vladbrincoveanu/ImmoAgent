@@ -4,7 +4,9 @@ Open **Market** in the listings navigation. A district selected on Listings or M
 
 In a connected assistant, ask for `market_insights` to see the same monthly measures and timing signals. [MCP setup and filters](mcp-launch.md#connect-a-client)
 
-The dashboard shows when each report was calculated in Vienna time. Each district and floor area combination has its own report. After a minute, the next visit starts a background refresh. Readers can use a report from the same Vienna day for up to four hours. The [scheduled job](../.github/workflows/warm-dashboard.yml) refreshes the all-Vienna report every two hours. Refreshing the default purchase listings or confirming a withdrawal clears these reports. Each request still checks access.
+The dashboard shows when each report was calculated in Vienna time. Each district and floor area combination has its own report. The [scheduled job](../.github/workflows/warm-dashboard.yml) calculates all 96 from one read of the history, after the ranking and the sale alerts, and publishes them together in `market_reports`. Readers get the last complete set for up to 24 hours, so a failed run leaves the previous reports in use and turns the job red. A confirmed withdrawal appears after the next run. Until the first set exists, or once the last one is over a day old, a request calculates its own report as before. That needs the full history within 15 seconds and can fail on a slow database connection. Each request still checks access.
+
+Old reports delete themselves after a day through the index on `expires`, which the job creates. If the shape of the report changes, raise `version` in `dashboard/lib/prepared-market.ts` in the same change.
 
 ## Temporary Market access
 
