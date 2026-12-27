@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { unstable_cache } from 'next/cache';
 import { NextRequest } from 'next/server';
-import type { Db } from 'mongodb';
-import { publishMarketReport, warmMarketReport } from '@/lib/market-report';
+import type { Db, Document } from 'mongodb';
+import { loadMarketReport, publishMarketReport, warmMarketReport } from '@/lib/market-report';
 import { GET } from './route';
 
 const mockAccess = jest.fn<() => Promise<unknown>>();
@@ -27,7 +27,10 @@ jest.mock('next/cache', () => ({
 
 const now = Date.parse('2026-03-19T13:00Z');
 const ad = { bezirk: '1010', area_m2: 60, price_total: 300000, first_scraped_at: now - 86400000 };
-const aggregate = jest.fn<() => (typeof ad)[] | AsyncIterable<typeof ad>>(() => [ad]);
+const cursor = (rows: (typeof ad)[]) => ({ toArray: async () => rows });
+// One query per district. Each report reads the scan history once, so count reports by `find`.
+const ownDistrict = (pipeline: Document[], _options: Document) => cursor(pipeline[0].$match.bezirk === ad.bezirk ? [ad] : []);
+const aggregate = jest.fn(ownDistrict);
 const find = jest.fn(() => ({ toArray: async () => [] }));
 const findOne = jest.fn<() => Promise<unknown>>(async () => null);
 const replaceOne = jest.fn(async (_query: unknown, _value: unknown) => ({}));
@@ -39,6 +42,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(now);
   mockAccess.mockResolvedValue(db);
   mockCache.clear();
+  aggregate.mockImplementation(ownDistrict);
 });
 
 afterEach(() => { jest.restoreAllMocks(); });
@@ -51,15 +55,16 @@ it('serves the completed worker report through the paid route and warm-up withou
   findOne.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
   await warmMarketReport(mongo);
   expect(await (await request()).json()).toMatchObject({ tracked: 1, asOf: now });
-  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(find).toHaveBeenCalledTimes(1);
   expect(findOne).toHaveBeenCalledWith({ _id: 'city-v1', asOf: { $gte: now - 4 * 3600000, $lte: now } });
   expect(await (await request('?district=1020')).json()).toMatchObject({ tracked: 0 });
   expect(findOne).toHaveBeenCalledTimes(2);
   jest.mocked(Date.now).mockReturnValue(now + 86400000);
   findOne.mockResolvedValueOnce(saved);
   expect(await (await request()).json()).toMatchObject({ asOf: now + 86400000 });
-  aggregate.mockReturnValueOnce([]);
+  aggregate.mockReturnValue(cursor([]));
   await expect(publishMarketReport(mongo)).rejects.toThrow('Empty Market report');
+  aggregate.mockImplementation(ownDistrict);
   aggregate.mockImplementationOnce(() => { throw new Error('interrupted'); });
   await expect(publishMarketReport(mongo)).rejects.toThrow('interrupted');
   expect(replaceOne).toHaveBeenCalledTimes(1);
@@ -76,7 +81,7 @@ it('serves the warm city report between two-hour warm-ups without waiting for an
   await warmMarketReport(db as unknown as Db);
   jest.mocked(Date.now).mockReturnValue(now + 90 * 60_000);
   const warm = await request('?size=all');
-  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(find).toHaveBeenCalledTimes(1);
   expect(await warm.json()).toMatchObject({ tracked: 1, asOf: now });
   expect(mockAccess).toHaveBeenCalledTimes(1);
   mockAccess.mockResolvedValueOnce(new Response(null, { status: 402 }));
@@ -85,7 +90,7 @@ it('serves the warm city report between two-hour warm-ups without waiting for an
 
   jest.mocked(Date.now).mockReturnValue(now + 4 * 3_600_000 + 1);
   expect((await request()).status).toBe(200);
-  expect(aggregate).toHaveBeenCalledTimes(2);
+  expect(find).toHaveBeenCalledTimes(2);
 });
 
 it('waits for the scheduled refresh and reports a failure even if readers can still use the snapshot', async () => {
@@ -94,7 +99,7 @@ it('waits for the scheduled refresh and reports a failure even if readers can st
   aggregate.mockImplementationOnce(() => { throw new Error('offline'); });
   await expect(warmMarketReport(db as unknown as Db)).rejects.toThrow('offline');
   expect((await request()).status).toBe(200);
-  expect(aggregate).toHaveBeenCalledTimes(2);
+  expect(find).toHaveBeenCalledTimes(2);
 });
 
 it('returns the cached report and schedules a refresh with after()', async () => {
@@ -106,10 +111,10 @@ it('returns the cached report and schedules a refresh with after()', async () =>
   // Next waits for an automatic revalidation before closing the response body.
   expect(unstable_cache).toHaveBeenLastCalledWith(expect.any(Function), expect.any(Array),
     expect.objectContaining({ revalidate: 4 * 3600 }));
-  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(find).toHaveBeenCalledTimes(1);
   expect(mockAfter).toHaveBeenCalledTimes(1);
   await mockAfter.mock.calls[0][0]();
-  expect(aggregate).toHaveBeenCalledTimes(2);
+  expect(find).toHaveBeenCalledTimes(2);
 });
 
 it('releases a stalled cursor at the deadline without caching a partial report or blocking a retry', async () => {
@@ -118,16 +123,17 @@ it('releases a stalled cursor at the deadline without caching a partial report o
   jest.spyOn(console, 'error').mockImplementation(() => {});
   let resume!: () => void;
   const wait = new Promise<void>(resolve => { resume = resolve; });
-  aggregate.mockReturnValueOnce((async function* () {
-    yield ad;
+  aggregate.mockReturnValueOnce({ toArray: async () => {
     controller.abort();
     await wait;
-  })());
+    return [ad];
+  } });
   try {
     const response = await Promise.race([request(), new Promise<null>(resolve => setImmediate(resolve, null))]);
     expect(response?.status).toBe(503);
     expect(find).toHaveBeenCalledWith({}, expect.objectContaining({ signal: controller.signal }));
-    expect(aggregate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ signal: controller.signal }));
+    expect(aggregate).toHaveBeenCalledTimes(23);
+    for (const [, options] of aggregate.mock.calls) expect(options.signal).toBe(controller.signal);
     expect(mockCache.size).toBe(0);
     expect((await request()).status).toBe(200);
   } finally {
@@ -135,21 +141,50 @@ it('releases a stalled cursor at the deadline without caching a partial report o
   }
 });
 
+it('reads all districts at once and joins them in the same order whichever finishes first', async () => {
+  const end = new Date(now - 3600000);
+  const replies: (() => void)[] = [];
+  aggregate.mockImplementation(pipeline => ({ toArray: () => new Promise(resolve => {
+    const { bezirk } = pipeline[0].$match;
+    // Twenty removals in a day would count as catch-up, so only three districts have one.
+    replies.push(() => resolve(bezirk > '1030' ? [] : [{ ...ad, bezirk, listing_status: 'taken', taken_at: end } as typeof ad]));
+  }) }));
+  const read = async (order: (list: typeof replies) => typeof replies) => {
+    const report = loadMarketReport(db as unknown as Db, null, 'all');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(replies).toHaveLength(23);
+    for (const reply of order(replies.splice(0))) { reply(); await Promise.resolve(); }
+    return report;
+  };
+  const report = await read(list => list);
+  expect(report.recent['2026-03'].map(row => row.district)).toEqual(['1010', '1020', '1030']);
+  expect(await read(list => list.reverse())).toEqual(report);
+});
+
+it('fails the whole report when one district fails', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  aggregate.mockReturnValueOnce(cursor([ad]))
+    .mockReturnValueOnce({ toArray: async () => { throw new Error('connection closed'); } });
+  expect((await request()).status).toBe(503);
+  expect(mockCache.size).toBe(0);
+  expect((await request()).status).toBe(200);
+});
+
 it('keeps normalized filters separate and reuses a selection on a return visit', async () => {
   expect(await (await request('?district=1&size=medium')).json()).toMatchObject({ tracked: 1 });
   expect(await (await request('?district=1020&size=medium')).json()).toMatchObject({ tracked: 0 });
   expect(await (await request('?district=1010&size=small')).json()).toMatchObject({ tracked: 0 });
   expect(await (await request('?size=medium&district=1010')).json()).toMatchObject({ tracked: 1 });
-  expect(aggregate).toHaveBeenCalledTimes(3);
+  expect(find).toHaveBeenCalledTimes(3);
   expect(mockAccess).toHaveBeenCalledTimes(4);
 });
 
 it('keeps a large agency breakdown under the data cache limit without losing any agencies', async () => {
   const ads = Array.from({ length: 10000 }, (_, i) => ({ ...ad, agency_name: 'Agency ' + i }));
-  aggregate.mockReturnValueOnce(ads);
+  aggregate.mockReturnValueOnce(cursor(ads));
   const first = await (await request()).text();
   expect(first.length).toBeGreaterThan(2 * 1024 * 1024);
   expect(JSON.stringify([...mockCache.values()]).length).toBeLessThan(2 * 1024 * 1024);
   expect((await (await request()).json()).agencies).toHaveLength(ads.length);
-  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(find).toHaveBeenCalledTimes(1);
 });

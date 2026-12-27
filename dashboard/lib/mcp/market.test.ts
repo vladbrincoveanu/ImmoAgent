@@ -37,12 +37,13 @@ test('district insights read every district, like the dashboard, so catch-up day
   const queries: Document[] = [];
   const aggregate = (pipeline: Document[], options: Document) => {
     queries.push({ district: pipeline[0].$match.bezirk, options });
-    return [];
+    return { toArray: async () => [] };
   };
   const db = { collection: () => ({ aggregate, find: () => ({ toArray: async () => [] }) }) } as unknown as Db;
   await marketInsights(mcpMarket(db, false), { district: '1020', size: 'medium' });
+  const insights = queries.splice(0);
   await loadMarketReport(db, '1020', 'medium');
-  expect(queries[0].options).toMatchObject({ signal: expect.any(AbortSignal) });
-  expect(queries[0].district.$in).toHaveLength(23);
-  for (const query of queries) expect(query.district).toEqual(queries[0].district);
+  expect(insights[0].options).toMatchObject({ signal: expect.any(AbortSignal) });
+  expect(new Set(insights.map(query => query.district)).size).toBe(23);
+  expect(queries.map(query => query.district)).toEqual(insights.map(query => query.district));
 });
