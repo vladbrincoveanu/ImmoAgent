@@ -42,6 +42,7 @@ export default defineConfig({
     env: {
       PORT: String(port),
       MONGODB_URI: mongodbUri,
+      SKIP_BUILD_TYPE_CHECK: '1',
       ...testOperator,
     },
     port,

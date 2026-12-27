@@ -16,6 +16,8 @@ const ALLOWED_IMAGE_HOSTS = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Browser tests build the app on every run. Types are checked by `tsc` instead.
+  typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_TYPE_CHECK === '1' },
   // Older posts may still request the original card URLs.
   async rewrites() {
     return ['de', 'en'].map(lang => ({
