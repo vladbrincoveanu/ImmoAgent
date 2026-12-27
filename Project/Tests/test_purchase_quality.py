@@ -2147,6 +2147,7 @@ def test_dibeo_matches_the_uncut_ad_and_ignores_related_units_and_contact_fields
 
 def test_dibeo_unit_facts_do_not_infer_an_attic_level_or_heat_source_from_hwb():
     from types import SimpleNamespace
+    from Application.rating_calculator import calculate_all_ratings
     from Application.scraping.purchase_quality import set_advertised_details
     from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
     from bs4 import BeautifulSoup
@@ -2160,7 +2161,21 @@ def test_dibeo_unit_facts_do_not_infer_an_attic_level_or_heat_source_from_hwb():
     listing = SimpleNamespace(title='Dachgeschoss')
     set_advertised_details(listing, soup)
     assert listing.lift_present and listing.is_provisionsfrei and listing.balcony_terrace
+    assert calculate_all_ratings(vars(listing))['balcony_terrace'] is True
     assert listing.available_from == 'sofort'
     scraper = object.__new__(ImmoKurierScraper)
     assert scraper.extract_heating(soup) is None
     assert scraper.extract_floor_level(soup) is None
+
+
+@pytest.mark.parametrize('facts,expected', [
+    ({}, None),
+    ({'balcony_terrace': False, 'title': 'Wohnung mit Balkon'}, False),
+    ({'special_features': ['Loggia: nein']}, False),
+    ({'purchase_description': 'Wohnung mit Loggia'}, True),
+    ({'description': 'Kein Balkon, aber eine Terrasse'}, True),
+    ({'is_genossenschaft': True}, False),
+])
+def test_batch_preserves_balcony_disclosures_and_leaves_silent_sales_unknown(facts, expected):
+    from Application.rating_calculator import calculate_all_ratings
+    assert calculate_all_ratings(facts)['balcony_terrace'] is expected

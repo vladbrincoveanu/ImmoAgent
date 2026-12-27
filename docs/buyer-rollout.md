@@ -26,7 +26,7 @@ On the same database, 50 loads returned the same 20 buildings with known walking
 
 ## Release checks
 
-The dashboard production build, TypeScript check and all 636 Jest tests passed. The full Chromium run passed 407 tests and skipped three for the disabled Location page. At desktop and mobile widths, the home page, list, map, listing detail, alerts and withdrawal pages had no console errors or horizontal overflow. The Python CI selection passed 1,103 tests and two subtests with 45 skips. Another 278 MongoDB integration tests passed. Compilation and Ruff passed. The unrestricted Python run includes live-provider tests and remains unverified.
+The dashboard production build, TypeScript check and all 636 Jest tests passed. The full Chromium run passed 407 tests and skipped three for the disabled Location page. At desktop and mobile widths, the home page, list, map, listing detail, alerts and withdrawal pages had no console errors or horizontal overflow. The Python CI selection passed 1,116 tests and two subtests with 45 skips. Another 291 MongoDB integration tests passed. Compilation and Ruff passed. The unrestricted Python run includes live-provider tests and remains unverified.
 
 Use the intended inventory when rendering the default pages. In one local check the build used an empty fixture database and the server then switched to populated data. The unfiltered map briefly showed the empty result until its cached page refreshed. After refresh, the map displayed 20 homes. Verify both the unfiltered list and map with the target data before directing buyers to the release. A prefetched purchase page can be up to five minutes old.
 

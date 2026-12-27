@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 
 from Domain.listing import Listing
 from Application.helpers.vienna_addresses import match_address
+from Application.rating_calculator import calculate_balcony_terrace
 from Application.helpers.listing_validator import validated_detail_url
 from Application.scraping.ad_photos import ad_photos
 from Application.scraping.portal_scraper import number, text
@@ -283,7 +284,7 @@ class ImmoKurierScraper(PurchaseScraper):
             listing.street_view = self.extract_street_view(soup)
             listing.orientation = self.extract_orientation(soup)
             listing.floor_level = self.extract_floor_level(soup)
-            listing.balcony_terrace = listing.balcony_terrace or self.extract_balcony_terrace(soup)
+            listing.balcony_terrace = calculate_balcony_terrace(vars(listing))
 
             # Handle Betriebskosten - extract if available, estimate if not
             extracted_betriebskosten = self.extract_betriebskosten(soup)
@@ -976,19 +977,6 @@ class ImmoKurierScraper(PurchaseScraper):
             return None
         except Exception as e:
             logging.error(f"Error extracting floor level: {e}")
-            return None
-
-    def extract_balcony_terrace(self, soup: BeautifulSoup) -> Optional[int]:
-        """Extract balcony/terrace presence: 1 = has outdoor space, 0 = none"""
-        try:
-            all_text = soup.get_text()
-            outdoor_patterns = [r'Balkon', r'Terrasse', r'Loggia']
-            for pattern in outdoor_patterns:
-                if re.search(pattern, all_text, re.IGNORECASE):
-                    return 1
-            return None
-        except Exception as e:
-            logging.error(f"Error extracting balcony/terrace: {e}")
             return None
 
     def extract_image_url(self, soup: BeautifulSoup) -> Optional[str]:

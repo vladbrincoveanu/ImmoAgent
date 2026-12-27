@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from Domain.listing import ComparableContribution, ContributionEstimate, Listing, OriginalContribution
 from Application.coop_contributions import estimate_contribution, provider_name
 from Application.helpers.listing_validator import validated_detail_url
-from Application.rating_calculator import calculate_floor_level
+from Application.rating_calculator import calculate_balcony_terrace, calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.living_area import willhaben_area
@@ -425,7 +425,10 @@ class WillhabenScraper(PurchaseScraper):
                 listing.purchase_description = willhaben_purchase_body(attrs)
                 gross = (attrs.get('ESTATE_PRICE/MONTHCOSTS_GROSS') or [''])[0]
                 if re.fullmatch(r'\d+(?:,\d{1,2})?', str(gross)):
-                    listing.monthly_charges_eur = float(str(gross).replace(',', '.')) or None
+                    # A complete bill replaces both running costs and reserve. Zero cannot confirm that.
+                    amount = float(str(gross).replace(',', '.'))
+                    if amount > 0:
+                        listing.monthly_charges_eur = amount
                 listing.purchase_area = willhaben_area(listing.area_m2, f"{listing.title or ''} | {body}", attrs)
             listing.address = described_address(
                 listing.address, listing.bezirk, listing.title, body,
@@ -444,7 +447,6 @@ class WillhabenScraper(PurchaseScraper):
             listing.street_view = self.extract_street_view(soup)
             listing.orientation = self.extract_orientation(soup)
             listing.floor_level = calculate_floor_level(vars(listing))
-            listing.balcony_terrace = self.extract_balcony_terrace(soup)
 
             # New fields for bank_loan_ready profile
             _full_text = soup.get_text(' ', strip=True).lower()
@@ -489,6 +491,14 @@ class WillhabenScraper(PurchaseScraper):
             _preis_detail = _strip_html_to_text((_attrs.get('GENERAL_TEXT_ADVERT/Preis - Detailinformation') or [''])[0])
             _zusatz = _strip_html_to_text((_attrs.get('GENERAL_TEXT_ADVERT/Zusatzinformationen') or [''])[0])
             _combined = ' '.join([_ausstattung, _zusatz, _preis_detail])
+
+            if rental or listing.is_genossenschaft:
+                listing.balcony_terrace = self.extract_balcony_terrace(soup)
+            else:
+                # The rest of the page includes other units from the same project.
+                features = [v for k, values in _attrs.items() if str(k).startswith('FREE_AREA/') for v in (values or [])]
+                listing.balcony_terrace = calculate_balcony_terrace(
+                    {**vars(listing), 'special_features': [_ausstattung, *features]})
 
             listing.building_condition = (_attrs.get('BUILDING_CONDITION') or [None])[0]
             listing.floor_surface = (_attrs.get('FLOOR_SURFACE') or [None])[0]
