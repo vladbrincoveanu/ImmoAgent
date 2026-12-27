@@ -96,7 +96,7 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
           Map &amp; nearby
         </button>}
         {plan && <dl className={styles.estimate}>
-          <div><dt>Est. loan payment</dt><dd>{eur(plan.monthly_payment_eur)} <span>/ mo</span></dd></div>
+          <div><dt>Est. monthly total</dt><dd>{eur(plan.monthly_total_eur)} <span>/ mo</span></dd></div>
           <div><dt>Cash needed</dt><dd>{eur(plan.cash_needed_eur)}</dd></div>
         </dl>}
         {rental && <dl className={styles.estimate}>
@@ -190,7 +190,8 @@ function ScoringFactors({ scores }: { scores: Property['score_breakdown'] }) {
 export function PropertyFacts({ listing, rental }: FactsProps) {
   const floor = listing.floor ?? listing.floor_level;
   const features = Array.isArray(listing.special_features) ? listing.special_features.filter(f => typeof f === 'string') : [];
-  const energyClass = listing.hwb_grade ?? listing.energy_class;
+  const energyClass = listing.hwb_grade;
+  const missing = rental ? null : 'Not stated';
   return (
     <>
       <h3>{rental ? 'Rental details' : 'Apartment'}</h3>
@@ -199,20 +200,22 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
         ['Provider', rental && listing.coop_kind !== 'private_transfer' ? listing.bautraeger : null],
         ['Available from', !rental ? listing.available_from : null],
         ['Commission', listing.commission_free ? 'Provisionsfrei' : null],
+        ['Monthly bill', listing.monthly_charges_eur ? formatPrice(listing.monthly_charges_eur) : missing],
         ['Operating costs', listing.betriebskosten != null && listing.betriebskosten > 0
+          && !(listing.betriebskosten_estimated && listing.monthly_charges_eur)
           ? (listing.betriebskosten_estimated ? 'Est. ' : '') + formatPrice(listing.betriebskosten) + ' / month' : null],
         ['Monthly reserve', listing.ruecklage_eur_month != null && listing.ruecklage_eur_month > 0 ? formatPrice(listing.ruecklage_eur_month) : null],
-        ['Floor', floor === 0 ? 'Ground floor' : floor],
-        ['Lift', listing.lift_present], ['Year built', listing.year_built], ['Condition', listing.condition ?? listing.building_condition],
+        ['Floor', floor === 0 ? 'Ground floor' : floor ?? missing],
+        ['Lift', listing.lift_present ?? missing], ['Year built', listing.year_built], ['Condition', listing.condition ?? listing.building_condition],
         ['Flooring', listing.floor_surface], ['Kitchen included', listing.kitchen_included],
         ['Balcony or terrace', listing.balcony_terrace == null ? null : Boolean(listing.balcony_terrace)], ['Outdoor space', listing.free_area_m2 ? listing.free_area_m2 + ' m²' : null],
         ['Parking', listing.parking], ['Features', features.join(' · ')],
       ]} />
-      {(energyClass || listing.heating || listing.heating_type || listing.energy_carrier || !!listing.hwb_value || !!listing.fgee_value) && <>
+      {(!rental || energyClass || listing.heating || listing.heating_type || listing.energy_carrier || !!listing.hwb_value || !!listing.fgee_value) && <>
         <h3>Heating and energy</h3>
         <Facts rows={[
-          ['Heating', listing.heating_type || listing.heating], ['Energy source', listing.energy_carrier],
-          [listing.hwb_grade ? 'HWB class' : 'Reported energy class', energyClass],
+          ['Heating', listing.heating || listing.heating_type || missing], ['Energy source', listing.energy_carrier],
+          ['HWB comparison band', energyClass],
           ['Heating demand (HWB)', listing.hwb_value ? listing.hwb_value + ' kWh/m²/year' : null],
           ['Energy performance (fGEE)', listing.fgee_value],
         ]} />
@@ -246,7 +249,7 @@ export function EquityDetails({ listing }: { listing: Property }) {
         ['KIM-V (90% LTV)', listing.estimated_down_pct_kimv != null ? Math.round(listing.estimated_down_pct_kimv) + '%' : null],
         ['Estimated lending value', listing.belehnungswert_factor != null ? Math.round(listing.belehnungswert_factor * 100) + '% of asking' : null],
         ['Confidence', listing.bank_score_confidence],
-        ['Energy class', listing.energy_class],
+        ['HWB comparison band', listing.hwb_grade],
         ['HWB', listing.hwb_value],
       ]} />
     </details>

@@ -5,6 +5,7 @@ const home = {
   title: 'Neuwertige Wohnung mit Terrasse und Lift in Wien', image_url: '/vienna-small.webp',
   address: 'Schottengasse 1, 1010 Wien', bezirk: '1010', coordinate_source: 'exact',
   coordinates: { lat: 48.21225, lon: 16.363872 }, area_m2: 80, rooms: 3, price_total: 360000,
+  price_vs_avg_pct: -25, price_sample: { n: 12, median: 6000, lower: 5000, upper: 7000 },
   price_history: [{ price_total: 385000 }], score: 74.7, betriebskosten: 179.85, betriebskosten_estimated: true,
   floor: 0, lift_present: false, available_from: '01.02.2027', special_features: ['Terrasse', 'Keller'],
   balcony_terrace: 1, infrastructure_distances: { Schule: { raw: 'Schule <250m', distance_m: 250 } },
@@ -23,7 +24,7 @@ async function fixtures(page: Page) {
     matching_budget: 7,
   } }));
   await page.route('**/api/district-trend/1010', r => r.fulfill({ json: { months: [
-    { ym: '2026-03', count: 15, avg_price: 315000 }, { ym: '2026-04', count: 8, avg_price: 335000 },
+    { ym: '2026-03', count: 35, avg_price: 315000 }, { ym: '2026-04', count: 38, avg_price: 335000 },
   ] } }));
   await page.route(new RegExp('/api/listings/' + home._id + '(?:\\?.*)?$'), r => {
     const family = new URL(r.request().url()).searchParams.get('profile') === 'growing_family';
@@ -43,7 +44,7 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', home.url);
   await expect(panel.getByRole('link', { name: 'Full page' })).toHaveAttribute('href',
-    '/dashboard/listings/' + home._id + '?ltv=90&fees_pct=11&rate=3.8&profile=growing_family');
+    '/dashboard/listings/' + home._id + '?ltv=90&rate=4.3&profile=growing_family');
   await expect(panel).toContainText('74.7');
   await expect(panel.getByTestId('directions-link')).toHaveAttribute('href', /maps\/search\//);
   await expect(panel).toContainText('Ground floor');
@@ -77,138 +78,17 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   expect(errors).toEqual([]);
 });
 
-test('Ask Muse copies the edited task with the original ad and opens a clean Muse tab', async ({ page, context }) => {
+test('the property summary keeps buyer data away from external assistants', async ({ page }) => {
   await fixtures(page);
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await context.route('https://muse.ai/**', route => route.fulfill({ contentType: 'text/html', body: 'Muse' }));
   await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private&token=secret');
   await page.getByRole('link', { name: home.title }).click();
-  const ask = page.getByRole('button', { name: 'Ask Muse' });
-  await ask.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
-  const note = dialog.getByLabel('Instructions for Muse');
-  await expect(note).toHaveValue(/owner or agent in German.*interested.*viewing times/);
-  await note.fill('   ');
-  const copy = dialog.getByRole('button', { name: 'Copy & open Muse' });
-  await expect(copy).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Reset' }).click();
-  await expect(note).toHaveValue(/owner or agent/);
-  await note.fill('Ask if I can visit on Friday.');
-  const popup = page.waitForEvent('popup');
-  await copy.click();
-  const muse = await popup;
-  await expect(muse).toHaveURL('https://muse.ai/');
-  await muse.close();
-  await page.bringToFront();
-  await expect(dialog.getByRole('status')).toContainText('Request copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    'Ask if I can visit on Friday.\n\n1010 Wien · 3 rooms · 80 m² · €360,000\n' + home.url);
-  await page.keyboard.press('Escape');
-  await expect(ask).toBeFocused();
   await expect(page.getByRole('dialog', { name: 'Property details' })).toBeVisible();
-});
-
-test('Email Muse prepares the edited request for one Muse address and only remembers it on request', async ({ page }) => {
-  await fixtures(page);
-  await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
-  await page.getByRole('link', { name: home.title }).click();
-  const ask = page.getByRole('button', { name: 'Ask Muse' });
-  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
-  const email = dialog.getByLabel('Your Muse address');
-  const remember = dialog.getByLabel('Remember on this device');
-  const draft = dialog.getByRole('link', { name: 'Open draft' });
-  const emailMuse = dialog.getByRole('button', { name: 'Email Muse' });
-  await ask.click();
-  await emailMuse.click();
-  await expect(remember).not.toBeChecked();
-  await email.fill('someone@example.org');
-  await expect(draft).toHaveCount(0);
-  await email.fill('copy?bcc=other@muse.ai');
-  await expect(draft).toHaveCount(0);
-  await email.fill('flat.fan+viewings@Muse.AI');
-  const note = dialog.getByLabel('Instructions for Muse');
-  await note.fill(' ');
-  await dialog.getByRole('button', { name: 'Other options' }).press('Enter');
-  await expect(emailMuse).toBeFocused();
-  await emailMuse.press('Enter');
-  await expect(email).toBeFocused();
-  await expect(draft).toHaveCount(0);
-  await note.fill('Früh & spät?\nAsk about flat #2 + parking.');
-  await expect(draft).toBeInViewport({ ratio: 1 });
-  const url = new URL((await draft.getAttribute('href'))!);
-  expect(url.protocol).toBe('mailto:');
-  expect(url.pathname).toBe('flat.fan%2Bviewings@muse.ai');
-  const summary = '1010 Wien · 3 rooms · 80 m² · €360,000';
-  expect([...url.searchParams]).toEqual([
-    ['subject', 'Property enquiry · ' + summary],
-    ['body', 'Früh & spät?\r\nAsk about flat #2 + parking.\r\n\r\n' + summary + '\r\n' + home.url],
-  ]);
-  // Keep the test inside the browser instead of launching a real mail client.
-  await page.evaluate(() => document.addEventListener('click', event => {
-    if ((event.target as Element).closest('a[href^="mailto:"]')) event.preventDefault();
-  }));
-  await draft.click();
-  await page.keyboard.press('Escape');
-  await ask.click();
-  await emailMuse.click();
-  await expect(email).toBeEmpty();
-  await email.fill('flat.fan@muse.ai');
-  await remember.check();
-  await draft.click();
-  await page.keyboard.press('Escape');
-  await ask.click();
-  await expect(email).toHaveValue('flat.fan@muse.ai');
-  await expect(note).toHaveValue(/owner or agent/);
-  await remember.uncheck();
-  await page.keyboard.press('Escape');
-  await ask.click();
-  await expect(emailMuse).toBeVisible();
-});
-
-test('sharing a provider homepage identifies the selected flat and handles cancellation', async ({ page }) => {
-  await fixtures(page);
-  const provider = 'https://fixture.invalid/';
-  const listing = 'https://immo-wien.xyz/dashboard/listings/' + home._id;
-  await page.route(path, route => route.fulfill({ json: {
-    ...home, is_genossenschaft: true, coop_kind: 'mygewo', builder_url: provider,
-    url: 'https://mygewo.at/offer/123', price_total: 465.18, own_funds: 13000,
-  } }));
-  const shares: ShareData[] = [];
-  await page.exposeFunction('captureShare', (data: ShareData) => shares.push(data));
-  await page.addInitScript(() => {
-    navigator.share = async data => {
-      const count = await (window as typeof window & { captureShare(data?: ShareData): Promise<number> }).captureShare(data);
-      if (count === 1) throw new DOMException('Cancelled', 'AbortError');
-    };
-  });
-  await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/dashboard/map?genossenschaft=true');
-  const card = page.getByTestId('slim-listing-card').first();
-  await card.click();
-  await card.click();
-  const ask = page.getByRole('button', { name: 'Ask Muse' });
-  await expect(ask).toBeInViewport({ ratio: 1 });
-  await ask.click();
-  const dialog = page.getByRole('dialog', { name: 'Ask Muse' });
-  const share = dialog.getByRole('button', { name: 'Share…' });
-  await share.click();
-  await expect.poll(() => shares.length).toBe(1);
-  expect(shares[0].text).toContain('co-op provider');
-  expect(shares[0].text).toContain(`€465.18 / month\nListing ${listing}\nProvider ${provider}`);
-  expect(shares[0].text).not.toMatch(/mygewo|13,000/);
-  await expect(dialog.getByRole('status')).not.toContainText(/failed|copied/i);
-  await dialog.getByLabel('Instructions for Muse').fill('Ask about eligibility.');
-  await share.click();
-  await expect.poll(() => shares[1]).toEqual({
-    text: `Ask about eligibility.\n\n1010 Wien · 3 rooms · 80 m² · €465.18 / month\nListing ${listing}\nProvider ${provider}`,
-  });
-  await dialog.getByRole('button', { name: 'Close Muse request' }).click();
-  await expect(ask).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
+  await expect(page.locator('a[href*="muse.ai"]')).toHaveCount(0);
 });
 
 test('Share copies a clean listing link with a mouse and opens the share sheet on a phone', async ({ page, browser, baseURL }) => {
-  const link = 'https://immo-wien.xyz/dashboard/listings/' + home._id;
+  const link = 'https://immo-wien.xyz/dashboard/listings/' + home._id + '?ltv=90&rate=4.3';
   await fixtures(page);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/dashboard?ltv=90&dest_name=Private&token=secret');
@@ -261,22 +141,22 @@ test('narrow screens keep the price, room count and original link in view with s
   await expect(panel.getByText('€360,000', { exact: true }).first()).toBeInViewport({ ratio: 1 });
   await expect(panel.getByText('3 rooms')).toBeInViewport({ ratio: 1 });
   for (const [label, target] of [
-    ['Area', 'address-detail'], ['Financing', 'financing-estimate'], ['Market', 'district-comparison'],
+    ['Area', 'address-detail'], ['Financing', 'financing-estimate'], ['Market', 'price-comparison'],
   ]) {
     const button = panel.getByRole('button', { name: label, exact: true });
     await button.click();
     await expect(button).toHaveAttribute('aria-current', 'location');
-    await expect(panel.getByTestId(target)).toBeInViewport();
+    await expect(panel.getByTestId(target).last()).toBeInViewport();
     await expect(panel.getByRole('link', { name: 'Original listing' })).toBeInViewport({ ratio: 1 });
     expect(await panel.evaluate(el => Array.from(el.querySelectorAll('*')).filter(node =>
       node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX === 'visible'
     ).map(node => node.tagName))).toEqual([]);
   }
-  const comparison = panel.getByTestId('district-comparison');
-  await expect(comparison).toContainText('Price per m² · 25% below district average');
+  const comparison = panel.getByRole('region', { name: 'Market' }).getByTestId('price-comparison');
+  await expect(comparison).toContainText('25% below district median per m²');
   await panel.getByText('Monthly prices').click();
   const march = panel.getByRole('row', { name: /2026-03/ });
-  await expect(march).toContainText('15');
+  await expect(march).toContainText('35');
   await expect(march).toContainText('€315,000');
   await panel.getByRole('button', { name: 'Details', exact: true }).press('Enter');
   await expect(panel.getByRole('heading', { name: 'Apartment' })).toBeInViewport({ ratio: 1 });
@@ -289,12 +169,12 @@ test('narrow screens keep the price, room count and original link in view with s
   await expect(panel).toHaveCount(0);
 });
 
-test('district trends need at least two months with positive prices', async ({ page }) => {
+test('district trends need at least two months with 30 priced homes', async ({ page }) => {
   await fixtures(page);
   const trend = '**/api/district-trend/1010';
-  const zero = { ym: '2026-02', count: 3, avg_price: 0 };
+  const zero = { ym: '2026-02', count: 29, avg_price: 300000 };
   await page.route(trend, route => route.fulfill({ json: { months: [
-    zero, { ym: '2026-03', count: 4, avg_price: 320000 }, { ym: '2026-04', count: 5, avg_price: 400000 },
+    zero, { ym: '2026-03', count: 30, avg_price: 320000 }, { ym: '2026-04', count: 31, avg_price: 400000 },
   ] } }));
   await page.route(trend, route => route.fulfill({ json: { months: [
     zero, { ...zero, ym: '2026-03' },
@@ -304,7 +184,7 @@ test('district trends need at least two months with positive prices', async ({ p
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await card.click();
   await panel.getByRole('button', { name: 'Market' }).click();
-  await expect(panel.getByTestId('district-comparison')).toBeVisible();
+  await expect(panel.getByRole('region', { name: 'Market' }).getByTestId('price-comparison')).toBeVisible();
   await expect(panel.getByText('Loading trend…')).toHaveCount(0);
   await expect(panel.getByTestId('district-trend-chart')).toHaveCount(0);
 

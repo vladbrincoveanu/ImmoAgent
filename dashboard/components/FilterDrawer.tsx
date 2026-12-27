@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { filtersFromParams, type FilterState } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
-import { ProfileSelector } from './ProfileSelector';
 import { BasicFields, CashField, SortField } from './FilterBar';
 import { LtvFilter, FeesFilter } from './LtvFilter';
 import { HomeRequirements } from './HomeRequirements';
@@ -64,7 +63,7 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
               <label>Interest rate (%)
                 <input type="number" min="0" step="any" value={draft.rate} onChange={e => change({ rate: e.target.value })} />
               </label>
-              <label data-testid="below-avg-filter" className="col-span-full">Below district average per m² (%)
+              <label data-testid="below-avg-filter" className="col-span-full">Below district median per m² (%)
                 <input type="number" min="0" max="100" step="any" placeholder="Any" value={draft.belowAvgPct}
                   onChange={e => change({ belowAvgPct: e.target.value })} />
               </label>
@@ -82,9 +81,6 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
                 onDestChange={(destName, destLat, destLon) => change({ destName, destLat, destLon,
                   ...(!destName && { maxCommute: '', includeUnknownWalk: false }) })}
                 onMaxChange={maxCommute => change({ maxCommute })} />
-              {!draft.genossenschaft && <div className="col-span-full">
-                <ProfileSelector value={draft.profile} sortBy={draft.sortBy} onChange={profile => change({ profile })} />
-              </div>}
               <div className="col-span-full">
                 <SortField rental={draft.genossenschaft} value={draft.sortBy} change={sortBy => change({ sortBy })} />
               </div>

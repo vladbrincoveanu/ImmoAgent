@@ -25,7 +25,8 @@ export function freeSearch(input: URLSearchParams) {
   params.delete('offset');
   if (!filters.ltv && !filters.showUnfinanceable) params.set('unfinanceable', 'false');
   // Each search caps this at its own maximum. Keep the shared first page on its cached size.
-  if (walk || discount) params.set('limit', '200');
+  if (input.has('focus') && input.get('limit') === '1') params.set('limit', '1');
+  else if (walk || discount) params.set('limit', '200');
   else if (!isDefaultPurchasePage(params)) params.set('limit', String(freeListings + 1));
 
   function pick<T extends Row>(rows: T[], more = false) {

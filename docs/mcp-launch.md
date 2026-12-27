@@ -225,9 +225,7 @@ Sign in at `/account` to open alerts and Market or create a key at `/mcp/account
 
 ### DER STANDARD access in MCP
 
-MCP excludes DER STANDARD by default, including for the standalone operator key. Only the active complimentary Google profile can receive an exception. Verify its immutable account ID as above and run `node dashboard/scripts/profile-pro.mjs allow-derstandard <account-id>`. To remove the exception, run `node dashboard/scripts/profile-pro.mjs deny-derstandard <account-id>`. Both commands leave keys and Pro membership unchanged.
-
-The exception follows that profile's personal key when it is replaced. MCP checks it on every request, including searches by ID and market reports. Collection, website listings and the web dashboard keep their existing coverage.
+MCP excludes DER STANDARD for all keys, including operator and complimentary accounts with historical source permissions. The same restriction applies to website purchase results and the default scan. See the [buyer rollout guide](buyer-rollout.md) for the source checks and withdrawal notice procedure before taking payments.
 
 ### Standalone MCP key
 

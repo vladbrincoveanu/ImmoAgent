@@ -64,13 +64,7 @@ test.describe('SSE listings stream', () => {
   test('map page still renders while live updates are unavailable', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
 
-    // A dead SSE connection must not take the page down with it. Scoped to the
-    // desktop top bar: the page also renders a ProfileSelector inside
-    // `mobile-map-fallback`, so a bare `header`-scoped locator matches two
-    // elements and fails Playwright's strict mode.
-    await expect(
-      page.locator('[data-testid="map-top-bar"] [data-testid="profile-selector"]')
-    ).toBeVisible();
+    await expect(page.getByTestId('map-top-bar')).toBeVisible();
     await expect(page.locator('.leaflet-container').first()).toBeVisible();
   });
 });

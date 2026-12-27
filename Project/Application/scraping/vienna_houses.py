@@ -14,7 +14,8 @@ def read_source(source):
     with scraper.session:
         houses = [{'url': ad.url, 'source': source, 'title': ad.title, 'postcode': ad.bezirk,
                    'price_total': ad.price_total, 'area_m2': ad.area_m2, 'rooms': ad.rooms,
-                   'image_url': ad.image_url, 'processed_at': ad.processed_at} for ad in read_ads(scraper, SEARCHES[source])]
+                   'image_url': ad.image_url, 'purchase_description': ad.purchase_description or ad.description,
+                   'available_from': ad.available_from, 'processed_at': ad.processed_at} for ad in read_ads(scraper, SEARCHES[source])]
     return houses, scraper.source_available
 
 

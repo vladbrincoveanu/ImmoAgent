@@ -42,6 +42,7 @@ export default defineConfig({
     command: process.env.PLAYWRIGHT_SKIP_BUILD ? 'npm run start' : 'npm run build && npm run start',
     env: {
       PORT: String(port),
+      BUYER_MAIL_LOCAL: '1', SMTP_USER: '', SMTP_PASSWORD: '',
       MONGODB_URI: mongodbUri,
       ...testOperator,
     },

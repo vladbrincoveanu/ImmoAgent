@@ -31,6 +31,14 @@ export interface Transit {
 }
 
 export interface PurchaseFacts extends Partial<Package>, Partial<ReturnType<typeof tenureFacts>> {
+  unit_count?: number;
+  lowest_owner_price?: number | null;
+  price_sample?: { n: number; median: number; lower?: number; upper?: number };
+  price_vs_avg_pct?: number | null;
+  betriebskosten?: number | null;
+  betriebskosten_estimated?: boolean;
+  ruecklage_eur_month?: number | null;
+  monthly_charges_eur?: number | null;
   price_warning?: 'project' | 'low';
   commission_free?: boolean | null;
   hwb_grade?: string | null;
@@ -137,6 +145,7 @@ export interface InvestmentProfile {
 }
 
 export interface ListingDetail extends PurchaseFacts {
+  ranking?: import('./purchase-ranking').Ranking;
   photos?: string[];
   price_sources?: import('./property-prices').PriceSource[];
   places?: Places | null;

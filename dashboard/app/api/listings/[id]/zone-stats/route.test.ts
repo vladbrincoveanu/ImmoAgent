@@ -10,8 +10,12 @@ jest.mock('@/lib/mongodb', () => ({
 import { GET } from './route';
 
 it('reads a district once for its zone figures', async () => {
-  mockAggregate.mockReturnValueOnce({ next: async () => ({ bezirk: '1020', price_total: 400000, area_m2: 80 }) })
-    .mockReturnValue({ toArray: async () => [{ count: 2, avg_ubahn_min: 6.54 }] });
+  const rows = [5.08, 8].map(ubahn_walk_minutes => ({
+    _id: new ObjectId(), bezirk: '1020', price_total: 400000, area_m2: 80,
+    ubahn_walk_source: 'listing', ubahn_walk_minutes,
+  }));
+  mockAggregate.mockReturnValueOnce({ next: async () => rows[0] })
+    .mockReturnValue({ toArray: async () => rows });
   const response = await GET({} as NextRequest, { params: Promise.resolve({ id: String(new ObjectId()) }) });
   expect(await response.json()).toMatchObject({ total_in_district: 2, avg_ubahn_minutes: 6.5 });
   expect(response.headers.get('cache-control')).toBeNull();

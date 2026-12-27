@@ -9,6 +9,8 @@ it('does not repeat a citywide count that just failed for the next visitor', asy
   const aggregate = jest.fn(() => ({ toArray: () => Promise.reject(new Error('too slow')) }));
   const db = { collection: () => ({ aggregate }) } as unknown as Db;
   expect(await budgetCounts(db)).toBeNull();
+  const attempts = aggregate.mock.calls.length;
+  expect(attempts).toBeGreaterThan(0);
   expect(await budgetCounts(db)).toBeNull();
-  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(aggregate).toHaveBeenCalledTimes(attempts);
 });

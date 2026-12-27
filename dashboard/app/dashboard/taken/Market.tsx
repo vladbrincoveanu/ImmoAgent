@@ -59,8 +59,13 @@ function GuestMap({ district, prices, choose }: { district: string; prices?: Dis
   </div>;
 }
 
+function observations(m: Month, key: Metric) {
+  return m[({ days: 'timed', soldDays: 'soldTimed', ask: 'priced', reducedPct: 'paired',
+    added: 'added', offline: 'offline' } as const)[key]];
+}
+
 function value(m: Month, key: Metric) {
-  const n = m[key];
+  const n = observations(m, key) >= 30 ? m[key] : null;
   if (n == null) return '—';
   if (key === 'ask') return euro(n);
   if (key === 'days' || key === 'soldDays') return days(n);
@@ -87,9 +92,9 @@ function Trend({ report, index, select, metric, setMetric, sold }: {
   const selected = report.months[index];
   const prev = report.months[index - 1];
   const year = report.months[index - 12];
-  const max = Math.max(...months.map(m => m[metric] ?? 0));
+  const max = Math.max(...months.map(m => observations(m, metric) >= 30 ? m[metric] ?? 0 : 0));
   const baseline = metric === 'reducedPct' ? 100 : Math.max(1, Math.ceil(max));
-  const sample = metric === 'days' ? selected.timed : metric === 'soldDays' ? selected.soldTimed : metric === 'ask' ? selected.priced : metric === 'reducedPct' ? selected.paired : null;
+  const sample = observations(selected, metric);
   const late = metric === 'added' ? selected.backlogIn : metric === 'offline' ? selected.backlogOut : 0;
   const note = coverage(report, months[0].month);
   return <div className={s.trend}>
@@ -107,7 +112,7 @@ function Trend({ report, index, select, metric, setMetric, sold }: {
         <select aria-label="Review month" value={index} onChange={event => select(Number(event.target.value))}>
           {months.map((m, i) => <option value={12 + i} key={m.month}>{monthName(m.month)}{m.month === report.current ? ' so far' : ''}</option>)}
         </select>
-        {sample != null && <span>{sample ? `${metric === 'reducedPct' ? 'Share of' : 'Median of'} ${sample} ${sample === 1 ? 'ad' : 'ads'}${sample < 5 ? ' · Small sample' : ''}` : 'No observations'}</span>}
+        <span>{sample < 30 ? 'Fewer than 30 ads. No trend shown.' : number.format(sample) + ' ads'}</span>
         {late > 0 && <span>{number.format(late)} more recorded during catch-up</span>}
       </div>
     </div>
@@ -121,10 +126,10 @@ function Trend({ report, index, select, metric, setMetric, sold }: {
         aria-label={monthName(m.month) + (m.month === report.current ? ' so far, ' : m.partial ? ', incomplete tracking, ' : ', ') + value(m, metric)}
         title={monthName(m.month) + ' · ' + value(m, metric) + (m.partial ? ' · incomplete tracking' : '')}
         onClick={() => select(i + 12)}>
-        {m[metric] != null && m[metric] > 0 && <i style={{ height: m[metric] / baseline * 100 + '%' }} />}
+        {observations(m, metric) >= 30 && m[metric] != null && m[metric] > 0 && <i style={{ height: m[metric] / baseline * 100 + '%' }} />}
         <span>{monthName(m.month, true)}</span>
       </button>)}
-      {!max && <p>{months.every(m => m[metric] == null) ? 'No data for this measure yet.' : 'No activity in these months.'}</p>}
+      {!max && <p>No month has enough data for a trend.</p>}
     </div>
     <div className={s.references}>
       {selected.month === report.current ? <span>Month in progress. Select a full month to compare.</span> : <>
@@ -158,7 +163,7 @@ function MonthReview({ report, index, sold }: { report: MarketReport; index: num
 
 function Now({ report, place, district, href }: { report: MarketReport; place: string; district: string; href: string }) {
   const { stock, city } = report;
-  const gap = district && stock.n >= 5 && city.median ? Math.round((stock.median! / city.median - 1) * 100) : null;
+  const gap = district && stock.n >= 10 && city.median ? Math.round((stock.median! / city.median - 1) * 100) : null;
   return <div className={s.now}>
     <h2>Asking prices in {place} now</h2>
     <div className={s.readout}>
@@ -341,7 +346,7 @@ function Publishers({ report, index, sold }: { report: MarketReport; index: numb
             {sold && <><td data-label="Marked sold">{m?.sold ?? 0}</td>
             <td data-label="Median to sold">{days(m?.soldDays)}</td></>}
             <td data-label="Median online">{days(m?.days)}{m?.timed > 0 && <small> · {m.timed} timed</small>}</td>
-            {previous && <td data-label="Time online change">{difference(m?.days, months[previous]?.days, ' d')}</td>}
+            {previous && <td data-label="Time online change">{m?.timed >= 30 && months[previous]?.timed >= 30 ? difference(m.days, months[previous].days, ' d') : '—'}</td>}
             <td data-label="Price cuts">{m?.reducedPct != null ? m.reducedPct + '%' : '—'}</td>
           </tr>;
         })}</tbody>
@@ -433,11 +438,11 @@ export function Market({ locked, initialDistrict, prices }: { locked: boolean; i
             <h1>Vienna property market<span>.</span></h1>
             <p>{prices ? <>Current median asking prices are free. See price cuts, time online and monthly trends with {proName}.</>
               : <>Compare asking prices, price cuts and time online across Vienna’s 23 districts with {proName}.</>}</p>
+            <details><summary className="cursor-pointer">Open the Pro market dashboard</summary>
             <MemberSignIn market label="Open market dashboard" onAccess={() => setAccess(true)} />
             <div className={s.keyLinks}>
-              <a className="beta-link" href="/mcp/account">Claim your keys</a>
               <a className="beta-link" href="/mcp#access">Get {proName}</a>
-            </div>
+            </div></details>
           </div>
           <GuestMap district={district} prices={prices} choose={setDistrict} />
         </div>

@@ -270,6 +270,7 @@ export function Alerts({ offer, locked }: { offer: { checkout: boolean; remainin
   return (
     <main id="top" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8" data-testid="alerts-page">
       <div className="flex items-center justify-between gap-3">
+        <p className="mb-5">Buying a home? <a className="underline" href="/dashboard">Save a search</a> and choose “Get daily email” for free alerts about new homes for sale.</p>
         <h1 className="text-3xl font-medium tracking-tight">Co-op alerts</h1>
         <SignOut />
       </div>
