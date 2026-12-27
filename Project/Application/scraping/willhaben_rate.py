@@ -50,13 +50,16 @@ def claim_slot(meta, ticket, urgent=False):
     if not urgent:
         keep = {'$or': [keep, {'$gte': [{'$size': queue}, MAX_WAITERS]}]}
     joined = {'$cond': [keep, queue, {'$concatArrays': [[ticket], queue] if urgent else [queue, [ticket]]}]}
-    # Give the first waiter one second to claim the next slot, or a full turn if
-    # it is urgent. A cancelled worker can delay others only for that long, never
-    # extend the deadline.
-    grace = {'$cond': [{'$eq': [first, '$urgent']}, INTERVAL_MS, min(1000, INTERVAL_MS)]}
+    # Give each waiter ahead one second to claim the next slot, or a full turn if
+    # it is urgent. The others then follow in order. A cancelled worker can delay
+    # them only for that long, never extend the deadline.
+    step = min(1000, INTERVAL_MS)
+    ahead = {'$cond': [{'$in': [ticket, queue]}, {'$indexOfArray': [queue, ticket]}, {'$size': queue}]}
+    grace = {'$add': [{'$multiply': [ahead, step]},
+                      {'$cond': [{'$eq': [first, '$urgent']}, INTERVAL_MS - step, 0]}]}
     remaining = {'$subtract': ['$until', '$$NOW']}
     yield_turn = {'$and': [{'$lte': [remaining, 0]}, {'$ne': [first, ticket]}]}
-    wait = remaining if urgent else {'$cond': [yield_turn, {'$add': [remaining, grace]}, remaining]}
+    wait = remaining if urgent else {'$cond': [yield_turn, {'$min': [INTERVAL_MS, {'$add': [remaining, grace]}]}, remaining]}
     # Remove the head and the winner, which can differ after a cancellation.
     # An urgent winner overtakes the head, which then keeps its place.
     done = [ticket] if urgent else [ticket, first]
@@ -85,6 +88,10 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         self.urgent = urgent
         self.next_request = 0
 
+    def check_time(self):
+        if self.hourly and monotonic() >= self.stop_at:
+            raise WillhabenPaused('The hourly Willhaben visit is out of time. Deferring the rest.')
+
     def send(self, request, **kwargs):
         # A long purchase pass can hit 429 even with shared slots. Slow it
         # before joining the queue so other workers can still take a turn.
@@ -96,12 +103,12 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         budget = MAX_WAIT_MS
         if self.hourly and self.stop_at is None:
             self.stop_at = monotonic() + HOURLY_SECONDS
+        self.check_time()
         while True:
+            wait = claim_slot(meta, ticket, self.urgent)
+            self.check_time()  # The claim itself can be slow.
             if self.hourly:
                 budget = (self.stop_at - monotonic()) * 1000
-                if budget <= 0:
-                    raise WillhabenPaused('The hourly Willhaben visit is out of time. Deferring the rest.')
-            wait = claim_slot(meta, ticket, self.urgent)
             if not wait:
                 break
             if wait > INTERVAL_MS:

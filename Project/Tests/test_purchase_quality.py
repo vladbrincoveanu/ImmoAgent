@@ -978,6 +978,25 @@ def test_hourly_willhaben_visit_stops_in_time_to_save_when_downloads_are_slow(co
     assert len(starts) == sent
 
 
+def test_hourly_willhaben_visit_does_not_download_when_a_slow_slot_claim_ends_after_the_cutoff():
+    from Application.scraping import willhaben_rate
+
+    clock = [0]
+
+    def claim(*_):
+        clock[0] += 130
+        return 0
+
+    adapter = willhaben_rate.WillhabenAdapter(MagicMock(), hourly=True)
+    with patch.object(willhaben_rate, 'monotonic', side_effect=lambda: clock[0]), \
+         patch.object(willhaben_rate, 'claim_slot', side_effect=claim), \
+         patch('requests.adapters.HTTPAdapter.send', return_value=MagicMock(status_code=200)) as send:
+        adapter.send(None)
+        with pytest.raises(willhaben_rate.WillhabenPaused):
+            adapter.send(None)
+    send.assert_called_once()
+
+
 def test_short_waits_do_not_exhaust_the_willhaben_time_budget():
     from Application.scraping.willhaben_rate import WillhabenAdapter
 
@@ -1093,6 +1112,8 @@ def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_ke
                 free_slot()
                 assert claim_slot(meta, late) > 0
                 assert claim_slot(meta, ticket) == 0
+            free_slot()
+            assert claim_slot(meta, late) == 0
             # A poll that wakes two seconds late still gets its slot.
             purchase, coop = ObjectId(), ObjectId()
             assert claim_slot(meta, coop, True) > 0
@@ -1102,7 +1123,19 @@ def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_ke
             assert claim_slot(meta, coop, True) == 0
             # A poll that died holds the others up for one turn only.
             assert claim_slot(meta, ObjectId(), True) > 0
-            slot_opened(5)
+            assert claim_slot(meta, later) > 0
+            slot_opened(4.5)
+            assert claim_slot(meta, later) > 0  # Woke first, still behind the other job.
+            assert claim_slot(meta, purchase) == 0
+            slot_opened(0)
+            assert claim_slot(meta, later) == 0
+            # Two dead workers cost one short wait each, never a false cooldown.
+            for _ in range(2):
+                assert claim_slot(meta, ObjectId(), True) > 0
+            assert claim_slot(meta, purchase) > 0
+            slot_opened(0)
+            assert 0 < claim_slot(meta, purchase) <= 4000
+            slot_opened(5.5)
             assert claim_slot(meta, purchase) == 0
             # The poll never overrides a cooldown.
             meta.update_one(KEY, {'$set': {'until': datetime(2100, 1, 1)}})
@@ -1251,6 +1284,27 @@ def test_hourly_willhaben_visit_spends_one_search_and_25_requests_on_ads_it_has_
 
     mongo.listing_exists.side_effect = None  # Everything is held: a healthy visit with nothing to fetch.
     assert willhaben_pass(config, 1, mongo, respond)[::2] == (([], 'willhaben', True, False), [])
+
+
+def test_hourly_willhaben_visit_keeps_flats_listed_before_a_project_that_runs_out_of_time():
+    from Application.scraping.willhaben_rate import WillhabenPaused
+    project = 'https://www.willhaben.at/iad/immobilien/d/neubauprojekt/wien/block-%d'
+    flats = [WILLHABEN_FLAT % n for n in range(3)]
+    unit = WILLHABEN_FLAT % 'unit'
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    mongo.listing_exists.return_value = False
+
+    def respond(url, **_):
+        if url == project % 2:
+            raise WillhabenPaused('out of time')
+        return willhaben_page([unit] if url == project % 1 else
+                              [flats[0], project % 1, flats[1], project % 2, flats[2]])
+
+    config = {'rotate_pages': True, 'quick_scan': True, 'criteria': {}, 'willhaben': {'max_pages': 1}}
+    result, _, fetched, _ = willhaben_pass(config, 1, mongo, respond)
+    assert fetched == [flats[0], unit, flats[1]]
+    assert result[2] is False  # The visit still reports that it stopped early.
 
 
 @pytest.mark.integration
