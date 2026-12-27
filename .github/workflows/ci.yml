@@ -15,6 +15,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Nothing under dashboard/ reads files outside it, so other pull requests cannot break its build or browser tests.
+  # Python does read dashboard/lib and dashboard/data, so its jobs always run. Pushes to main always run everything.
+  changes:
+    name: Check whether the dashboard changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      dashboard: ${{ steps.diff.outputs.dashboard }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Compare the pull request with its base
+        id: diff
+        run: |
+          dashboard=true
+          # A failed comparison also leaves this true.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && \
+             git diff --quiet HEAD^1 HEAD -- dashboard .github/workflows/ci.yml; then
+            dashboard=false
+          fi
+          echo "dashboard=$dashboard" | tee -a "$GITHUB_OUTPUT"
+
   python:
     name: Python regression tests
     runs-on: ubuntu-24.04
@@ -100,6 +126,8 @@ jobs:
 
   dashboard:
     name: Dashboard tests, type check, and build
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -168,6 +196,8 @@ jobs:
   # Not in the required summary yet: let it prove itself stable on a few pull requests first.
   browser:
     name: Dashboard browser tests
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -287,19 +317,23 @@ jobs:
   summary:
     name: Required CI summary
     if: always()
-    needs: [python, dashboard, quality, integration]
+    needs: [changes, python, dashboard, quality, integration]
     runs-on: ubuntu-24.04
     steps:
       - name: Fail if a required job did not pass
         env:
           PYTHON: ${{ needs.python.result }}
           DASHBOARD: ${{ needs.dashboard.result }}
+          DASHBOARD_CHANGED: ${{ needs.changes.outputs.dashboard }}
           QUALITY: ${{ needs.quality.result }}
           INTEGRATION: ${{ needs.integration.result }}
         run: |
           set -eu
           printf 'python=%s dashboard=%s quality=%s integration=%s\n' \
             "$PYTHON" "$DASHBOARD" "$QUALITY" "$INTEGRATION"
+          if [ "$DASHBOARD_CHANGED" = false ] && [ "$DASHBOARD" = skipped ]; then
+            DASHBOARD=success
+          fi
           if [ "$PYTHON" != success ] || \
              [ "$DASHBOARD" != success ] || \
              [ "$QUALITY" != success ] || \
