@@ -939,32 +939,43 @@ def test_willhaben_contention_defers_without_sending_and_sooner_on_the_hourly_vi
     mongo = MagicMock()
     adapter = WillhabenScraper(config=config, mongo=mongo).session.get_adapter('https://www.willhaben.at/')
     mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 4000}
-    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+    clock = [0]
+    with patch('Application.scraping.willhaben_rate.monotonic', side_effect=lambda: clock[0]), \
+         patch('Application.scraping.willhaben_rate.sleep', side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
          patch('requests.adapters.HTTPAdapter.send') as send, pytest.raises(WillhabenPaused):
         adapter.send(None)
-    assert sum(c.args[0] for c in wait.call_args_list) == limit
+    assert clock[0] == limit
     send.assert_not_called()
 
 
-@pytest.mark.parametrize('config, sent', [({'quick_scan': True}, 2), ({}, 5)])
-def test_willhaben_hourly_visit_shares_one_wait_budget_across_its_requests(config, sent):
+@pytest.mark.parametrize('config, sent', [({'quick_scan': True}, 9), ({}, 20)])
+def test_hourly_willhaben_visit_stops_in_time_to_save_when_downloads_are_slow(config, sent):
     from Application.scraping.willhaben_rate import WillhabenPaused
     from Application.scraping.willhaben_scraper import WillhabenScraper
 
     mongo = MagicMock()
     adapter = WillhabenScraper(config=config, mongo=mongo).session.get_adapter('https://www.willhaben.at/')
-    # Every request waits 100 seconds for its slot.
-    mongo.source_meta_collection.find_one_and_update.side_effect = ([{'wait_ms': 4000}] * 25 + [{'wait_ms': 0}]) * 5
-    done = 0
-    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
-         patch('requests.adapters.HTTPAdapter.send', return_value=MagicMock(status_code=200)):
+    # Each request waits four seconds for its slot, then downloads for 25.
+    mongo.source_meta_collection.find_one_and_update.side_effect = [{'wait_ms': 4000}, {'wait_ms': 0}] * 20
+    clock, starts = [0], []
+
+    def spend(seconds):
+        clock[0] += seconds
+
+    def download(*_, **__):
+        starts.append(clock[0])
+        spend(25)
+        return MagicMock(status_code=200)
+
+    with patch('Application.scraping.willhaben_rate.monotonic', side_effect=lambda: clock[0]), \
+         patch('Application.scraping.willhaben_rate.sleep', side_effect=spend), \
+         patch('requests.adapters.HTTPAdapter.send', side_effect=download):
         try:
-            for _ in range(5):
+            for _ in range(20):
                 adapter.send(None)
-                done += 1
         except WillhabenPaused:
-            assert sum(c.args[0] for c in wait.call_args_list) == 240
-    assert done == sent
+            assert starts[-1] < 240
+    assert len(starts) == sent
 
 
 def test_short_waits_do_not_exhaust_the_willhaben_time_budget():
@@ -1045,6 +1056,9 @@ def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_ke
         def free_slot():
             meta.update_one(KEY, {'$currentDate': {'until': True}})
 
+        def slot_opened(seconds):
+            meta.update_one(KEY, [{'$set': {'until': {'$subtract': ['$$NOW', seconds * 1000]}}}])
+
         try:
             assert claim_slot(meta, ObjectId()) == 0
             purchase, later = ObjectId(), ObjectId()
@@ -1079,6 +1093,17 @@ def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_ke
                 free_slot()
                 assert claim_slot(meta, late) > 0
                 assert claim_slot(meta, ticket) == 0
+            # A poll that wakes two seconds late still gets its slot.
+            purchase, coop = ObjectId(), ObjectId()
+            assert claim_slot(meta, coop, True) > 0
+            assert claim_slot(meta, purchase) > 0
+            slot_opened(2)
+            assert claim_slot(meta, purchase) > 0
+            assert claim_slot(meta, coop, True) == 0
+            # A poll that died holds the others up for one turn only.
+            assert claim_slot(meta, ObjectId(), True) > 0
+            slot_opened(5)
+            assert claim_slot(meta, purchase) == 0
             # The poll never overrides a cooldown.
             meta.update_one(KEY, {'$set': {'until': datetime(2100, 1, 1)}})
             assert claim_slot(meta, ObjectId(), True) > 4000

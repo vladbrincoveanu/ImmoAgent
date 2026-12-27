@@ -12,9 +12,10 @@ INTERVAL_MS = 4000
 # Everything else gives way to the co-op poll, which can hold the slots for
 # minutes. Wait it out, up to this long per request.
 MAX_WAIT_MS = 300_000
-# The hourly visit shares one budget across all its requests, so its 10-minute
-# job still has time to save. Normal spacing alone takes about 100 seconds.
-HOURLY_TOTAL_WAIT_MS = 240_000
+# The hourly visit starts no request this long after its first one. Waits and
+# downloads both count, so its 10-minute job still has time to save. Normal
+# spacing alone takes about 100 seconds.
+HOURLY_SECONDS = 240
 MAX_WAITERS = 5
 KEY = {'_id': 'willhaben:requests'}
 
@@ -49,11 +50,13 @@ def claim_slot(meta, ticket, urgent=False):
     if not urgent:
         keep = {'$or': [keep, {'$gte': [{'$size': queue}, MAX_WAITERS]}]}
     joined = {'$cond': [keep, queue, {'$concatArrays': [[ticket], queue] if urgent else [queue, [ticket]]}]}
-    # Give the first waiter one second to claim the next slot. A cancelled
-    # worker can delay others only for that second, never extend the deadline.
+    # Give the first waiter one second to claim the next slot, or a full turn if
+    # it is urgent. A cancelled worker can delay others only for that long, never
+    # extend the deadline.
+    grace = {'$cond': [{'$eq': [first, '$urgent']}, INTERVAL_MS, min(1000, INTERVAL_MS)]}
     remaining = {'$subtract': ['$until', '$$NOW']}
     yield_turn = {'$and': [{'$lte': [remaining, 0]}, {'$ne': [first, ticket]}]}
-    wait = remaining if urgent else {'$cond': [yield_turn, {'$add': [remaining, min(1000, INTERVAL_MS)]}, remaining]}
+    wait = remaining if urgent else {'$cond': [yield_turn, {'$add': [remaining, grace]}, remaining]}
     # Remove the head and the winner, which can differ after a cancellation.
     # An urgent winner overtakes the head, which then keeps its place.
     done = [ticket] if urgent else [ticket, first]
@@ -66,6 +69,7 @@ def claim_slot(meta, ticket, urgent=False):
                 {'$gt': ['$wait_ms', INTERVAL_MS]}, [],
                 {'$cond': ['$wait_ms', joined, rest]},
             ]},
+            **({'urgent': ticket} if urgent else {}),
         }},
     ], upsert=True, return_document=ReturnDocument.AFTER)
     return state['wait_ms']
@@ -77,7 +81,7 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         self.mongo = mongo
         self.interval = 10 if full_scan else 0
         self.hourly = hourly
-        self.budget = HOURLY_TOTAL_WAIT_MS if hourly else MAX_WAIT_MS
+        self.stop_at = None
         self.urgent = urgent
         self.next_request = 0
 
@@ -89,17 +93,22 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
             sleep(delay)
         meta = self.mongo.source_meta_collection
         ticket = ObjectId()
-        if not self.hourly:
-            self.budget = MAX_WAIT_MS
+        budget = MAX_WAIT_MS
+        if self.hourly and self.stop_at is None:
+            self.stop_at = monotonic() + HOURLY_SECONDS
         while True:
+            if self.hourly:
+                budget = (self.stop_at - monotonic()) * 1000
+                if budget <= 0:
+                    raise WillhabenPaused('The hourly Willhaben visit is out of time. Deferring the rest.')
             wait = claim_slot(meta, ticket, self.urgent)
             if not wait:
                 break
             if wait > INTERVAL_MS:
                 raise WillhabenPaused(f'Willhaben cooldown active for {wait / 1000:.0f}s')
-            if wait > self.budget:
+            if wait > budget:
                 raise WillhabenPaused('Willhaben request slots are busy. Deferring this check.')
-            self.budget -= wait
+            budget -= wait
             sleep(wait / 1000)
         self.next_request = monotonic() + self.interval
         response = super().send(request, **kwargs)
