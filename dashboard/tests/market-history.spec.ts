@@ -23,6 +23,7 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     expect(pass!.expires_at.getTime() - pass!.created_at.getTime()).toBe(7 * 86400000);
     expect((await page.request.post(endpoint, { headers: { ...headers, Origin: 'https://example.org' } })).status()).toBe(403);
     await page.goto(pageUrl);
+    await page.getByText('Open the Pro market dashboard').click();
     const input = page.getByLabel('Market key');
     await input.fill('immo_market_' + randomBytes(32).toString('base64url'));
     await input.press('Enter');
@@ -64,6 +65,7 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     }
     expect((await page.request.post('/api/mcp', { headers, data: {} })).status()).toBe(401);
     await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByText('Open the Pro market dashboard').click();
     await expect(input).toBeVisible();
     expect((await page.context().cookies()).some(c => c.name.startsWith('immo_market'))).toBe(false);
     await page.context().addCookies([report!]);
@@ -75,6 +77,7 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     expect((await page.request.get(endpoint)).status()).toBe(402);
     expect((await page.request.post(endpoint, { headers })).status()).toBe(401);
     await page.reload();
+    await page.getByText('Open the Pro market dashboard').click();
     await expect(input).toBeVisible();
   } finally {
     await passes.deleteOne({ _id: id });
@@ -88,6 +91,7 @@ test('the district map and sign-in still work without the optional animation', a
   await expect(page.locator('main svg path')).toHaveCount(23);
   await expect(page.locator('main svg')).toBeVisible();
   await expect(page.getByRole('link', { name: /Stadt Wien/ })).toBeVisible();
+  await page.getByText('Open the Pro market dashboard').click();
   const field = page.getByLabel('Market key');
   await field.fill('immo_market_invalid');
   await field.press('Enter');
@@ -114,10 +118,13 @@ test('the signed-out screen keeps the map attribution and key form together', as
   await page.locator('#site-links').getByRole('link', { name: 'Market' }).click();
   const entry = page.locator('main > section').first();
   await expect(entry.locator('svg path')).toHaveCount(23);
+  await expect(entry.locator('input')).toBeHidden();
+  await page.getByText('Open the Pro market dashboard').click();
   const field = await entry.locator('input').boundingBox();
   const button = await entry.getByRole('button', { name: 'Open market dashboard' }).boundingBox();
   expect(field!.width).toBeCloseTo(button!.width, 0);
   expect(field!.y + field!.height).toBeLessThan(button!.y);
+  await page.getByText('Open the Pro market dashboard').click();
   const box = await entry.boundingBox();
   expect(box!.y + box!.height).toBeCloseTo(900, 0);
   await expect(entry.getByRole('link', { name: /Stadt Wien/ })).toBeInViewport();
@@ -126,6 +133,7 @@ test('the signed-out screen keeps the map attribution and key form together', as
   await expect(entry.locator('[data-moment-mounted]')).toHaveCount(1);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(entry.getByRole('link', { name: /Stadt Wien/ })).toBeInViewport({ ratio: 1 });
+  await page.getByText('Open the Pro market dashboard').click();
   for (const width of [1024, 820, 768, 390, 320]) {
     await page.setViewportSize({ width, height: width < 400 ? 660 : 900 });
     await expect(entry.getByRole('button', { name: 'Open market dashboard' })).toBeVisible();
@@ -136,6 +144,7 @@ test('the signed-out screen keeps the map attribution and key form together', as
 test('a guest or forged device receives no market or historical data', async ({ context, page, baseURL }) => {
   await context.addCookies([{ name: 'immo_alerts', value: 'forged', url: baseURL! }]);
   await page.goto(pageUrl);
+  await page.getByText('Open the Pro market dashboard').click();
   await expect(page.getByRole('link', { name: 'Get Immo-Wien Pro' })).toHaveAttribute('href', '/mcp#access');
   await expect(page.getByRole('heading', { name: 'Monthly trends' })).toHaveCount(0);
   for (const path of historyRoutes) {
@@ -173,6 +182,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
     await page.goto(pageUrl);
+    await page.getByText('Open the Pro market dashboard').click();
     await page.getByLabel('Management key').fill(key);
     await page.getByRole('button', { name: 'Open market dashboard' }).click();
     await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
@@ -190,11 +200,13 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await expect(page.getByRole('rowheader', { name: 'Salzburger Nachrichten' })).toBeVisible();
     await page.getByRole('button', { name: 'Agencies' }).click();
     const agency = page.getByRole('row').filter({ hasText: 'Sample agency' });
-    await expect(agency).toContainText('-1 d');
+    await expect(agency.locator('[data-label="Time online change"]')).toHaveText('—');
     await page.locator('summary').filter({ hasText: 'Historic apartment' }).first().click();
     await expect(page.locator('details[open]')).toContainText('First seen');
     await expect(page.locator('details[open]')).toContainText('€306,000');
-    await page.getByRole('button', { name: /Lowest opening price/ }).click();
+    await expect(page.getByRole('button', { name: /Lowest opening price/ })).toHaveCount(0);
+    await page.getByLabel('Chart measure').selectOption('ask');
+    await expect(page.getByText('Fewer than 30 ads. No trend shown.')).toBeVisible();
     await expect(page.getByLabel('Chart measure')).toHaveValue('ask');
     await page.getByLabel('Review month').selectOption('24');
     await expect(page.getByText('Month in progress.', { exact: false })).toBeVisible();
@@ -236,6 +248,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
     await seats.updateOne({ reservation }, { $set: { paid_until: new Date(0) } });
     await page.getByLabel('Floor area').selectOption('large');
+    await page.getByText('Open the Pro market dashboard').click();
     await expect(page.getByLabel('Management key')).toBeVisible();
     for (const path of historyRoutes) expect((await page.request.get(path)).status()).toBe(402);
   } finally {
@@ -276,6 +289,7 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
     await page.goto('/dashboard/taken');
+    await page.getByText('Open the Pro market dashboard').click();
     await page.getByLabel('Management key').fill(key);
     await page.getByRole('button', { name: 'Open market dashboard' }).click();
     await expect(page.getByRole('heading', { name: 'Asking prices in Vienna now' })).toBeVisible();
@@ -307,7 +321,7 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1070');
     await expect(page.getByRole('heading', { name: 'Asking prices in Neubau now' })).toBeVisible();
     await expect(page.getByText('Half of the 6 active ads ask €4,625 to €6,750')).toBeVisible();
-    await expect(page.getByText('8% below the Vienna median of €6,000 per m².')).toBeVisible();
+    await expect(page.getByText(/below the Vienna median/)).toHaveCount(0);
     await expect(page.getByText('Neubau · €5,500 · 6 ads')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Neubau' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('1 of 6 ads with a first price · typical cut 10%')).toBeVisible();

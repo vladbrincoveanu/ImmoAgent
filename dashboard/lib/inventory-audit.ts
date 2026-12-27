@@ -1,0 +1,24 @@
+import type { Db, Document } from 'mongodb';
+import { coerceDateExpr } from './mongo-date';
+
+// Read only. Retain the source counts so changes in coverage can be separated
+// from exclusions after the event. Never log listing text or customer data.
+export async function auditInventory(db: Db, now = Date.now()) {
+  const count = (test: Document) => ({ $sum: { $cond: [test, 1, 0] } });
+  const missing = (field: string) => count({ $in: [{ $ifNull: ['$' + field, null] }, [null, '', 'unknown']] });
+  const ago = (days: number) => new Date(now - days * 86400000);
+  return db.collection('listings').aggregate([
+    { $match: { is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } } },
+    { $set: { observed: coerceDateExpr({ $ifNull: ['$processed_at', null] }), inactive: { $or: [
+      { $eq: ['$listing_status', 'taken'] }, { $eq: ['$url_is_valid', false] },
+    ] } } },
+    { $group: { _id: { source: { $ifNull: ['$source_enum', '$source'] }, inactive: '$inactive' },
+      ads: { $sum: 1 }, stale: count({ $lt: ['$observed', ago(7)] }),
+      expiredLast48h: count({ $and: [{ $gte: ['$observed', ago(9)] }, { $lt: ['$observed', ago(7)] }] }),
+      expiring48h: count({ $and: [{ $gte: ['$observed', ago(7)] }, { $lt: ['$observed', ago(5)] }] }),
+      missingTenancy: missing('availability_status'), missingEnd: missing('advertised_lease_end'),
+      missingHandover: missing('available_from'), missingLand: missing('leasehold'),
+      headlineOnly: count({ $and: [{ $eq: ['$description', '$title'] }, { $not: ['$purchase_description'] }] }),
+    } }, { $sort: { '_id.source': 1, '_id.inactive': 1 } },
+  ]).toArray().then(rows => rows.map(({ _id, ...counts }) => ({ ..._id, ...counts })));
+}

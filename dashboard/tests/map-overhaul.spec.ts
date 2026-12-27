@@ -24,21 +24,20 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await expect(page.locator('.leaflet-container')).toHaveCount(1);
   });
 
-  test('/dashboard groups buyer profile with other preferences', async ({ page }) => {
+  test('/dashboard lets buyers set a walk limit', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    const headerSelector = page.locator('dialog [data-testid="profile-selector"]');
-    await expect(headerSelector).toBeVisible();
+    const walk = page.getByRole('dialog').getByLabel(/Max walk to U-Bahn/);
+    await expect(walk).toBeVisible();
+    await expect(walk.locator('option')).toHaveText(['Any walk', '5 minutes', '10 minutes', '15 minutes']);
   });
 
-  test('/dashboard/map has ProfileSelector in header that syncs to URL', async ({ page }) => {
-    await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
+  test('/dashboard/map preserves walk limit in the link back to results', async ({ page }) => {
+    await page.goto('/dashboard/map?max_ubahn_walk=10', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
-    const headerSelector = page.locator('header [data-testid="profile-selector"]');
-    await expect(headerSelector).toBeVisible();
-    await headerSelector.selectOption('budget_buyer');
-    await expect(page).toHaveURL(/profile=budget_buyer/);
+    await expect(page.getByTestId('profile-selector')).toHaveCount(0);
+    await expect(page.locator('[data-testid="map-top-bar"] a[href^="/dashboard?"]').first()).toHaveAttribute('href', /max_ubahn_walk=10/);
   });
 
   test('Filter URL sync — /dashboard filter reflects on map view when "Map view" clicked', async ({ page }) => {
@@ -51,18 +50,22 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     expect(page.url()).toContain('min_score=40');
   });
 
-  test('Below zone avg filter narrows results', async ({ request }) => {
+  test('district discount filter excludes samples below ten', async ({ request }) => {
     const noFilter = await (await request.get('/api/insights?')).json();
     const filtered = await (await request.get('/api/insights?below_avg_pct=20')).json();
     expect(filtered.total).toBeLessThanOrEqual(noFilter.total);
-    expect(filtered.below_avg_count).toBeGreaterThan(0);
+    expect(noFilter.total).toBeGreaterThan(0);
+    expect(filtered.below_avg_count).toBe(0);
+    expect(filtered.total).toBe(0);
   });
 
   test('Cards compare the price per m² with the district', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
-    await expect(page.getByTestId('price-comparison').first()).toHaveText(/^\d+% (below|above) district average per m²$/);
+    const comparison = page.getByTestId('price-comparison').first();
+    await expect(comparison).toHaveText(/^3 homes · middle half €.+–€.+\/m²$/);
+    await expect(comparison).not.toContainText('%');
   });
 
   test('Smart Insights panel shows 7 cards (listings/avg price/ppm²/score/districts/below avg/transit)', async ({ page }) => {

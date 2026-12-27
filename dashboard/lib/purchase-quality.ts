@@ -29,10 +29,19 @@ export function currentPurchase(now = Date.now()) {
   };
 }
 
+// Older imports can lack either source field. Check the original host too.
+// The scope comes from the authenticated key and is never part of a tool schema.
+const derStandard = /^\s*der[\s_-]*standard(?:\.at)?\s*$/i;
+export const restricted = { $nor: [
+  { source_enum: derStandard }, { source: derStandard }, { coop_source: derStandard },
+  { url: /^\s*(?:https?:\/\/|\/\/)?(?:[\w-]+\.)*derstandard\.at\.?(?=[:/?#]|$)/i },
+] };
+
 // The two syndicators publish auction estimates even under ordinary sale titles.
 export const ordinarySale = {
   is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' },
   $nor: [
+    ...restricted.$nor,
     { url: /\/expose\/(123zwangsversteigerung|asyndrom)\//i },
     { title: /\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b/i },
     { description: /\bgeringstes gebot\b/i }, { purchase_description: /\bgeringstes gebot\b/i },
@@ -74,6 +83,17 @@ export function currentListing() {
 
 export { livingAreaStages };
 
+// Check the fields that can change the buyer price or eligibility, even when
+// a rescrape keeps the headline price. Return a compact revision, never ad text.
+export const termsRevision = { $toString: { $toHashedIndexKey: {
+  price: '$price_total', request: '$price_on_request', title: '$title', text: '$description',
+  body: '$purchase_description', features: '$special_features', available: '$available_from',
+  tenancy: '$availability_status', leasehold: '$leasehold', ownership: '$ownership',
+  commission: '$maklerprovision_pct', feeFree: '$is_provisionsfrei',
+  address: '$address', unit: '$unit_number', property: '$property_id', district: '$bezirk',
+  area: '$area_m2', parking: '$compulsory_parking_eur', included: '$parking_included',
+} } };
+
 // Preserve saved detail IDs while showing the same terms as the transfer feed.
 export async function currentListingById(db: Db, _id: ObjectId) {
   const homes = db.collection('listings');
@@ -81,7 +101,7 @@ export async function currentListingById(db: Db, _id: ObjectId) {
   // and resolve the ad's availability across all its slugs below.
   const row = await homes.aggregate([
     { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } },
-    ...livingAreaStages, ...packageStages(),
+    { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(),
   ]).next();
   if (row?.is_genossenschaft || row?.coop_kind === 'private_transfer') {
     for (const field of ['package_eur', 'parking_eur', 'parking_treatment', 'stated_package_eur']) delete row[field];
@@ -191,7 +211,7 @@ function candidateStages(params: URLSearchParams, { size, focus, match = [] }: P
   return {
     fields: {
       id: '$_id', bezirk: '$bezirk', price_total: '$price_total', area_m2: '$area_m2', rooms: '$rooms', year_built: '$year_built',
-      processed_at: '$processed_at', score: profileScoreExpression(buyerProfile(params.get('profile')).key),
+      processed_at: '$processed_at', first_scraped_at: '$first_scraped_at', score: profileScoreExpression(buyerProfile(params.get('profile')).key),
       _unpriced: { $eq: [{ $ifNull: ['$price_total', null] }, null] },
       _focused: focus ? { $eq: ['$_id', new ObjectId(focus)] } : { $literal: false },
     },

@@ -34,7 +34,7 @@ def door(row):
     """Return the house, the staircase, the numbered unit and the unit in the headline."""
     house, *unit = re.split(r',|\b1\d{2}0\b', row.get('address') or '')[0].split('/')
     title = row.get('title') or ''
-    stair = re.search(r'\b(?:stiege|stg\.?)\s*(\w+)', title, re.I)
+    stair = re.search(r'\b(?:stiege|stg\.?|trakt|flügel)\s*[:.-]?\s*(\d+[a-z]?|[a-z])\b', title, re.I)
     # "Top 3-Zimmer" and "Top 15 + 16" do not number one unit.
     headline = re.search(r'\btop\s*(\d+\w?)\b(?!\s*(?:[-+&/,.]|zi))', title, re.I)
     return (normalized(house), normalized(' '.join(unit[:-1])) or normalized(stair and stair[1]),
@@ -81,6 +81,7 @@ def match_keys(row):
 
 def conflicts(rows):
     return (any(len({normalized(d.get(k)) for d in rows} - {''}) > 1 for k in ('unit_number', 'floor'))
+            or len({door(d)[1] for d in rows} - {''}) > 1
             or len(set(map(address, rows)) - {''}) > 1 and not same_door(rows))
 
 

@@ -38,6 +38,7 @@ export async function savedSearches(db: Db, user_id: string) {
   const rows = await db.collection('saved_searches').find({ user_id }).sort({ created_at: -1 }).toArray();
   return rows.map(s => ({
     _id: s._id.toString(), name: String(s.name), params: searchParams(s.params), created_at: s.created_at,
+    sale: s.sale?.start ? 'active' : s.sale?.expires > new Date() ? 'pending' : null,
     last_match_count: s.last_match_count ?? null,
   }));
 }

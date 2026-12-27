@@ -1,3 +1,5 @@
+import { buyerFacts } from '@/lib/top-listings';
+import { listingAssessment, publicScore, routedMinutes } from '@/lib/ranked-purchases';
 import { purchaseFacts } from '@/lib/purchase-listing-query';
 import { propertyPrices } from '@/lib/property-prices';
 import { currentListingById, walkMinutes } from '@/lib/purchase-quality';
@@ -24,12 +26,14 @@ export async function GET(
     if (!db) {
       return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
     }
-    const listing = await currentListingById(db, new ObjectId(validId));
+    const raw = await currentListingById(db, new ObjectId(validId));
 
-    if (!listing) {
+    if (!raw) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
+    const assessment = raw.is_genossenschaft || raw.coop_kind === 'private_transfer' ? null : await listingAssessment(db, raw);
+    const listing = assessment?.row ?? raw;
     // Per-profile score override (?profile=...)
     const { searchParams } = new URL(req.url);
     const profile = buyerProfile(searchParams.get('profile')).key;
@@ -37,7 +41,7 @@ export async function GET(
     // Flatten for response
     const result: Record<string, unknown> = { _id: listing._id.toString() };
     for (const [key, value] of Object.entries(listing)) {
-      if (key === '_id' || key === 'entrance_label' || key === 'street_label') continue;
+      if (['_id', 'terms_revision', 'linked_terms', 'owner_parking_candidate', 'entrance_label', 'street_label'].includes(key)) continue;
       if (value instanceof ObjectId) {
         result[key] = value.toString();
       } else {
@@ -46,8 +50,8 @@ export async function GET(
     }
     // Override the score field to reflect the active profile
     result['image_url'] = listingPhoto(listing);
-    result['photos'] = await photoGallery(db, listing.url);
-    result['price_sources'] = await propertyPrices(db, listing);
+    result['photos'] = assessment ? [] : await photoGallery(db, listing.url);
+    result['price_sources'] = await propertyPrices(db, raw);
     if (listing.coop_kind === 'private_transfer') result['price_total'] = privateTransferRent(listing);
     result['ubahn_walk_minutes'] = walkMinutes(listing);
     result['scores'] = currentScores(listing);
@@ -63,6 +67,13 @@ export async function GET(
     });
     if (pin.coordinate_source !== 'landmark') result.landmark_hint = null;
 
+    if (assessment) {
+      Object.assign(result, buyerFacts(listing), assessment.check, {
+        ranking: assessment.ranking, score: publicScore(assessment.ranking), scores: null,
+        ubahn_walk_minutes: routedMinutes(assessment.ranking), score_breakdown: null,
+      });
+      for (const key of ['description', 'purchase_description', 'image_urls', 'headline_price', 'home', 'building', 'entrance']) delete result[key];
+    }
     return NextResponse.json(result);
   } catch (err) {
     console.error('[/api/listings/[id]]', err);

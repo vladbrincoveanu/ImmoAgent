@@ -1,0 +1,44 @@
+// Shared by the dashboard and the offline scorer. Match a unit price in
+// either direction. A tax rate, a project range or a parking price is not one.
+const owner = String.raw`(?:end(?:verbraucher|nutzer)|eigen(?:nutzer|bedarf|nutzung)|selbstnutzer)(?:innen|in)?(?:kauf)?(?:preis)?`;
+const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. '\u2019]\d{3}){1,2}|\d{5,8})(?:,(\d{1,2})|[.,][–-]+)?(?!\d|[.,]\d)\s*(?:€|eur(?:o)?)?`;
+const patterns = [
+  new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|beträgt|beläuft sich auf|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
+  new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
+];
+const investment = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren|netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
+const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
+const restricted = /(?:kein(?:e[rns]?)?|ohne|nicht (?:als|für))\s+(?:dauerwohnsitz|hauptwohnsitz|ganzjährige[sn]? (?:wohnen|nutzung))|(?:hauptwohnsitz(?:meldung)?|ganzjährige (?:bewohnung|nutzung)|dauerwohnsitz|ganzjähriges wohnen).{0,45}(?:nicht (?:gestattet|erlaubt|zulässig|möglich)|ausgeschlossen|verboten)|nur (?:als )?(?:ferien|zweit)wohnsitz/i;
+const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig/i;
+
+function ownerTerms(ad) {
+  const values = new Set();
+  let investor = false;
+  const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
+    .flat().filter(x => typeof x === 'string').join('\n').replace(/[\u00a0\u202f]/g, ' ');
+  for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
+    if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
+    // A marketing audience or VAT on legal fees does not identify a net ask.
+    const priced = part.replace(/\b(?:auch für (?:den |die )?anleger|für (?:anleger|eigennutzer)\s*(?:,|und|als auch|oder)\s*(?:für )?(?:anleger|eigennutzer)|(?:singles|paare|familien|eigennutzer)\s*(?:,|und|oder)\s*(?:für )?anleger)\b/gi, '')
+      .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:des (?:kauf)?preises\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
+    if (investment.test(priced) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
+        || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
+    if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;
+    for (const pattern of patterns) {
+      for (const found of part.matchAll(pattern)) {
+        const before = part.slice(0, found.index);
+        if (/(?:garage|stellplatz|parkplatz|\bab\b|\bbis\b)[^.;]{0,40}$/i.test(before)
+            || (/anleger(?:kauf)?preis\s*:?\s*$/i.test(before) && !/^\s*(?:kaufpreis|end|eigen|selbst)/i.test(found[0]))
+            || /^(?:\s*bis\b|\s*\/m²)/i.test(part.slice(found.index + found[0].length))) continue;
+        const price = Number(found[1].replace(/\D/g, '') + '.' + (found[2] || '0'));
+        if (price >= 10000) values.add(price);
+      }
+    }
+  }
+  const owner_price = values.size === 1 ? [...values][0] : null;
+  const is_auction = auction.test(text);
+  return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
+    is_auction, restricted_use: restricted.test(text),
+    needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
+}
+module.exports = { ownerTerms };

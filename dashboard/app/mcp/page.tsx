@@ -74,7 +74,7 @@ export default async function MCPPage() {
         </details>
         <details>
           <summary>What stays free?</summary>
-          <p>See the top {freeListings} <a className="beta-link" href="/dashboard">homes for sale</a> for every search, in the list and on the map. Browse all co-op rentals, save searches and <a className="beta-link" href="/buyer-check">check purchase costs</a> for free. Each network address gets {freeMcpQueries} MCP data queries. Connecting and using the two calculators don’t count. After that, use your Pro key on the Pro server. Pro also shows every home for sale on the website. The trial never starts a subscription.</p>
+          <p>See the top {freeListings} <a className="beta-link" href="/dashboard">homes for sale</a> for every search, in the list and on the map. Get a daily email for new sale matches, browse all co-op rentals, save searches and <a className="beta-link" href="/buyer-check">check purchase costs</a> for free. Each network address gets {freeMcpQueries} MCP data queries. Connecting and using the two calculators don’t count. After that, use your Pro key on the Pro server. Pro also shows every home for sale on the website. The trial never starts a subscription.</p>
         </details>
         <p className="mt-6">Questions? <a className="beta-link" href="/legal#contact">Contact us</a></p>
       </div>

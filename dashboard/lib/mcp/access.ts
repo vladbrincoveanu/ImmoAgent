@@ -42,6 +42,7 @@ export function matchesSecret(value: string | null, secret: string | undefined) 
 }
 
 export type Seat = {
+  notice_in_contract?: boolean;
   _id: number;
   account_id?: string;
   // Offline grant bound to the profile, never to the seat number or key alone.

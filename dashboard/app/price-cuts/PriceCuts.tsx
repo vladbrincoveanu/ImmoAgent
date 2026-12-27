@@ -1,3 +1,6 @@
+import { districts } from '@/lib/district-names';
+import { validateDistrict } from '@/lib/validators';
+import { median } from '@/lib/market-history';
 import { ListingMark } from '@/components/AccountStatus';
 import { ShareSearch } from '@/components/ShareSearch';
 import { campaignLink } from '@/lib/campaign';
@@ -8,7 +11,7 @@ import { cutDays, loadPriceCuts, type PriceCut } from '@/lib/price-cuts';
 import { pageInfo, site } from '@/lib/site';
 import styles from '../_rentals/directory.module.css';
 
-export type PriceCutsProps = { searchParams: Promise<{ utm_source?: string | string[] }> };
+export type PriceCutsProps = { searchParams: Promise<{ district?: string; utm_source?: string | string[] }> };
 
 const titles = { de: 'Preissenkungen bei Eigentumswohnungen in Wien', en: 'Price cuts on Vienna apartments for sale' };
 
@@ -27,13 +30,15 @@ export function priceCutsMetadata(language: Language) {
 const listing = (cut: PriceCut) => '/dashboard/listings/' + cut.id;
 
 export async function PriceCuts({ searchParams, language }: PriceCutsProps & { language: Language }) {
-  const { utm_source } = await searchParams;
+  const { utm_source, district } = await searchParams;
+  const code = typeof district === 'string' ? validateDistrict(district) : null;
   const db = getDb();
   const report = db && await loadPriceCuts(db).catch(error => {
     console.error('[price-cuts]', error instanceof Error ? error.message : error);
     return null;
   });
-  const cuts = report?.cuts ?? [];
+  const cuts = (report?.cuts ?? []).filter(cut => !code || cut.postcode === code);
+  const typical = median(cuts.map(cut => cut.pct));
   const de = language === 'de';
   const locale = de ? 'de-AT' : 'en-GB';
   const title = titles[language];
@@ -62,6 +67,13 @@ export async function PriceCuts({ searchParams, language }: PriceCutsProps & { l
       <ShareSearch pathname={path} directoryLanguage={language} />
     </div>
     <h1>{title}</h1>
+    <form className="my-4 flex flex-wrap items-center gap-3">
+      <label>{de ? 'Bezirk' : 'District'} <select className="rounded border p-2" name="district" defaultValue={code ?? ''}>
+        <option value="">{de ? 'Ganz Wien' : 'All Vienna'}</option>
+        {districts.map((name, i) => <option key={name} value={1010 + i * 10}>{i + 1}. {name}</option>)}
+      </select></label>
+      <button className="underline">{de ? 'Anzeigen' : 'Apply'}</button>
+    </form>
     <p className={styles.lead}>
       {!report ? (de ? 'Die Preise lassen sich gerade nicht laden. Bitte versuche es später erneut.'
         : 'We couldn’t load the prices. Please try again later.')
@@ -69,10 +81,10 @@ export async function PriceCuts({ searchParams, language }: PriceCutsProps & { l
         : `We recorded no matching price cuts in the past ${cutDays} days.`)
       : de ? <>Bei <strong data-testid="cut-count">{cuts.length}</strong> {cuts.length === 1 ? 'Wohnung' : 'Wohnungen'} haben wir in den
         letzten {cutDays} Tagen einen niedrigeren Angebotspreis erfasst. Der mittlere Nachlass (Median) beträgt{' '}
-        <strong>{number.format(report.typical!)} %</strong>. Stand {day(report.loadedAt, 'long')}.</>
+        <strong>{number.format(typical!)} %</strong>. Stand {day(report.loadedAt, 'long')}.</>
       : <>We recorded a lower asking price on <strong data-testid="cut-count">{cuts.length}</strong>{' '}
         {cuts.length === 1 ? 'home' : 'homes'} in the past {cutDays} days. The median cut was{' '}
-        <strong>{number.format(report.typical!)}%</strong>. As of {day(report.loadedAt, 'long')}.</>}
+        <strong>{number.format(typical!)}%</strong>. As of {day(report.loadedAt, 'long')}.</>}
     </p>
     {cuts.length > 0 && <>
       <div className={styles.count}>

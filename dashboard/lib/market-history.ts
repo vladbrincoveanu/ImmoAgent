@@ -364,7 +364,7 @@ export function fullMarketMonths(months: Month[]) {
 export function buyingSignals(period: Month[]) {
   function pick(metric: 'days' | 'ask' | 'added' | 'reducedPct', base: 'timed' | 'priced' | 'added' | 'paired') {
     // Counts and durations from a month of partial tracking are not comparable. Price samples are.
-    const eligible = period.filter(m => m[base] >= 5 && m[metric] != null && !(m.partial && base !== 'priced' && base !== 'paired'));
+    const eligible = period.filter(m => m[base] >= 30 && m[metric] != null && !(m.partial && base !== 'priced' && base !== 'paired'));
     if (eligible.length < 3) return null;
     eligible.sort((a, b) => (a[metric]! - b[metric]!) * (metric === 'ask' ? 1 : -1));
     return eligible[0][metric] === eligible[eligible.length - 1][metric] ? null : eligible[0];

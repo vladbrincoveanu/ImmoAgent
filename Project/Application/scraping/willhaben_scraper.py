@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from Domain.listing import ComparableContribution, ContributionEstimate, Listing, OriginalContribution
 from Application.coop_contributions import estimate_contribution, provider_name
 from Application.helpers.listing_validator import validated_detail_url
-from Application.rating_calculator import calculate_floor_level
+from Application.rating_calculator import calculate_balcony_terrace, calculate_floor_level
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
 from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.living_area import willhaben_area
@@ -26,6 +26,7 @@ import logging
 from Application.helpers.utils import get_walking_times, estimate_betriebskosten, smart_sleep
 from Application.helpers.vienna_addresses import described_address, headline_building
 from Application.scraping.energy_certificate import advertised_energy
+from Application.scraping.purchase_quality import willhaben_purchase_body
 from Application.scraping.field_extractors import (
     apply_bank_score,
     extract_lift_present, extract_facade_renovated,
@@ -421,6 +422,13 @@ class WillhabenScraper(PurchaseScraper):
                                  + (attrs.get('DESCRIPTION') or [''])[0],
                                  'html.parser').get_text(' ', strip=True)
             if not rental:
+                listing.purchase_description = willhaben_purchase_body(attrs)
+                gross = (attrs.get('ESTATE_PRICE/MONTHCOSTS_GROSS') or [''])[0]
+                if re.fullmatch(r'\d+(?:,\d{1,2})?', str(gross)):
+                    # A complete bill replaces both running costs and reserve. Zero cannot confirm that.
+                    amount = float(str(gross).replace(',', '.'))
+                    if amount > 0:
+                        listing.monthly_charges_eur = amount
                 listing.purchase_area = willhaben_area(listing.area_m2, f"{listing.title or ''} | {body}", attrs)
             listing.address = described_address(
                 listing.address, listing.bezirk, listing.title, body,
@@ -431,7 +439,7 @@ class WillhabenScraper(PurchaseScraper):
             if not listing.validated_url:
                 return None
             listing.agency_name = advertised_agency(soup, advert)
-            set_advertised_walk(listing, f"{listing.title or ''} {self.extract_listing_description(soup)}")
+            set_advertised_walk(listing, f"{listing.title or ''} {listing.purchase_description or self.extract_listing_description(soup)}")
             if listing.bezirk:
                 _, listing.school_walk_minutes = get_walking_times(listing.bezirk)
             
@@ -439,10 +447,9 @@ class WillhabenScraper(PurchaseScraper):
             listing.street_view = self.extract_street_view(soup)
             listing.orientation = self.extract_orientation(soup)
             listing.floor_level = calculate_floor_level(vars(listing))
-            listing.balcony_terrace = self.extract_balcony_terrace(soup)
 
             # New fields for bank_loan_ready profile
-            _full_text = soup.get_text().lower()
+            _full_text = soup.get_text(' ', strip=True).lower()
             listing.lift_present = extract_lift_present(_full_text)
             listing.facade_renovated = extract_facade_renovated(_full_text)
             listing.parifizierung_complete = extract_parifizierung_complete(_full_text)
@@ -484,6 +491,14 @@ class WillhabenScraper(PurchaseScraper):
             _preis_detail = _strip_html_to_text((_attrs.get('GENERAL_TEXT_ADVERT/Preis - Detailinformation') or [''])[0])
             _zusatz = _strip_html_to_text((_attrs.get('GENERAL_TEXT_ADVERT/Zusatzinformationen') or [''])[0])
             _combined = ' '.join([_ausstattung, _zusatz, _preis_detail])
+
+            if rental or listing.is_genossenschaft:
+                listing.balcony_terrace = self.extract_balcony_terrace(soup)
+            else:
+                # The rest of the page includes other units from the same project.
+                features = [v for k, values in _attrs.items() if str(k).startswith('FREE_AREA/') for v in (values or [])]
+                listing.balcony_terrace = calculate_balcony_terrace(
+                    {**vars(listing), 'special_features': [_ausstattung, *features]})
 
             listing.building_condition = (_attrs.get('BUILDING_CONDITION') or [None])[0]
             listing.floor_surface = (_attrs.get('FLOOR_SURFACE') or [None])[0]
@@ -676,8 +691,7 @@ class WillhabenScraper(PurchaseScraper):
     def extract_betriebskosten(self, soup: BeautifulSoup) -> Optional[float]:
         """Extract Betriebskosten (operating costs)"""
         try:
-            # Enhanced patterns for better extraction
-            all_text = soup.get_text()
+            all_text = soup.get_text(' ', strip=True)
             
             # Multiple patterns for operating costs
             operating_cost_patterns = [
@@ -1243,6 +1257,9 @@ class WillhabenScraper(PurchaseScraper):
 
     def extract_heating(self, soup: BeautifulSoup) -> Optional[str]:
         """Extract heating type with more specific patterns"""
+        heating = self.extract_attributes_dict(soup).get('HEATING')
+        if heating:
+            return ', '.join(heating)
         heating_patterns = [
             (r"Heizung: (\w+)", None),
             (r"Heizungsart:\s*([\w\s-]+)", None),
@@ -1498,13 +1515,17 @@ class WillhabenScraper(PurchaseScraper):
             return None
 
     def extract_available_from(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract availability with a less greedy pattern"""
+        """Read the whole availability value (including the year of a quarter)."""
+        attrs = self.extract_attributes_dict(soup)
+        for key in ('AVAILABLE_DATE_FREETEXT', 'AVAILABLE_NOW', 'AVAILABLE_DATE'):
+            if attrs.get(key):
+                return attrs[key][0]
         available_patterns = [
             (r"Verfügbar ab: (\w+)", None),
             (r"Verfügbar ab sofort", "sofort"),
             (r"Beziehbar ab: (\w+)", None)
         ]
-        text_content = soup.get_text()
+        text_content = soup.get_text(' ', strip=True)
         for pattern, value in available_patterns:
             match = re.search(pattern, text_content, re.IGNORECASE)
             if match:

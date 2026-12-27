@@ -282,7 +282,7 @@ def due_checks(rows, now):
             host = urlsplit(url).hostname
         except ValueError:
             continue
-        if not host:
+        if not host or row.get('source_enum') == 'derstandard' or ('.' + host.rstrip('.')).endswith('.derstandard.at'):
             continue
         checked = timestamp_seconds(row.get('availability_checked_at')) or 0
         observed = timestamp_seconds(row.get('processed_at')) or 0

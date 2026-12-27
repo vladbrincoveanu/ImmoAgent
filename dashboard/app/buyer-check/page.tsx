@@ -1,6 +1,7 @@
 import { ObjectId, getDb } from '@/lib/mongodb';
 import { currentListingById } from '@/lib/purchase-quality';
-import { purchaseFacts } from '@/lib/purchase-listing-query';
+import { buyerFacts } from '@/lib/top-listings';
+import { listingAssessment } from '@/lib/ranked-purchases';
 import { financingParams } from '@/lib/financing';
 import { documentRequest, reviewPrice } from '@/lib/buyer-check';
 import { freeMcpQueries, pageInfo, site } from '@/lib/site';
@@ -18,9 +19,10 @@ export default async function BuyerCheck({ searchParams }: {
   const scenario = financingParams({ get: key => typeof params[key] === 'string' ? params[key] : null });
   const id = typeof params.listing === 'string' && /^[a-f0-9]{24}$/.test(params.listing) ? params.listing : null;
   const db = getDb();
-  const ad = id && db ? await currentListingById(db, new ObjectId(id)) : null;
+  const raw = id && db ? await currentListingById(db, new ObjectId(id)) : null;
+  const ad = db && raw && !raw.is_genossenschaft && raw.coop_kind !== 'private_transfer' ? (await listingAssessment(db, raw)).row : null;
   const listing = ad && !ad.is_genossenschaft && ad.coop_kind !== 'private_transfer'
-    ? { id: String(ad._id), label: [ad.bezirk, ad.area_m2 && ad.area_m2 + ' m²', 'Ad ' + String(ad._id).slice(-6)].filter(Boolean).join(' · '), price: ad.price_total as number | null, ...purchaseFacts(ad) } : null;
+    ? { id: String(ad._id), label: [ad.bezirk, ad.area_m2 && ad.area_m2 + ' m²', 'Ad ' + String(ad._id).slice(-6)].filter(Boolean).join(' · '), price: ad.price_total as number | null, area_m2: ad.area_m2, ...buyerFacts(ad) } : null;
   return <main className={'wrap ' + styles.page} id="top" tabIndex={-1}>
     <header>
       <a href="/dashboard">← Vienna apartments</a>
@@ -55,6 +57,13 @@ export default async function BuyerCheck({ searchParams }: {
         <p>We’ll confirm document coverage first. There’s no order or payment here. Please don’t send documents.</p>
       </div>
       <Pilot />
+    </section>
+    <section id="ranking">
+      <h2>How we rank homes</h2>
+      <p>We compare owner-occupier asking prices with similar flats and check walking routes, surroundings and location.
+        Missing evidence stays unscored. Homes with a disclosed tenancy or leased land get no price points.
+        We show one matching flat per known building and the lowest matching owner price. Newest first uses the earliest
+        observation across linked ads, including price history.</p>
     </section>
   </main>;
 }
