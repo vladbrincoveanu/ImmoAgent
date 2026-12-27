@@ -46,13 +46,28 @@ test.each([
   ['the other site was only a little cheaper before', { price_total: 311000 }, true],
   ['the other ad is new at the lower price', { price_total: 299000, first_scraped_at: at(2) }, true],
   ['the new ask is another ad’s net price', { price_total: 299000, title: 'Nettopreis für Anleger', first_scraped_at: at(1) }, false],
-  ['another ad still states the higher owner price', { price_total: 315000, description: 'Kaufpreis Eigennutzer: € 315.000' }, false],
+  ['a lagging site still states the higher owner price', { price_total: 315000, description: 'Kaufpreis Eigennutzer: € 315.000' }, true],
+  ['a withdrawn ad quotes a project minimum', { listing_status: 'taken', price_total: 315000,
+    description: 'Kaufpreis Eigennutzer: € 315.000. Weitere Wohnungen im Projekt ab € 299.000 netto.' }, true],
+  ['a let ad also quotes the investor price', { availability_status: 'rented', price_total: 315000,
+    description: 'Anlegerpreis: € 299.000 | Eigennutzerpreis: € 315.000' }, true],
+  ['a leased-land ad quotes a matching net price', { leasehold: true, title: 'Nettopreis für Anleger' }, true],
   ['an owner price was last checked before the cut', { price_total: 315000, description: 'Kaufpreis Eigennutzer: € 315.000', processed_at: (now - 1.2 * day) / 1000 }, true],
   ['an older check states both the owner and the new investor price', { price_total: 315000, description: 'Top 12 299.000 € netto. Kaufpreis Eigennutzer: € 315.000', processed_at: (now - 5 * day) / 1000 }, false],
+  ['a linked price adds USt', { price_total: 315000, description: 'Kaufpreis € 299.000 + 20 % USt. | Eigennutzerpreis: € 315.000' }, false],
+  ['a linked price adds MwSt', { price_total: 315000, description: 'Kaufpreis € 299.000 zzgl. 20 % MwSt. | Eigennutzerpreis: € 315.000' }, false],
   ['the cheaper ad is for a let home', { price_total: 280000, availability_status: 'rented_unbefristet' }, true],
   ['a separate net price was always lower', { price_total: 262500, title: 'Nettopreis für Anleger' }, true],
 ])('checks linked ads when %s', (_, change, kept) => {
   expect(rankCuts([genuine], now, [genuine, linked(change)])).toHaveLength(kept ? 1 : 0);
+});
+
+test('a new duplicate matching a price already seen this week is not a reduction', () => {
+  const cheaper = linked({ first_scraped_at: at(10) });
+  expect(rankCuts([{ ...genuine, first_scraped_at: at(3) }], now, [cheaper])).toEqual([]);
+  // Replacing the URL keeps the withdrawn listing's original discovery date.
+  const repost = { ...genuine, url: 'new', relist_events: [{ prior_url: 'old', republished_at: at(3) }] };
+  expect(rankCuts([repost], now, [cheaper])).toEqual([]);
 });
 
 test('a linked ad without its own reduction is not a price cut', () => {

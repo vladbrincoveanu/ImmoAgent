@@ -20,7 +20,12 @@ test.beforeAll(async ({ request }) => {
     // Only the link shows that this is the same home: its earlier price differed.
     ad('same-home', 312000, 299000, { source_enum: 'immo_kurier', property_id: prefix + 'linked' }),
     // A let copy's lower price has different terms, so it must not hide the reduction.
-    ad('let-copy', 0, 250000, { price_history: [], availability_status: 'rented_unbefristet', property_id: prefix + 'linked' }),
+    ad('let-copy', 0, 250000, { price_history: [], availability_status: 'rented_unbefristet', property_id: prefix + 'linked',
+      description: 'Anlegerpreis: € 299.000 | Eigennutzerpreis: € 315.000' }),
+    ad('earlier', 0, 299000, { price_history: [], bezirk: '1210', property_id: prefix + 'catchup',
+      first_scraped_at: new Date(Date.now() - 10 * 86_400_000) }),
+    ad('catchup', 315000, 299000, { bezirk: '1210', property_id: prefix + 'catchup', source_enum: 'immo_kurier',
+      first_scraped_at: new Date(Date.now() - 3 * 86_400_000) }),
     // The same document now holds a different ad.
     ad('repost', 300000, 270000, { bezirk: '1210', relist_events: [{ prior_url: prefix + 'withdrawn', republished_at: yesterday }] }),
     ad('owner', 0, 274800, { bezirk: '1210', price_history: [], property_id: prefix + 'net',
