@@ -1,3 +1,4 @@
+import re
 import runpy
 import shlex
 import subprocess
@@ -43,6 +44,20 @@ def test_findmyhome_final_attempt_leaves_the_linux_runner_pool():
     assert "LAST_RUNNER: 'true'" in last  # Skip the Linux-only timeout command.
     certificates = shared.split("name: Update CA certificates", 1)[1].split("run:", 1)[0]
     assert "runner.os == 'Linux'" in certificates
+
+
+def test_market_reports_cannot_hold_back_alerts_or_the_warm_up():
+    workflow = (REPOSITORY_ROOT / ".github/workflows/warm-dashboard.yml").read_text()
+    alerts, reports, warm = (re.split(r"\n      - ", workflow))[-3:]
+    ts_node = "run: npx ts-node -P tsconfig.worker.json scripts/"
+    assert ts_node + "prepare-purchases.ts --publish --alerts\n" in alerts
+    assert "if:" not in alerts
+    assert reports.rstrip().endswith(ts_node + "prepare-market.ts")
+    # Runs after a failed ranking or alert, and stops by itself if the database goes silent.
+    assert "if: ${{ !cancelled() && steps.install.outcome == 'success' }}" in reports
+    assert "timeout-minutes: 5" in reports
+    assert "if: always() && !cancelled()" in warm and "warm-dashboard.mjs" in warm
+    assert "continue-on-error" not in workflow
 
 
 def test_purchase_workflow_preserves_scan_commands():

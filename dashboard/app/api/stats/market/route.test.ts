@@ -32,7 +32,7 @@ const aggregate = jest.fn<() => (typeof ad)[] | AsyncIterable<typeof ad>>(() => 
 const find = jest.fn(() => ({ toArray: async () => [] }));
 // No prepared report yet, unless a test publishes one.
 const stored = new Map<string, Document>();
-const findOne = jest.fn(async ({ _id }: { _id: string }) => stored.get(_id) ?? null);
+const findOne = jest.fn(async ({ _id }: { _id: string }, _options?: unknown): Promise<Document | null> => stored.get(_id) ?? null);
 const db = { collection: () => ({ aggregate, find, findOne }) };
 const request = (query = '') => GET(new NextRequest('http://localhost/api/stats/market' + query));
 
@@ -95,7 +95,8 @@ it('returns the cached report and schedules a refresh with after()', async () =>
 
 it('releases a stalled cursor at the deadline without caching a partial report or blocking a retry', async () => {
   const controller = new AbortController();
-  jest.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(controller.signal);
+  // The first limit belongs to the search for a prepared report.
+  jest.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(new AbortController().signal).mockReturnValueOnce(controller.signal);
   jest.spyOn(console, 'error').mockImplementation(() => {});
   let resume!: () => void;
   const wait = new Promise<void>(resolve => { resume = resolve; });
@@ -186,4 +187,22 @@ it('fails instead of reading the city history when a prepared report cannot be l
   expect((await request()).status).toBe(503);
   await expect(warmMarketReport(db as unknown as Db)).rejects.toThrow('Missing market report');
   expect(aggregate).not.toHaveBeenCalled();
+});
+
+it.each([['the latest set', 0, 3_000], ['the report', 1, 10_000]])('gives up on a silent connection while reading %s', async (_, read, limit) => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  prepare(now);
+  const limits = [new AbortController(), new AbortController()];
+  const timeout = jest.spyOn(AbortSignal, 'timeout');
+  for (const { signal } of limits) timeout.mockReturnValueOnce(signal);
+  if (read) findOne.mockImplementationOnce(async ({ _id }) => stored.get(_id)!);
+  findOne.mockImplementationOnce(() => {
+    limits[read].abort();
+    return new Promise(() => {});
+  });
+  expect((await request()).status).toBe(503);
+  expect(timeout).toHaveBeenLastCalledWith(limit);
+  expect(findOne).toHaveBeenLastCalledWith(expect.anything(), { signal: limits[read].signal, maxTimeMS: limit });
+  expect(aggregate).not.toHaveBeenCalled();
+  expect((await request()).status).toBe(200);
 });

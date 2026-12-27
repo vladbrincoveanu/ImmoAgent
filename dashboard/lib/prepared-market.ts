@@ -53,7 +53,9 @@ async function readHistory(db: Db) {
       ...marketMatch(_id), { $project: marketProjection },
     ], { ...options, batchSize: 2 * partRows }).toArray())),
   ]);
-  return { rows: parts.flat(), scans: scans.map(run => run.started_at) };
+  // An ad that moves to another district during the read can be in two parts.
+  const rows = [...new Map(parts.flat().map(row => [String(row._id), row])).values()];
+  return { rows, scans: scans.map(run => run.started_at) };
 }
 
 // Publish all selections together. A failed run leaves the last complete reports in use.
@@ -76,20 +78,31 @@ export async function publishMarketReports(db: Db) {
   }
   const collection = reports(db);
   await collection.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
-  await Promise.all(batches.map(batch => collection.insertMany(batch, { timeoutMS: 60_000 })));
+  await Promise.all(batches.map(batch => collection.insertMany(batch)));
   await collection.replaceOne({ _id: version }, { created, generation }, { upsert: true });
   return { ads: rows.length, reports: batches.flat().length };
 }
 
+// Aborting a read can leave its request waiting on the socket. Bound the caller's wait too.
+export function withDeadline<T>(ms: number, read: (signal: AbortSignal) => Promise<T>) {
+  const signal = AbortSignal.timeout(ms);
+  const expired = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([read(signal), expired]);
+}
+
+// The page gives up after 20 seconds. Both reads together stay below that.
 // The latest complete set, or null before the first run and once it is too old.
 export async function latestMarketReports(db: Db) {
-  const latest = await reports(db).findOne({ _id: version }, { timeoutMS: 3000 });
+  const latest = await withDeadline(3000, signal => reports(db).findOne({ _id: version }, { signal, maxTimeMS: 3000 }));
   return latest?.generation && Date.now() - latest.created.getTime() <= maxAgeMs ? latest.generation : null;
 }
 
 // Gzipped JSON as base64.
 export async function storedMarketReport(db: Db, generation: string, district: string | null, size: Size) {
-  const part = await reports(db).findOne({ _id: reportId(generation, district, size) }, { timeoutMS: 10_000 });
+  const part = await withDeadline(10_000, signal =>
+    reports(db).findOne({ _id: reportId(generation, district, size) }, { signal, maxTimeMS: 10_000 }));
   if (!part?.payload) throw new Error('Missing market report');
   return part.payload.toString('base64');
 }

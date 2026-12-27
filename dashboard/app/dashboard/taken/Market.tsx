@@ -165,7 +165,7 @@ function Now({ report, place, district, href }: { report: MarketReport; place: s
   const { stock, city } = report;
   const gap = district && stock.n >= 10 && city.median ? Math.round((stock.median! / city.median - 1) * 100) : null;
   return <div className={s.now}>
-    <h2>Asking prices in {place} now</h2>
+    <h2>Asking prices in {place} in this report</h2>
     <div className={s.readout}>
       <strong>{euro(stock.median)}</strong>
       <div><b>per m², median</b>
@@ -238,7 +238,7 @@ function Compare({ report, place, district, choose }: { report: MarketReport; pl
       })}</tbody>
     </table>
     {rows.length > 8 && <button className={`${s.link} ${s.more}`} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
-    <p>Price cuts show the share of ads now asking less than when we first saw them. A dash means fewer than 20 ads have a first price.
+    <p>Price cuts show the share of ads asking less than when we first saw them. A dash means fewer than 20 ads have a first price.
       {view === 'condition' && report.stock.n > 0 && ` Condition is the portal’s own field. ${share(stated, report.stock.n)} of ads state one of these two.`}
       {view === 'portal' && ' One home can appear on several portals.'}</p>
   </section>;
@@ -261,7 +261,7 @@ function Pace({ report, place }: { report: MarketReport; place: string }) {
     <p>Based on {number.format(staying.followed)} ads we saw appear in the last 180 days. An ad can leave after a sale, an expiry or a withdrawal.</p>
     <h3>The last 28 days</h3>
     <p>{week ? <><b>Last 7 days</b> {number.format(week.added)} new · {number.format(week.offline)} went offline
-      {stock.n > 0 && ` · ${share(week.offline, stock.n)} of today’s active ads`}{week.backlog > 0 && ` · ${number.format(week.backlog)} more recorded during catch-up`}</>
+      {stock.n > 0 && ` · ${share(week.offline, stock.n)} of the ads active in this report`}{week.backlog > 0 && ` · ${number.format(week.backlog)} more recorded during catch-up`}</>
       : 'Weekly totals appear after seven full days of scans with no change in tracking.'}</p>
     <div className={s.days}>
       {(Object.keys(rows) as (keyof typeof rows)[]).map(key => <div key={key} role="img"
@@ -378,7 +378,7 @@ function Method({ report }: { report: MarketReport }) {
     <summary>How we check availability and calculate the figures</summary>
     <p>Checks are scheduled every four hours for recent ads and daily for older ones. Portals can block or delay checks.</p>
     <p>Of {number.format(report.active)} active ads, {number.format(report.checked)} returned a reachable page or active status in the 24 hours before this report. An active ad needs a price observation within seven days. Reservations and known removals are excluded.</p>
-    <p>Current asking prices use active ads only. The middle half runs from the 25th to the 75th percentile. A group with fewer than five ads shows no price. One home advertised on two portals counts twice.</p>
+    <p>Asking prices, except opening prices, use only ads active in this report. The middle half runs from the 25th to the 75th percentile. A group with fewer than five ads shows no price. One home advertised on two portals counts twice.</p>
     <p>Months follow Vienna time. Each new ad counts once. Time online is the median from first discovery or relisting until we detect removal. Ads still online and intervals without reliable dates are excluded from that median.{report.months.some(m => m.sold) && ' Time to sold uses only intervals where the publisher marked the ad sold.'} Relisting starts a new interval.</p>
     <p>The share gone within a number of days follows every ad we saw appear in the last 180 days, including those still online. Each period needs at least 20 ads that could have been followed that long.</p>
     <p>Some dates say when we looked and not when the market moved. When no scan ran for three or more days, the first scan afterwards records every change at once. When one portal gains or loses in a day more than 5% of the ads we followed there over the last 90 days, we are reading it for the first time or clearing a backlog. Ads recorded on those days and the days next to them are left out of new ads, removals and times online. Months with a pause, and months before tracking last widened, are hatched because their counts cover fewer ads.</p>

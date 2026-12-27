@@ -25,12 +25,22 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - id: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: dashboard
       - name: Prepare buyer ranking and record source coverage
         working-directory: dashboard
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
         run: npx ts-node -P tsconfig.worker.json scripts/prepare-purchases.ts --publish --alerts
+      # A step of its own, so that a failure or a hang here cannot hold back the alerts or the warm-up,
+      # and a failed ranking or alert does not stop the reports. Either one still fails the job.
+      - name: Prepare Market reports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 5
+        working-directory: dashboard
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: npx ts-node -P tsconfig.worker.json scripts/prepare-market.ts
       - if: always() && !cancelled()
         run: node .github/scripts/warm-dashboard.mjs

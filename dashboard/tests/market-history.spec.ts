@@ -224,7 +224,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await page.locator('main svg g').filter({ hasText: /^23$/ }).locator('path').click();
     await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1230');
     await expect(page.getByRole('heading', { name: /Median asking price per m².*active ads/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Asking prices in Liesing now' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Asking prices in Liesing in this report' })).toBeVisible();
     await expect(page.getByText('Too few active ads for a range')).toBeVisible();
     const listingsLink = page.getByRole('link', { name: /View listings in/ });
     await expect(listingsLink).toHaveAttribute('href', '/dashboard?district=1230');
@@ -297,7 +297,7 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     const form = await marketSignIn(page);
     await form.getByLabel('Management key').fill(key);
     await form.getByRole('button').click();
-    await expect(page.getByRole('heading', { name: 'Asking prices in Vienna now' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Asking prices in Vienna in this report' })).toBeVisible();
 
     const city = await (await page.request.get(endpoint)).json();
     await expect(page.getByText(/Report as of .* Vienna time/)).toBeVisible();
@@ -324,7 +324,7 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     await expect(page.getByLabel('Compare by').locator('option')).toHaveText(['District', 'Rooms', 'Floor area', 'Budget', 'Portal']);
     await page.getByRole('button', { name: 'Neubau' }).click();
     await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1070');
-    await expect(page.getByRole('heading', { name: 'Asking prices in Neubau now' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Asking prices in Neubau in this report' })).toBeVisible();
     await expect(page.getByText('Half of the 6 active ads ask €4,625 to €6,750')).toBeVisible();
     await expect(page.getByText(/below the Vienna median/)).toHaveCount(0);
     await expect(page.getByText('Neubau · €5,500 · 6 ads')).toBeVisible();

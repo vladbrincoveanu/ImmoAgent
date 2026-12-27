@@ -3,7 +3,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { after } from 'next/server';
 import { purchaseTabs } from './default-tab-cache';
 import { buildMarketReport, dayOf, marketProjection } from './market-history';
-import { areas, latestMarketReports, marketMatch, sizeFilter, storedMarketReport } from './prepared-market';
+import { areas, latestMarketReports, marketMatch, sizeFilter, storedMarketReport, withDeadline } from './prepared-market';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 
 export { areas };
@@ -52,13 +52,8 @@ export async function dashboardMarketJson(db: Db, district: string | null, size:
 }
 
 export async function loadMarketReport(db: Db, district: string | null, size: keyof typeof areas, summary?: { sourceFilter: Document }) {
-  // Aborting a cursor can leave a getMore request waiting on the socket.
-  // Bound the caller's wait too, so no partial result can enter the cache.
-  const signal = AbortSignal.timeout(15_000);
-  const expired = new Promise<never>((_, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-  });
-  return Promise.race([readMarketReport(db, district, size, signal, summary?.sourceFilter), expired]);
+  // No partial result can enter the cache after the deadline.
+  return withDeadline(15_000, signal => readMarketReport(db, district, size, signal, summary?.sourceFilter));
 }
 
 async function readMarketReport(db: Db, district: string | null, size: keyof typeof areas, signal: AbortSignal, sourceFilter?: Document) {
