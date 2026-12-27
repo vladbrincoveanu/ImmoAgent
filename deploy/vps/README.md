@@ -22,9 +22,10 @@ Times are UTC, so Vienna local time shifts with daylight saving.
 The fast loops wait for the previous pass to finish, respect publisher pacing
 and back off on failure. New offers take priority over refreshing unchanged
 rows. Quick checks skip a busy purchase slot. A full scan can wait for an
-active quick scan. Every two hours the recovery job checks for a successful
-full purchase scan in the last 12 hours. It can run a catch-up scan on a new
-host. A failed scan leaves its previous success timestamp untouched.
+active quick scan. Every two hours independent recovery checks look for a
+successful full purchase scan in the last 12 hours and an availability check
+in the last six. A new host can run both. Failed scans leave the previous
+success timestamps untouched.
 
 A scheduled interval gives no guarantee of delivery. Use the feed logs to
 inspect gaps between successful starts. To check the 95% target, count eligible
@@ -70,8 +71,9 @@ Keep the existing production jobs active during installation.
    managed database if required. Retain access for Vercel and remaining jobs.
 
 3. Check connectivity and permissions with the existing GitHub schedules active.
-   The check reads MongoDB without initializing indexes, authenticates to Gmail
-   over STARTTLS and reads Telegram bot/chat metadata. It sends no messages.
+   The check inspects MongoDB grants without writing data, authenticates to Gmail
+   over STARTTLS and verifies the bot can post to both Telegram broadcast
+   channels. It sends no messages.
    Check the operator can manage the six workflows before activating.
 
    ```sh
@@ -107,7 +109,9 @@ sudo journalctl -u immoagent-mygewo -u immoagent-willhaben -u immoagent-mail --s
 Check both feeds for successful polls, the mail queue for progress and the
 next purchase scan for coverage. Compare normal, overnight and simultaneous
 deep-scan periods. Each feed signals readiness after its first successful
-pass. Check individual delivery and coverage outcomes separately. The daily sale
+pass. A partial mygewo crawl still processes available offers, but only a
+complete crawl counts toward readiness and the logged interval. Check
+individual delivery and coverage outcomes separately. The daily sale
 price job, standalone daily ranking, outreach, dashboard warming and CI retain
 their existing GitHub schedules. A VPS outage interrupts every migrated job.
 

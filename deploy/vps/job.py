@@ -61,6 +61,19 @@ def purchases(job):
         stamp.touch()
 
 
+def revalidate(job):
+    with open('availability.lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        stamp = Path('last-availability')
+        if job == 'availability-recovery' and stamp.exists() and time.time() - stamp.stat().st_mtime < 6 * 3600:
+            return
+        availability()
+        stamp.touch()
+
+
 def availability():
     from Application.cleanup import scheduled_revalidation
     from Integration.mongodb_handler import MongoDBHandler
@@ -96,16 +109,25 @@ def check_providers():
         raise SystemExit('SMTP authentication failed') from None
 
     base = 'https://api.telegram.org/bot' + os.environ['TELEGRAM_MAIN_BOT_TOKEN']
-    for key in (None, 'TELEGRAM_MAIN_CHAT_ID', 'TELEGRAM_COOP_CHANNEL_ID',
-                'TELEGRAM_PRIVATE_COOP_CHANNEL_ID'):
-        method = 'getChat' if key else 'getMe'
+
+    def telegram(method, key=None, **data):
+        if key:
+            data['chat_id'] = os.environ[key]
         try:
             response = requests.post(f'{base}/{method}', timeout=10, allow_redirects=False,
-                                     data={'chat_id': os.environ[key]} if key else {})
+                                     data=data)
             if response.status_code != 200 or response.json().get('ok') is not True:
                 raise ValueError
+            return response.json()['result']
         except Exception:
             raise SystemExit(f"Telegram check failed for {key or 'bot'}") from None
+
+    bot = telegram('getMe')
+    telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')
+    for key in ('TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID'):
+        member = telegram('getChatMember', key, user_id=bot['id'])
+        if member.get('status') != 'administrator' or member.get('can_post_messages') is not True:
+            raise SystemExit(f'Telegram bot cannot post to {key}')
 
 
 def check(online):
@@ -126,6 +148,7 @@ def check(online):
         try:
             if db.collection is None:
                 raise SystemExit('MongoDB unavailable')
+            db.check_worker_permissions()
             # Exercise read access with a sentinel URL. Do not initialize
             # indexes, save a test listing or send a test notification.
             if db.get_listings_by_urls(['https://example.invalid/preflight']) is None:
@@ -145,8 +168,8 @@ def main(job):
         check(True)
     elif job in ('quick', 'deep', 'recovery'):
         purchases(job)
-    elif job == 'availability':
-        availability()
+    elif job in ('availability', 'availability-recovery'):
+        revalidate(job)
     elif job == 'reports':
         from run_top5 import main as report
         if not report([]) or not report(['--buyer-profile=bank_loan_ready']):

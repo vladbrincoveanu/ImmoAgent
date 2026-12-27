@@ -17,13 +17,27 @@ def builder(price=900):
                    price_total=price, area_m2=70, rooms=3, bezirk='1100')
 
 
+@pytest.mark.parametrize('failed_page', [0, 1])
+def test_incomplete_crawls_deliver_but_never_signal_success(monkeypatch, failed_page):
+    source = worker.poll.coop
+    monkeypatch.setattr(source, 'fetch', lambda url: '<html/>')
+    monkeypatch.setattr(source, '_units_to_listings', lambda *_: [builder()])
+    pages = [([{'uuid': 'a'}], 2, True)] * failed_page + [TimeoutError()]
+    monkeypatch.setattr(source, '_fetch_mygewo_page', Mock(side_effect=pages))
+    process = Mock(return_value={builder().url})
+    monkeypatch.setattr(worker.poll, 'process_offers', process)
+    with pytest.raises(RuntimeError, match='Incomplete'):
+        worker.Feed(Mock()).mygewo()
+    process.assert_called_once()
+
+
 def test_direct_offers_refresh_changes_and_retry_unsaved_rows(monkeypatch):
     process = Mock(side_effect=lambda db, rows, wh: {item.url for item in rows})
     monkeypatch.setattr(worker.poll, 'process_offers', process)
     retry = Mock()
     monkeypatch.setattr(worker.poll, 'deliver_user_alerts', retry)
     inventory = Mock(side_effect=[[builder()], [builder()], [builder(910)], [builder(910)], [builder(910)]])
-    monkeypatch.setattr(worker.poll, 'poll_builders', inventory)
+    monkeypatch.setattr(worker.poll.coop, 'crawl_mygewo', lambda states: (inventory(), True))
     feed = worker.Feed(Mock())
     assert feed.mygewo() == 1
     assert feed.mygewo() == 0
@@ -43,7 +57,7 @@ def test_aliases_stay_together_even_when_only_one_is_already_stored(monkeypatch)
     db.get_listings_by_urls.return_value = {a.url: {}}
     db.upsert_coop_listing.return_value = 'updated'
     db.get_alert_subscriptions.return_value = []
-    monkeypatch.setattr(worker.poll, 'poll_builders', lambda db: [a, b])
+    monkeypatch.setattr(worker.poll.coop, 'crawl_mygewo', lambda states: ([a, b], True))
     monkeypatch.setattr(worker.poll.coop, 'resolve_offer_details', lambda url: {'image_url': ''})
     monkeypatch.setattr(worker.poll.coop, 'resolve_builder_image', lambda url: '')
     deliver = Mock()
@@ -60,7 +74,7 @@ def test_initial_refreshes_are_spread_and_new_units_go_first(monkeypatch):
     rows = [builder() for _ in range(50)]
     for i, row in enumerate(rows):
         row.url += str(i)
-    monkeypatch.setattr(worker.poll, 'poll_builders', lambda db: rows)
+    monkeypatch.setattr(worker.poll.coop, 'crawl_mygewo', lambda states: (rows, True))
     process = Mock(side_effect=lambda db, group, wh: {item.url for item in group})
     monkeypatch.setattr(worker.poll, 'process_offers', process)
     feed = worker.Feed(Mock())
@@ -77,7 +91,7 @@ def test_cache_expires_and_disappearance_resets_it(monkeypatch):
     other = builder()
     other.url += '2'
     inventory = Mock(side_effect=[[builder()], [builder()], [other], [builder()]])
-    monkeypatch.setattr(worker.poll, 'poll_builders', inventory)
+    monkeypatch.setattr(worker.poll.coop, 'crawl_mygewo', lambda states: (inventory(), True))
     now = [0]
     monkeypatch.setattr(worker.time, 'monotonic', lambda: now[0])
     feed = worker.Feed(Mock())
@@ -105,14 +119,14 @@ def test_willhaben_streams_details_without_builder_crawl(monkeypatch):
         return {'a'} if rows[0].url == 'a' else set()
 
     scraper.scrape_single_listing.side_effect = detail
-    monkeypatch.setattr(worker.poll, 'poll_builders', Mock(side_effect=AssertionError))
+    monkeypatch.setattr(worker.poll.coop, 'crawl_mygewo', Mock(side_effect=AssertionError))
     monkeypatch.setattr(worker.poll, 'willhaben_source', lambda *_: (scraper, lambda url: True))
     monkeypatch.setattr(worker.poll, 'process_offers', deliver)
     feed = worker.Feed(Mock())
     assert feed.willhaben() == 2
     assert events == [('fetch', 'a'), ('deliver', 'a'), ('fetch', 'b'), ('deliver', 'b')]
     assert feed.willhaben() == 1
-    assert events[4:] == [('fetch', 'b'), ('deliver', 'b')]
+    assert events[4:] == [('deliver', 'b')]
     assert scraper.session.close.call_count == 2
     scraper._fetch_with_retry.return_value = None
     with pytest.raises(RuntimeError, match='response'):
@@ -120,7 +134,7 @@ def test_willhaben_streams_details_without_builder_crawl(monkeypatch):
     assert scraper.session.close.call_count == 3
 
 
-def test_ordinary_rental_can_be_cached_but_not_failed_validation(monkeypatch):
+def test_an_unsaved_rental_remains_eligible_for_alerts(monkeypatch):
     monkeypatch.delenv('TELEGRAM_MAIN_BOT_TOKEN', raising=False)
     monkeypatch.delenv('COOP_CHANNEL_ALERT_OWNERS', raising=False)
     listing = Listing(url='https://example.invalid/rental', source=Source.WILLHABEN,
@@ -129,7 +143,7 @@ def test_ordinary_rental_can_be_cached_but_not_failed_validation(monkeypatch):
     db.get_alert_subscriptions.return_value = []
     db.get_active_alerts.return_value = []
     db.upsert_coop_listing.return_value = 'invalid'
-    assert worker.poll.process_offers(db, [listing], [listing]) == {listing.url}
+    assert worker.poll.process_offers(db, [listing], [listing]) == set()
     db.upsert_coop_listing.return_value = 'error'
     assert worker.poll.process_offers(db, [listing], [listing]) == set()
 

@@ -526,6 +526,28 @@ class MongoDBHandler:
         except Exception as e:
             logging.warning(f"Could not create outreach indexes: {e}")
 
+    def check_worker_permissions(self):
+        """Check effective grants without writing probes into production collections."""
+        auth = self.db.command('connectionStatus', showPrivileges=True)['authInfo']
+        write = {'find', 'insert', 'update'}
+        indexed = write | {'createIndex'}
+        required = {
+            'listings': indexed, 'alert_deliveries': indexed, 'coop_channel_sends': indexed | {'remove'},
+            'source_meta': write, 'partial_purchases': indexed, 'validation_metrics': write,
+            'listing_photos': write, 'scan_runs': {'insert'}, 'alert_subscriptions': {'find'},
+            'umland_homes': write, 'vienna_houses': write,
+            **{name: {'find', 'update'} for name in ('upgrade_requests', 'mcp_seats', 'web_accounts')},
+        }
+        for collection, actions in required.items():
+            missing = actions.copy()
+            for grant in auth['authenticatedUserPrivileges']:
+                scope = grant['resource']
+                if scope.get('anyResource') or (scope.get('db') in ('', self.db.name)
+                                                and scope.get('collection') in ('', collection)):
+                    missing.difference_update(grant['actions'])
+            if missing:
+                raise PermissionError(f"Missing MongoDB permissions for {collection}: {sorted(missing)}")
+
     def close(self):
         """Close the MongoDB connection"""
         if hasattr(self, 'client') and self.client:

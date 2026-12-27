@@ -14,7 +14,7 @@ SCHEDULES = {
     'mail': ('*-*-* *:*:15 UTC',),
     'sweep': ('*-*-* *:00:00 UTC', 'Mon..Sat *-*-* 06..20:30:00 UTC'),
 }
-LIMITS = {'quick': 10, 'deep': 310, 'recovery': 300, 'availability': 220,
+LIMITS = {'quick': 10, 'deep': 310, 'recovery': 300, 'availability': 220, 'availability-recovery': 220,
           'rent': 30, 'umland': 60, 'houses': 60, 'mail': 2, 'sweep': 20,
           'reports': 60, 'check': 2}
 FEEDS = ('mygewo', 'willhaben')
@@ -40,6 +40,8 @@ def service(job, root, config):
         settings.extend(['PartOf=immoagent.target', f'ConditionPathExists={config}/live'])
     if job == 'deep':
         settings.append('OnSuccess=immoagent-reports.service')
+    if job == 'recovery':
+        settings.append('Wants=immoagent-availability-recovery.service')
     settings.extend(['', '[Service]', 'User=immoagent', 'Group=immoagent',
                      'StateDirectory=immoagent', 'StateDirectoryMode=0700',
                      'WorkingDirectory=/var/lib/immoagent', 'UMask=0077',

@@ -40,8 +40,9 @@ preflight() {
 disable_and_drain() {
     local workflow active status deadline=$((SECONDS + 14400))
     for workflow in "$@"; do
-        gh workflow disable "$workflow" --repo "$repo"
+        # A lost response doesn't mean GitHub left the workflow enabled.
         disabled+=("$workflow")
+        gh workflow disable "$workflow" --repo "$repo"
         [[ $(state "$workflow") == disabled_manually ]]
     done
     # Never cancel a run that could already have sent or saved data.

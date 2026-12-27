@@ -26,7 +26,7 @@ class Feed:
         self.refresh_references = 0
 
     def mygewo(self):
-        seen = poll.poll_builders(self.db)
+        seen, complete = poll.coop.crawl_mygewo(poll.coop.SOURCES['MYGEWO']['states'])
         if not seen:
             raise RuntimeError("No builder inventory returned")
         poll.prepare_contributions(seen)
@@ -66,32 +66,48 @@ class Feed:
                 for url in poll.process_offers(self.db, rows, []):
                     ttl, snapshot = snapshots[url]
                     current[url] = (time.monotonic() + ttl, snapshot)
+        if not complete:
+            raise RuntimeError("Incomplete mygewo inventory")
         self.builders = current
         return len(snapshots)
 
     def willhaben(self):
         now = time.monotonic()
-        self.inspected = {url: until for url, until in self.inspected.items() if until > now}
+        self.inspected = {url: entry for url, entry in self.inspected.items() if entry[0] > now}
         if now >= self.refresh_references:
             self.references = self.db.contribution_references()
             self.refresh_references = now + REFRESH_SECONDS
         scraper, is_new = poll.willhaben_source(self.db, self.references)
+        retry = []
+
+        def needs_detail(url):
+            if url not in self.inspected:
+                return is_new(url)
+            # Ordinary rentals can match an alert even when the inventory
+            # price floor rejects them. Recheck matches without refetching.
+            _, unsaved = self.inspected[url]
+            if unsaved is not None and is_new(url):
+                retry.append(unsaved)
+            return False
 
         def deliver(listing):
             # Do not make a new transfer wait for the other nine detail pages.
             done = poll.process_offers(self.db, [listing], [listing])
-            if listing.url in done:
-                self.inspected[listing.url] = time.monotonic() + REFRESH_SECONDS
+            saved = listing.url in done
+            if saved or not poll.is_coop_listing(listing):
+                self.inspected[listing.url] = (time.monotonic() + REFRESH_SECONDS, None if saved else listing)
 
         try:
             rows = poll.crawl_newest(
-                scraper, is_new=lambda url: url not in self.inspected and is_new(url),
+                scraper, is_new=needs_detail,
                 keep=lambda listing: True, on_listing=deliver, require_feed=True)
+            if retry:
+                poll.process_offers(self.db, retry, retry)
             if getattr(scraper, "source_available", True) is False:
                 raise RuntimeError("Willhaben requested a pause")
-            if not rows:
+            if not rows and not retry:
                 poll.deliver_user_alerts(self.db, [])
-            return len(rows)
+            return len(rows) + len(retry)
         finally:
             scraper.session.close()
 

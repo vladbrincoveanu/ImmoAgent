@@ -35,6 +35,7 @@ def test_only_scheduled_jobs_are_enabled_and_only_mail_can_read_queue_key(tmp_pa
         assert 'ConditionPathExists=/etc/immoagent/live' in timer.read_text()
     assert units.SCHEDULES['quick'] == ('*-*-* 05..20:07,37:00 UTC',)
     assert 'OnSuccess=immoagent-reports.service' in (tmp_path / 'immoagent-deep.service').read_text()
+    assert 'Wants=immoagent-availability-recovery.service' in (tmp_path / 'immoagent-recovery.service').read_text()
 
 
 def test_production_settings_checked_before_activation(tmp_path):
@@ -63,11 +64,17 @@ def test_provider_checks_only_authenticate_and_read(monkeypatch):
     monkeypatch.setattr('smtplib.SMTP', lambda *args, **kwargs: nullcontext(smtp))
     post = Mock()
     post.return_value.status_code = 200
-    post.return_value.json.return_value = {'ok': True}
+    bot = {'id': 42, 'status': 'administrator', 'can_post_messages': True}
+    post.return_value.json.return_value = {'ok': True, 'result': bot}
     monkeypatch.setattr('requests.post', post)
     job.check_providers()
-    assert [c.args[0].split('/')[-1] for c in post.call_args_list] == ['getMe'] + ['getChat'] * 3
+    assert [c.args[0].split('/')[-1] for c in post.call_args_list] == [
+        'getMe', 'getChat', 'getChatMember', 'getChatMember']
+    assert post.call_args.kwargs['data']['user_id'] == 42
     assert [c[0] for c in smtp.mock_calls] == ['starttls', 'ehlo_or_helo_if_needed', 'auth']
+    bot['can_post_messages'] = False
+    with pytest.raises(SystemExit, match='TELEGRAM_COOP_CHANNEL_ID'):
+        job.check_providers()
     post.side_effect = ValueError('pretend')
     with pytest.raises(SystemExit, match='Telegram') as exc:
         job.check_providers()
@@ -102,6 +109,20 @@ def test_quick_scan_skips_busy_slots_and_recovery_only_follows_stale_full_scan(t
     assert Path('last-full-scan').stat().st_mtime == 0
 
 
+def test_availability_recovery_only_retries_overdue_checks(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    check = Mock(side_effect=[None, RuntimeError('failed'), None])
+    monkeypatch.setattr(job, 'availability', check)
+    job.revalidate('availability')
+    job.revalidate('availability-recovery')
+    check.assert_called_once()
+    os.utime('last-availability', times=(0, 0))
+    with pytest.raises(RuntimeError):
+        job.revalidate('availability-recovery')
+    job.revalidate('availability-recovery')
+    assert check.call_count == 3
+
+
 @pytest.fixture
 def handoff(tmp_path):
     # The only binaries the shell can find are our stand-ins and flock.
@@ -116,8 +137,9 @@ case "${0##*/}" in
     gh)
         if [[ $1 == workflow ]]; then
             if [[ $2 == disable ]]; then
-                [[ $3 != "${FAIL_DISABLE:-}" ]] || exit 4
                 echo disabled_manually >"$3"
+                # The server committed the change, then the response was lost.
+                [[ $3 != "${FAIL_DISABLE:-}" ]] || exit 4
             else
                 echo active >"$3"
             fi
@@ -166,8 +188,9 @@ def test_handoff_drains_batch_before_pausing_coop_and_stops_before_restoring(han
 def test_handoff_preflight_failure_and_partial_disable(handoff):
     assert 'gh workflow' not in handoff(FAIL_SUDO='immoagent-check', expected=2)
     log = handoff(FAIL_DISABLE='scrapeJob.yml', expected=4)
-    assert log.count('gh workflow enable') == 1
+    assert log.count('gh workflow enable') == 2
     assert 'gh workflow enable purchase-quick.yml' in log
+    assert 'gh workflow enable scrapeJob.yml' in log
     assert 'touch /etc' not in log
 
 

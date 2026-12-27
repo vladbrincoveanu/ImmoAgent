@@ -659,6 +659,11 @@ def _mygewo_rpc_fallback(reason: str, html: str, uuid_to_offer: dict) -> List[Li
 
 
 def fetch_all_mygewo(states: str = "28_") -> List[Listing]:
+    """Keep useful partial results for the single-pass callers."""
+    return crawl_mygewo(states)[0]
+
+
+def crawl_mygewo(states: str) -> Tuple[List[Listing], bool]:
     """Fetch the COMPLETE Wien co-op rental inventory from mygewo across all pages.
 
     Page 0's SSR cards give the stable mygewo /angebot/ URL per uuid (kept as the
@@ -683,14 +688,14 @@ def fetch_all_mygewo(states: str = "28_") -> List[Listing]:
             page_units, total, has_next = _fetch_mygewo_page(states, page, feed)
         except Exception as e:  # transient RPC hiccup mid-crawl → keep pages fetched so far
             if page == 0:
-                return _mygewo_rpc_fallback(f"page 0 RPC failed ({e})", html, uuid_to_offer)
+                return _mygewo_rpc_fallback(f"page 0 RPC failed ({e})", html, uuid_to_offer), False
             logger.warning(f"mygewo RPC page {page} fetch failed ({e}); returning "
                             f"{len(units)} unit(s) collected from page(s) 0..{page - 1}")
             break
         if page == 0 and not page_units:
             return _mygewo_rpc_fallback(
                 "page 0 RPC returned no units (server-fn id likely stale)",
-                html, uuid_to_offer)
+                html, uuid_to_offer), False
         for u in page_units:
             uid = u.get("uuid")
             if uid and uid in seen:
@@ -710,7 +715,7 @@ def fetch_all_mygewo(states: str = "28_") -> List[Listing]:
     listings = _units_to_listings(_mygewo_units_from_rpc(units), uuid_to_offer)
     logger.info(f"🔍 mygewo: {len(units)} unit(s) across {page + 1} page(s) "
                 f"(total={total}) → {len(listings)} Wien rental(s)")
-    return listings
+    return listings, not has_next and len(units) >= total
 
 
 def resolve_offer_details(offer_url: str) -> dict:

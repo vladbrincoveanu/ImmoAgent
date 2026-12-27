@@ -395,8 +395,17 @@ def run(no_send: bool = False) -> int:
 
 def poll_all(handler, no_send):
     """Keep the original single-pass behavior for manual and Actions runs."""
-    seen = poll_builders(handler)
-    if seen is None:
+    seen: List[Listing] = []
+    ok_adapters = 0
+    for name, cfg in coop.SOURCES.items():
+        try:
+            seen.extend(poll_source(name, cfg, handler, session=requests))
+            ok_adapters += 1
+        except Exception as e:
+            logger.error(f"❌ adapter {name} failed: {e}")
+
+    if ok_adapters == 0:
+        logger.error("❌ All adapters failed")
         return 1
     references = prepare_contributions(seen)
 
@@ -432,23 +441,6 @@ def poll_all(handler, no_send):
 
     process_offers(handler, seen, new_from_willhaben, no_send=no_send)
     return 0
-
-
-def poll_builders(handler):
-    seen: List[Listing] = []
-    ok_adapters = 0
-    for name, cfg in coop.SOURCES.items():
-        try:
-            seen.extend(poll_source(name, cfg, handler, session=requests))
-            ok_adapters += 1
-        except Exception as e:
-            logger.error(f"❌ adapter {name} failed: {e}")
-
-    if ok_adapters == 0:
-        logger.error("❌ All adapters failed")
-        return None
-
-    return seen
 
 
 def prepare_contributions(seen):
@@ -598,10 +590,7 @@ def process_offers(handler, seen, new_from_willhaben, *, no_send=False):
                 listing.image_url = probed["image_url"] or None
                 listing.image_probe_v = probed["image_probe_v"]
         result = handler.upsert_coop_listing(_to_doc(listing))
-        if result in ("inserted", "updated", "duplicate") or (
-                result == "invalid" and not is_coop_listing(listing)):
-            # An ordinary rental may match a keyword alert even though the
-            # purchase price floor correctly keeps it out of the inventory.
+        if result in ("inserted", "updated", "duplicate"):
             processed.add(listing_url)
 
     # What the channel carries is whatever a live alert asks for. Zero alerts is
