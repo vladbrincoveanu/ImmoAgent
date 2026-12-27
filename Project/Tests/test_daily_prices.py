@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from bs4 import BeautifulSoup
+from bson import encode
 from pymongo import MongoClient, monitoring
 from pymongo.errors import NetworkTimeout
 from requests import Timeout
@@ -700,6 +701,31 @@ def test_price_snapshot_restarts_one_interrupted_read_without_partial_results():
     mongo.collection.find.side_effect = [interrupted(), interrupted()]
     with pytest.raises(NetworkTimeout):
         mongo.sale_snapshots()
+
+
+@pytest.mark.integration
+def test_job_reads_are_compressed_and_identical():
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    name = 'prices_' + uuid4().hex
+    with MongoClient(uri) as plain:
+        homes = plain.immo_ci[name]
+        db = MongoDBHandler(uri=uri, db_name='immo_ci', collection_name=name, maintain_indexes=False)
+
+        def saved():
+            network = plain.admin.command('serverStatus')['network']
+            return network['bytesOut'] - network['physicalBytesOut']
+
+        try:
+            homes.insert_many([dict(HOME, url=URL.replace('123', str(i))) for i in range(500)])
+            before = saved()
+            rows = db.sale_snapshots()
+            assert saved() - before > sum(len(encode(row)) for row in rows) / 2
+            assert rows == list(homes.find({}, dict.fromkeys(rows[0], 1)))
+        finally:
+            db.close()
+            homes.drop()
 
 
 @pytest.mark.integration
