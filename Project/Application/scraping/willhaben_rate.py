@@ -9,7 +9,11 @@ from pymongo import ReturnDocument
 
 
 INTERVAL_MS = 4000
-MAX_WAIT_MS = 20_000
+# Everything else gives way to the co-op poll, which can hold the slots for
+# minutes. Wait it out, but keep the hourly visit inside its 10-minute job.
+MAX_WAIT_MS = 300_000
+HOURLY_MAX_WAIT_MS = 120_000
+MAX_WAITERS = 5
 KEY = {'_id': 'willhaben:requests'}
 
 
@@ -32,21 +36,24 @@ def retry_deadline(value):
     return {'$add': ['$$NOW', 3_600_000]}
 
 
-def claim_slot(meta, ticket):
+def claim_slot(meta, ticket, urgent=False):
     """Return zero on a grant, otherwise the time to wait in milliseconds."""
-    # Keep one ticket per waiting request, in arrival order. Only five turns
-    # fit in the wait budget, even if a worker disappears without cleanup.
-    limit = MAX_WAIT_MS // INTERVAL_MS
+    # Keep one ticket per waiting request, in arrival order. An urgent ticket
+    # goes to the front. The cap drops tickets of workers that disappeared.
+    limit = MAX_WAITERS
     queue = {'$ifNull': ['$waiters', []]}
     first = {'$ifNull': [{'$first': queue}, ticket]}
-    joined = {'$cond': [{'$in': [ticket, queue]}, queue, {'$concatArrays': [queue, [ticket]]}]}
+    joined = {'$cond': [{'$in': [ticket, queue]}, queue,
+                        {'$concatArrays': [[ticket], queue] if urgent else [queue, [ticket]]}]}
     # Give the first waiter one second to claim the next slot. A cancelled
     # worker can delay others only for that second, never extend the deadline.
     remaining = {'$subtract': ['$until', '$$NOW']}
     yield_turn = {'$and': [{'$lte': [remaining, 0]}, {'$ne': [first, ticket]}]}
-    wait = {'$cond': [yield_turn, {'$add': [remaining, min(1000, INTERVAL_MS)]}, remaining]}
+    wait = remaining if urgent else {'$cond': [yield_turn, {'$add': [remaining, min(1000, INTERVAL_MS)]}, remaining]}
     # Remove the head and the winner, which can differ after a cancellation.
-    rest = {'$filter': {'input': {'$slice': [queue, 1, limit]}, 'cond': {'$ne': ['$$this', ticket]}}}
+    # An urgent winner overtakes the head, which then keeps its place.
+    rest = {'$filter': {'input': queue if urgent else {'$slice': [queue, 1, limit]},
+                        'cond': {'$ne': ['$$this', ticket]}}}
     state = meta.find_one_and_update(KEY, [
         {'$set': {'wait_ms': {'$max': [0, wait]}}},
         {'$set': {
@@ -61,10 +68,12 @@ def claim_slot(meta, ticket):
 
 
 class WillhabenAdapter(requests.adapters.HTTPAdapter):
-    def __init__(self, mongo, *, full_scan=False):
+    def __init__(self, mongo, *, full_scan=False, hourly=False, urgent=False):
         super().__init__()
         self.mongo = mongo
         self.interval = 10 if full_scan else 0
+        self.max_wait = HOURLY_MAX_WAIT_MS if hourly else MAX_WAIT_MS
+        self.urgent = urgent
         self.next_request = 0
 
     def send(self, request, **kwargs):
@@ -75,9 +84,9 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
             sleep(delay)
         meta = self.mongo.source_meta_collection
         ticket = ObjectId()
-        budget = MAX_WAIT_MS
+        budget = self.max_wait
         while True:
-            wait = claim_slot(meta, ticket)
+            wait = claim_slot(meta, ticket, self.urgent)
             if not wait:
                 break
             if wait > INTERVAL_MS:
@@ -95,9 +104,9 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         return response
 
 
-def paced_session(mongo, *, full_scan=False):
+def paced_session(mongo, **options):
     session = requests.Session()
-    adapter = WillhabenAdapter(mongo, full_scan=full_scan)
+    adapter = WillhabenAdapter(mongo, **options)
     for host in ('www.willhaben.at', 'willhaben.at'):
         session.mount(f'https://{host}/', adapter)
     return session

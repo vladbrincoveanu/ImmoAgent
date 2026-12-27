@@ -72,7 +72,7 @@ Open **Filters → Listing websites** on the dashboard or the map. Choose one or
 | [Salzburger Nachrichten](https://immo.sn.at/kaufen/wohnung/wien) | `immo_sn` | Hourly |
 | [Tips Immobilien](https://immobilien.tips.at/kaufen/wohnung/wien) | `tips` | Hourly |
 | [ohne-makler](https://www.ohne-makler.at/immobilien/wohnung-kaufen/wien/) | `ohne_makler` | Hourly |
-| Willhaben | `willhaben` | Existing full runs only |
+| Willhaben | `willhaben` | Hourly, up to 25 new ads per visit |
 | derStandard | `derstandard` | Existing full runs only. Access can be blocked |
 
 The website filter controls what you see. To choose which scrapers run, use `--sources`. These commands write to the configured MongoDB database.
@@ -90,9 +90,9 @@ Each publisher gets one sequential stream of discovery requests. A batch lookup 
 
 When FindMyHome is selected, both workflows check the connection before starting a scan. If the connection times out after four seconds, the workflow tries a fresh runner. If the check itself stalls for eight seconds, the scan proceeds on the current runner. After two Linux connection timeouts, the scan runs on a GitHub-hosted macOS runner. This uses a separate network and still records coverage for every selected publisher if FindMyHome is down. Only one runner scrapes listings. HTTP responses never trigger a runner change.
 
-FindMyHome retries a connection or read timeout once after five seconds. Willhaben defaults to eight search pages per full pass. A full purchase scan spaces its Willhaben requests at least ten seconds apart. MongoDB also grants one request slot every four seconds across discovery, availability, rent and certificate checks. A worker defers its request after at most 20 seconds of contention waits. HTTP 429 stops Willhaben purchase discovery and sets a shared pause according to `Retry-After`, or one hour if no usable delay is provided. These are local limits. Publishers may impose stricter ones.
+FindMyHome retries a connection or read timeout once after five seconds. Willhaben defaults to eight search pages per full pass. A full purchase scan spaces its Willhaben requests at least ten seconds apart. MongoDB also grants one request slot every four seconds across discovery, availability, rent and certificate checks. When several jobs wait for a slot, the co-op poll goes first. The others wait up to five minutes per request, or two minutes on the hourly visit, and then stop their Willhaben work for that run. HTTP 429 stops Willhaben purchase discovery and sets a shared pause according to `Retry-After`, or one hour if no usable delay is provided. These are local limits. Publishers may impose stricter ones.
 
-To recheck just those two publishers, run [Vienna purchase discovery](.github/workflows/purchase-quick.yml) manually with `sources` set to `findmyhome,willhaben`. Enable `full_scan` for the usual page rotation and retries, or leave it off for one page per site. Both modes use the detail cache and skip reports and cleanup. A full scan requires an explicit publisher list. Scheduled discovery keeps its seven-site, one-page scan.
+To recheck just those two publishers, run [Vienna purchase discovery](.github/workflows/purchase-quick.yml) manually with `sources` set to `findmyhome,willhaben`. Enable `full_scan` for the usual page rotation and retries, or leave it off for one page per site. Both modes use the detail cache and skip reports and cleanup. A full scan requires an explicit publisher list. Scheduled discovery keeps its eight-site, one-page scan.
 
 The [availability workflow](.github/workflows/daily-revalidation.yml) starts every four hours UTC. It checks recent ads on each run and older or hidden ads about once a day. Minimum intervals of three and 23 hours allow for changes in queue order. Checks record when a withdrawal was detected. The [Pro Market dashboard](docs/market-history.md) compares these histories across districts, websites and agencies, and counts a sale only when the publisher marks it sold.
 

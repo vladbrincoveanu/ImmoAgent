@@ -931,15 +931,18 @@ def test_willhaben_quick_scan_fetches_each_page_once(quick_scan, attempts):
     assert scraper.session.get.call_count == attempts
 
 
-def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
-    from Application.scraping.willhaben_rate import WillhabenAdapter, WillhabenPaused
+@pytest.mark.parametrize('config, limit', [({'rotate_pages': True}, 300), ({'rotate_pages': True, 'quick_scan': True}, 120)])
+def test_willhaben_contention_defers_without_sending_and_sooner_on_the_hourly_visit(config, limit):
+    from Application.scraping.willhaben_rate import WillhabenPaused
+    from Application.scraping.willhaben_scraper import WillhabenScraper
 
     mongo = MagicMock()
+    adapter = WillhabenScraper(config=config, mongo=mongo).session.get_adapter('https://www.willhaben.at/')
     mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 4000}
     with patch('Application.scraping.willhaben_rate.sleep') as wait, \
          patch('requests.adapters.HTTPAdapter.send') as send, pytest.raises(WillhabenPaused):
-        WillhabenAdapter(mongo).send(None)
-    assert sum(c.args[0] for c in wait.call_args_list) == 20
+        adapter.send(None)
+    assert sum(c.args[0] for c in wait.call_args_list) == limit
     send.assert_not_called()
 
 
@@ -1002,6 +1005,48 @@ def test_willhaben_first_waiter_keeps_its_turn_when_a_faster_job_wakes_first():
             # A cancelled job must not hold its turn indefinitely.
             meta.update_one(KEY, {'$set': {'until': datetime(2000, 1, 1)}})
             assert claim_slot(meta, ObjectId()) == 0
+        finally:
+            meta.drop()
+
+
+@pytest.mark.integration
+def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_keeps_its_turn():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from Application.scraping.willhaben_rate import KEY, claim_slot
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        meta = client.immo_ci['urgent_' + str(ObjectId())]
+
+        def free_slot():
+            meta.update_one(KEY, {'$currentDate': {'until': True}})
+
+        try:
+            assert claim_slot(meta, ObjectId()) == 0
+            purchase, later = ObjectId(), ObjectId()
+            assert claim_slot(meta, purchase) > 0
+            assert claim_slot(meta, later) > 0
+            for _ in range(3):
+                coop = ObjectId()
+                assert claim_slot(meta, coop, True) > 0
+                free_slot()
+                assert claim_slot(meta, purchase) > 0  # Woke first, still gives way.
+                assert claim_slot(meta, coop, True) == 0
+            # A poll that arrives as the slot opens also goes first.
+            free_slot()
+            assert claim_slot(meta, ObjectId(), True) == 0
+            # Once the poll is done, the others continue in their own order.
+            free_slot()
+            assert claim_slot(meta, later) > 0
+            assert claim_slot(meta, purchase) == 0
+            free_slot()
+            assert claim_slot(meta, later) == 0
+            # The poll never overrides a cooldown.
+            meta.update_one(KEY, {'$set': {'until': datetime(2100, 1, 1)}})
+            assert claim_slot(meta, ObjectId(), True) > 4000
         finally:
             meta.drop()
 

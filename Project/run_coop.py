@@ -439,7 +439,7 @@ def run(no_send: bool = False) -> int:
     new_from_willhaben: List[Listing] = []
     if os.environ.get("WILLHABEN_PRIVATE_COOP", "1") != "0":
         try:
-            scraper = WillhabenScraper(config=load_config() or {}, mongo=handler)
+            scraper = WillhabenScraper(config=load_config() or {}, mongo=handler, urgent=True)
             scraper.contribution_references = references
             # Load transfer IDs at most once per poll, only on an exact URL miss.
             known_ids = cache(handler.known_transfer_ids)

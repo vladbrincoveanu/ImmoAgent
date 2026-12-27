@@ -706,6 +706,7 @@ class TestWillhabenPrivateCoopWiring(unittest.TestCase):
                 patch.dict(os.environ, {"WILLHABEN_TRANSFER_SWEEP": "true"}):
             self.assertEqual(run_coop.run(no_send=True), 0)
         self.assertIs(WS.call_args.kwargs["mongo"], handler)
+        self.assertIs(WS.call_args.kwargs["urgent"], True)  # The poll goes ahead of purchase scans.
         scraper.scrape_single_listing.assert_called_once_with(fresh)
         handler.upsert_coop_listing.assert_called_once()
         saved = handler.upsert_coop_listing.call_args.args[0]

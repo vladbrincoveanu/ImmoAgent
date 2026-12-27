@@ -97,12 +97,13 @@ class WillhabenScraper(PurchaseScraper):
 
     def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json",
                  telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None,
-                 *, mongo: Optional[MongoDBHandler] = None):
+                 *, mongo: Optional[MongoDBHandler] = None, urgent: bool = False):
         self.mongo = mongo if mongo is not None else MongoDBHandler(
             uri=(config or {}).get('mongodb_uri') or mongo_uri, maintain_indexes=False)
         self._owns_mongo = mongo is None
-        full_scan = bool(config and config.get('rotate_pages') and not config.get('quick_scan'))
-        self.session = paced_session(self.mongo, full_scan=full_scan)
+        hourly = bool(config and config.get('quick_scan'))
+        full_scan = bool(config and config.get('rotate_pages') and not hourly)
+        self.session = paced_session(self.mongo, full_scan=full_scan, hourly=hourly, urgent=urgent)
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
