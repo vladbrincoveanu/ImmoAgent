@@ -53,6 +53,30 @@ def test_delivery_claim_is_atomic_against_mongodb():
 
 
 @pytest.mark.integration
+def test_send_guards_are_created_without_index_maintenance():
+    """The co-op poll skips index maintenance but still needs both unique send guards."""
+    uri = os.environ.get("MONGODB_URI")
+    if not uri:
+        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+
+    database = f"immo_ci_send_guards_{uuid4().hex}"
+    handler = MongoDBHandler(uri=uri, db_name=database, maintain_indexes=False)
+    try:
+        assert handler.db.list_collection_names() == []
+        assert handler.ensure_delivery_index() and handler.ensure_channel_send_index()
+        for collection, key in (
+            ("alert_deliveries", [("alert_id", 1), ("url_hash", 1)]),
+            ("coop_channel_sends", [("chat_id", 1), ("dedup_key", 1)]),
+        ):
+            assert [index["key"] for index in handler.db[collection].index_information().values()
+                    if index.get("unique")] == [key]
+    finally:
+        if handler.client is not None:
+            handler.client.drop_database(database)
+        handler.close()
+
+
+@pytest.mark.integration
 def test_delivery_claim_handles_legacy_alias_upsert_against_mongodb():
     """The migration alias filter must both suppress and insert safely."""
     uri = os.environ.get("MONGODB_URI")

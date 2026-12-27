@@ -382,7 +382,8 @@ def run(no_send: bool = False) -> int:
         logger.warning(f"⚠️ {name} is unset — source-channel notifications for that "
                        "feed are disabled. Scraping, upserts, and user-created "
                        "email alerts continue.")
-    handler = MongoDBHandler()
+    # The regular scans maintain the indexes. The unique send guards are still created before sending.
+    handler = MongoDBHandler(maintain_indexes=False)
     if handler.collection is None:
         logger.error("❌ No MongoDB connection; aborting")
         return 1
