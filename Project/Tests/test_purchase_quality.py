@@ -2108,6 +2108,18 @@ def test_top5_fails_when_the_query_fails_but_not_when_nothing_matches(monkeypatc
     assert [call[0] for call in bot.return_value.method_calls] == ['test_connection']
 
 
+def test_report_stops_when_it_cannot_tell_what_was_already_sent():
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    handler.collection = MagicMock()
+    handler.collection.find.side_effect = OperationFailure('unavailable')
+    with pytest.raises(OperationFailure):
+        handler.get_top_listings(exclude_recently_sent=True)
+    handler.db.listings.find.assert_not_called()
+
+
 def test_outreach_query_failure_is_not_an_empty_result():
     from pymongo.errors import OperationFailure
 

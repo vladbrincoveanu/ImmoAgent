@@ -1695,16 +1695,10 @@ class MongoDBHandler:
             logging.info(f"📋 Found {len(urls)} listings sent to Telegram in last {days} days")
             return urls
             
-        except pymongo.errors.OperationFailure as e:
-            if "authentication" in str(e).lower() or "unauthorized" in str(e).lower():
-                logging.warning(f"⚠️  MongoDB authentication required, returning empty list: {e}")
-                return []
-            else:
-                logging.error(f"MongoDB query error: {e}")
-                return []
         except Exception as e:
+            # An empty answer would let a report repeat homes it has already sent.
             logging.error(f"MongoDB query error: {e}")
-            return []
+            raise
 
     def get_unsent_listings(self):
         try:
