@@ -174,6 +174,24 @@ test('a failed search keeps only previous homes in the newly selected districts'
   }
 });
 
+test.describe('suggested homes from the listings API', () => {
+  // The home outside the search is the closest to the budget, so an unfiltered fallback would show it first.
+  seedListings(() => purchases().slice(3).map((ad, i) => ({
+    ...ad, bezirk: ['1010', '1020', '1030'][i], address: ['1010 Wien', '1020 Wien', '1030 Wien'][i],
+    title: 'Home in ' + ['1010', '1020', '1030'][i], coordinates: null, coordinate_source: 'district',
+    price_total: [260000, 280000, 290000][i],
+  })));
+  test('come from both selected districts and no other', async ({ page }) => {
+    await page.goto('/dashboard?district=1020,1030&max_price=250000');
+    await expect(page.getByRole('heading', { name: 'Closest matches' })).toBeVisible();
+    const cards = page.locator('.listing-card');
+    await expect(cards).toHaveCount(2);
+    await expect(cards).toContainText(['€30,000 over budget', '€40,000 over budget']);
+    await expect(cards.first()).toContainText('1020');
+    await expect(cards.last()).toContainText('1030');
+  });
+});
+
 test('suggested homes stay in every selected district, with a clear empty state', async ({ page }) => {
   const searches: string[] = [];
   let around = 0;

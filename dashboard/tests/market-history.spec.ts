@@ -180,11 +180,18 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await listings.insertMany(fixtures.map((v, i) => ({ ...v, url: 'https://fixture.invalid/' + reservation + '/' + i })));
     // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
+    // Sign in on a phone. The Market key test covers the same path on a desktop.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(pageUrl);
     const form = await marketSignIn(page);
     await form.getByLabel('Management key').fill(key);
     await form.getByRole('button').click();
+    await expect(page).toHaveURL(pageUrl);
     await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'District' })).toHaveValue('1010');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.setViewportSize(desktop);
     const response = await page.request.get(endpoint + '?district=1&size=medium');
     expect(response.status()).toBe(200);
     expect(response.headers()['cache-control']).toBe('private, no-store');
