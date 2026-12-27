@@ -164,14 +164,10 @@
 .locked svg { max-height: none; margin-block: 0; }
 .locked [data-prices=false] path { fill: light-dark(#f5cfc2, #683932); fill-opacity: .84; }
 .locked [data-prices=false] g:hover path { fill: light-dark(#efa78e, #864235); }
-.locked form button { background: var(--p-button); color: white; font-weight: 550; }
-.locked form button:not(:disabled):hover { background: #b7231a; }
-.locked form button:disabled { opacity: .7; cursor: wait; }
-.keyLinks { max-width: 452px; margin-top: 12px; display: flex; flex-wrap: wrap; column-gap: 20px; justify-content: space-between; }
-.keyLinks a { display: inline-flex; align-items: center; min-height: 44px; font-size: 1rem; }
+.proLinks { display: flex; flex-wrap: wrap; column-gap: 24px; }
+.proLinks a { display: inline-flex; align-items: center; min-height: 44px; font-size: 1rem; }
 @media (prefers-reduced-motion: no-preference) {
   .locked { animation: arrive .4s var(--ease); }
-  .locked form button:not(:disabled):hover { transform: translateY(-2px); }
 }
 .locked .mapHead p { margin-block: 6px 0; max-width: none; }
 .locked .legend { justify-content: center; }
@@ -200,7 +196,6 @@
   .heading { padding-block: 24px; }
   .locked { grid-template-columns: 1fr; gap: 32px; }
   .locked > div { width: 100%; max-width: 540px; justify-self: center; }
-  .locked form, .keyLinks { max-width: none; }
   .numbers, .record dl { grid-template-columns: repeat(3, 1fr); }
   .table thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
   .table tbody, .table tr, .table td, .table th { display: block; }
@@ -230,8 +225,6 @@
   .heading h1 { font-size: 1.875rem; }
   .locked { padding-block: 24px 12px; gap: 8px; }
   .locked p { margin-block: 12px 18px; }
-  .keyLinks { column-gap: 12px; margin-top: 8px; }
-  .keyLinks a { font-size: .9375rem; }
   .guestMap { --mo-light: transparent; --ink: transparent; }
   .guestMap .credit { font-size: .8125rem; padding-top: 0; }
   /* The price list follows right below, and the map credit has to stay on the first screen. */

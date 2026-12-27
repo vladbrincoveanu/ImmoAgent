@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { monthOffset } from '../lib/market-history';
+import { marketSignIn } from './market-sign-in';
 
 const pageUrl = '/dashboard/taken?district=1010';
 const endpoint = '/api/stats/market';
@@ -23,18 +24,16 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     expect(pass!.expires_at.getTime() - pass!.created_at.getTime()).toBe(7 * 86400000);
     expect((await page.request.post(endpoint, { headers: { ...headers, Origin: 'https://example.org' } })).status()).toBe(403);
     await page.goto(pageUrl);
-    await page.getByText('Open the Pro market dashboard').click();
-    const input = page.getByLabel('Market key');
+    await expect(page.locator('[data-moment-mounted]')).toHaveCount(1);
+    const input = (await marketSignIn(page)).getByLabel('Market key');
     await input.fill('immo_market_' + randomBytes(32).toString('base64url'));
     await input.press('Enter');
     await expect(page.getByRole('alert').filter({ hasText: /invalid or expired/i })).toBeVisible();
-    const map = await page.locator('[data-moment-mounted]').elementHandle();
-    if (!map) throw new Error('Guest map effect did not mount');
     const signIn = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === endpoint);
     await input.fill(key);
     await input.press('Enter');
+    await expect(page).toHaveURL(pageUrl);
     await expect(input).toHaveCount(0);
-    await expect.poll(() => map.evaluate(el => el.hasAttribute('data-moment-mounted'))).toBe(false);
     const request = await signIn;
     expect(request.postData()).toBeNull();
     expect(request.headers()['content-type']).toBeUndefined();
@@ -65,19 +64,19 @@ test('a seven-day Market key opens only the report and expires on a signed-in de
     }
     expect((await page.request.post('/api/mcp', { headers, data: {} })).status()).toBe(401);
     await page.getByRole('button', { name: 'Sign out' }).click();
-    await page.getByText('Open the Pro market dashboard').click();
+    await marketSignIn(page);
     await expect(input).toBeVisible();
     expect((await page.context().cookies()).some(c => c.name.startsWith('immo_market'))).toBe(false);
     await page.context().addCookies([report!]);
     expect((await page.request.get(endpoint)).status()).toBe(402);
     await input.fill(key);
     await input.press('Enter');
-    await expect(input).toHaveCount(0);
+    await expect(page).toHaveURL(pageUrl);
     await passes.updateOne({ _id: id }, { $set: { expires_at: new Date(0) } });
     expect((await page.request.get(endpoint)).status()).toBe(402);
     expect((await page.request.post(endpoint, { headers })).status()).toBe(401);
     await page.reload();
-    await page.getByText('Open the Pro market dashboard').click();
+    await marketSignIn(page);
     await expect(input).toBeVisible();
   } finally {
     await passes.deleteOne({ _id: id });
@@ -91,8 +90,7 @@ test('the district map and sign-in still work without the optional animation', a
   await expect(page.locator('main svg path')).toHaveCount(23);
   await expect(page.locator('main svg')).toBeVisible();
   await expect(page.getByRole('link', { name: /Stadt Wien/ })).toBeVisible();
-  await page.getByText('Open the Pro market dashboard').click();
-  const field = page.getByLabel('Market key');
+  const field = (await marketSignIn(page)).getByLabel('Market key');
   await field.fill('immo_market_invalid');
   await field.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: /complete Market key/i })).toBeVisible();
@@ -101,8 +99,8 @@ test('the district map and sign-in still work without the optional animation', a
 test('a native form submission cannot put a key into the URL or body before hydration', async ({ browser, baseURL }) => {
   const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
   try {
-    await page.goto('/dashboard/taken');
-    const submission = await page.locator('main form').evaluate((form: HTMLFormElement) => {
+    await page.goto('/mcp/account');
+    const submission = await page.getByRole('form', { name: 'Open market dashboard' }).evaluate((form: HTMLFormElement) => {
       form.querySelector('input')!.value = 'synthetic-key';
       return { method: form.method, values: Array.from(new FormData(form).values()) };
     });
@@ -112,19 +110,13 @@ test('a native form submission cannot put a key into the URL or body before hydr
   }
 });
 
-test('the signed-out screen keeps the map attribution and key form together', async ({ page }) => {
+test('the signed-out screen shows the map and Pro links without a key form', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await page.locator('#site-links').getByRole('link', { name: 'Market' }).click();
   const entry = page.locator('main > section').first();
   await expect(entry.locator('svg path')).toHaveCount(23);
-  await expect(entry.locator('input')).toBeHidden();
-  await page.getByText('Open the Pro market dashboard').click();
-  const field = await entry.locator('input').boundingBox();
-  const button = await entry.getByRole('button', { name: 'Open market dashboard' }).boundingBox();
-  expect(field!.width).toBeCloseTo(button!.width, 0);
-  expect(field!.y + field!.height).toBeLessThan(button!.y);
-  await page.getByText('Open the Pro market dashboard').click();
+  await expect(page.locator('main input')).toHaveCount(0);
   const box = await entry.boundingBox();
   expect(box!.y + box!.height).toBeCloseTo(900, 0);
   await expect(entry.getByRole('link', { name: /Stadt Wien/ })).toBeInViewport();
@@ -133,10 +125,9 @@ test('the signed-out screen keeps the map attribution and key form together', as
   await expect(entry.locator('[data-moment-mounted]')).toHaveCount(1);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(entry.getByRole('link', { name: /Stadt Wien/ })).toBeInViewport({ ratio: 1 });
-  await page.getByText('Open the Pro market dashboard').click();
   for (const width of [1024, 820, 768, 390, 320]) {
     await page.setViewportSize({ width, height: width < 400 ? 660 : 900 });
-    await expect(entry.getByRole('button', { name: 'Open market dashboard' })).toBeVisible();
+    await expect(entry.getByRole('link', { name: 'Already have Pro? Sign in' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
@@ -144,7 +135,6 @@ test('the signed-out screen keeps the map attribution and key form together', as
 test('a guest or forged device receives no market or historical data', async ({ context, page, baseURL }) => {
   await context.addCookies([{ name: 'immo_alerts', value: 'forged', url: baseURL! }]);
   await page.goto(pageUrl);
-  await page.getByText('Open the Pro market dashboard').click();
   await expect(page.getByRole('link', { name: 'Get Immo-Wien Pro' })).toHaveAttribute('href', '/mcp#access');
   await expect(page.getByRole('heading', { name: 'Monthly trends' })).toHaveCount(0);
   for (const path of historyRoutes) {
@@ -182,9 +172,9 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
     await page.goto(pageUrl);
-    await page.getByText('Open the Pro market dashboard').click();
-    await page.getByLabel('Management key').fill(key);
-    await page.getByRole('button', { name: 'Open market dashboard' }).click();
+    const form = await marketSignIn(page);
+    await form.getByLabel('Management key').fill(key);
+    await form.getByRole('button').click();
     await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
     const response = await page.request.get(endpoint + '?district=1&size=medium');
     expect(response.status()).toBe(200);
@@ -248,8 +238,7 @@ test('a paid buyer can compare months, sold and offline ads, districts and agenc
     await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
     await seats.updateOne({ reservation }, { $set: { paid_until: new Date(0) } });
     await page.getByLabel('Floor area').selectOption('large');
-    await page.getByText('Open the Pro market dashboard').click();
-    await expect(page.getByLabel('Management key')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Already have Pro? Sign in' })).toBeVisible();
     for (const path of historyRoutes) expect((await page.request.get(path)).status()).toBe(402);
   } finally {
     await listings.deleteMany({ reservation });
@@ -289,9 +278,9 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
     // Clear reports from earlier tests so this selection includes these ads.
     await page.request.get('/api/listings/top?refresh=1');
     await page.goto('/dashboard/taken');
-    await page.getByText('Open the Pro market dashboard').click();
-    await page.getByLabel('Management key').fill(key);
-    await page.getByRole('button', { name: 'Open market dashboard' }).click();
+    const form = await marketSignIn(page);
+    await form.getByLabel('Management key').fill(key);
+    await form.getByRole('button').click();
     await expect(page.getByRole('heading', { name: 'Asking prices in Vienna now' })).toBeVisible();
 
     const city = await (await page.request.get(endpoint)).json();

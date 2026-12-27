@@ -247,8 +247,8 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             <details>
               <summary>{de ? 'Was zeigt mir ein Kaufangebot noch?' : 'What else can I check inside a listing?'}</summary>
               <p>{de
-                ? 'Unter „Area“ findest du Haltestellen und Geschäfte in der Nähe. „Financing“ zeigt beispielhafte Bankkonditionen, geschätzte Mieteinnahmen und Rendite. Unter „Market“ kannst du ähnliche Wohnungen im Bezirk vergleichen. Die Angaben hängen vom Inserat und den verfügbaren Vergleichsdaten ab.'
-                : 'Open Area for nearby stops and shops. Financing shows illustrative bank rates, estimated rental income and yield. Market compares similar flats in the district. What you see depends on the ad and the data available.'}</p>
+                ? 'Unter „Area“ findest du Haltestellen und Geschäfte in der Nähe. „Financing“ zeigt beispielhafte Bankkonditionen und die geschätzte Monatsrate. Unter „Market“ kannst du ähnliche Wohnungen im Bezirk vergleichen. Die Angaben hängen vom Inserat und den verfügbaren Vergleichsdaten ab.'
+                : 'Open Area for nearby stops and shops. Financing shows illustrative bank rates and an estimated monthly payment. Market compares similar flats in the district. What you see depends on the ad and the data available.'}</p>
             </details>
             <details>
               <summary>{de ? 'Welche Wohnungen zählt die Karte?' : 'Which homes does the map count?'}</summary>

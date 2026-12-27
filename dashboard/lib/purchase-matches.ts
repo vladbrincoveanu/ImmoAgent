@@ -2,11 +2,10 @@ import { ENERGY_GRADES, normalizeEnergyGrade } from './energy-grade';
 import type { FilterState } from './filters';
 import type { ListingBase } from './types';
 import { formatPrice } from './utils';
-import { validateDistrict } from './validators';
 import type { walkLimit } from './walk-limit';
 
 // Only broaden an empty API page. Keep the buyer's websites, tenure exclusions
-// and financing scenario. Stay in the chosen district if other limits can move.
+// and financing scenario. Never leave the chosen districts.
 export function alternativeSearch(params: URLSearchParams) {
   const budget = params.has('max_price') || params.has('max_equity');
   const limits = ['min_score', 'max_price', 'max_equity', 'below_avg_pct', 'min_year', 'min_energy_class', 'commission_free'];
@@ -15,8 +14,6 @@ export function alternativeSearch(params: URLSearchParams) {
   const query = new URLSearchParams(params);
   if (limits.some(key => params.has(key))) {
     for (const key of limits) query.delete(key);
-  } else if (params.has('district')) {
-    query.delete('district');
   } else if (params.get('unfinanceable') === 'false') {
     query.delete('unfinanceable');
   } else return null;
@@ -42,7 +39,6 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
   const area = Number(filters.minArea);
   const year = Number(filters.minYear);
   const score = Number(filters.minScore);
-  const districts = filters.district.split(',').map(validateDistrict).filter(Boolean);
   const grade = normalizeEnergyGrade(filters.minEnergyClass);
 
   for (const listing of listings) {
@@ -84,7 +80,6 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
 
     // Only the separate wider search can miss these server-side requirements.
     if (listing.alternative) {
-      if (districts.length && !districts.includes(listing.bezirk ?? null)) miss(listing.bezirk ? `In ${listing.bezirk} Wien` : 'District unknown');
       if (commissionFree && !listing.commission_free) miss('Commission may apply');
       if (grade) {
         const actual = normalizeEnergyGrade(listing.hwb_grade);

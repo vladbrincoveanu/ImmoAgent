@@ -79,12 +79,19 @@ test('the property summary keeps the search profile, actions and keyboard focus'
 });
 
 test('the property summary keeps buyer data away from external assistants', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
   await fixtures(page);
   await page.goto('/dashboard?profile=growing_family&ltv=90&dest_name=Private&token=secret');
   await page.getByRole('link', { name: home.title }).click();
   await expect(page.getByRole('dialog', { name: 'Property details' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
   await expect(page.locator('a[href*="muse.ai"]')).toHaveCount(0);
+  const panel = page.getByRole('dialog', { name: 'Property details' });
+  await expect(panel.getByTestId('district-trend-chart')).toBeVisible();
+  await expect(panel.getByTestId('financing-estimate')).toBeVisible();
+  await expect(panel).not.toContainText(/yield|payback|cap rate|cash flow/i);
+  expect(requests.filter(url => /muse\.ai|rent-estimate/.test(url))).toEqual([]);
 });
 
 test('Share copies a clean listing link with a mouse and opens the share sheet on a phone', async ({ page, browser, baseURL }) => {
