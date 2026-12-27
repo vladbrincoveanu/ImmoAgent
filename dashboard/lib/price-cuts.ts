@@ -3,6 +3,7 @@ import { purchaseTabs } from './default-tab-cache';
 import { districts } from './district-names';
 import { COLLECTIONS } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
+import { timestamp } from './market-history';
 import { priceTimeline } from './property-prices';
 import { currentPurchase, livingAreaStages, ordinarySale } from './purchase-quality';
 import { tenureExclusions, tenureFacts } from './purchase-tenure';
@@ -16,6 +17,10 @@ export function recentCut(row: Document, now = Date.now()) {
   const current = asks.at(-1), before = asks.at(-2);
   if (!current?.price || !current.at || !before?.price || current.at < now - cutDays * 86_400_000) return null;
   const { price, at } = current;
+  // A repost keeps the withdrawn ad's history. Its opening ask is not a reduction by the same ad.
+  const reposts: Document[] = row.relist_events ?? [];
+  if (reposts.some((event, i) => event.prior_url && event.prior_url !== (reposts[i + 1]?.prior_url ?? row.url) &&
+    timestamp(event.republished_at, now + 300000) === at)) return null;
   // Raising an ask and lowering it again is not a reduction.
   if (asks.slice(0, -1).some(ask => ask.price != null && ask.price < before.price!)) return null;
   const pct = (1 - price / before.price) * 100;
@@ -24,16 +29,29 @@ export function recentCut(row: Document, now = Date.now()) {
   return { before: before.price, price, pct, at };
 }
 
+// These prices do not compare with a vacant home sold to an owner-occupier.
+function differentTerms(terms: ReturnType<typeof tenureFacts>) {
+  return terms.investor_only || terms.is_auction || terms.restricted_use || terms.leasehold_disclosed ||
+    terms.possession.endsWith('tenancy');
+}
+
+function statedAmounts(ad: Document) {
+  const text = [ad.title, ad.description, ad.purchase_description, ad.special_features].flat().join('\n');
+  return (text.match(/(?<!\d)(?:\d{1,3}([.,'’\s])\d{3}(?:\1\d{3})*(?!\d|[.,'’]\d{3})|\d{5,8}(?!\d))/g) ?? []).map(amount => Number(amount.replace(/\D/g, '')));
+}
+
 // Compare a cut with the home's other ads. Each ad keeps its own dated history.
 function knownCheaper(cut: { before: number; price: number; at: number }, copy: Document, now: number) {
-  const { owner_price, investor_only, is_auction } = tenureFacts(copy);
+  const terms = tenureFacts(copy);
+  const { owner_price } = terms;
   const offer = priceTimeline(copy, now);
-  // The other ad still states a higher price for owner-occupiers, so the new ask is for investors.
-  // Portals are read at different times, so its last check can be a little older than the cut.
-  if (owner_price && owner_price > cut.price && offer && !offer.archived && (offer.checked ?? 0) >= cut.at - 2 * 86_400_000) return true;
-  if (investor_only || is_auction || (owner_price && owner_price !== copy.price_total)) {
-    return !is_auction && Math.abs(copy.price_total / cut.price - 1) < .005;
-  }
+  const matches = (amount: number) => Math.abs(amount / cut.price - 1) < .005;
+  // The other ad states a higher price for owner-occupiers. The new ask is for investors if that ad
+  // also names it, however old, or still asked the owner price after the change.
+  if (owner_price && owner_price > cut.price && (statedAmounts(copy).some(matches) ||
+      (offer && !offer.archived && (offer.checked ?? 0) >= cut.at))) return true;
+  if (terms.investor_only || (owner_price && owner_price !== copy.price_total)) return matches(copy.price_total);
+  if (differentTerms(terms)) return false;
   // The home was already this cheap elsewhere before the period began.
   return !!offer?.asks.some(ask => ask.price != null && ask.price * (1 - minPct / 100) < cut.price &&
     (ask.at == null || ask.at < now - cutDays * 86_400_000));
@@ -43,8 +61,7 @@ export function rankCuts(rows: Document[], now = Date.now(), linked: Document[] 
   const seen = new Set<string>();
   const cuts = rows.flatMap(row => {
     const terms = tenureFacts(row);
-    if (terms.investor_only || terms.is_auction || terms.restricted_use || terms.leasehold_disclosed ||
-        terms.possession.endsWith('tenancy') || (terms.owner_price && terms.owner_price !== row.price_total)) return [];
+    if (differentTerms(terms) || (terms.owner_price && terms.owner_price !== row.price_total)) return [];
     const cut = recentCut(row, now);
     if (cut && row.property_id && linked.some(copy => copy.property_id === row.property_id &&
         String(copy._id) !== String(row._id) && knownCheaper(cut, copy, now))) return [];
@@ -73,13 +90,14 @@ export async function loadPriceCuts(db: Db) {
         price_is_estimated: { $ne: true }, price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 } } },
       ...livingAreaStages,
       { $project: { title: 1, description: 1, purchase_description: 1, special_features: 1, bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
-        price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1 } },
+        url: 1, relist_events: 1, price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1 } },
     ], { timeoutMS: 5000 }).toArray();
     const now = Date.now();
     const homes = [...new Set(rows.filter(row => row.property_id && recentCut(row, now)).map(row => row.property_id))];
     // Withdrawn ads still show what the home cost before.
     const linked = homes.length ? await listings.find({ ...ordinarySale, property_id: { $in: homes } }, { projection: {
-      title: 1, description: 1, purchase_description: 1, special_features: 1, available_from: 1, property_id: 1, area_m2: 1,
+      title: 1, description: 1, purchase_description: 1, special_features: 1, available_from: 1, availability_status: 1,
+      leasehold: 1, ownership: 1, property_id: 1, area_m2: 1,
       price_total: 1, price_on_request: 1, price_history: 1, price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1,
       processed_at: 1, listing_status: 1, url_is_valid: 1 }, timeoutMS: 5000 }).toArray() : [];
     return rankCuts(rows, now, linked);
