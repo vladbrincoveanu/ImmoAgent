@@ -32,6 +32,8 @@ const nextConfig = {
       permanent: true,
     }));
   },
+  // scripts/browser-tests.mjs gives each of its servers its own copy, because cached homes are stored there.
+  distDir: process.env.DASHBOARD_DIST_DIR || '.next',
   images: {
     remotePatterns: ALLOWED_IMAGE_HOSTS.map((hostname) => ({
       protocol: 'https',

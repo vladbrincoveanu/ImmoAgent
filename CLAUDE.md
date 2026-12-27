@@ -11,6 +11,7 @@ Follow `~/.claude/rules/12-rule-template.md`.
 - Outreach: `python run_outreach.py` [--test-smtp | --dry-run --limit=N | --discount=N]
 - Pipeline: `bash Project/run_full_pipeline.sh [--max-pages 1 --willhaben-only]`
 - Tests: `cd Tests && python run_tests.py`
+- Full browser suite: `cd dashboard && npm run test:browser` [-- `playwright test` arguments]. Builds once, then runs shards side by side. Needs mongod 7 on PATH or `MONGOD=/path/to/mongod`.
 - Full command/architecture reference: docs/CLAUDE-full-reference.md (read on demand, not by default)
 
 ## Architecture

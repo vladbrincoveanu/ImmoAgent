@@ -38,7 +38,8 @@ export default defineConfig({
   // down with it. Production builds do not double-invoke, so the map renders
   // correctly there — testing the prod build exercises what users actually get.
   webServer: {
-    command: 'npm run build && npm run start',
+    // scripts/browser-tests.mjs builds once, then starts one server per shard.
+    command: process.env.PLAYWRIGHT_SKIP_BUILD ? 'npm run start' : 'npm run build && npm run start',
     env: {
       PORT: String(port),
       MONGODB_URI: mongodbUri,

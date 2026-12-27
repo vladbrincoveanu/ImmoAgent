@@ -10,7 +10,8 @@
     "shortlist:google": "next build && node scripts/shortlist-dev.mjs --google",
     "shortlist:smoke": "node scripts/shortlist-smoke.mjs --sandbox",
     "lint": "next lint",
-    "test": "jest"
+    "test": "jest",
+    "test:browser": "node scripts/browser-tests.mjs"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",
