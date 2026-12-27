@@ -502,6 +502,7 @@ class MongoDBHandler:
                 partialFilterExpression={"content_fingerprint_xsrc": {"$exists": True}},
                 name="coop_xsrc_fp",
             )
+            self.db["coop_unsaved_ads"].create_index("at", expireAfterSeconds=30 * 86400)
             # Per-profile score indexes (compound with processed_at for stable tiebreak)
             for _profile in PROFILE_NAMES:
                 try:
@@ -1630,6 +1631,23 @@ class MongoDBHandler:
             logger.error(f"MongoDB batch listing query error: {e}")
             return None
     
+    def get_unsaved_ads(self, urls: List[str]) -> Dict[str, Dict]:
+        """Ads an earlier poll read but `listings` refused as invalid or duplicate, by URL.
+        A failed lookup only costs one repeated download."""
+        try:
+            return {doc["_id"]: doc for doc in self.db["coop_unsaved_ads"].find({"_id": {"$in": urls}})}
+        except Exception as e:
+            logger.warning(f"MongoDB unsaved ad lookup failed: {e}")
+            return {}
+
+    def remember_unsaved_ad(self, url: str, details: Dict) -> None:
+        """Keep what the poll learned about a refused ad so the next poll does not download it again."""
+        try:
+            self.db["coop_unsaved_ads"].update_one(
+                {"_id": url}, {"$set": {**details, "at": datetime.now(timezone.utc)}}, upsert=True)
+        except Exception as e:
+            logger.warning(f"MongoDB unsaved ad write failed: {e}")
+
     def _paid_alert_scope(self) -> Dict:
         """Check the current subscription on every poll, including retries.
         A numbered spot can be resold. Its reservation is never reused.
