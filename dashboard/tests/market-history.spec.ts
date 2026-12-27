@@ -100,11 +100,20 @@ test('a native form submission cannot put a key into the URL or body before hydr
   const page = await browser.newPage({ javaScriptEnabled: false, baseURL });
   try {
     await page.goto('/mcp/account');
-    const submission = await page.getByRole('form', { name: 'Open market dashboard' }).evaluate((form: HTMLFormElement) => {
-      form.querySelector('input')!.value = 'synthetic-key';
-      return { method: form.method, values: Array.from(new FormData(form).values()) };
-    });
-    expect(submission).toEqual({ method: 'post', values: [] });
+    for (const name of ['Open market dashboard', 'Manage an existing subscription']) {
+      const form = page.getByRole('form', { name });
+      const submission = await form.evaluate((form: HTMLFormElement) => {
+        form.querySelector('input')!.value = 'synthetic-key';
+        return { method: form.method, values: Array.from(new FormData(form).values()) };
+      });
+      expect(submission).toEqual({ method: 'post', values: [] });
+      const sent = page.waitForRequest(request => request.isNavigationRequest());
+      await form.getByRole('button').first().click();
+      const request = await sent;
+      expect(request.method()).toBe('POST');
+      expect(request.url() + (request.postData() ?? '')).not.toContain('synthetic-key');
+      await page.goto('/mcp/account');
+    }
   } finally {
     await page.close();
   }
