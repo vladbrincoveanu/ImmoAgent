@@ -1,3 +1,4 @@
+import type { Document } from 'mongodb';
 import { existingTenant, fixedTerm, indefinitelyRented, leasedLand, restrictedUse, tenureFacts } from './tenure-patterns';
 export { indefinitelyRented, leasedLand, tenureFacts };
 
@@ -21,6 +22,25 @@ export function tenureExclusions(options: { include_indefinitely_rented?: boolea
   }
   if (!options.include_leasehold) exclude.push({ leasehold: true }, { ownership: 'leasehold' }, ...adFields(leasedLand));
   return [{ $nor: exclude }];
+}
+
+const evidence = ['unknown', 'advertised_available', 'tenancy', 'fixed_term_tenancy', 'open_ended_tenancy'];
+
+export function mergeTenure(row: Document, copy: Document) {
+  row.completion ??= copy.completion;
+  row.advertised_handover ??= copy.advertised_handover;
+  // The strongest disclosure wins, whichever copy is newer. Silence never clears a tenancy.
+  if (evidence.indexOf(copy.possession) > evidence.indexOf(row.possession)) {
+    for (const key of ['possession', 'possession_source', 'vacancy_disclosed', 'advertised_lease_end']) row[key] = copy[key];
+  } else if (copy.possession === row.possession) {
+    row.advertised_lease_end ??= copy.advertised_lease_end;
+    row.vacancy_disclosed ??= copy.vacancy_disclosed;
+  }
+  if (copy.leasehold_disclosed && !row.leasehold_disclosed) {
+    row.leasehold_disclosed = true;
+    row.leasehold_source = copy.leasehold_source;
+  }
+  if (copy.restricted_use) row.restricted_use = true;
 }
 
 // A tenancy and leased land can apply to the same home. Name both.

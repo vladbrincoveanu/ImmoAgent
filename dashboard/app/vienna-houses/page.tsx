@@ -18,7 +18,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const filters = houseFilters(await searchParams);
   const db = getDb();
   const [report, member] = await Promise.all([
-    db && loadHouses(db).catch(error => {
+    db && loadHouses(db, filters).catch(error => {
       console.error('[vienna-houses]', error instanceof Error ? error.message : error);
       return null;
     }),

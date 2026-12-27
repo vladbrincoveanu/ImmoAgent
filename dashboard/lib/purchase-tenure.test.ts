@@ -56,6 +56,7 @@ describe('move-in status', () => {
     ['Aktuell vermietet. Der Mietvertrag endet am 30.06.2028.', 'Let until 30.06.2028'],
     ['Vermietet bis 30.06.2028, danach bestandsfrei', 'Let until 30.06.2028'],
     ['Rented until December 2028', 'Let until December 2028'],
+    ['Baurecht bis 2099, vermietet bis 2028.', 'Leased land · Let until 2028'],
     ['Baurechtsgeber ist die Stadt Wien. Vermietet bis 2028.', 'Leased land · Let until 2028'],
     ['Bestandsfrei nach Ablauf des Mietvertrags 2028', 'Let until 2028'],
     ['Leerstehend', 'Advertised vacant'],

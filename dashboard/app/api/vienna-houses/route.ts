@@ -12,9 +12,10 @@ export async function GET(request: NextRequest) {
     const db = getDb();
     if (!db) throw new Error('No database');
     const params = Object.fromEntries(request.nextUrl.searchParams);
-    const [{ page }, member] = await Promise.all([loadHouses(db),
+    const filters = houseFilters(params);
+    const [{ page }, member] = await Promise.all([loadHouses(db, filters),
       params.all ? membership(db, request.cookies) : null]);
-    const found = sortHouses(filterHouses(page, houseFilters(params)), params.sort);
+    const found = sortHouses(filterHouses(page, filters), params.sort);
     return Response.json(member ? { total: found.length, homes: found } : firstHouses(found),
       { headers: params.all ? privateHeaders : { 'Cache-Control': 'public, s-maxage=60' } });
   } catch (error) {

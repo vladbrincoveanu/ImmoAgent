@@ -2,7 +2,7 @@ import { advertisedFacts } from './ad-facts';
 import type { Document } from 'mongodb';
 import { timestamp } from './market-history';
 import { isCommissionFree, hasCommissionConflict } from './commission-free';
-import { tenureFacts } from './purchase-tenure';
+import { mergeTenure, tenureFacts } from './purchase-tenure';
 import { listingLocation } from './listing-location';
 import { validateDistrict } from './validators';
 import requestPatterns from '../data/price-on-request.json';
@@ -162,7 +162,7 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
 }
 
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
-  'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified', 'completion', 'advertised_handover'];
+  'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
 // Some portals redact just the house number. Require a unique pair across
 // publishers and an exact match on the distinctive headline and unit facts.
@@ -196,8 +196,6 @@ function linkStreetCopies(ads: Document[], first: Map<string, number>) {
     short.address = full.address;
   }
 }
-
-const evidence = ['unknown', 'advertised_available', 'tenancy', 'fixed_term_tenancy', 'open_ended_tenancy'];
 
 // Keep one observation per source for source-specific searches. Inherit
 // missing facts from a linked copy.
@@ -241,18 +239,7 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
           row.betriebskosten = copy.betriebskosten;
           row.betriebskosten_estimated = false;
         }
-        // The strongest disclosure wins, whichever copy is newer. Silence never clears a tenancy.
-        if (evidence.indexOf(copy.possession) > evidence.indexOf(row.possession)) {
-          for (const key of ['possession', 'possession_source', 'vacancy_disclosed', 'advertised_lease_end']) row[key] = copy[key];
-        } else if (copy.possession === row.possession) {
-          row.advertised_lease_end ??= copy.advertised_lease_end;
-          row.vacancy_disclosed ??= copy.vacancy_disclosed;
-        }
-        if (copy.leasehold_disclosed && !row.leasehold_disclosed) {
-          row.leasehold_disclosed = true;
-          row.leasehold_source = copy.leasehold_source;
-        }
-        if (copy.restricted_use) row.restricted_use = true;
+        mergeTenure(row, copy);
       }
       row.price_excluded ||= row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
       rows.push(row);

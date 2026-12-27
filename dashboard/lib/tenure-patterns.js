@@ -141,8 +141,12 @@ function tenureFacts(ad, now = Date.now()) {
   const open = status === 'rented_unbefristet' ? 'availability_status' : find(indefinitelyRented);
   let end = null, dated;
   for (const { key, text } of current) {
-    const found = [letUntil, existingTenant, fixedTerm].some(p => p.test(text)) && !leasedLand.test(text) && text.match(leaseEnd);
-    if (found && found[1] !== text.match(dateAfter)?.[2]) { end = shown(found[1]); dated = key; break; }
+    // A ground lease and a tenancy can have different end dates in the same sentence.
+    for (const part of leasedLand.test(text) ? text.split(',') : [text]) {
+      const found = [letUntil, existingTenant, fixedTerm].some(p => p.test(part)) && !leasedLand.test(part) && part.match(leaseEnd);
+      if (found && found[1] !== part.match(dateAfter)?.[2]) { end = shown(found[1]); dated = key; break; }
+    }
+    if (end) break;
   }
   const fixed = status === 'rented_befristet' ? 'availability_status' : find(fixedTerm) || dated;
   const explicit = status === 'vacant' ? 'availability_status' : find(vacant);

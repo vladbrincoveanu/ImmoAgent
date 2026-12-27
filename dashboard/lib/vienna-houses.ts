@@ -1,4 +1,4 @@
-import { moveInStatus, tenureFacts } from './purchase-tenure';
+import { mergeTenure, moveInStatus, tenureFacts } from './purchase-tenure';
 import type { Db } from 'mongodb';
 import { BUYER_VERSION } from './dashboard-snapshot';
 import { purchaseTabs } from './default-tab-cache';
@@ -13,6 +13,8 @@ export type StoredHouse = {
   image_url?: string | null;
 };
 
+type OptIns = { includeIndefinitelyRented?: boolean; includeLeasehold?: boolean };
+
 export type House = Omit<StoredHouse, '_id' | 'processed_at' | 'purchase_description' | 'available_from'> & { url: string; image_url: string | null; status?: string };
 
 const houseKey = (home: Pick<StoredHouse, 'postcode' | 'price_total' | 'area_m2'>) =>
@@ -22,7 +24,7 @@ const relistKey = ({ title, postcode, area_m2, rooms }: Pick<StoredHouse, 'title
   title?.length >= 40 && rooms ? JSON.stringify([title.trim().toLowerCase(), postcode, Math.round(area_m2), rooms]) : null;
 
 /** Cheapest first. Agents advertise one house on several websites, so keep it once. Withdrawn ads only date a house. */
-export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = []) {
+export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = [], options: OptIns = {}) {
   const copies = new Map<string, House[]>();
   const past = new Map<string, number>();
   for (const row of withdrawn) for (const key of [houseKey(row), relistKey(row)]) {
@@ -30,20 +32,27 @@ export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = []) {
     if (key && date) past.set(key, date);
   }
   // A blank copy on another website must not bring back a house that is let or on leased land.
-  const hidden = new Set<string>();
+  const disclosures = new Map<string, ReturnType<typeof tenureFacts>>();
   // Keep every headline until we have matched repriced ads across websites.
   for (const row of rows.toSorted((a, b) => a._id.localeCompare(b._id))) {
     const facts = tenureFacts(row);
     const { _id: url, source, title, postcode, area_m2, rooms, image_url = null } = row;
     const price_total = facts.owner_price ?? row.price_total;
     const key = houseKey({ postcode, price_total, area_m2 });
-    if (facts.restricted_use || facts.leasehold_disclosed || facts.possession.endsWith('tenancy')) hidden.add(key);
-    if (hidden.has(key) || facts.is_auction || facts.investor_only || source === 'derstandard') continue;
+    const prior = disclosures.get(key);
+    if (prior) mergeTenure(facts, prior);
+    disclosures.set(key, facts);
+    if (facts.is_auction || facts.investor_only || source === 'derstandard') continue;
     if (!copies.has(key)) copies.set(key, []);
-    copies.get(key)!.push({ url, status: moveInStatus(facts), source, title, postcode, price_total, area_m2, rooms, image_url,
+    copies.get(key)!.push({ url, source, title, postcode, price_total, area_m2, rooms, image_url,
       first_scraped_at: earliest(row.first_scraped_at, past.get(key)) ?? undefined });
   }
-  hidden.forEach(key => copies.delete(key));
+  for (const [key, group] of copies) {
+    const facts = disclosures.get(key)!;
+    if (facts.restricted_use || (facts.leasehold_disclosed && !options.includeLeasehold) ||
+        (facts.possession.endsWith('tenancy') && !options.includeIndefinitelyRented)) copies.delete(key);
+    else group.at(-1)!.status = moveInStatus(facts);
+  }
   shareSightings(copies, past, relistKey, house => house.source, houseKey);
   const houses = [...copies.values()].map(group => {
     const house = group.at(-1)!;
@@ -60,6 +69,7 @@ export function houseFilters(params: Record<string, string | string[] | undefine
   };
   const codes = typeof params.district === 'string' ? params.district.split(',').map(Number).filter(n => n > 0) : [];
   return { district: codes.join(','), maxPrice: positive('maxPrice'), minRooms: positive('minRooms'), minArea: positive('minArea'),
+    includeLeasehold: params.include_leasehold === 'true', includeIndefinitelyRented: params.include_indefinitely_rented === 'true',
     sources: selectedSources(typeof params.sources === 'string' ? params.sources : null) };
 }
 
@@ -81,16 +91,17 @@ export function firstHouses(found: House[]) {
   return { total: found.length, homes: found.slice(0, freeListings) };
 }
 
-export async function currentHouses(db: Db, now = Date.now()) {
+export async function currentHouses(db: Db, now = Date.now(), options: OptIns = {}) {
   const houses = db.collection<StoredHouse>('vienna_houses');
   const fresh = { $gte: now / 1000 - freshSeconds };
   return rankHouses(...await Promise.all([
     houses.find({ processed_at: fresh }, { timeoutMS: 5000 }).toArray(),
     houses.find({ processed_at: { $not: fresh } }, { timeoutMS: 5000, projection: {
       title: 1, postcode: 1, price_total: 1, area_m2: 1, rooms: 1, first_scraped_at: 1 } }).toArray(),
-  ]));
+  ]), options);
 }
 
-export function loadHouses(db: Db) {
-  return purchaseTabs.read(BUYER_VERSION + '-vienna-houses', () => currentHouses(db));
+export function loadHouses(db: Db, options: OptIns = {}) {
+  const key = BUYER_VERSION + '-vienna-houses' + (options.includeLeasehold ? '/land' : '') + (options.includeIndefinitelyRented ? '/let' : '');
+  return purchaseTabs.read(key, () => currentHouses(db, Date.now(), options));
 }
