@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { financing } from './financing';
 
 export const reviewPrice = 99;
-export const documentRequest = 'Bitte bestätigen Sie den gesamten Kaufpreis für Eigennutzer einschließlich aller verpflichtenden Extras und den Termin der bestandsfreien Übergabe schriftlich. Bitte senden Sie die aktuelle Vorschreibung für Wohnung und Stellplatz, die letzte Jahresabrechnung, die Vorausschau und die Beschlüsse zu Sanierungen. Welche Kosten für Heizung, Rücklage und Darlehen sind enthalten? Welche Sonderzahlungen entfallen auf die Wohnung und wann sind sie fällig?';
+export const documentRequest = 'Bitte bestätigen Sie den gesamten Kaufpreis für Eigennutzer einschließlich aller verpflichtenden Extras und den Termin der bestandsfreien Übergabe schriftlich. Bitte senden Sie die aktuelle Vorschreibung für Wohnung und Stellplatz, die letzte Jahresabrechnung, die Vorausschau und die Beschlüsse zu Sanierungen. Welche Kosten für Heizung, Rücklage und Darlehen sind enthalten? Welche Sonderzahlungen entfallen auf die Wohnung und wann sind sie fällig? Bitte schicken Sie auch einen aktuellen Grundbuchsauszug, den Energieausweis, die Baubewilligungen samt bewilligten Plänen und bei einem Baujahr vor 1919 das Bauwerksbuch, sofern vorhanden.';
 
 const euros = z.number().int().positive().max(100_000_000);
 const reference = z.string().trim().min(1).max(160);
@@ -22,7 +22,7 @@ export const screenInput = z.strictObject({
   financing: z.strictObject({ ltv_pct: percent, fees_pct: percent.optional(), annual_rate_pct: percent.optional() }).optional(),
 });
 
-export function screenPurchase({ advert, property_cap_eur, financing: plan }: z.infer<typeof screenInput>) {
+export function screenPurchase({ advert, property_cap_eur, financing: plan }: z.infer<typeof screenInput>, costs: Parameters<typeof financing>[4] = {}) {
   const follow_up: string[] = [];
   const labels = advert.extras.map(x => normalize(x.label));
   if (new Set(labels).size !== labels.length) follow_up.push('Resolve repeated charges before adding them.');
@@ -45,7 +45,7 @@ export function screenPurchase({ advert, property_cap_eur, financing: plan }: z.
     budget_status: !resolved ? 'unresolved' : total > property_cap_eur ? 'over_cap' : 'within_advertised_budget',
     over_cap_by_eur: resolved ? Math.max(0, total - property_cap_eur) : null,
     possession_status: occupied ? 'occupied' : advert.possession === 'unknown' ? 'unconfirmed' : 'advertised_available',
-    financing: resolved && plan ? financing(total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct) : null,
+    financing: resolved && plan ? financing(total, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct, costs) : null,
     follow_up, charge_eur: 0,
     basis: 'Transcribed advertising before closing costs. Loan estimates assume the full package as collateral. Verify terms and evidence independently.',
   };

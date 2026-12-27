@@ -1,3 +1,4 @@
+import { withdrawalNotice } from '@/lib/withdrawal';
 import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 import type { Db } from 'mongodb';
 import { z } from 'zod';
@@ -55,6 +56,7 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
         'Bearer token\n' + key,
         'Save the token in your client’s secret settings. Keep it out of chat prompts.',
         'For alerts and billing, save your separate management key in the checkout browser within 24 hours.\n' + site + '/mcp/account',
+        withdrawalNotice(),
       ].join('\n\n'),
       html: `<h2>Your MCP key is ready</h2>
         <p>Payment confirmed. Add ${brand} to your assistant using Streamable HTTP.</p>
@@ -63,7 +65,8 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
         <p>For a custom header, use <code>Authorization</code> with <code>Bearer</code>, one space and your token.</p>
         <p>Keep this key private. Save it in your client’s secret settings, never in a chat prompt.</p>
         <p>For alerts and billing, <a href="${site}/mcp/account">save your separate management key</a>
-        in the checkout browser within 24 hours.</p>`,
+        in the checkout browser within 24 hours.</p>
+        <pre style="white-space:pre-wrap">${withdrawalNotice().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</pre>`,
     };
     const transportKey = workerKey();
     if (!directMail() && transportKey) {
@@ -74,7 +77,7 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
       cipher.setAAD(Buffer.from('immoscouter/mcp-mail/v1/' + reservation + '/' + active.key_hash));
       const payload = Buffer.concat([iv, cipher.update(JSON.stringify(message)), cipher.final(),
         cipher.getAuthTag()]).toString('base64');
-      await collection.updateOne(claim, { $set: { key_mail: { status: 'queued', due: now, attempts: 0, payload } } });
+      await collection.updateOne(claim, { $set: { notice_in_contract: true, key_mail: { status: 'queued', due: now, attempts: 0, payload } } });
       return;
     }
     const result = await sendMail(message);
@@ -84,5 +87,5 @@ export async function deliverInitialKey(db: Db, reservation: string, subscriptio
     // The webhook responds 503 so Stripe retries. Never log the SMTP response.
     throw new Error('Key email failed');
   }
-  await collection.updateOne(claim, { $set: { key_mail: { status: 'sent', sent_at: new Date() } } });
+  await collection.updateOne(claim, { $set: { notice_in_contract: true, key_mail: { status: 'sent', sent_at: new Date() } } });
 }

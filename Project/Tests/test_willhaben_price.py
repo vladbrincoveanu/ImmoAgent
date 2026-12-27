@@ -75,6 +75,28 @@ def test_advertised_purchase_price_is_read(fields):
     assert object.__new__(WillhabenScraper).extract_price(page) == 360000
 
 
+@pytest.mark.parametrize('gross,expected', [('0', None), ('0,0', None), ('307,23', 307.23)])
+def test_only_positive_monthly_totals_supersede_separate_running_costs(gross, expected):
+    scraper = WillhabenScraper(config={'criteria': {}}, mongo=MagicMock())
+    page = ad_page({'PRICE': '360000', 'ESTATE_PRICE/MONTHCOSTS_GROSS': gross}, '€ 360.000')
+    scraper._fetch_with_retry = lambda url: SimpleNamespace(status_code=200, url=url, content=str(page).encode())
+    assert scraper.scrape_single_listing(URL).monthly_charges_eur == expected
+
+
+@pytest.mark.parametrize('fields,expected', [
+    ({'DESCRIPTION': 'Besichtigung nach Vereinbarung'}, None),
+    ({'DESCRIPTION': 'Ohne Balkon'}, False),
+    ({'DESCRIPTION': 'Mit Terrasse'}, True),
+    ({'GENERAL_TEXT_ADVERT/Ausstattung': '<p>Loggia</p>'}, True),
+])
+def test_purchase_balcony_ignores_a_neighbouring_unit(fields, expected):
+    scraper = WillhabenScraper(config={'criteria': {}}, mongo=MagicMock())
+    page = ad_page({'PRICE': '360000', **fields}, '€ 360.000',
+                   '<aside>Andere Wohnung mit Balkon</aside>')
+    scraper._fetch_with_retry = lambda url: SimpleNamespace(status_code=200, url=url, content=str(page).encode())
+    assert scraper.scrape_single_listing(URL).balcony_terrace is expected
+
+
 def test_purchase_living_area_keeps_the_publishers_measurement_for_price_checks():
     from dataclasses import asdict
     from Application.purchase_ranking import with_verified_living_area

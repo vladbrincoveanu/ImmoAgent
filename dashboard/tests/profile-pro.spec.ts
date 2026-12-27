@@ -40,14 +40,18 @@ const test = base.extend<{ profilePro: {
         { ...profile, _id: other, sessions: [{ digest: digest(unrelated), expires }] },
       ]);
       changeGrant('grant', id);
-      // The web Market report remains populated before any MCP source grant.
+      // A permitted source keeps the web report populated independently of the excluded ad.
+      await db.collection('listings').insertOne({
+        url: 'https://fixture.invalid/' + id, source_enum: 'willhaben', title: 'Market ' + id, processed_at: new Date(),
+        first_scraped_at: new Date(), bezirk: '1010', price_total: 410000, area_m2: 80, image_url: '/vienna-small.webp',
+      });
       const { insertedId } = await db.collection('listings').insertOne({
         url, source_enum: 'derstandard', title: 'Test ' + id, processed_at: new Date(), first_scraped_at: new Date(),
         bezirk: '1010', price_total: 400000, area_m2: 80, image_url: '/vienna-small.webp',
       });
       await use({ useSession, token, expired, unrelated, id, other, listingId: String(insertedId) });
     } finally {
-      await db.collection('listings').deleteOne({ url });
+      await db.collection('listings').deleteMany({ url: { $in: [url, 'https://fixture.invalid/' + id] } });
       await accounts.deleteMany({ _id: { $in: [id, other] } });
       const seat = await seats.findOneAndDelete({ _id: 0, account_id: id });
       if (seat) await db.collection('alert_subscriptions').deleteMany({ pro_reservation: seat.reservation });
@@ -106,7 +110,7 @@ test('a complimentary profile uses Google sign-in in place of checkout and manag
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
 });
 
-test('DER STANDARD requires a personal grant, follows key rotation and can be revoked', async ({ page, profilePro, baseURL }) => {
+test('DER STANDARD stays unavailable to MCP even with a legacy personal grant or rotated key', async ({ page, profilePro, baseURL }) => {
   const { token, useSession, id, other, listingId } = profilePro;
   await useSession(token);
   const issue = async (action: 'profile-create' | 'profile-replace') => {
@@ -130,10 +134,10 @@ test('DER STANDARD requires a personal grant, follows key rotation and can be re
   expect(() => changeGrant('allow-derstandard', other)).toThrow();
   expect(await visible(first)).toBe(0);
   changeGrant('allow-derstandard', id);
-  expect(await visible(first)).toBe(1);
+  expect(await visible(first)).toBe(0);
   const next = await issue('profile-replace');
   expect((await tools(page.request, first)).status()).toBe(401);
-  expect(await visible(next)).toBe(1);
+  expect(await visible(next)).toBe(0);
   changeGrant('deny-derstandard', id);
   expect(await visible(next)).toBe(0);
 });

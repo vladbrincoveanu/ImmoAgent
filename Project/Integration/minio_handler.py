@@ -7,7 +7,6 @@ from minio.error import S3Error
 import logging
 from urllib.parse import urlparse
 import requests
-from PIL import Image
 from Domain.brand import BROWSER_AGENT
 import uuid
 
@@ -187,7 +186,9 @@ class MinIOHandler:
                                 max_size: tuple = (800, 600), quality: int = 85) -> Optional[str]:
         """Optimize image and upload to MinIO"""
         try:
-            # Open image with PIL
+            # Only the optional optimizer needs Pillow. Ordinary uploads copy bytes.
+            from PIL import Image
+
             image = Image.open(io.BytesIO(image_data))
             
             # Convert to RGB if necessary

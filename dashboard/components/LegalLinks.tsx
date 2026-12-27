@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 export function LegalLinks({ de = false }: { de?: boolean }) {
   const path = de ? '/legal?lang=de' : '/legal';
   return <>
+    <a href="/withdraw" lang="de">Vertrag widerrufen</a>
     <a href={path + '#privacy'}>{de ? 'Datenschutz & Cookies' : 'Privacy & cookies'}</a>
     <a href={path + '#terms'}>{de ? 'Nutzungsbedingungen' : 'Terms of use'}</a>
     <a href={path + '#imprint'}>{de ? 'Impressum' : 'Legal notice'}</a>

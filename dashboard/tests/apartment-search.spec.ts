@@ -86,9 +86,9 @@ test('mobile menu closes with Escape and filters apply as one search', async ({ 
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: 'District', exact: true }).selectOption('1070');
   await dialog.getByLabel('Max price (€)').fill('450000');
-  await dialog.getByLabel('Buyer profile').selectOption('budget_buyer');
+  await dialog.getByLabel(/Max walk to U-Bahn/).selectOption('10');
   await dialog.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(page).toHaveURL(/district=1070.*max_price=450000.*profile=budget_buyer/);
+  await expect(page).toHaveURL(/district=1070.*max_price=450000.*max_ubahn_walk=10/);
   await expect(dialog).toHaveCount(0);
 });
 
@@ -131,17 +131,17 @@ test('listing, map, co-op and alert controls fit narrow screens', async ({ page 
 test('browser history restores the selected filters', async ({ page }) => {
   await page.goto('/dashboard?district=1090');
   await page.getByRole('button', { name: 'Open filters' }).click();
-  await page.getByLabel('Buyer profile').selectOption('budget_buyer');
+  await page.getByLabel(/Max walk to U-Bahn/).selectOption('10');
   await page.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(page).toHaveURL(/district=1090&profile=budget_buyer/);
+  await expect(page).toHaveURL(/district=1090&max_ubahn_walk=10/);
   await page.goBack();
   await page.getByRole('button', { name: 'Open filters' }).click();
-  await expect(page.getByLabel('Buyer profile')).toHaveValue('default');
+  await expect(page.getByLabel(/Max walk to U-Bahn/)).toHaveValue('');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('combobox', { name: 'District', exact: true })).toHaveValue('1090');
   await page.goForward();
   await page.getByRole('button', { name: 'Open filters' }).click();
-  await expect(page.getByLabel('Buyer profile')).toHaveValue('budget_buyer');
+  await expect(page.getByLabel(/Max walk to U-Bahn/)).toHaveValue('10');
   await page.keyboard.press('Escape');
 });
 

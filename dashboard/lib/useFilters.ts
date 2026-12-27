@@ -62,12 +62,12 @@ export function useOpenListing() {
 
 // Keep the list and map requests stable when unrelated URL preferences change.
 export function useHomeRequirements({
-  minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
+  minRooms, minArea, minYear, minFloor, lift, balcony, condition, maxUbahn, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
   includePriceOnRequest,
 }: Requirements): Requirements {
   return useMemo(() => ({
-    minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
+    minRooms, minArea, minYear, minFloor, lift, balcony, condition, maxUbahn, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
     includePriceOnRequest,
-  }), [minRooms, minArea, minYear, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
+  }), [minRooms, minArea, minYear, minFloor, lift, balcony, condition, maxUbahn, commissionFree, minEnergyClass, sources, includeIndefinitelyRented, includeLeasehold,
     includePriceOnRequest]);
 }

@@ -17,7 +17,7 @@ test.describe('District filter roundtrip', () => {
     await expect(district).toHaveValue('1020');
   });
 
-  test('district + profile compound: both appear in URL and trigger API call', async ({ page }) => {
+  test('district + U-Bahn compound: both appear in URL and trigger API call', async ({ page }) => {
     const apiCalls: string[] = [];
     page.on('request', (req) => {
       const url = req.url();
@@ -29,29 +29,29 @@ test.describe('District filter roundtrip', () => {
     await expect(districtInput).toBeVisible({ timeout: 15000 });
     await districtInput.selectOption('1150');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    await page.locator('[data-testid="profile-selector"]').first().selectOption('owner_occupier');
+    await page.getByLabel(/Max walk to U-Bahn/).selectOption('10');
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/district=1150/);
-    await expect(page).toHaveURL(/profile=owner_occupier/);
+    await expect(page).toHaveURL(/max_ubahn_walk=10/);
     await expect.poll(() => apiCalls.some((url) =>
-      url.includes('district=1150') && url.includes('profile=owner_occupier')
+      url.includes('district=1150') && url.includes('max_ubahn_walk=10')
     )).toBe(true);
   });
 
-  test('district + profile + maxPrice all persist across reload', async ({ page }) => {
-    await page.goto('/dashboard?district=02&profile=owner_occupier&max_price=400000', { waitUntil: 'domcontentloaded' });
+  test('district + U-Bahn + maxPrice all persist across reload', async ({ page }) => {
+    await page.goto('/dashboard?district=02&max_ubahn_walk=10&max_price=400000', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     const districtInput = page.getByRole('combobox', { name: 'District', exact: true });
     await expect(districtInput).toBeVisible({ timeout: 15000 });
     await expect(districtInput).toHaveValue('1020');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    await expect(page.locator('[data-testid="profile-selector"]').first()).toHaveValue('owner_occupier');
+    await expect(page.getByLabel(/Max walk to U-Bahn/)).toHaveValue('10');
     await page.reload();
     await expect(page).toHaveURL(/district=02/);
-    await expect(page).toHaveURL(/profile=owner_occupier/);
+    await expect(page).toHaveURL(/max_ubahn_walk=10/);
     await expect(page).toHaveURL(/max_price=400000/);
     await expect(districtInput).toHaveValue('1020');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    await expect(page.locator('[data-testid="profile-selector"]').first()).toHaveValue('owner_occupier');
+    await expect(page.getByLabel(/Max walk to U-Bahn/)).toHaveValue('10');
   });
 });

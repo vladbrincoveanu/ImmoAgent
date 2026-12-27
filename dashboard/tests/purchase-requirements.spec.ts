@@ -88,20 +88,20 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
   const ad = (suffix: string, extra: Record<string, unknown> = {}) => ({
     run, url: 'https://fixture.invalid/' + run + '/' + suffix, title: run + ' ' + suffix,
     bezirk: '1010', price_total: 360000, area_m2: 80, rooms: 3, year_built: 2012, score: 90,
-    scores: { owner_occupier: extra.score ?? 90 }, processed_at: now, image_url: '/vienna-small.webp', address: 'Schottengasse 1', ...extra,
+    scores: { owner_occupier: extra.score ?? 90 }, processed_at: now, image_url: '/vienna-small.webp', address: 'Schottengasse ' + (suffix === 'excellent' ? '1' : suffix === 'Provisionsfrei' ? '2' : '3'), ...extra,
   });
   const criteria = 'district=1010&max_price=500000&min_rooms=3&min_area=70&min_year=2005';
-  const query = criteria + '&commission_free=true&min_energy_class=B';
+  const query = criteria + '&commission_free=true&min_energy_class=B&sort=price_asc';
   try {
     const { insertedIds: ids } = await homes.insertMany([
-      ad('Provisionsfrei', { source_enum: 'willhaben', hwb_class_verified: true, is_provisionsfrei: false, energy_class: 'B', score: 61 }),
-      ad('excellent', { source_enum: 'immo_kurier', hwb_class_verified: true, maklerprovision_pct: 0, energy_class: 'A++', score: 62 }),
+      ad('Provisionsfrei', { source_enum: 'willhaben', hwb_value: 52, hwb_class_verified: true, is_provisionsfrei: false, energy_class: 'B', score: 61 }),
+      ad('excellent', { price_total: 350000, source_enum: 'immo_kurier', hwb_value: 9, hwb_class_verified: true, maklerprovision_pct: 0, energy_class: 'A++', score: 62 }),
       ad('commission', { maklerprovision_pct: 3, energy_class: 'B' }),
-      ad('unknown fee', { energy_class: 'A+' }),
+      ad('unknown fee', { hwb_value: 14, energy_class: 'A+' }),
       ad('unknown energy', { is_provisionsfrei: true, fgee_value: 0.6 }),
       ad('poor grade', { is_provisionsfrei: true, energy_class: 'C' }),
       ad('old', { is_provisionsfrei: true, energy_class: 'B', processed_at: now - 3600 }),
-      ad('old', { maklerprovision_pct: 3, energy_class: 'D' }),
+      ad('old', { url: run + '/old-copy', maklerprovision_pct: 3, energy_class: 'D' }),
       ad('Nicht provisionsfrei', { energy_class: 'A' }),
       ad('legacy', { source_enum: 'willhaben', is_provisionsfrei: true, energy_class: 'A' }),
       ad('Provisionsfrei im Grünen', { description: 'Käufercourtage: 3 %', is_provisionsfrei: true, energy_class: 'B' }),
@@ -115,7 +115,7 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     expect(filtered).toMatchObject({ inventoryTotal: 2, nextOffset: 1 });
     expect(filtered.listings[0]).toMatchObject({ _id: String(ids[1]), commission_free: true, hwb_grade: 'A++' });
     expect((await results(query + '&limit=1&offset=1')).listings[0]._id).toBe(String(ids[0]));
-    expect((await results(criteria + '&commission_free=true')).inventoryTotal).toBe(5);
+    expect((await results(criteria + '&commission_free=true')).inventoryTotal).toBe(3);
     expect((await results(criteria + '&min_energy_class=A%2B')).inventoryTotal).toBe(2);
     expect((await results(criteria + '&min_energy_class=A%2B%2B')).inventoryTotal).toBe(1);
     expect((await results(query, 'map')).listings.map((row: { _id: string }) => row._id).sort()).toEqual([String(ids[0]), String(ids[1])].sort());
@@ -124,8 +124,7 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     expect(await (await request.get('/api/listings/' + ids[0])).json()).toMatchObject({
       commission_free: true, hwb_grade: 'B',
     });
-    // Use the fixture's stored scores for the score cutoff and energy-class ordering.
-    await page.goto('/dashboard?' + criteria + '&profile=owner_occupier');
+    await page.goto('/dashboard?' + criteria + '&sort=price_asc&profile=owner_occupier');
     await page.getByRole('button', { name: 'Open filters' }).click();
     const drawer = page.getByRole('dialog');
     await drawer.getByRole('checkbox', { name: /Commission-free only/i }).check();
@@ -148,8 +147,10 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     await expect(page.getByTestId('slim-listing-card')).toContainText('excellent');
 
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/dashboard?' + query + '&min_score=85&profile=owner_occupier');
-    await page.getByRole('button', { name: 'Show any energy class' }).click();
+    await page.goto('/dashboard?' + query + '&profile=owner_occupier');
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    await drawer.getByLabel('Energy class (HWB)').selectOption('');
+    await drawer.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/commission_free=true/);
     await expect(page).not.toHaveURL(/min_energy_class/);
     await expect(cards).toHaveCount(3);
@@ -177,8 +178,8 @@ proTest('choose websites before grouping reposts on the list, map and insights',
     await homes.insertMany([
       { ...ad, url: run + '/1', source_enum: 'wohnnet', processed_at: ad.processed_at - 100 },
       { ...ad, url: run + '/2', source_enum: 'willhaben' },
-      { ...ad, title: run + ' second', url: run + '/3', source: 'findmyhome', score: 85 },
-      { ...ad, title: run + ' Baurechtswohnung', url: run + '/4', source_enum: 'wohnnet' },
+      { ...ad, title: run + ' second', address: 'Separate street 12', url: run + '/3', source: 'findmyhome', score: 85 },
+      { ...ad, title: run + ' Baurechtswohnung', address: 'Another street 11', url: run + '/4', source_enum: 'wohnnet' },
     ]);
     const query = filter + '&sources=wohnnet,findmyhome';
     const list = await (await request.get('/api/listings/top?' + query + '&limit=1')).json();
@@ -194,7 +195,7 @@ proTest('choose websites before grouping reposts on the list, map and insights',
     await page.goto('/dashboard?' + filter);
     await page.getByRole('button', { name: 'Open filters' }).click();
     const sites = page.getByRole('group', { name: 'Listing websites' });
-    await expect(sites.getByRole('checkbox')).toHaveCount(9);
+    await expect(sites.getByRole('checkbox')).toHaveCount(8);
     await sites.getByLabel('wohnnet').check();
     await sites.getByLabel('FindMyHome').check();
     await page.getByRole('button', { name: 'Apply filters' }).click();

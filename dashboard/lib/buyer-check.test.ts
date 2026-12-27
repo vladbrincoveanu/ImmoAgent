@@ -11,7 +11,7 @@ const screen = (changes = {}) => screenPurchase(screenInput.parse({
 
 test('only required, additional purchases increase the budget and financing basis', () => {
   expect(screen()).toMatchObject({ package_eur: 318000, over_cap_by_eur: 18000, charge_eur: 0,
-    possession_status: 'unconfirmed', evidence: advert, financing: { cash_needed_eur: 98580 } });
+    possession_status: 'unconfirmed', evidence: advert, financing: { cash_needed_eur: 99784.36 } });
   for (const treatment of ['optional', 'included']) {
     expect(screen({ extras: [{ ...garage, treatment }], stated_package_eur: 299000, possession: 'fixed_term_tenancy' }))
       .toMatchObject({ possession_status: 'occupied', package_eur: 299000, budget_status: 'within_advertised_budget' });

@@ -897,6 +897,8 @@ def main(args=None):
         'genossenschaft': scrape_genossenschaft,
     }
     selected = args.sources or (PURCHASE_SOURCES if recovery or args.quick_scan else scrapers)
+    if not args.sources:
+        selected = [source for source in selected if source != 'derstandard']
     scrapers_to_run = [(source, scrapers[source]) for source in selected]
     logging.info("Publishers: %s, max pages: %d", ', '.join(selected), max_pages)
 

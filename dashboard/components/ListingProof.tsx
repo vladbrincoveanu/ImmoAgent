@@ -27,7 +27,7 @@ export function ListingProof({ sale, german: de }: { sale: SaleExample; german: 
   const renovation = /^(sanierungs|renovierungs)bedürftig$/i.test(sale.condition);
   const delta = previous?.price != null ? price - previous.price : 0;
   const change = money(Math.abs(delta));
-  const plan = packagePrice ? financing(packagePrice, 100 - down) : undefined;
+  const plan = packagePrice ? financing(packagePrice, 100 - down, undefined, undefined, sale.costs) : undefined;
   const query = financingQuery(plan);
   const buyer = new URLSearchParams(query);
   buyer.set('listing', sale.id);
@@ -109,14 +109,14 @@ export function ListingProof({ sale, german: de }: { sale: SaleExample; german: 
             aria-valuetext={down + '%'} onChange={event => setDown(Number(event.target.value))} />
         </label>
         <dl aria-live="polite" aria-atomic="true">
-          <div><dt>{de ? 'Kreditrate pro Monat' : 'Monthly loan payment'}</dt>
-            <dd>{money(Math.round(plan.monthly_payment_eur))}</dd></div>
+          <div><dt>{de ? 'Monat inkl. Betriebskosten und Rücklage' : 'Monthly incl. building costs and reserve'}</dt>
+            <dd>{money(Math.round(plan.monthly_total_eur))}</dd></div>
           <div><dt>{de ? 'Eigenmittel inkl. Gebühren' : 'Cash needed incl. fees'}</dt>
             <dd>{money(Math.round(plan.cash_needed_eur))}</dd></div>
         </dl>
         <p>{de
-          ? `Beispiel mit ${plan.annual_rate_pct.toLocaleString(lang)} % Zinsen über ${plan.years} Jahre und ${plan.fees_pct} % Kaufnebenkosten. Laufende Kosten kommen dazu.`
-          : `Estimate at ${plan.annual_rate_pct}% interest for ${plan.years} years, with ${plan.fees_pct}% in upfront fees. Building costs are separate.`}</p>
+          ? `Beispiel mit ${plan.annual_rate_pct.toLocaleString(lang)} % Zinsen über ${plan.years} Jahre und ${money(plan.estimated_fees_eur)} Kaufnebenkosten. Fehlende Kosten geschätzt. Zinsannahme Oktober 2026.`
+          : `Estimate at ${plan.annual_rate_pct}% interest for ${plan.years} years, with ${money(plan.estimated_fees_eur)} in upfront fees. Missing costs estimated. October 2026 rate assumption.`}</p>
       </> : <p>{de ? 'Der Gesamtpreis ist unklar. Frag nach den Zusatzkosten, bevor du den Kredit berechnest.'
         : 'The total price is unclear. Confirm required extras before estimating a loan.'}</p>}
       <a className="sale-adjust" href={'/buyer-check?' + buyer}>

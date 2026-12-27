@@ -60,8 +60,10 @@ jobs:
             tests/test_token_benchmark.py \
             tests/test_apollo_partners.py \
             tests/test_workflow_dependencies.py \
+            tests/test_vps_workers.py \
             tests/tests/test_coop_poll_window.py \
             Project/Tests/test_config_discovery.py \
+            Project/Tests/test_bank_scoring.py \
             Project/Tests/test_cleanup_schedule.py \
             Project/Tests/test_derstandard_search_loading.py \
             Project/Tests/test_save_listings_dedup.py \
@@ -86,6 +88,8 @@ jobs:
              Project/Tests/test_alert_matcher.py \
              Project/Tests/test_coop_channel_ledger.py \
              Project/Tests/test_run_coop.py \
+             Project/Tests/test_coop_worker.py \
+             Project/Tests/test_willhaben_private_coop.py \
              Project/Tests/test_upsert_coop.py \
              Project/Tests/test_save_listings_coop_serialization.py \
              Project/Tests/test_mygewo_rpc.py

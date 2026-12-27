@@ -15,9 +15,22 @@ jobs:
   warm:
     if: github.repository_id == '1014914884' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: node .github/scripts/warm-dashboard.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: dashboard
+      - name: Prepare buyer ranking and record source coverage
+        working-directory: dashboard
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+        run: npx ts-node -P tsconfig.worker.json scripts/prepare-purchases.ts --publish --alerts
+      - if: always() && !cancelled()
+        run: node .github/scripts/warm-dashboard.mjs

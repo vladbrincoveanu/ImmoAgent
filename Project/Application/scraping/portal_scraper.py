@@ -92,7 +92,12 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     district = re.search(r'\b([23]\d{3})(?= \D)' if umland else r'\b(1(?:0[1-9]|1\d|2[0-3])0)\b', location)
     if not district or 'Kaufpreis' not in fields:
         return None
-    description = text(soup.select_one('#description-text, #show_1_beschreibung, #eac-data-descriptions, #beschreibung'))
+    description = text(soup.select_one('#description-text, #show_1_desc, #eac-data-descriptions, #beschreibung'))
+    if source == 'findmyhome':
+        energy = text(soup.select_one('#energieausweis2, #energy_certif'))
+        hwb = re.search(r'Heizwärmebedarf(?: in kWh/m[²2]/Jahr)?\s*:\s*(\d+(?:[.,]\d+)?)', energy, re.I)
+        if hwb:
+            fields['HWB'] = hwb[1]
     fee = fields.get('Provision', fields.get('Provision für Käufer', ''))
     year = fields.get('Baujahr', '')
     certificate = verified_certificate(
@@ -111,7 +116,13 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
         condition=fields.get('Zustand'),
         image_url=photo if photo and photo.startswith('https://') else None,
         image_urls=ad_photos(source, soup, url),
-        description=description[:4000], processed_at=time.time(),
+        description=description, processed_at=time.time(),
+        available_from=fields.get('Beziehbar ab') or fields.get('Verfügbar ab (Freitext)'),
+        floor=fields.get('Stock') or fields.get('Etage') or fields.get('Stockwerk'),
+        lift_present={'ja': True, 'nein': False}.get(fields.get('Lift', '').lower()),
+        heating=fields.get('Heizung') or fields.get('Heizungsart'),
+        betriebskosten=number(fields.get('Betriebskosten', '')),
+        ruecklage_eur_month=number(fields.get('Rücklage', '')),
         maklerprovision_pct=extract_maklerprovision_pct((f'provision: {fee}' if fee else description).lower()),
         energy_class=certificate.energy_class, hwb_class_verified=certificate.energy_class is not None,
         hwb_value=certificate.hwb_value, fgee_value=certificate.fgee_value,

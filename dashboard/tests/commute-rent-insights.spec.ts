@@ -105,7 +105,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
     expect(page.url()).toContain('dest_name=Stephansplatz');
   });
 
-  test('listing detail modal shows commute + rent panels when destination set', async ({ page }) => {
+  test('listing detail modal shows the commute and omits rental returns when a destination is set', async ({ page }) => {
     await page.goto('/dashboard?dest_name=Stephansplatz%20(city%20center)&dest_lat=48.2082&dest_lon=16.3738&max_commute=30', { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle');
     const cards = page.locator('.listing-card');
@@ -113,8 +113,7 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
     await page.waitForTimeout(1500);
     await expect(page.locator('[data-testid="commute-panel"]')).toBeVisible();
     await expect(page.locator('[data-testid="rent-panel"]')).toBeHidden();
-    await page.getByText('Figures for renting it out').click();
-    await expect(page.locator('[data-testid="rent-panel"]')).toBeVisible();
+    await expect(page.getByText('Figures for renting it out')).toHaveCount(0);
   });
 
   test('zone vs avg filter URL param reduces results', async ({ page, request }) => {
@@ -123,10 +122,11 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
     expect(after.total).toBeLessThanOrEqual(before.total);
   });
 
-  test('map page header has ProfileSelector', async ({ page }) => {
+  test('map uses the same ranking as the list', async ({ page }) => {
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('header [data-testid="profile-selector"]')).toBeVisible();
+    await expect(page.getByTestId('profile-selector')).toHaveCount(0);
+    await expect(page.getByTestId('map-top-bar')).toBeVisible();
   });
 
   test('MapLayersPopover shows U-Bahn and School layer rows with counts', async ({ page }) => {

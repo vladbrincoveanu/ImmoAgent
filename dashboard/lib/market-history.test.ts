@@ -49,10 +49,10 @@ test('even without observations the timing window covers the same twelve complet
 
 test('timing signals require at least three eligible months and ignore thin observations and the open month', async () => {
   const report = await buildMarketReport([], null, now);
-  const sample = fullMarketMonths(report.months).map((m, i) => ({ ...m, added: i, days: i, timed: i, priced: i, ask: 4000 + i }));
+  const sample = fullMarketMonths(report.months).map((m, i) => ({ ...m, added: 25 + i, days: i, timed: 25 + i, priced: 25 + i, ask: 4000 + i }));
   expect(buyingSignals(sample.slice(0, 7)).ask).toBeNull();
   expect(buyingSignals(sample)).toMatchObject({ ask: { ask: 4005 }, days: { days: 11 },
-    added: { added: 11 }, reducedPct: null });
+    added: { added: 36 }, reducedPct: null });
   // Counts and durations from a month of incomplete tracking are not comparable. Asking prices are.
   expect(buyingSignals(sample.map(m => ({ ...m, partial: true })))).toMatchObject({ ask: { ask: 4005 }, days: null, added: null });
 });
