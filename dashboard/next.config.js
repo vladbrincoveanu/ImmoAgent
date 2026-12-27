@@ -16,6 +16,8 @@ const ALLOWED_IMAGE_HOSTS = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // One worker per core takes about 1.5 GB more memory and is no faster. CI and Vercel keep their defaults.
+  ...(!process.env.CI && !process.env.VERCEL && { experimental: { cpus: 4 } }),
   // Older posts may still request the original card URLs.
   async rewrites() {
     return ['de', 'en'].map(lang => ({
