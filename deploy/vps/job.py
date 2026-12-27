@@ -123,8 +123,10 @@ def check_providers():
             raise SystemExit(f"Telegram check failed for {key or 'bot'}") from None
 
     bot = telegram('getMe')
-    telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')
-    for key in ('TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID'):
+    channels = ['TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID']
+    if telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')['type'] == 'channel':
+        channels.insert(0, 'TELEGRAM_MAIN_CHAT_ID')
+    for key in channels:
         member = telegram('getChatMember', key, user_id=bot['id'])
         if member.get('status') != 'administrator' or member.get('can_post_messages') is not True:
             raise SystemExit(f'Telegram bot cannot post to {key}')

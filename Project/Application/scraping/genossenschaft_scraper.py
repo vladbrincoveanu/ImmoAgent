@@ -603,9 +603,11 @@ def _fetch_mygewo_page(states: str, page: int, feed: str = _MYGEWO_SERVERFN) -> 
     except ValueError:  # framed/ndjson transport → first frame holds the graph
         root = json.loads(resp.text.splitlines()[0])
     pd = _find_units_payload(_seroval_json_decode(root, {}))
-    if not pd:
-        return [], 0, False
-    return pd.get("units") or [], pd.get("total") or 0, bool(pd.get("hasNextPage"))
+    if not pd or not isinstance(pd['units'], list) or not isinstance(pd['total'], int):
+        raise ValueError(f"mygewo page {page} has no usable units payload")
+    if page and not pd['units']:
+        raise ValueError(f"mygewo page {page} unexpectedly empty")
+    return pd['units'], pd['total'], bool(pd.get("hasNextPage"))
 
 
 def _mygewo_units_from_rpc(units_json: List[dict]) -> List[dict]:

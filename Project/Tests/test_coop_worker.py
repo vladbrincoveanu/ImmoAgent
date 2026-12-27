@@ -22,8 +22,9 @@ def test_incomplete_crawls_deliver_but_never_signal_success(monkeypatch, failed_
     source = worker.poll.coop
     monkeypatch.setattr(source, 'fetch', lambda url: '<html/>')
     monkeypatch.setattr(source, '_units_to_listings', lambda *_: [builder()])
-    pages = [([{'uuid': 'a'}], 2, True)] * failed_page + [TimeoutError()]
-    monkeypatch.setattr(source, '_fetch_mygewo_page', Mock(side_effect=pages))
+    monkeypatch.setattr(source.requests, 'get', Mock(return_value=Mock(text='{}')))
+    pages = [{'units': [{'uuid': 'a'}], 'total': 2, 'hasNextPage': True}] * failed_page + [None]
+    monkeypatch.setattr(source, '_find_units_payload', Mock(side_effect=pages))
     process = Mock(return_value={builder().url})
     monkeypatch.setattr(worker.poll, 'process_offers', process)
     with pytest.raises(RuntimeError, match='Incomplete'):

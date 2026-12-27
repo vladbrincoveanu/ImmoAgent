@@ -64,7 +64,7 @@ def test_provider_checks_only_authenticate_and_read(monkeypatch):
     monkeypatch.setattr('smtplib.SMTP', lambda *args, **kwargs: nullcontext(smtp))
     post = Mock()
     post.return_value.status_code = 200
-    bot = {'id': 42, 'status': 'administrator', 'can_post_messages': True}
+    bot = {'id': 42, 'type': 'private', 'status': 'administrator', 'can_post_messages': True}
     post.return_value.json.return_value = {'ok': True, 'result': bot}
     monkeypatch.setattr('requests.post', post)
     job.check_providers()
@@ -74,6 +74,9 @@ def test_provider_checks_only_authenticate_and_read(monkeypatch):
     assert [c[0] for c in smtp.mock_calls] == ['starttls', 'ehlo_or_helo_if_needed', 'auth']
     bot['can_post_messages'] = False
     with pytest.raises(SystemExit, match='TELEGRAM_COOP_CHANNEL_ID'):
+        job.check_providers()
+    bot['type'] = 'channel'
+    with pytest.raises(SystemExit, match='TELEGRAM_MAIN_CHAT_ID'):
         job.check_providers()
     post.side_effect = ValueError('pretend')
     with pytest.raises(SystemExit, match='Telegram') as exc:

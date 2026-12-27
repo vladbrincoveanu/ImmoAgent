@@ -72,8 +72,8 @@ Keep the existing production jobs active during installation.
 
 3. Check connectivity and permissions with the existing GitHub schedules active.
    The check inspects MongoDB grants without writing data, authenticates to Gmail
-   over STARTTLS and verifies the bot can post to both Telegram broadcast
-   channels. It sends no messages.
+   over STARTTLS and verifies bot posting rights for both co-op channels and
+   the Top 5 destination when it is a channel. It sends no messages.
    Check the operator can manage the six workflows before activating.
 
    ```sh
