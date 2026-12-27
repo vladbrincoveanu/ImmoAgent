@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { purchases, seedListings } from './listings-fixture';
-import { mapView, openMap, zoom } from './map-fixture';
+import { mapView, openMap, settled, zoom } from './map-fixture';
 
 seedListings(purchases);
 
@@ -11,6 +11,7 @@ test.describe('Pin click → sidebar selection (the critical bug)', () => {
     await expect(page.getByTestId('selected-card')).toBeVisible();
     await expect(page.locator('[data-testid="slim-listing-card"][aria-pressed="true"]')).toBeVisible();
 
+    await settled(page);
     const start = await mapView(page);
     await zoom(page, 'out');
     await expect.poll(async () => (await mapView(page)).zoom).toBeLessThan(start.zoom);

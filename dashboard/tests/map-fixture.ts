@@ -14,10 +14,20 @@ export async function openMap(page: Page, path = '/dashboard/map') {
   return errors;
 }
 
+/** Selecting a home flies there. Waits until the map has stopped. */
+export const settled = (page: Page) => expect.poll(async () => {
+  const before = await mapView(page);
+  await page.evaluate(() => new Promise(resolve => { setTimeout(resolve, 250); }));
+  return JSON.stringify(await mapView(page)) === JSON.stringify(before);
+}, { timeout: 10_000 }).toBe(true);
+
 /** Leaflet ignores zoom clicks while it is still animating the last one. */
 export async function zoom(page: Page, direction: 'in' | 'out') {
+  const ended = page.locator('.leaflet-container').evaluate(element => new Promise<void>(resolve => {
+    (element as HTMLElement & { __map: Map }).__map.once('zoomend', () => resolve());
+  }));
   await page.locator('.leaflet-control-zoom-' + direction).click();
-  await expect(page.locator('.leaflet-zoom-anim')).toHaveCount(0);
+  await ended;
 }
 
 export const mapView = (page: Page) => page.locator('.leaflet-container').evaluate(element => {
