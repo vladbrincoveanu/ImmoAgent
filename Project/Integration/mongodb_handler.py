@@ -895,7 +895,8 @@ class MongoDBHandler:
 
     def save_homes(self, collection: str, homes: List[Dict]) -> int:
         """Vienna houses and homes outside Vienna stay out of the listings that Vienna prices, rankings and alerts read."""
-        writes = [pymongo.UpdateOne({'_id': home['url']}, {'$set': home}, upsert=True)
+        writes = [pymongo.UpdateOne({'_id': home['url']}, {
+            '$set': home, '$setOnInsert': {'first_scraped_at': home['processed_at']}}, upsert=True)
                   for home in homes if is_valid_listing_data(home, require_purchase_fields=True)[0]]
         if writes:
             self.db[collection].bulk_write(writes, ordered=False)
@@ -1261,7 +1262,13 @@ class MongoDBHandler:
         # The scrape workflow is serialized. Guard each claim against a concurrent
         # withdrawal or refresh and put failed attempts behind untried URLs.
         order = [('detail_attempt_at', 1), ('processed_at', 1), ('_id', 1)]
-        rows = list(self.collection.find(criteria, {'url': 1}).sort(order).limit(limit))
+        # Reserve half the budget for offers still searchable but due to age out.
+        # Sorting only by oldest first can spend every run on the expired backlog.
+        expiring = {**criteria, '$or': self._observation_windows(now.timestamp() - 7 * 86400)}
+        rows = list(self.collection.find(expiring, {'url': 1}).sort(order).limit(max(1, limit // 2)))
+        if len(rows) < limit:
+            rest = {**criteria, '_id': {'$nin': [row['_id'] for row in rows]}}
+            rows.extend(self.collection.find(rest, {'url': 1}).sort(order).limit(limit - len(rows)))
         for row in rows:
             claimed = self.collection.update_one(
                 {**criteria, '_id': row['_id'], 'url': row['url']},

@@ -283,7 +283,7 @@ class ImmoKurierScraper(PurchaseScraper):
             listing.street_view = self.extract_street_view(soup)
             listing.orientation = self.extract_orientation(soup)
             listing.floor_level = self.extract_floor_level(soup)
-            listing.balcony_terrace = self.extract_balcony_terrace(soup)
+            listing.balcony_terrace = listing.balcony_terrace or self.extract_balcony_terrace(soup)
 
             # Handle Betriebskosten - extract if available, estimate if not
             extracted_betriebskosten = self.extract_betriebskosten(soup)
@@ -722,35 +722,12 @@ class ImmoKurierScraper(PurchaseScraper):
         return None
 
     def extract_heating(self, soup: BeautifulSoup) -> Optional[str]:
-        """Extract heating information from listing page"""
-        selectors = [
-            '.property-heating',
-            '.listing-heating',
-            '[data-testid*="heating"]',
-            '.expose-heating',
-            '.heating-value',
-            '.heizung'
-        ]
-        
-        for selector in selectors:
-            elem = soup.select_one(selector)
-            if elem:
-                text = elem.get_text(strip=True)
-                if text:
-                    return text
-        
-        # Fallback: search in all text for heating patterns
-        all_text = soup.get_text()
-        heating_patterns = [
-            r'Heizung[:\s]*([A-Za-zäöüßÄÖÜ\s]+)',
-            r'Heating[:\s]*([A-Za-zäöüßÄÖÜ\s]+)'
-        ]
-        
-        for pattern in heating_patterns:
-            heating_match = re.search(pattern, all_text, re.IGNORECASE)
-            if heating_match:
-                return heating_match.group(1).strip()
-        
+        """The heating panel also contains HWB, a number rather than a heating system."""
+        for elem in soup.select('.property-heating, .listing-heating, [data-testid="heating"], '
+                                '.expose-heating, .heating-value, .heizung'):
+            value = elem.get_text(' ', strip=True)
+            if value and not re.search(r'\d|HWB|fGEE', value, re.I) and len(value) <= 64:
+                return value
         return None
 
     def extract_parking(self, soup: BeautifulSoup) -> Optional[str]:
@@ -986,7 +963,6 @@ class ImmoKurierScraper(PurchaseScraper):
             floor_patterns = [
                 (r'hochparterre', 0),
                 (r'erdgeschoss|ground\s*floor', 0),
-                (r'dachgeschoss|attic', 4),
                 (r'(\d+)\.\s*[Ss]tock|(\d+)\.\s*[Ee]tage|(\d+)\s*[Ss]tock', None),
             ]
             for pattern, level in floor_patterns:
@@ -1010,7 +986,7 @@ class ImmoKurierScraper(PurchaseScraper):
             for pattern in outdoor_patterns:
                 if re.search(pattern, all_text, re.IGNORECASE):
                     return 1
-            return 0
+            return None
         except Exception as e:
             logging.error(f"Error extracting balcony/terrace: {e}")
             return None

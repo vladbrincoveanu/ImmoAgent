@@ -61,6 +61,9 @@ test.describe('Map infrastructure overlay + zone stats', () => {
     expect(data.district).toBeDefined();
     expect(data.total_in_district).toBeGreaterThan(0);
     expect(data.avg_price).toBeGreaterThan(0);
-    expect(typeof data.this_listing.price_per_m2_vs_avg_pct).toBe('number');
+    const { price_sample, price_per_m2_vs_avg_pct } = data.this_listing;
+    expect(price_sample.n).toBeGreaterThan(0);
+    if (price_sample.n < 10) expect(price_per_m2_vs_avg_pct).toBeNull();
+    else expect(typeof price_per_m2_vs_avg_pct).toBe('number');
   });
 });

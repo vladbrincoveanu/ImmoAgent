@@ -13,9 +13,9 @@ async function mapSnapshot() {
   if (!db) return null;
   try {
     const search = freeSearch(new URLSearchParams(DEFAULT_MAP_QUERY));
-    const { rows, more, rankingUnavailable, loadedAt } = await mapListings(db, search.params);
+    const { rows, more, loadedAt } = await mapListings(db, search.params);
     // Let the browser ask again, like the list does.
-    return rankingUnavailable ? null : { page: search.pick(rows, more), loadedAt };
+    return { page: search.pick(rows, more), loadedAt };
   } catch (error) {
     console.error('[/dashboard/map] Could not preload pins', error);
     return null;

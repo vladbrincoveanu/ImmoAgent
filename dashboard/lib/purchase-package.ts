@@ -53,7 +53,7 @@ export function packageStages(): Document[] {
   return [
     { $set: { _terms: { $concat: [
       { $convert: { input: '$title', to: 'string', onNull: '', onError: '' } }, '; ',
-      { $convert: { input: { $ifNull: ['$description', '$purchase_description'] }, to: 'string', onNull: '', onError: '' } },
+      { $convert: { input: { $ifNull: ['$purchase_description', '$description'] }, to: 'string', onNull: '', onError: '' } },
     ] } } },
     { $set: { _terms: { $cond: [matches(packageSignal), '$_terms', ''] } } },
     { $set: { _totals: prices(total), _spaces: prices(space), _required: matches(compulsory),

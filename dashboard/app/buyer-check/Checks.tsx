@@ -14,7 +14,7 @@ export function Calculator({ listing, scenario }: { listing: Listing | null; sce
   const [amount, setAmount] = useState(String(listing?.parking_eur ?? ''));
   const [terms, setTerms] = useState<string>(listing?.parking_treatment ?? 'none');
   const [ltv, setLtv] = useState(String(scenario.ltv ?? defaultLtv));
-  const [fees, setFees] = useState(String(scenario.fees));
+  const [fees, setFees] = useState(String(scenario.fees ?? ''));
   const [rate, setRate] = useState(String(scenario.rate));
   const [stated, setStated] = useState(String(listing?.stated_package_eur ?? ''));
   const input = screenInput.safeParse({
@@ -25,9 +25,9 @@ export function Calculator({ listing, scenario }: { listing: Listing | null; sce
       extras: terms === 'none' ? [] : [{ label: 'parking or extras', treatment: terms, price_eur: amount ? Number(amount) : null }],
     },
     property_cap_eur: Number(cap || price),
-    financing: { ltv_pct: ltv ? Number(ltv) : null, fees_pct: fees ? Number(fees) : null, annual_rate_pct: rate ? Number(rate) : null },
+    financing: { ltv_pct: ltv ? Number(ltv) : null, fees_pct: fees ? Number(fees) : undefined, annual_rate_pct: rate ? Number(rate) : null },
   });
-  const check = input.success && screenPurchase(input.data);
+  const check = input.success && screenPurchase(input.data, listing ?? {});
   const plan = check && check.financing;
   const total = check && check.package_eur;
   const field = (label: string, value: string, set: (s: string) => void, percent = false) => <label>{label}
@@ -53,7 +53,7 @@ export function Calculator({ listing, scenario }: { listing: Listing | null; sce
       <h3>Loan assumptions</h3>
       <div className={styles.fields}>
         {field('Financed (%)', ltv, setLtv, true)}
-        {field('Fees (%)', fees, setFees, true)}
+        {field('Fees override (%) ', fees, setFees, true)}
         {field('Annual interest (%)', rate, setRate, true)}
       </div>
     </div>
@@ -65,12 +65,12 @@ export function Calculator({ listing, scenario }: { listing: Listing | null; sce
         <div><dt>Down payment</dt><dd>{eur(plan.down_payment_eur)}</dd></div>
         <div><dt>Estimated fees</dt><dd>{eur(plan.estimated_fees_eur)}</dd></div>
         <div><dt>Cash needed</dt><dd>{eur(plan.cash_needed_eur)}</dd></div>
-        <div><dt>Loan payment / month</dt><dd>{eur(plan.monthly_payment_eur)}</dd></div>
+        <div><dt>{listing ? "Monthly incl. building costs and reserve" : "Loan payment / month"}</dt><dd>{eur(plan.monthly_total_eur)}</dd></div>
       </dl>}
       {!check && <p>{price ? 'Check the amounts and percentages. Enter whole euros and rates between 0 and 100.' : 'Enter an asking price to estimate cash and monthly loan payments.'}</p>}
       {check && check.follow_up.map(item => <p key={item}>{item}</p>)}
       {listing?.leasehold_disclosed && <p>Check the lease on the land and the ground rent.</p>}
-      {plan && <p>Illustration over {plan.years} years, assuming financing on the whole package. Building charges are separate.</p>}
+      {plan && <p>Illustration over {plan.years} years, assuming financing on the whole package. {listing ? "Missing monthly costs are estimated." : "Building charges are separate."}</p>}
     </div>
   </section>;
 }

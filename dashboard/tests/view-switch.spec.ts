@@ -36,7 +36,7 @@ test('the map shows the homes of the list, in the same order', async ({ page, re
   const last = all.at(-1);
   const focused = async (search: string) => (await (await request.get(`/api/listings/map?focus=${last._id}${search}`)).json()).listings;
   expect((await focused('')).at(-1)._id).toBe(last._id);
-  expect((await focused('&min_score=' + Math.ceil(last.score))).map((home: { _id: string }) => home._id)).not.toContain(last._id);
+  expect((await focused('&min_score=' + Math.floor(last.score ?? 0) + 1)).map((home: { _id: string }) => home._id)).not.toContain(last._id);
   expect((await focused('&sort=price_asc&max_price=' + (last.price_total - 1))).map((home: { _id: string }) => home._id)).not.toContain(last._id);
   // Both open with the same shared first page.
   await page.goto('/dashboard');

@@ -5,8 +5,8 @@ import type { Language } from '@/lib/coop-directory';
 import { site } from '@/lib/site';
 import { useRecordListing } from './AccountStatus';
 
-export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
-  pathname: string; listing?: boolean; directoryLanguage?: Language;
+export function ShareSearch({ pathname, listing = false, directoryLanguage, search }: {
+  pathname: string; search?: string; listing?: boolean; directoryLanguage?: Language;
 }) {
   const german = directoryLanguage === 'de';
   const [copied, setCopied] = useState(false);
@@ -25,6 +25,7 @@ export function ShareSearch({ pathname, listing = false, directoryLanguage }: {
     // Share the public alias even on a protected deployment. Leave out the query:
     // it can hold commute coordinates, personal financing and tokens.
     const url = new URL(pathname, site);
+    if (listing && search) url.search = search;
     // A phone's share sheet reaches chats directly. With a mouse, copying is one click.
     if (navigator.share && (directoryLanguage || window.matchMedia('(pointer: coarse)').matches)) {
       try {

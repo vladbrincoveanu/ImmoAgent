@@ -58,7 +58,7 @@ for (const [kind, query, extra] of [
   // Nothing else asks for this area, so the shared copy cannot reach another spec.
   ['Co-op', 'genossenschaft=true&min_area=74', { is_genossenschaft: true, buyable: false, coop_source: 'bautraeger_direct' }],
 ] as const) {
-  test(`${kind} maps are shared, while live updates read the database`, async ({ request }) => {
+  test(`${kind} maps use the current price on live updates`, async ({ request }) => {
     const db = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
     const homes = db.db('immo').collection('listings');
     const clear = () => request.get('/api/listings/top?refresh=1');
@@ -74,9 +74,11 @@ for (const [kind, query, extra] of [
       await clear();
       expect(await price(query)).toBe(360000);
       await homes.updateOne({ _id: insertedId }, { $set: { price_total: 390000 } });
-      expect(await price(query)).toBe(360000);
+      // A filtered purchase must not keep showing the old owner price.
+      const current = kind === 'Filtered' ? 390000 : 360000;
+      expect(await price(query)).toBe(current);
       // The order of the filters does not matter, and a linked home does not need its own copy.
-      expect(await price(query.split('&').reverse().join('&') + '&focus=' + insertedId)).toBe(360000);
+      expect(await price(query.split('&').reverse().join('&') + '&focus=' + insertedId)).toBe(current);
       expect(await price(query + '&refresh=1')).toBe(390000);
       if (kind === 'Filtered') {
         await clear();
@@ -100,7 +102,7 @@ test('a shared search still catches up with new homes', async ({ page }) => {
   const live = () => calls.filter(call => call.has('refresh')).length;
   await page.route('**/api/listings/stream', route => route.fulfill({ contentType: 'text/event-stream',
     body: 'data: {"type":"new_listing","data":{"_id":"1"}}\n\ndata: {"type":"unsupported"}\n\n' }));
-  const announced = page.waitForEvent('requestfinished', call => call.url().endsWith('/api/listings/stream'));
+  const announced = page.waitForResponse(call => call.url().endsWith('/api/listings/stream'));
   await page.goto('/dashboard/map?district=1010');
   await announced;
   // The next search may be a copy from before the new home.

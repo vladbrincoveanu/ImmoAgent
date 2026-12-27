@@ -1,7 +1,7 @@
 import type { ListingBase } from './types';
 
 export type PurchasePage = {
-  revision?: string; rankingUnavailable?: boolean;
+  revision?: string;
   listings: ListingBase[]; total: number; inventoryTotal: number | null; nextOffset: number | null;
   locked?: boolean;
 };

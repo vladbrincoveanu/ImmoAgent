@@ -48,7 +48,9 @@ function HomeCard({ home, photo, onPhotoError, heading: Heading, source, place, 
 
 export function HouseCard({ house, onPhotoError }: { house: House; onPhotoError: PhotoErrorHandler }) {
   return <HomeCard home={house} photo={house.image_url} onPhotoError={onPhotoError} heading="h2" kind="House"
-    source={SOURCE_LABELS[house.source] ?? house.source} place={districtName(Number(house.postcode))} />;
+    source={SOURCE_LABELS[house.source] ?? house.source} place={districtName(Number(house.postcode))}>
+      <p className="text-sm">{house.status || 'Move-in status not stated'} · U-Bahn walk unknown</p>
+    </HomeCard>;
 }
 
 export function HouseCards({ houses }: { houses: House[] }) {

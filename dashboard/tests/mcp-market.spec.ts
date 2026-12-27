@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { ObjectId, type Document } from 'mongodb';
 import { test as base } from './mcp-fixture';
 import { DISTRICT_CENTROIDS } from '../lib/district-centroids';
-import { maxRanked } from '../lib/mcp/market';
+const maxRanked = 2000;
 
 const districts = Object.keys(DISTRICT_CENTROIDS);
 
@@ -88,7 +88,7 @@ test('MCP filters DER STANDARD before deduplication, paging, comparisons and his
   expect(await call('market_insights', { district })).toMatchObject({ tracked: 1, active: 1 });
   expect((await call('district_history', { district, months: 1 })).months[0].taken).toBe(0);
   const publicAd = await request.get('/api/listings/' + newer);
-  expect(await publicAd.json()).toMatchObject({ source_enum: 'derstandard' });
+  expect(publicAd.status()).toBe(404);
 });
 
 test('benchmark includes both decimal area boundaries and excludes their neighbours', async ({ market: { add, call } }) => {
@@ -181,9 +181,9 @@ test('a stable second page can reach approximate pins and price sorting is indep
   expect(page).toMatchObject({ matched_listings: 27, verified_entrances: 25, next_offset: 25 });
   const last = await search({ offset: page.next_offset, limit: 25 });
   expect(last).toMatchObject({ next_offset: null, listings: [
-    { listing_id: String(ids[25]), precision: 'district', coordinates: null, portal: 'willhaben', score: 49,
-      score_basis: 'default_profile', commission_free: null, first_seen: first.toISOString(), eur_per_m2: 5000 },
-    { listing_id: String(ids[26]), portal: null, score: 55, score_basis: 'listing', first_seen: null },
+    { listing_id: String(ids[25]), precision: 'district', coordinates: null, portal: 'willhaben', score: expect.any(Number),
+      score_basis: 'location', commission_free: null, first_seen: first.toISOString(), eur_per_m2: 5000 },
+    { listing_id: String(ids[26]), portal: null, score: null, score_basis: null, first_seen: null },
   ] });
   expect([...page.listings, ...last.listings].map(row => row.listing_id)).toEqual(ids.map(String));
   expect(JSON.stringify([page, last])).not.toMatch(/Private title|Schottengasse|unknown private text|fixture.invalid/);
@@ -195,15 +195,15 @@ test('a stable second page can reach approximate pins and price sorting is indep
   expect(await search({ verified_only: true, offset: 25 })).toMatchObject({ matched_listings: 25, listings: [], next_offset: null });
 });
 
-test('a search too large to rank by location still counts and pages every match by price', async ({ market: { add, call } }) => {
+test('large searches preserve location ordering and page every match', async ({ market: { add, call } }) => {
   const ids = await add([
     ...Array.from({ length: maxRanked + 1 }, (_, i) => ({ price_total: 200000 + i, address: 'Schottengasse 1' })),
     { price_total: 600 }, { price_total: 900000, listing_status: 'taken' },
   ]);
   const search = (args: object) => call('search_listings', { districts: ['1010'], ...args });
   const first = await search({ limit: 3 });
-  expect(first).toMatchObject({ matched_listings: maxRanked + 1, verified_entrances: null, sort: 'price_asc', next_offset: 3 });
-  expect(first.note).toContain('Choose fewer districts');
+  expect(first).toMatchObject({ matched_listings: maxRanked + 1, verified_entrances: maxRanked + 1, sort: 'precision', next_offset: 3 });
+  expect(first.note).toContain('same routes');
   const next = await search({ limit: 3, offset: first.next_offset });
   expect([...first.listings, ...next.listings].map((row: Document) => row.listing_id)).toEqual(ids.slice(0, 6).map(String));
   const last = await search({ sort: 'price_desc', offset: maxRanked });
@@ -275,10 +275,11 @@ test('district yield uses the same explicit gross rent assumption as the listing
 test('U-Bahn distance uses the displayed metres and never an invented walking time or district centre', async ({ market: { add, call } }) => {
   await add([{ address: 'Schottengasse 1/5' }, {}, { coordinate_source: 'landmark', coordinates: { lat: 48.21, lon: 16.37 } }]);
   expect(await call('search_listings', { districts: ['1010'], max_ubahn_distance_m: 317 })).toMatchObject({
-    matched_listings: 1, listings: [{ ubahn_walk_minutes: null, transit: { metro: { distance_m: 317 } } }],
+    matched_listings: 1, listings: [{ ubahn_walk_minutes: 6, transit: { metro: { distance_m: 317 } } }],
   });
   expect((await call('search_listings', { districts: ['1010'], max_ubahn_distance_m: 316 })).matched_listings).toBe(0);
-  expect((await call('search_listings', { districts: ['1010'], max_ubahn_walk_minutes: 20 })).matched_listings).toBe(0);
+  expect((await call('search_listings', { districts: ['1010'], max_ubahn_walk_minutes: 20 })).matched_listings).toBe(1);
+  expect((await call('search_listings', { districts: ['1010'], max_ubahn_walk_minutes: 5 })).matched_listings).toBe(0);
 });
 
 test('history distinguishes gaps, publisher sales and withdrawals with unknown start dates', async ({ market: { add, call } }) => {

@@ -40,8 +40,9 @@ test.describe('free web features', () => {
     page.on('dialog', (d) => d.accept('one too many'));
     await page.getByTestId('save-search-btn').click();
     await expect(page.getByTestId('saved-searches-toggle')).toHaveText('4');
-    await page.getByTestId('saved-searches-toggle').click();
+    await expect(page.getByTestId('saved-searches-toggle')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByText('one too many')).toBeVisible();
+    await expect(page.getByLabel('Email for one too many')).toBeVisible();
   });
 
   test('anonymous Telegram alerts require Pro even with a valid email address', async ({ page }) => {

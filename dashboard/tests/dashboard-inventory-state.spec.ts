@@ -2,41 +2,42 @@ import { test, expect } from '@playwright/test';
 import { purchases, seedListings } from './listings-fixture';
 import { proTest } from './pro-fixture';
 
-test.describe('standard score pagination', () => {
+test.describe('district price comparisons', () => {
   seedListings(() => purchases().slice(3).map((ad, i) => ({
     ...ad, bezirk: [2, '02', '1020'][i], price_total: [190000, 193000, 217000][i],
     source_enum: i === 2 ? 'immo_kurier' : 'willhaben',
   })));
-  proTest('uses the entire district and the displayed discount before paging', async ({ request }) => {
+  proTest('withholds discount matches when there are fewer than ten homes', async ({ request }) => {
     const response = await request.get('/api/listings/top?ranking=location&standard_scores=1&sources=willhaben' +
       '&district=1020&below_avg_pct=4&sort=price_asc&offset=1&limit=1');
-    expect(await response.json()).toMatchObject({ inventoryTotal: 2, nextOffset: null,
-      listings: [{ bezirk: '1020', price_total: 193000, price_vs_avg_pct: -4 }] });
+    expect(await response.json()).toMatchObject({ inventoryTotal: 0, nextOffset: null, listings: [] });
+    const ordinary = await request.get('/api/listings/top?district=1020&sort=price_asc&offset=1&limit=1');
+    expect(await ordinary.json()).toMatchObject({ inventoryTotal: 3, nextOffset: 2,
+      listings: [{ bezirk: '1020', price_total: 193000, price_vs_avg_pct: null }] });
   });
 });
 
-test('slow location ranking leaves listings usable and Refresh restores normal scores', async ({ page }) => {
-  const ad = { _id: 'home', title: 'Flat by the park', image_url: '/vienna-small.webp', price_total: 375000 };
+test('retry, paging and Refresh always request the same ranking', async ({ page }) => {
+  const ad = { title: 'Flat by the park', image_url: '/vienna-small.webp', price_total: 375000, score: 74 };
+  let requests = 0;
   await page.route('**/api/listings/top**', route => {
     const params = new URL(route.request().url()).searchParams;
+    expect(params.has('standard_scores')).toBe(false);
+    if (!requests++) return route.fulfill({ status: 503, json: { error: 'Transient failure' } });
     const next = params.has('offset');
-    const refresh = params.has('refresh');
-    expect(params.has('standard_scores')).toBe(next);
     return route.fulfill({ json: {
-      rankingUnavailable: !refresh, nextOffset: next ? null : 1, inventoryTotal: 2,
-      listings: [{ ...ad, _id: next ? 'second' : 'home', score: refresh ? 74 : 62 }],
+      nextOffset: next ? null : 1, inventoryTotal: 2,
+      listings: [{ ...ad, _id: next ? 'second' : 'home' }],
     } });
   });
   await page.goto('/dashboard?district=1020');
-  const notice = page.getByText(/Showing standard scores/);
-  await expect(notice).toBeVisible();
-  await expect(page.locator('.listing-card')).toContainText('Score 62');
+  await expect(page.locator('.listing-card')).toContainText('Score 74');
   await page.getByRole('button', { name: 'Load more listings' }).click();
-  await expect(page.locator('.listing-card')).toHaveCount(2);
+  await expect(page.locator('.listing-card')).toContainText(['Score 74', 'Score 74']);
   await page.getByRole('button', { name: 'Refresh' }).click();
-  // The previous homes stay on screen until the new list replaces them.
-  await expect(page.locator('.listing-card')).toContainText(['Score 74']);
-  await expect(notice).toHaveCount(0);
+  await expect(page.locator('.listing-card')).toHaveCount(1);
+  await expect(page.getByText(/Showing standard scores/)).toHaveCount(0);
+  expect(requests).toBeGreaterThanOrEqual(4);
 });
 
 test('empty purchase inventory explains the state and links to co-op inventory', async ({ page }) => {

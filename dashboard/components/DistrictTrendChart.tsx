@@ -28,7 +28,7 @@ export function DistrictTrendChart({ bezirk }: DistrictTrendChartProps) {
         if (signal.aborted) return;
         // Only positive asking prices can serve as a baseline for percentage changes.
         const months: MonthData[] = Array.isArray(result?.months) ? result.months : [];
-        setData(months.filter(month => Number.isFinite(month?.avg_price) && month.avg_price > 0));
+        setData(months.filter(month => Number.isFinite(month?.avg_price) && month.avg_price > 0 && month.count >= 30));
       })
       .catch(() => { if (!signal.aborted) setData([]); });
     return () => controller.abort();
@@ -49,7 +49,7 @@ export function DistrictTrendChart({ bezirk }: DistrictTrendChartProps) {
     <div data-testid="district-trend-chart">
       <h3>District price trend</h3>
       <p className={styles.note}>
-        Average asking prices in {bezirk} for {data.length} months with listings over the past year.
+        Average asking prices in {bezirk} for {data.length} months with at least 30 listings over the past year.
       </p>
       <div className={styles.chart} aria-hidden="true">
         {data.map(m => (

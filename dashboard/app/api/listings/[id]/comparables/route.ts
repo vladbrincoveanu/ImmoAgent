@@ -1,8 +1,7 @@
-import { DEFAULT_PROFILE, profileScore } from '@/lib/profile';
-import { profileScoreExpression } from '@/lib/purchase-listing-query';
+import { listingAssessment, publicScore, rankedPurchases } from '@/lib/ranked-purchases';
+import { currentListingById } from '@/lib/purchase-quality';
 import { listingWithTransit } from '@/lib/transit';
-import { currentListing, livingAreaStages, purchaseStages } from '@/lib/purchase-quality';
-import { listingPhoto, PHOTO_QUERY } from '@/lib/listing-photo';
+import { listingPhoto } from '@/lib/listing-photo';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -20,12 +19,11 @@ export async function GET(
   try { oid = new ObjectId(id); }
   catch { return NextResponse.json({ error: 'Invalid listing ID' }, { status: 400 }); }
 
-  const listing = await db.collection('listings').aggregate([
-    { $match: { _id: oid, ...currentListing() } }, ...livingAreaStages,
-  ]).next();
-  if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
-  const score = profileScore(listing);
+  const raw = await currentListingById(db, oid);
+  if (!raw) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (raw.is_genossenschaft || raw.coop_kind === 'private_transfer') return NextResponse.json({ comparables: [] });
+  const { row: listing, ranking } = await listingAssessment(db, raw);
+  const score = publicScore(ranking);
   const { price_total, area_m2, bezirk, rooms } = listing as {
     price_total?: number; area_m2?: number; bezirk?: string; rooms?: number;
   };
@@ -39,18 +37,10 @@ export async function GET(
   const priceLow = price_total * 0.7;
   const priceHigh = price_total * 1.4;
 
-  const candidates = await db.collection('listings').aggregate([
-    ...purchaseStages({
-      ...PHOTO_QUERY, bezirk,
-      area_m2: { $gte: areaLow, $lte: areaHigh },
-      price_total: { $gte: priceLow, $lte: priceHigh },
-    }, false, oid),
-    { $project: {
-      _id: 1, title: 1, url: 1, price_total: 1, area_m2: 1, rooms: 1,
-      address: 1, coordinates: 1, coordinate_source: 1,
-      bezirk: 1, score: profileScoreExpression(DEFAULT_PROFILE), image_url: 1, minio_image_path: 1, source_enum: 1,
-    } },
-  ]).limit(40).toArray();
+  const { homes } = await rankedPurchases(db, new URLSearchParams({ district: bezirk }));
+  const candidates = homes.filter(row => row._id !== id && row.home !== listing.home &&
+    row.area_m2 >= areaLow && row.area_m2 <= areaHigh && row.price_total >= priceLow && row.price_total <= priceHigh &&
+    row.needs_work === listing.needs_work && !row.price_excluded);
 
   // Score the candidates: prefer same rooms, better score, lower price per m2
   const thisPpm2 = price_total / area_m2;

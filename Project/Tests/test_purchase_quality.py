@@ -2116,3 +2116,50 @@ def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     assert 'Address needs verification' in messages[2]
     assert 'Score: 75' in messages[3] and '🔴 Traffic · 10 point impact' in messages[3]
     assert 'Location ranking only · bank score unchanged' in messages[3]
+
+
+def test_willhaben_buyers_read_the_body_and_keep_it_on_headline_only_refresh():
+    from Application.scraping.purchase_quality import willhaben_purchase_body
+    body = willhaben_purchase_body({
+        'DESCRIPTION': ['<p>Fertigstellung Q4 2028</p><p>Eigennutzer: <b>€ 274.800</b></p>'],
+        'ADDITIONAL_COST/FEE': ['3 % zzgl. USt.'],
+        'CONTACT': ['Not in purchase description'],
+    })
+    assert body.splitlines() == ['Fertigstellung Q4 2028', 'Eigennutzer: € 274.800', 'Provision: 3 % zzgl. USt.']
+    fields = purchase_tenure_fields({'purchase_description': body}, {'title': 'Maja', 'description': 'Maja'})
+    assert fields['purchase_description'] == body
+
+
+def test_dibeo_matches_the_uncut_ad_and_ignores_related_units_and_contact_fields():
+    from Application.scraping.purchase_quality import dibeo_purchase_body
+    from bs4 import BeautifulSoup
+    source = """<link rel="canonical" href="https://www.dibeo.at/expose/1234">
+    <div class="article-description-text">Vorschau...</div>
+    <script id="ng-state" type="application/json">{
+      "a":{"b":{"realEstate":{"id":999,"description":"Fremde Wohnung"}}},
+      "b":{"b":{"realEstate":{"id":1234,"description":"Vorschau. Unbefristet vermietet.",
+      "adFields":{"contact":{"firstName":"Agent"},"description":{"otherInfo":"Baurecht"}}}}}
+    }</script>"""
+    assert dibeo_purchase_body(BeautifulSoup(source, 'html.parser')) == 'Vorschau. Unbefristet vermietet.\nBaurecht'
+    assert dibeo_purchase_body(BeautifulSoup(source.replace('/1234', '/1111'), 'html.parser')) is None
+
+
+def test_dibeo_unit_facts_do_not_infer_an_attic_level_or_heat_source_from_hwb():
+    from types import SimpleNamespace
+    from Application.scraping.purchase_quality import set_advertised_details
+    from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
+    from bs4 import BeautifulSoup
+    source = """<link rel="canonical" href="https://www.dibeo.at/expose/1234">
+    <div data-testid="heating-demand">29,2</div><h1>Dachgeschoss</h1>
+    <script id="ng-state" type="application/json">{
+     "b":{"b":{"realEstate":{"id":1234,"equipment":{"elevator":true},
+       "openSpace":{"terraceCount":1},"advantages":{"commissionFree":true},"availableNow":true}}}
+    }</script>"""
+    soup = BeautifulSoup(source, 'html.parser')
+    listing = SimpleNamespace(title='Dachgeschoss')
+    set_advertised_details(listing, soup)
+    assert listing.lift_present and listing.is_provisionsfrei and listing.balcony_terrace
+    assert listing.available_from == 'sofort'
+    scraper = object.__new__(ImmoKurierScraper)
+    assert scraper.extract_heating(soup) is None
+    assert scraper.extract_floor_level(soup) is None

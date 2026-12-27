@@ -14,11 +14,9 @@ import { PrivateAddress, type RankingSettingsState } from './RankingSettings';
 import { ListingVisit, WatchListing } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
 import { BuyerSummary } from './BuyerSummary';
-import { AskMuse } from './AskMuse';
 import { BankFinancingPanel } from './BankFinancingPanel';
 import { CommutePanel, RentPanel } from './CommuteAndRentPanel';
 import { FinancingEstimate } from './FinancingEstimate';
-import { InvestmentMetricsPanel } from './InvestmentMetricsPanel';
 import { Neighbourhood } from './Neighbourhood';
 import { NearbyMap } from './NearbyMap';
 import { ListingMarket } from './ListingMarket';
@@ -47,12 +45,13 @@ export function ListingDetail({ id, onClose, search, ranking, priceWarning, sett
     ranking={ranking} priceWarning={priceWarning} settings={settings} />;
 }
 
-function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, settings }: ListingDetailProps & { query: string; params: URLSearchParams }) {
+function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, priceWarning, settings }: ListingDetailProps & { query: string; params: URLSearchParams }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const path = usePathname();
   const fromMap = path === '/dashboard/map';
   const back = fromMap ? 'Map' : path === '/' || path === '/de' ? 'Home' : 'Dashboard';
   const [listing, setListing] = useState<Property>();
+  const ranking = selectedRanking ?? listing?.ranking;
   const [failure, setFailure] = useState<'missing' | 'error'>();
   const [attempt, setAttempt] = useState(0);
   const [available, setAvailable] = useState<boolean | null>();
@@ -91,7 +90,7 @@ function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, set
   const scenario = financingParams(params);
   const price = listing?.package_eur === undefined ? listing?.price_total : listing.package_eur;
   const plan = listing && price && price > 0 && !rental
-    ? buyerFinancing(price, scenario, listing.estimated_down_pct ?? undefined)
+    ? buyerFinancing(price, scenario, listing.estimated_down_pct ?? undefined, listing)
     : undefined;
   const builder = rental && listing?.coop_kind !== 'private_transfer';
   const source = builder ? providerLink(listing?.builder_url, listing?.url) : sourceLink(listing?.url);
@@ -126,11 +125,7 @@ function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, set
               <Icon path="M4 5h16v14H4zM4 9h16M8 9v10" />
               <span>Full page</span>
             </a>
-            <ShareSearch pathname={'/dashboard/listings/' + id} listing />
-            {source && <AskMuse source={source} kind={builder ? 'coop' : rental ? 'transfer' : 'sale'}
-              coopPath={builder ? '/dashboard/listings/' + id : undefined}
-              district={listing.bezirk} rooms={listing.rooms} area={listing.area_m2}
-              price={listing.price_is_estimated ? null : listing.price_total} />}
+            <ShareSearch pathname={'/dashboard/listings/' + id} listing search={fullSearch.toString()} />
             {source && <a className={styles.primary} href={source} data-provider rel="noopener noreferrer" target="_blank">
               {builder ? 'Visit provider' : 'Original listing'} <Icon path="M5 19 19 5M6 5h13v13" />
             </a>}
@@ -143,9 +138,9 @@ function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, set
             sections={{
               Details: <>
                 {available !== false && <WatchListing id={id} rental={rental} />}
-                {!rental && <BuyerSummary facts={{ ...listing, price_warning: priceWarning }} id={id} price={listing.price_total} plan={plan} />}
-                {!rental && <PriceHistory sources={listing.price_sources} />}
                 <PropertyFacts listing={ranking ? { ...listing, score_breakdown: null } : listing} rental={rental} />
+                {!rental && <BuyerSummary facts={{ ...listing, price_warning: priceWarning ?? listing.price_warning }} id={id} price={listing.price_total} plan={plan} />}
+                {!rental && <PriceHistory sources={listing.price_sources} />}
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
                 {builder && !source && <p>Provider link unavailable</p>}
                 {ranking && <PurchaseScore result={ranking} />}
@@ -155,7 +150,7 @@ function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, set
                   coordinates={listing.coordinates} destLat={destination?.lat}
                   destLon={destination?.lon} destName={destination?.name} variant="detail" />
                 <NearbyMap listing={listing} mapHref={mapHref} />
-                {!ranking && <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />}
+                <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />
                 <CommutePanel listing={listing} destination={destination} />
                 {ranking && settings && <PrivateAddress settings={settings} id={id} />}
                 {!ranking && <LocalDistances listing={listing} />}
@@ -165,12 +160,6 @@ function PropertyDialog({ id, onClose, query, params, ranking, priceWarning, set
                 {plan.loan_eur > 0 && <BankFinancingPanel priceTotal={price ?? null}
                   downPaymentPct={Number((100 - plan.ltv_pct).toFixed(2))} years={plan.years} />}
                 {scenario.ltv == null && price === listing.price_total && <EquityDetails listing={listing} />}
-                <details className={styles.breakdown} data-testid="investor-figures">
-                  <summary>Figures for renting it out</summary>
-                  <RentPanel listing={listing} />
-                  <InvestmentMetricsPanel priceTotal={price ?? null} areaM2={listing.area_m2}
-                    bezirk={listing.bezirk} plan={plan} />
-                </details>
               </>,
               Market: !rental && <ListingMarket listing={listing} />,
             }} />

@@ -6,7 +6,7 @@ import { PHOTO_QUERY } from './listing-photo';
 import { median } from './market-history';
 import { priceTimeline } from './property-prices';
 import { currentPurchase, livingAreaStages } from './purchase-quality';
-import { tenureExclusions } from './purchase-tenure';
+import { tenureExclusions, tenureFacts } from './purchase-tenure';
 import { SOURCE_LABELS } from './utils';
 
 export const cutDays = 14;
@@ -28,6 +28,9 @@ export function recentCut(row: Document, now = Date.now()) {
 export function rankCuts(rows: Document[], now = Date.now()) {
   const seen = new Set<string>();
   const cuts = rows.flatMap(row => {
+    const terms = tenureFacts(row);
+    if (terms.investor_only || terms.is_auction || terms.restricted_use || terms.leasehold_disclosed ||
+        terms.possession.endsWith('tenancy') || (terms.owner_price && terms.owner_price !== row.price_total)) return [];
     const cut = recentCut(row, now);
     const district = districts[(Number(row.bezirk) - 1010) / 10];
     return cut && district ? [{ ...cut, district, id: String(row._id), postcode: String(row.bezirk),
@@ -53,7 +56,7 @@ export async function loadPriceCuts(db: Db) {
       { $match: { _id: { $in: changed.map(row => row._id) }, ...currentPurchase(), $and: [PHOTO_QUERY, ...tenureExclusions({})],
         price_is_estimated: { $ne: true }, price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 } } },
       ...livingAreaStages,
-      { $project: { bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
+      { $project: { title: 1, description: 1, purchase_description: 1, special_features: 1, bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
         price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1 } },
     ], { timeoutMS: 5000 }).toArray();
     return rankCuts(rows);

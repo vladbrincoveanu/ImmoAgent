@@ -1,4 +1,5 @@
 'use client';
+import { districts } from '@/lib/district-names';
 
 import { DistrictSelect } from './DistrictSelect';
 import { filtersFromParams, type FilterState, type SortOption } from '@/lib/filters';
@@ -13,11 +14,11 @@ const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
 ];
 
 export function SortField({ value, change, rental }: { value: SortOption; rental?: boolean; change: (sort: SortOption) => void }) {
-  return <label>Sort by
+  return <><label>Sort by
     <select value={rental && value === 'score_desc' ? 'date_desc' : value} onChange={event => change(event.target.value as SortOption)}>
       {SORT_OPTIONS.filter(opt => !rental || opt.value !== 'score_desc').map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
     </select>
-  </label>;
+  </label>{!rental && <a className="text-xs underline" href="/buyer-check#ranking">How we rank</a>}</>;
 }
 
 export function BasicFields({ value, change }: {
@@ -26,9 +27,19 @@ export function BasicFields({ value, change }: {
 }) {
   return <>
     <label>District
-      <DistrictSelect value={value.district}
+      <DistrictSelect value={value.district.includes(',') ? '' : value.district}
         onChange={e => change({ district: e.target.value })} />
     </label>
+    {!value.genossenschaft && <details className="self-end text-sm">
+      <summary className="cursor-pointer underline">Multiple districts{value.district.includes(',') ? ' · ' + value.district.split(',').length : ''}</summary>
+      <div className="max-h-52 overflow-y-auto p-1">{districts.map((name, i) => {
+        const code = String(1010 + i * 10);
+        const codes = value.district.split(',').filter(Boolean);
+        return <label className="flex items-center gap-2 min-h-9" key={code}><input type="checkbox" checked={codes.includes(code)}
+          onChange={e => change({ district: (e.target.checked ? [...codes, code] : codes.filter(c => c !== code)).join(',') })} />
+          {code} {name}</label>;
+      })}</div>
+    </details>}
     <label>Max price (€)
       <input type="number" min="0" step="any" placeholder="Any price" value={value.maxPrice}
         onChange={e => change({ maxPrice: e.target.value })} />
@@ -45,7 +56,7 @@ export function CashField({ value, change }: { value: FilterState; change: (patc
 
 const defaults = filtersFromParams(new URLSearchParams());
 const additional: (keyof FilterState)[] = ['homeType', 'minRooms', 'minArea', 'minYear', 'sources', 'commissionFree', 'minEnergyClass',
-  'includeIndefinitelyRented', 'includeLeasehold', 'includePriceOnRequest', 'minScore', 'ltv', 'fees', 'rate', 'belowAvgPct', 'destName', 'profile', 'showUnfinanceable'];
+  'maxUbahn', 'minFloor', 'lift', 'balcony', 'condition', 'includeIndefinitelyRented', 'includeLeasehold', 'includePriceOnRequest', 'minScore', 'ltv', 'fees', 'rate', 'belowAvgPct', 'destName', 'profile', 'showUnfinanceable'];
 
 export function FilterBar({ open }: { open: () => void }) {
   const { update, ...fields } = useFilters();

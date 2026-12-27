@@ -1,8 +1,9 @@
+import { rankedPurchases } from '@/lib/ranked-purchases';
+import { restricted } from '@/lib/purchase-quality';
 import { currentPurchase, marketSaleAd, purchaseStages, sourcedWalk, walkMinutes } from '@/lib/purchase-quality';
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { z } from 'zod';
 import { brand, site } from '@/lib/site';
-import { isCommissionFree } from '@/lib/commission-free';
 import { tenureExclusions, tenureFacts } from '@/lib/purchase-tenure';
 import { packageFacts, packageStages, type Package } from '@/lib/purchase-package';
 import { priceTimeline } from '@/lib/property-prices';
@@ -19,7 +20,7 @@ import { builderOfferStages, privateTransferStages, privateTransferRent } from '
 import { providerLink } from '@/lib/listing-link';
 import { coopSearchFilters, district, filters, pagination, rentFilters } from './search-input';
 import { comparableContribution, contributionEstimate, type ComparableContribution, type ContributionEstimate } from '@/lib/contribution';
-import { financing, financingQuery, defaultFees, priceForCash } from '@/lib/financing';
+import { financing, financingQuery, priceForCash } from '@/lib/financing';
 import { listingLocation, locationCredit } from '@/lib/listing-location';
 import { listingWithTransit, metroDistance } from '@/lib/transit';
 import { surroundings } from '@/lib/nearby-places';
@@ -31,19 +32,19 @@ export { coopSearchFilters, district, filters, rentFilters } from './search-inpu
 
 const percentage = z.number().min(0).max(100).multipleOf(0.01);
 const tenure = {
-  include_indefinitely_rented: z.boolean().optional().describe('Include disclosed open-ended tenancies. Off by default.'),
+  include_indefinitely_rented: z.boolean().optional().describe('Include disclosed tenancies. Off by default.'),
   include_leasehold: z.boolean().optional().describe('Include disclosed leased land. Off by default.'),
 };
 export const saleFilters = z.strictObject({
   ...tenure,
   financing: z.strictObject({
     ltv_pct: percentage.describe('Loan as a percentage of the purchase package. At 100 only fees are paid upfront.'),
-    fees_pct: percentage.optional().describe('Upfront charges as a percentage of price, default 11'),
-    annual_rate_pct: percentage.optional().describe('Annual interest rate, default 3.8, over 30 years'),
+    fees_pct: percentage.optional().describe('Upfront charges as a percentage of price, default varies with loan and commission'),
+    annual_rate_pct: percentage.optional().describe('Annual interest rate, default 4.3, over 30 years'),
     max_cash_eur: z.number().min(0).max(100_000_000).optional().describe('Down payment plus charges'),
   }).optional(),
   commission_free: z.boolean().optional().describe('Require an explicit commission-free offer for buyers'),
-  min_energy_class: z.enum(ENERGY_GRADES).optional().describe('Minimum advertised HWB heating demand grade. B includes B, A, A+ and A++.'),
+  min_energy_class: z.enum(ENERGY_GRADES).optional().describe('Numeric HWB demand in 2025 bands. B includes values up to 60 kWh/m²a. A+ and A++ use the legacy limits.'),
   min_year_built: z.number().int().min(1).max(9999).optional(),
   ...filters,
   min_price_eur: z.number().min(0).max(100_000_000).optional(),
@@ -52,6 +53,7 @@ export const saleFilters = z.strictObject({
 }).refine(f => f.min_price_eur == null || f.max_price_eur == null || f.min_price_eur <= f.max_price_eur,
   { message: 'min_price_eur must not exceed max_price_eur', path: ['min_price_eur'] });
 export const searchFilters = saleFilters.safeExtend({
+  max_ubahn_walk_minutes: z.number().min(0).max(120).optional().describe('Require a routed walk to an active U-Bahn station within this many minutes.'),
   verified_only: z.boolean().default(false).describe('Require an advertised house number matched to one city entrance'),
   listing_id: z.string().regex(/^[a-f0-9]{24}$/).optional().describe(`ID from an ${brand} listing link`),
   max_ubahn_distance_m: z.number().int().min(0).max(50000).optional()
@@ -84,16 +86,8 @@ const rate = (u: Unit) => u.price_total / u.area_m2;
 
 export type MarketScope = { db: Db; sourceFilter: Document };
 
-// Older imports can lack either source field. Check the original host too.
-// The scope comes from the authenticated key and is never part of a tool schema.
-const derStandard = /^\s*der[\s_-]*standard(?:\.at)?\s*$/i;
-const restricted = { $nor: [
-  { source_enum: derStandard }, { source: derStandard }, { coop_source: derStandard },
-  { url: /^\s*(?:https?:\/\/|\/\/)?(?:[\w-]+\.)*derstandard\.at\.?(?=[:/?#]|$)/i },
-] };
-
-export function mcpMarket(db: Db, includeDerStandard: boolean): MarketScope {
-  return { db, sourceFilter: includeDerStandard ? {} : restricted };
+export function mcpMarket(db: Db, _includeDerStandard: boolean): MarketScope {
+  return { db, sourceFilter: restricted };
 }
 
 type View = {
@@ -115,7 +109,7 @@ async function inventoryQuery({ db, sourceFilter }: MarketScope, f: Filter, { ph
   const rent = 'source' in f;
   const plan = rent ? undefined : f.financing;
   const cap = plan?.max_cash_eur == null ? undefined
-    : priceForCash(plan.max_cash_eur, plan.ltv_pct, plan.fees_pct ?? defaultFees);
+    : priceForCash(plan.max_cash_eur, plan.ltv_pct, plan.fees_pct);
   const max = rent ? f.max_monthly_rent_eur : Math.min(f.max_price_eur ?? Infinity, cap ?? Infinity);
   // Older private transfers can store a one-time fee in price_total.
   // An unknown monthly rent can qualify only when there is no rent cap.
@@ -291,72 +285,44 @@ export async function searchCoops(market: MarketScope, f: z.infer<typeof coopSea
       'Confirm costs and availability with the provider.' };
 }
 
-// shortcut: ranking by location downloads every match, so larger searches are paged by price.
-// Raise this once the database can send more than about 1 MB within the tool's deadline.
-export const maxRanked = 2000;
-
-// Use the public inventory gates, including photos, and return a strict allowlist.
-// Never forward raw listing text, a unit number or a district centre as a home.
+// MCP returns individual units, but applies the same price basis, freshness,
+// eligibility and route data as the grouped list. Only expose allowlisted facts.
 export async function searchListings(market: MarketScope, f: z.infer<typeof searchFilters>) {
-  const sort: View['sort'] = f.sort === 'area_desc' ? { area_m2: -1, _id: 1 }
-    : { _unpriced: 1, package_eur: f.sort === 'price_desc' ? -1 : 1, _id: 1 };
-  // The local address index determines precision. Mongo supplies a stable
-  // order within each group. Keep at most one page per group at any offset.
-  async function scan(skip: number[]) {
-    const rows = inventory(market, f, { photos: true, location: true, listingId: f.listing_id, sort });
-    const buckets: { row: Unit; pin: ReturnType<typeof listingLocation> }[][] = [[], [], []];
-    const counts = [0, 0, 0];
-    let candidates = 0, verified = 0, matched = 0;
-    for await (const row of rows) {
-      if (!/^[a-f0-9]{24}$/.test(String(row._id))) continue;
-      const pin = listingLocation(row);
-      if (f.max_ubahn_distance_m != null && (metroDistance(pin) ?? Infinity) > f.max_ubahn_distance_m) continue;
-      candidates++;
-      const exact = pin.coordinate_source === 'exact';
-      if (exact) verified++;
-      if (f.verified_only && !exact) continue;
-      matched++;
-      const rank = f.sort !== 'precision' || exact ? 0 : pin.coordinate_source === 'street' ? 1 : 2;
-      const index = counts[rank]++;
-      if (index >= skip[rank] && buckets[rank].length < f.limit) buckets[rank].push({ row, pin });
-    }
-    const page = f.offset >= matched ? [] : buckets.flat().slice(0, f.limit);
-    return { candidates, verified, matched, counts, page };
-  }
-
-  async function manyMatches() {
-    if (f.listing_id || f.verified_only || f.max_ubahn_distance_m != null) return false;
-    const { homes, match } = (await inventoryQuery(market, f, { photos: true }))!;
-    const [count] = await homes.aggregate([{ $match: market.sourceFilter }, { $match: currentPurchase() }, { $match: match },
-      { $limit: maxRanked + 1 }, { $count: 'n' }], deadline(5000)).toArray();
-    return count?.n > maxRanked;
-  }
-
-  async function pageByPrice() {
-    const [{ rows, total }] = await summarize<{ rows: Unit[]; total: { n: number }[] }>(market, f, { photos: true, location: true },
-      { $facet: { rows: [{ $sort: sort }, { $skip: f.offset }, { $limit: f.limit }], total: [{ $count: 'n' }] } });
-    const matched = total[0]?.n ?? 0;
-    return { candidates: matched, verified: null, matched, page: rows.map(row => ({ row, pin: listingLocation(row) })) };
-  }
-
-  // A single scan suffices for global sorts, the first page and pages starting
-  // in the first group. For later groups the first scan tells us how many
-  // entrances and streets to subtract from the global offset.
-  async function scanPage() {
-    const result = await scan([f.offset, 0, 0]);
-    const [entrances, streets] = result.counts;
-    if (f.offset <= entrances || f.offset >= result.matched) return result;
-    const afterEntrances = f.offset - entrances;
-    return scan([f.offset, afterEntrances, Math.max(0, afterEntrances - streets)]);
-  }
-  const many = await manyMatches();
-  const { candidates, verified, matched, page } = many ? await pageByPrice() : await scanPage();
-  const unranked = many && f.sort === 'precision';
-
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({
+    district: f.districts?.join(','), min_year: f.min_year_built, max_price: f.max_price_eur,
+    min_area: f.min_area_m2, min_rooms: f.min_rooms, commission_free: f.commission_free,
+    include_leasehold: f.include_leasehold, include_indefinitely_rented: f.include_indefinitely_rented,
+    min_energy_class: f.min_energy_class, sort: f.sort === 'precision' ? 'price_asc' : f.sort,
+  })) if (value != null) params.set(key, String(value));
+  const plan = f.financing;
+  const { homes } = await rankedPurchases(market.db, params);
+  const scope = homes.flatMap(row => {
+    if (!row.bezirk || (f.listing_id && f.listing_id !== row._id)) return [];
+    if (f.min_price_eur != null && !(row.package_eur > 0 && row.package_eur >= f.min_price_eur)) return [];
+    if (f.max_ubahn_walk_minutes != null &&
+        !(row.ubahn_walk_minutes != null && row.ubahn_walk_minutes <= f.max_ubahn_walk_minutes)) return [];
+    if (plan?.max_cash_eur != null && (!row.package_eur ||
+        financing(row.package_eur, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct, row).cash_needed_eur > plan.max_cash_eur)) return [];
+    const pin = listingLocation(row);
+    if (f.max_ubahn_distance_m != null && (metroDistance(pin) ?? Infinity) > f.max_ubahn_distance_m) return [];
+    const rank = pin.coordinate_source === 'exact' ? 0 : pin.coordinate_source === 'street' ? 1 : 2;
+    return [{ row, pin, rank }];
+  });
+  const candidates = scope.length;
+  const verified = scope.filter(item => !item.rank).length;
+  const matches = scope.filter(item => !f.verified_only || !item.rank);
+  const matched = matches.length;
+  matches.sort((a, b) => (f.sort === 'precision' ? a.rank - b.rank : 0) ||
+    (f.sort === 'area_desc' ? b.row.area_m2 - a.row.area_m2 :
+      Number(a.row.package_eur == null) - Number(b.row.package_eur == null) ||
+      (a.row.package_eur - b.row.package_eur) * (f.sort === 'price_desc' ? -1 : 1)) ||
+    a.row._id.localeCompare(b.row._id));
+  const page = matches.slice(f.offset, f.offset + f.limit);
   // Only fetch evidence for this page. The response never includes raw copy or unit numbers.
   const evidence = new Map<string, Document>();
   if (page.length) {
-    const ids = page.map(({ row }) => row._id);
+    const ids = page.map(({ row }) => new ObjectId(row._id));
     const ads = market.db.collection(COLLECTIONS.LISTINGS).find({ _id: { $in: ids }, ...market.sourceFilter }, {
       ...deadline(4000), projection: {
         title: 1, description: 1, purchase_description: 1, special_features: 1, available_from: 1, availability_status: 1,
@@ -367,26 +333,26 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
     });
     for await (const ad of ads) evidence.set(String(ad._id), ad);
   }
-  const plan = f.financing;
   const listings = page.map(({ row, pin }) => {
     const id = String(row._id);
     const portal = row.source_enum ?? row.source;
     const first = row.first_seen_estimated ? null : timestamp(row.first_scraped_at, Date.now());
-    const rawScore = row.scores?.default ?? row.score;
-    const score = present(rawScore) && rawScore <= 100 ? rawScore : null;
+    const score = row.score;
     const exact = pin.coordinate_source === 'exact';
     const ad = evidence.get(id) ?? {};
     const observed = timestamp(ad.processed_at, Date.now() + 300000);
-    const estimate = plan && row.package_eur ? financing(row.package_eur, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct) : undefined;
+    const estimate = plan && row.package_eur ? financing(row.package_eur, plan.ltv_pct, plan.fees_pct, plan.annual_rate_pct, row) : undefined;
     return withArea({
       listing_id: id, listing: site + '/dashboard/listings/' + id + financingQuery(estimate),
       portal: typeof portal === 'string' && Object.hasOwn(SOURCE_LABELS, portal) ? portal : null,
       first_seen: first ? new Date(first).toISOString() : null,
-      score, score_basis: score == null ? null : row.scores?.default != null ? 'default_profile' : 'listing',
+      score, score_basis: score == null ? null : 'location',
       district: row.bezirk, area_m2: row.area_m2, rooms: positive(row.rooms) ? row.rooms : null,
-      asking_eur: row.price_total, eur_per_m2: Math.round(rate(row) * 100) / 100,
-      ubahn_walk_minutes: walkMinutes(row),
-      ...packageFacts(row), ...tenureFacts(ad),
+      asking_eur: row.price_total, eur_per_m2: Math.round(row.price_per_m2 * 100) / 100,
+      ubahn_walk_minutes: row.ubahn_walk_minutes,
+      ...packageFacts(row), ...tenureFacts(ad), possession: row.possession,
+      advertised_lease_end: row.advertised_lease_end, advertised_handover: row.advertised_handover,
+      leasehold_disclosed: row.leasehold_disclosed,
       package_basis: row.package_eur == null ? 'unresolved' : row.stated_package_eur ? 'advertised_total'
         : row.parking_treatment === 'required_extra' ? 'headline_plus_parking' : 'headline',
       observed_at: observed ? new Date(observed).toISOString() : null,
@@ -398,17 +364,16 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
         reported_reserve_eur: positive(ad.ruecklage_eur_month) ? ad.ruecklage_eur_month : null,
         special_payment_mentioned: ad.sonderumlage_risk === true ? true : null,
       }),
-      commission_free: f.commission_free || isCommissionFree(ad) ? true : null,
+      commission_free: row.commission_free || null,
       hwb_grade: energyGrade(row), ...(estimate && { financing: estimate }),
       pin, precision: exact ? 'entrance' : pin.coordinate_source, coordinates: exact ? pin.coordinates : null,
     });
   });
   return { candidates, verified_entrances: verified, ...pageInfo(f.offset, listings.length, matched),
-    sort: unranked ? 'price_asc' : f.sort, listings, source: locationCredit, ...areaNotes,
+    sort: f.sort, listings, source: locationCredit, ...areaNotes,
     buyer_check: site + '/buyer-check',
     buyer_note: 'Price limits and loans use the package before fees. If no extras are detected, only the headline is known. Null means unresolved. Confirm the full price and vacant handover in writing. Asking history covers this ad only. Missing observations tell us nothing about sales or changes. Monthly components can overlap. Verify reserve scope and any special payments with the manager before adding costs.',
-    note: (unranked ? 'Too many matches to order by location, so the lowest price comes first. Choose fewer districts to order by location. ' : '') +
-      'Coordinates identify verified entrances. Walking times come only from the ad. Scores vary with portal coverage. A listing score has no confirmed profile. Edited reposts may appear separately.' };
+    note: 'Coordinates identify verified entrances. U-Bahn walks use the same routes as the dashboard. Unknown times are excluded when a walk is required. Scores need a price comparison or a measured walk.' };
 }
 
 function districtSummary(group: Unit[], f: Filter) {

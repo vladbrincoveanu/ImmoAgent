@@ -1,0 +1,97 @@
+import { expect, it } from '@jest/globals';
+import { buyerAd, distinctHomes, mergeCopies } from './purchase-homes';
+import { moveInStatus, tenureFacts } from './purchase-tenure';
+import { groupBuildings, publicScore } from './ranked-purchases';
+import { purchaseScorer } from './purchase-ranking';
+
+const flat = { _id: 'main', address: 'Beispielstraße 24', bezirk: '1100', area_m2: 60, rooms: 2,
+  title: 'Wohnung Top 57', source: 'first', price_total: 254200, processed_at: 1700000000 };
+
+it.each(['Endnutzerpreis: € 274.800,-', '€ 274.800,00 für den Eigennutzer', 'Kaufpreis Eigennutzer EUR 274 800'])(
+  'uses the stated price in %s with compulsory parking and keeps the original ask', owner => {
+    const row = buyerAd({ ...flat, parking_treatment: 'required_extra', parking_eur: 12000,
+      purchase_description: 'Anlegerpreis netto: € 254.200\n' + owner + '\nProvision: 3% zzgl. USt.' });
+    expect(row).toMatchObject({ price_total: 274800, package_eur: 286800, headline_price: 254200,
+      investor_only: false, price_per_m2: 4580 });
+  });
+
+it('does not use VAT on the commission or invent an owner price by grossing up', () => {
+  expect(buyerAd({ ...flat, purchase_description: 'Käuferprovision 3 % zzgl. USt.' })).toMatchObject({
+    price_total: 254200, investor_only: false });
+  for (const title of ['Nettopreis', 'Anlegerwohnung', 'Vorsorgewohnung', 'Investment', '€ 300.000 zzgl. USt.']) {
+    expect(buyerAd({ ...flat, title })).toMatchObject({ price_total: null, investor_only: true, price_excluded: true });
+  }
+  expect(buyerAd({ ...flat, title: 'Zwangsversteigerung' })).toMatchObject({ price_total: null, is_auction: true });
+});
+
+it.each([
+  ['', 'Move-in status not stated'],
+  ['Kein Baurecht. Nicht vermietet.', 'Move-in status not stated'],
+  ['Bestandsfrei', 'Advertised vacant'],
+  ['Derzeit vermietet bis 31.12.2028', 'Let until 31.12.2028'],
+  ['Unbefristet vermietet', 'Let without an end date'],
+  ['Vermietete Wohnung', 'Let · end date not stated'],
+  ['Baurechtswohnung', 'Leased land'],
+  ['Kein Hauptwohnsitz erlaubt', 'No full-time residence'],
+  ['Voraussichtliche Fertigstellung: Q4 2028', 'Planned handover · Q4 2028'],
+])('describes the move-in evidence from "%s"', (purchase_description, expected) => {
+  expect(moveInStatus(tenureFacts({ purchase_description }))).toBe(expected);
+});
+
+it('links a numbered unit at two prices and inherits missing facts and the oldest date without reviving a fee waiver', () => {
+  const rows = mergeCopies([
+    buyerAd({ ...flat, maklerprovision_pct: 3, purchase_description: 'Endnutzer: € 274.800' }),
+    buyerAd({ ...flat, source: 'other', title: 'Anleger Top 57', price_history: [{ date: '2022-10-15' }],
+      lift_present: true, is_provisionsfrei: true, purchase_description: 'Unbefristet vermietet' }),
+    buyerAd({ ...flat, title: 'Top 58', price_total: 260000 }),
+  ]);
+  const units = distinctHomes(rows);
+  expect(units).toHaveLength(2);
+  expect(units[0]).toMatchObject({ first_scraped_at: Date.parse('2022-10-15') / 1000, lift_present: true,
+    commission_free: false, price_excluded: true, possession: 'open_ended_tenancy' });
+  expect(groupBuildings(units)).toMatchObject([{ unit_count: 2, lowest_owner_price: 260000 }]);
+});
+
+it('keeps ineligible homes and renovation projects out of ordinary comparisons and avoids a score with no evidence', () => {
+  const market = Array.from({ length: 20 }, (_, i) => buyerAd({ ...flat, _id: i, address: 'Testplatz ' + i,
+    title: 'Wohnung Top ' + i, price_total: 300000 + i }));
+  const score = purchaseScorer(market);
+  for (const title of ['Baurecht', 'vermietet bis 2029', 'Anlegerwohnung', 'Sanierungsbedürftig', 'Kein Hauptwohnsitz']) {
+    const result = score(buyerAd({ ...flat, title }));
+    expect(result.value.points).toBeNull();
+    expect(publicScore(result)).toBeNull();
+  }
+});
+
+it('distinguishes audience descriptions and VAT on contract costs from the price of an investment unit', () => {
+  for (const purchase_description of ['Ideal für Singles, Paare oder Anleger.', 'Auch für Anleger interessant.',
+    'Für Anleger, Eigennutzer oder kreative Köpfe.', 'Vertragserrichtung 1,5 % des Kaufpreises zzgl. 20 % USt.']) {
+    expect(buyerAd({ ...flat, purchase_description }).investor_only).toBe(false);
+  }
+  expect(buyerAd({ ...flat, title: 'Wohninvestment Nähe Reumannplatz' }).investor_only).toBe(true);
+  expect(buyerAd({ ...flat, purchase_description: 'Anlegerpreis 254200 EUR, Eigennutzerpreis 274800 EUR' }).price_total).toBe(274800);
+});
+
+it('fills explicit floor, lift, heating and a bill including reserve from the ad', () => {
+  const ad = buyerAd({ ...flat, heating: '29,2', betriebskosten_estimated: true,
+    purchase_description: 'In der 2. Etage (mit Lift) mit Gastherme. Betriebskosten: € 307,23 inklusive Rücklage und Ust.' });
+  expect(ad).toMatchObject({ floor: 2, lift_present: true, heating: 'Gastherme', monthly_charges_eur: 307.23 });
+  expect(buyerAd({ ...flat, purchase_description: 'Im 1. Stock. Ein Lift ist im Haus nicht vorhanden. Monatliche Betriebskosten EUR 66,24 inkl. USt.' }))
+    .toMatchObject({ lift_present: false, floor: 1, betriebskosten: 66.24, betriebskosten_estimated: false });
+  expect(buyerAd({ ...flat, purchase_description: 'Im 3. Liftstock. Monatliche Vorschreibung € 589,53.' }))
+    .toMatchObject({ floor: 3, lift_present: true, monthly_charges_eur: 589.53 });
+  expect(buyerAd({ ...flat, purchase_description: 'Die Wohnung liegt im Erdgeschoß.' })).toMatchObject({ floor: 0 });
+});
+
+it('does not present project floors, reserve balances, operating rates or numeric HWB as unit facts', () => {
+  const ad = buyerAd({ ...flat, heating: '110,8', purchase_description:
+    'Wohnungen im 3. und 4. Stock sowie im 5. Stock. Betriebskosten: € 12,20 pro m². Rücklage € 182.000.' });
+  expect(ad.floor).toBeUndefined();
+  expect(buyerAd({ ...flat, purchase_description: 'Rollläden ab dem 1. OG.' }).floor).toBeUndefined();
+  expect(buyerAd({ ...flat, purchase_description: 'Stockwerk: EG + 1.OG' }).floor).toBe('EG + 1. OG');
+  expect(buyerAd({ ...flat, purchase_description: 'Monatliche Vorschreibung inklusive Heizung, Warmwasser und Stellplatz: derzeit rund € 445,–' }).monthly_charges_eur).toBe(445);
+  expect(ad.lift_present).toBeUndefined();
+  expect(ad.betriebskosten).toBeUndefined();
+  expect(ad.ruecklage_eur_month).toBeUndefined();
+  expect(ad.heating).toBeNull();
+});

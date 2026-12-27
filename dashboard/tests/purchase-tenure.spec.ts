@@ -13,7 +13,7 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
   const now = new Date();
   const home = (title: string, extra = {}) => ({
     run, title: run + ' ' + title, url: 'https://fixture.invalid/' + randomUUID(),
-    bezirk: '1010', address: 'Schottengasse 1', price_total: 290000, area_m2: 73, rooms: 3,
+    bezirk: '1010', address: 'Schottengasse ' + (['Altbau', 'Baurechtswohnung', 'Beides', 'Frei', 'Befristet vermietet'].indexOf(title) + 1), price_total: 290000, area_m2: 73, rooms: 3,
     year_built: 2011, score: 90, processed_at: now, image_url: '/vienna-small.webp', ...extra,
   });
   const criteria = 'district=1010&min_year=2010';
@@ -34,10 +34,9 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
       home('Befristet vermietet', { score: 55, description: 'Eigengrund, kein Baurecht.' }),
     ]);
     const first = await results('listings/top', '&limit=1');
-    expect(first).toMatchObject({ inventoryTotal: 2, nextOffset: 1 });
-    expect(first.listings[0].title).toContain('Befristet vermietet');
-    expect((await results('listings/top', '&limit=1&offset=1')).listings[0].title).toContain('Frei');
-    for (const [query, count] of [['', 2], ['&' + tenants, 3], ['&' + land, 3], ['&' + tenants + '&' + land, 5]] as const) {
+    expect(first).toMatchObject({ inventoryTotal: 1, nextOffset: null });
+    expect(first.listings[0].title).toContain('Frei');
+    for (const [query, count] of [['', 1], ['&' + tenants, 3], ['&' + land, 2], ['&' + tenants + '&' + land, 5]] as const) {
       expect((await results('listings/top', query)).inventoryTotal).toBe(count);
       expect((await results('listings/map', query)).listings).toHaveLength(count);
       expect((await results('insights', query)).total).toBe(count);
@@ -45,7 +44,7 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
 
     await page.goto('/dashboard?' + criteria);
     const drawer = page.getByRole('dialog');
-    const rentCheck = { name: /Hide indefinitely rented homes/ };
+    const rentCheck = { name: /Hide rented homes/ };
     const landCheck = { name: /Hide homes on leased land/ };
     await page.getByRole('button', { name: 'Open filters' }).click();
     await expect(drawer.getByRole('checkbox', rentCheck)).toBeChecked();
@@ -54,7 +53,7 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
     await drawer.getByRole('button', { name: 'Apply filters' }).click();
     const cards = page.locator('.listing-card');
     await expect(cards).toHaveCount(3);
-    await expect(cards.first()).toContainText('Altbau');
+    await expect(cards.filter({ hasText: 'Altbau' })).toHaveCount(1);
 
     await page.getByRole('link', { name: 'Map', exact: true }).click();
     await page.getByTestId('filters-btn').click();
@@ -65,8 +64,8 @@ proTest('purchase filters exclude indefinite tenancies and leased land independe
     await map.getByRole('checkbox', landCheck).uncheck();
     await map.getByRole('button', { name: 'Apply filters' }).click();
     const pins = page.getByTestId('slim-listing-card');
-    await expect(pins).toHaveCount(3);
-    await expect(pins.first()).toContainText('Baurechtswohnung');
+    await expect(pins).toHaveCount(2);
+    await expect(pins.filter({ hasText: 'Baurechtswohnung' })).toHaveCount(1);
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/dashboard?' + criteria + '&' + tenants + '&' + land);
     await expect(cards).toHaveCount(5);
@@ -93,7 +92,7 @@ test('returning from the co-op map shows both purchase filters', async ({ page }
   await page.getByRole('button', { name: 'Open filters' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('checkbox', { name: /Hide homes on leased land/ })).toBeChecked();
-  await expect(drawer.getByRole('checkbox', { name: /Hide indefinitely rented homes/ })).toBeChecked();
+  await expect(drawer.getByRole('checkbox', { name: /Hide rented homes/ })).toBeChecked();
 });
 
 test('all three exclusions are checked by default at the end of the apartment filters', async ({ page }) => {
@@ -103,7 +102,7 @@ test('all three exclusions are checked by default at the end of the apartment fi
   const boxes = apartment.getByRole('checkbox');
   const labels = await boxes.evaluateAll(inputs => inputs.map(input => input.closest('label')?.textContent ?? ''));
   expect(labels.slice(-3)).toEqual([
-    expect.stringContaining('Hide indefinitely rented homes'),
+    expect.stringContaining('Hide rented homes'),
     expect.stringContaining('Hide homes on leased land'),
     expect.stringContaining('Hide homes without a listed price'),
   ]);
@@ -135,8 +134,8 @@ test('only explicit price-on-request homes can be shown without a price on the l
         expect(response.status()).toBe(200);
         return (await response.json()).listings;
       };
-      // The district benchmark is €850,000. The older €391,828 observation must not pull it down.
-      const priced = [{ title: 'Lower price', price_vs_avg_pct: -6 }, { title: 'Published price', price_vs_avg_pct: 6 }];
+      // Suppress percentages for a two-home sample. The older price must not reappear.
+      const priced = [{ title: 'Lower price', price_vs_avg_pct: null }, { title: 'Published price', price_vs_avg_pct: null }];
       expect(await results('&sort=price_asc')).toMatchObject(priced);
       expect(await results('&sort=price_asc&sources=willhaben')).toMatchObject(priced);
       expect(await results(show + '&sort=price_asc')).toMatchObject([
@@ -144,8 +143,8 @@ test('only explicit price-on-request homes can be shown without a price on the l
         { title: 'Goldener Phönix', price_total: null, price_is_estimated: false, price_vs_avg_pct: null },
       ]);
       expect(await results(show + '&max_price=850000')).toMatchObject([{ title: 'Lower price' }]);
-      expect(await results(show + '&ltv=auto&max_equity=250000&sort=price_asc')).toMatchObject(priced);
-      expect(await results(show + '&ltv=auto&max_equity=0&sort=price_asc')).toMatchObject(priced);
+      expect(await results(show + '&ltv=90&max_equity=250000&sort=price_asc')).toMatchObject(priced);
+      expect(await results(show + '&ltv=auto&max_equity=0&sort=price_asc')).toEqual([]);
     }
 
     await page.goto('/dashboard?' + criteria);

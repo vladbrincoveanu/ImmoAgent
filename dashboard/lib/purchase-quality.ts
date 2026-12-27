@@ -29,10 +29,19 @@ export function currentPurchase(now = Date.now()) {
   };
 }
 
+// Older imports can lack either source field. Check the original host too.
+// The scope comes from the authenticated key and is never part of a tool schema.
+const derStandard = /^\s*der[\s_-]*standard(?:\.at)?\s*$/i;
+export const restricted = { $nor: [
+  { source_enum: derStandard }, { source: derStandard }, { coop_source: derStandard },
+  { url: /^\s*(?:https?:\/\/|\/\/)?(?:[\w-]+\.)*derstandard\.at\.?(?=[:/?#]|$)/i },
+] };
+
 // The two syndicators publish auction estimates even under ordinary sale titles.
 export const ordinarySale = {
   is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' },
   $nor: [
+    ...restricted.$nor,
     { url: /\/expose\/(123zwangsversteigerung|asyndrom)\//i },
     { title: /\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b/i },
     { description: /\bgeringstes gebot\b/i }, { purchase_description: /\bgeringstes gebot\b/i },
@@ -191,7 +200,7 @@ function candidateStages(params: URLSearchParams, { size, focus, match = [] }: P
   return {
     fields: {
       id: '$_id', bezirk: '$bezirk', price_total: '$price_total', area_m2: '$area_m2', rooms: '$rooms', year_built: '$year_built',
-      processed_at: '$processed_at', score: profileScoreExpression(buyerProfile(params.get('profile')).key),
+      processed_at: '$processed_at', first_scraped_at: '$first_scraped_at', score: profileScoreExpression(buyerProfile(params.get('profile')).key),
       _unpriced: { $eq: [{ $ifNull: ['$price_total', null] }, null] },
       _focused: focus ? { $eq: ['$_id', new ObjectId(focus)] } : { $literal: false },
     },
