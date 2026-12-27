@@ -6,12 +6,13 @@ import re
 import time
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Dict, Any, Iterator, Optional, List, Tuple
 from urllib.parse import urlsplit
 
 import pymongo
-from bson import ObjectId
+from bson import Decimal128, ObjectId
 from bson.errors import BSONError
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
@@ -63,6 +64,22 @@ NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
 # Large getMore responses timed out on the scheduled inventory reads. Limit the
 # number of ads per response while still consuming the entire cursor.
 _SNAPSHOT_BATCH_SIZE = 100
+
+
+def _bson_sort_key(value) -> tuple:
+    """Order scalar values as MongoDB does: null or missing, numbers, text, ids, booleans, dates."""
+    if value is None:
+        return (0,)
+    if isinstance(value, bool):  # Before numbers: a bool is an int in Python.
+        return 4, value
+    if isinstance(value, Decimal128):
+        value = value.to_decimal()
+    if isinstance(value, (int, float, Decimal)):
+        return (1, 0) if value != value else (1, 1, value)  # NaN is the lowest number.
+    for rank, kind in ((2, str), (3, ObjectId), (5, datetime)):
+        if isinstance(value, kind):
+            return rank, value
+    return (6,)  # Objects and arrays are never written to the sorted fields.
 
 
 def partial_retry_limit() -> int:
@@ -2201,6 +2218,9 @@ class MongoDBHandler:
 
         Returns:
             List of listing dictionaries sorted by score (highest first)
+
+        Raises:
+            PyMongoError: The query failed, which is not the same as finding no listings.
         """
         try:
             if not self.client:
@@ -2231,8 +2251,11 @@ class MongoDBHandler:
                     query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})
                 cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
             else:
-                # distinct_purchases sorts by normalised observation time, preserving this tie order.
-                cursor = self.db.listings.find(query).sort([("source_enum", 1), ("price_checked_at", -1), ("_id", -1)])
+                # Whole ads exceed the server's 32 MB sort limit, so order them here. distinct_purchases
+                # sorts by normalised observation time, preserving this tie order.
+                cursor = list(self.db.listings.find(query, batch_size=_SNAPSHOT_BATCH_SIZE))
+                for field, newest_first in (("_id", True), ("price_checked_at", True), ("source_enum", False)):
+                    cursor.sort(key=lambda row: _bson_sort_key(row.get(field)), reverse=newest_first)
             purchases = distinct_purchases(cursor)
             if profile is not None:
                 purchases = map(with_verified_living_area, purchases)
@@ -2272,7 +2295,7 @@ class MongoDBHandler:
             return filtered
         except pymongo.errors.PyMongoError as e:
             logging.error(f"MongoDB error fetching top listings: {e}")
-            return []
+            raise
 
     def _log_top_listings_summary(self, filtered, total_count, min_score, days_old,
                                    excluded_districts, min_rooms,
