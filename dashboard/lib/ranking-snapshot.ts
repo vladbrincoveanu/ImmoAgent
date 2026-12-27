@@ -39,15 +39,32 @@ export async function publishMarkets(db: Db, load: Load) {
   return total;
 }
 
-type Pointer = { generation?: string; previous?: string };
-type Memory = { latest?: Pointer; reading?: Promise<void>; generations: Map<string, Map<string, Promise<Market>>> };
+type Markets = Map<string, Market>;
+type Memory = {
+  latest?: { generation?: string; previous?: string };
+  reading?: Promise<void>;
+  generations: Map<string, Markets>; // Complete payloads only, oldest generation first.
+  pending: Map<string, Promise<Market>>;
+};
 const memories = new WeakMap<Db, Memory>();
+const LIVE = 'live';
+
+// The two generations named by the pointer are the newest. Add an optional one just before them.
+function arrange({ generations, latest }: Memory, id?: string) {
+  for (const generation of [id, latest?.previous, latest?.generation]) {
+    if (!generation) continue;
+    const markets = generations.get(generation) ?? new Map();
+    generations.delete(generation);
+    generations.set(generation, markets);
+  }
+}
 
 // Parallel calls share one read. The last pointer found stays usable if a later read fails.
 function readPointer(db: Db, memory: Memory) {
-  return memory.reading ??= snapshots(db).findOne({ _id: version }, { timeoutMS: 3000 })
-    .then(found => { if (found) memory.latest = found; })
-    .finally(() => { memory.reading = undefined; });
+  return memory.reading ??= snapshots(db).findOne({ _id: version }, { timeoutMS: 3000 }).then(found => {
+    if (found) memory.latest = found;
+    arrange(memory);
+  }).finally(() => { memory.reading = undefined; });
 }
 
 async function readMarket(db: Db, generation: string, name: string): Promise<Market> {
@@ -56,30 +73,42 @@ async function readMarket(db: Db, generation: string, name: string): Promise<Mar
   return JSON.parse(gunzipSync(Buffer.from(part.payload, 'base64')).toString());
 }
 
-// Parallel calls share a load. Forget a failed one, so the next call tries again.
-function remember({ generations }: Memory, generation: string, name: string, load: () => Promise<Market>) {
-  const markets = generations.get(generation) ?? new Map<string, Promise<Market>>();
-  generations.set(generation, markets);
-  let market = markets.get(name);
+// Parallel calls share a load. Only a successful one is kept.
+function share({ generations, pending }: Memory, generation: string, name: string, load: () => Promise<Market>) {
+  const held = generations.get(generation)?.get(name);
+  if (held) return held;
+  const id = generation + '/' + name;
+  let market = pending.get(id);
   if (!market) {
-    market = load().catch(error => {
-      markets.delete(name);
-      throw error;
-    });
-    markets.set(name, market);
+    market = load().then(loaded => {
+      generations.get(generation)?.set(name, loaded);
+      return loaded;
+    }).finally(() => pending.delete(id));
+    pending.set(id, market);
   }
   return market;
 }
 
-// Keep a district's previous copy only until its latest one has loaded. Compare with
-// the newest pointer, as a slow call can finish after another ranking was published.
-function forgetOld({ latest, generations }: Memory, used: string, names: string[]) {
-  if (!latest || ![latest.generation, latest.previous].includes(used)) return;
-  for (const [generation, markets] of generations) {
-    if (generation === latest.generation) continue;
-    if (generation !== latest.previous) generations.delete(generation);
-    else if (used === latest.generation) names.forEach(name => markets.delete(name));
+// Keep the newest copy of each district, plus the fullest generation: with districts loading one
+// by one, an older one can be the last that answers a citywide search. That is two copies at most.
+function trim({ generations, latest, pending }: Memory) {
+  const newest = [...generations].reverse();
+  const most = Math.max(...newest.map(([, markets]) => markets.size));
+  const fullest = newest.find(([, markets]) => markets.size === most)?.[1];
+  const seen = new Set<string>();
+  for (const [id, markets] of newest) {
+    const loading = [...pending.keys()].some(key => key.startsWith(id + '/'));
+    for (const name of [...markets.keys()]) {
+      if (seen.has(name) && markets !== fullest && !loading) markets.delete(name);
+      seen.add(name);
+    }
+    if (!markets.size && !loading && id !== latest?.generation && id !== latest?.previous) generations.delete(id);
   }
+}
+
+function fromMemory({ generations }: Memory, names: string[]) {
+  const markets = [...generations.values()].reverse().find(held => names.every(name => held.has(name)));
+  return markets && names.map(name => markets.get(name)!);
 }
 
 export async function preparedMarkets(db: Db, names: string[], load: Load) {
@@ -88,31 +117,37 @@ export async function preparedMarkets(db: Db, names: string[], load: Load) {
     const signal = AbortSignal.timeout(30_000);
     return Promise.all(names.map(name => load(db, name, signal)));
   }
-  const memory: Memory = memories.get(db) ?? { generations: new Map() };
+  const memory: Memory = memories.get(db) ?? { generations: new Map(), pending: new Map() };
   memories.set(db, memory);
-  let failure: unknown;
-  await readPointer(db, memory).catch(error => {
-    console.error('Could not check for a new purchase ranking', error);
-    failure = error;
-  });
-  // Every district in one call comes from the same generation, even if another is
-  // published meanwhile. Try the latest, the previous, then any complete one in memory.
-  const { generation: latest, previous } = memory.latest ?? {};
-  for (const generation of new Set([latest, previous, ...[...memory.generations.keys()].reverse()])) {
-    if (!generation) continue;
-    const complete = names.every(name => memory.generations.get(generation)?.has(name));
-    if (!complete && generation !== latest && generation !== previous) continue;
-    try {
-      const markets = await Promise.all(names.map(name =>
-        remember(memory, generation, name, () => readMarket(db, generation, name))));
-      forgetOld(memory, generation, names);
-      return markets;
-    } catch (error) {
-      console.error('Could not load prepared ranking', generation, error);
+  try {
+    let failure: unknown;
+    await readPointer(db, memory).catch(error => {
+      console.error('Could not check for a new purchase ranking', error);
+      failure = error;
+    });
+    // Do not wait for payloads from a database that just failed.
+    const held = failure ? fromMemory(memory, names) : undefined;
+    if (held) return held;
+    // Every district in one call comes from the same generation, even if another is published meanwhile.
+    const { generation: latest, previous } = memory.latest ?? {};
+    for (const generation of [latest, previous]) {
+      if (!generation) continue;
+      try {
+        return await Promise.all(names.map(name =>
+          share(memory, generation, name, () => readMarket(db, generation, name))));
+      } catch (error) {
+        console.error('Could not load prepared ranking', generation, error);
+      }
     }
-  }
-  if (failure) throw failure;
-  // First installation only. Use the same calculator, never a second score.
-  const signal = AbortSignal.timeout(50_000);
-  return Promise.all(names.map(name => remember(memory, 'bootstrap', name, () => load(db, name, signal))));
+    const last = fromMemory(memory, names);
+    if (last) return last;
+    if (failure) throw failure;
+    // First installation, or nothing usable. Use the same calculator, never a second score.
+    const signal = AbortSignal.timeout(50_000);
+    return await Promise.all(names.map(name => share(memory, LIVE, name, async () => {
+      const market = await load(db, name, signal);
+      arrange(memory, LIVE);
+      return market;
+    })));
+  } finally { trim(memory); }
 }

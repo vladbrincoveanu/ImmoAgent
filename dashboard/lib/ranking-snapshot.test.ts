@@ -23,7 +23,18 @@ function server() {
 const market = (run: string, district: string) => ({ rows: [{ _id: run + '/' + district }], prices: {} }) as Market;
 const live = jest.fn(async (_db: Db, district: string) => market('live', district));
 const read = async (db: Db, ...names: string[]) =>
-  (await preparedMarkets(db, names, live)).map(m => m.rows[0]._id);
+  (await preparedMarkets(db, names, live)).map(m => m.rows[0]._id as string);
+// Holds the reads of one payload. `started` resolves at the first of them.
+function hold(suffix: string) {
+  let release = () => {}, fail = () => {}, start = () => {};
+  const started = new Promise<void>(resolve => { start = resolve; });
+  const held = new Promise<void>((resolve, reject) => {
+    release = resolve;
+    fail = () => reject(new Error('unreadable'));
+  });
+  onRead = id => { if (id.endsWith(suffix)) { start(); return held; } };
+  return { started, release, fail };
+}
 async function publish(run: string) {
   await publishMarkets(server(), async (_db, district) => market(run, district));
   const { generation } = stored.get(pointer)!;
@@ -72,11 +83,9 @@ it('reads each district once for a citywide call, and only the missing ones on a
 it('finishes on the ranking it started with when another is published meanwhile', async () => {
   const one = await publish('one');
   const db = server();
-  let release = () => {};
-  const held = new Promise<void>(resolve => { release = resolve; });
-  onRead = id => id === one('1030') ? held : undefined;
+  const { started, release } = hold(one('1030'));
   const slow = read(db, '1020', '1030');
-  while (!reads.includes(one('1030'))) await new Promise(setImmediate);
+  await started;
   const two = await publish('two');
   expect(await read(db, '1020')).toEqual(['two/1020']);
   release();
@@ -106,7 +115,9 @@ it('keeps the last complete data in memory if neither stored ranking can be read
   onRead = id => { if (id.endsWith('/1030')) throw new Error('unreadable'); };
   expect(await read(db, '1020', '1030')).toEqual(['one/1020', 'one/1030']);
   onRead = () => { throw new Error('offline'); };
+  reads = [];
   expect(await read(db, '1020', '1030')).toEqual(['one/1020', 'one/1030']);
+  expect(reads).toEqual([pointer]);
   expect(live).not.toHaveBeenCalled();
 });
 
@@ -116,11 +127,113 @@ it('drops a superseded district from memory once its replacement has loaded', as
   await read(db, '1020', '1030');
   const two = await publish('two');
   await read(db, '1020');
-  // Return to the first ranking to see which of its districts are still held.
+  await read(db, '1030');
+  // Return to the first ranking to see that nothing of it is still held.
   stored.set(pointer, { generation: one('').slice(0, -1), previous: two('').slice(0, -1) });
   reads = [];
   expect(await read(db, '1020', '1030')).toEqual(['one/1020', 'one/1030']);
-  expect(reads).toEqual([pointer, one('1020')]);
+  expect(reads).toEqual([pointer, one('1020'), one('1030')]);
+});
+
+const unreadable = (id: string) => { if (id !== pointer) throw new Error('unreadable'); };
+
+it('keeps a complete ranking while newer ones hold only some districts', async () => {
+  await publish('one');
+  const db = server();
+  await read(db, ...districts);
+  await publish('two');
+  await read(db, '1020');
+  onRead = unreadable;
+  expect(await read(db, ...districts)).toEqual(districts.map(name => 'one/' + name));
+  onRead = () => {};
+  await publish('three');
+  await read(db, '1030');
+  await publish('four');
+  await read(db, '1020');
+  onRead = unreadable;
+  expect(await read(db, ...districts)).toEqual(districts.map(name => 'one/' + name));
+  expect(live).not.toHaveBeenCalled();
+});
+
+it('holds at most the newest copy of each district and one fuller ranking', async () => {
+  const db = server();
+  for (const [run, ...names] of [['one', '1020', '1030', '1040'], ['two', '1020', '1030'], ['three', '1020'], ['four', '1020']]) {
+    await publish(run);
+    await read(db, ...names);
+  }
+  onRead = unreadable;
+  expect(await read(db, '1020')).toEqual(['four/1020']);
+  expect(await read(db, '1030')).toEqual(['two/1030']);
+  // The copy of 1020 in the second ranking is gone, so the pair comes from the fuller first one.
+  expect(await read(db, '1020', '1030')).toEqual(['one/1020', 'one/1030']);
+});
+
+it('keeps a fallback that is still loading while other calls finish', async () => {
+  const one = await publish('one');
+  const db = server();
+  const two = await publish('two');
+  stored.delete(two('1040'));
+  const { started, release } = hold(one('1030'));
+  const all = read(db, '1020', '1030', '1040');
+  await started;
+  expect(await read(db, '1020')).toEqual(['two/1020']);
+  release();
+  expect(await all).toEqual(['one/1020', 'one/1030', 'one/1040']);
+  reads = [];
+  await read(db, '1020', '1030', '1040');
+  expect(reads).toEqual([pointer, two('1040')]);
+});
+
+it('uses the newest ranking in memory that has every requested district', async () => {
+  const one = await publish('one');
+  const db = server();
+  await read(db, '1020', '1030');
+  await publish('two');
+  await read(db, '1030');
+  // Falling back to the first ranking must not make it the newest.
+  onRead = id => { if (id.endsWith('/1020')) throw new Error('unreadable'); };
+  expect(await read(db, '1020')).toEqual(['one/1020']);
+  onRead = () => { throw new Error('offline'); };
+  reads = [];
+  expect(await read(db, '1030')).toEqual(['two/1030']);
+  expect(await read(db, '1020', '1030')).toEqual(['one/1020', 'one/1030']);
+  expect(reads).not.toContain(one('1020'));
+});
+
+it('never answers from a ranking in memory that lacks a requested district', async () => {
+  await publish('one');
+  const db = server();
+  await read(db, '1020');
+  await publish('two');
+  await publish('three');
+  onRead = unreadable;
+  expect(await read(db, '1020', '1030')).toEqual(['live/1020', 'live/1030']);
+});
+
+it('keeps the previous ranking after falling back to it', async () => {
+  await publish('one');
+  const db = server();
+  const two = await publish('two');
+  stored.delete(two('1030'));
+  await read(db, '1020', '1030');
+  reads = [];
+  expect(await read(db, '1020', '1030')).toEqual(['one/1020', 'one/1030']);
+  expect(reads).toEqual([pointer, two('1030')]);
+});
+
+it('does not drop a copy that a parallel call still needs', async () => {
+  await publish('one');
+  const db = server();
+  await read(db, '1020', '1030');
+  await publish('two');
+  await publish('three');
+  const { started, fail } = hold('/1030');
+  const both = read(db, '1020', '1030');
+  await started;
+  expect(await read(db, '1020')).toEqual(['three/1020']);
+  fail();
+  expect(await both).toEqual(['one/1020', 'one/1030']);
+  expect(live).not.toHaveBeenCalled();
 });
 
 it('tries a failed read again on the next call', async () => {
