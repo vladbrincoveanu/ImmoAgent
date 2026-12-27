@@ -10,9 +10,11 @@ from pymongo import ReturnDocument
 
 INTERVAL_MS = 4000
 # Everything else gives way to the co-op poll, which can hold the slots for
-# minutes. Wait it out, but keep the hourly visit inside its 10-minute job.
+# minutes. Wait it out, up to this long per request.
 MAX_WAIT_MS = 300_000
-HOURLY_MAX_WAIT_MS = 120_000
+# The hourly visit shares one budget across all its requests, so its 10-minute
+# job still has time to save. Normal spacing alone takes about 100 seconds.
+HOURLY_TOTAL_WAIT_MS = 240_000
 MAX_WAITERS = 5
 KEY = {'_id': 'willhaben:requests'}
 
@@ -39,12 +41,14 @@ def retry_deadline(value):
 def claim_slot(meta, ticket, urgent=False):
     """Return zero on a grant, otherwise the time to wait in milliseconds."""
     # Keep one ticket per waiting request, in arrival order. An urgent ticket
-    # goes to the front. The cap drops tickets of workers that disappeared.
-    limit = MAX_WAITERS
+    # goes to the front. A full queue takes no new regular tickets, but it never
+    # drops one that already has a place.
     queue = {'$ifNull': ['$waiters', []]}
     first = {'$ifNull': [{'$first': queue}, ticket]}
-    joined = {'$cond': [{'$in': [ticket, queue]}, queue,
-                        {'$concatArrays': [[ticket], queue] if urgent else [queue, [ticket]]}]}
+    keep = {'$in': [ticket, queue]}
+    if not urgent:
+        keep = {'$or': [keep, {'$gte': [{'$size': queue}, MAX_WAITERS]}]}
+    joined = {'$cond': [keep, queue, {'$concatArrays': [[ticket], queue] if urgent else [queue, [ticket]]}]}
     # Give the first waiter one second to claim the next slot. A cancelled
     # worker can delay others only for that second, never extend the deadline.
     remaining = {'$subtract': ['$until', '$$NOW']}
@@ -52,15 +56,15 @@ def claim_slot(meta, ticket, urgent=False):
     wait = remaining if urgent else {'$cond': [yield_turn, {'$add': [remaining, min(1000, INTERVAL_MS)]}, remaining]}
     # Remove the head and the winner, which can differ after a cancellation.
     # An urgent winner overtakes the head, which then keeps its place.
-    rest = {'$filter': {'input': queue if urgent else {'$slice': [queue, 1, limit]},
-                        'cond': {'$ne': ['$$this', ticket]}}}
+    done = [ticket] if urgent else [ticket, first]
+    rest = {'$filter': {'input': queue, 'cond': {'$not': {'$in': ['$$this', done]}}}}
     state = meta.find_one_and_update(KEY, [
         {'$set': {'wait_ms': {'$max': [0, wait]}}},
         {'$set': {
             'until': {'$cond': ['$wait_ms', '$until', {'$add': ['$$NOW', INTERVAL_MS]}]},
             'waiters': {'$cond': [
                 {'$gt': ['$wait_ms', INTERVAL_MS]}, [],
-                {'$cond': ['$wait_ms', {'$slice': [joined, limit]}, rest]},
+                {'$cond': ['$wait_ms', joined, rest]},
             ]},
         }},
     ], upsert=True, return_document=ReturnDocument.AFTER)
@@ -72,7 +76,8 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
         super().__init__()
         self.mongo = mongo
         self.interval = 10 if full_scan else 0
-        self.max_wait = HOURLY_MAX_WAIT_MS if hourly else MAX_WAIT_MS
+        self.hourly = hourly
+        self.budget = HOURLY_TOTAL_WAIT_MS if hourly else MAX_WAIT_MS
         self.urgent = urgent
         self.next_request = 0
 
@@ -84,16 +89,17 @@ class WillhabenAdapter(requests.adapters.HTTPAdapter):
             sleep(delay)
         meta = self.mongo.source_meta_collection
         ticket = ObjectId()
-        budget = self.max_wait
+        if not self.hourly:
+            self.budget = MAX_WAIT_MS
         while True:
             wait = claim_slot(meta, ticket, self.urgent)
             if not wait:
                 break
             if wait > INTERVAL_MS:
                 raise WillhabenPaused(f'Willhaben cooldown active for {wait / 1000:.0f}s')
-            if wait > budget:
+            if wait > self.budget:
                 raise WillhabenPaused('Willhaben request slots are busy. Deferring this check.')
-            budget -= wait
+            self.budget -= wait
             sleep(wait / 1000)
         self.next_request = monotonic() + self.interval
         response = super().send(request, **kwargs)

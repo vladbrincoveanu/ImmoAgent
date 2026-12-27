@@ -931,7 +931,7 @@ def test_willhaben_quick_scan_fetches_each_page_once(quick_scan, attempts):
     assert scraper.session.get.call_count == attempts
 
 
-@pytest.mark.parametrize('config, limit', [({'rotate_pages': True}, 300), ({'rotate_pages': True, 'quick_scan': True}, 120)])
+@pytest.mark.parametrize('config, limit', [({'rotate_pages': True}, 300), ({'rotate_pages': True, 'quick_scan': True}, 240)])
 def test_willhaben_contention_defers_without_sending_and_sooner_on_the_hourly_visit(config, limit):
     from Application.scraping.willhaben_rate import WillhabenPaused
     from Application.scraping.willhaben_scraper import WillhabenScraper
@@ -944,6 +944,27 @@ def test_willhaben_contention_defers_without_sending_and_sooner_on_the_hourly_vi
         adapter.send(None)
     assert sum(c.args[0] for c in wait.call_args_list) == limit
     send.assert_not_called()
+
+
+@pytest.mark.parametrize('config, sent', [({'quick_scan': True}, 2), ({}, 5)])
+def test_willhaben_hourly_visit_shares_one_wait_budget_across_its_requests(config, sent):
+    from Application.scraping.willhaben_rate import WillhabenPaused
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
+    mongo = MagicMock()
+    adapter = WillhabenScraper(config=config, mongo=mongo).session.get_adapter('https://www.willhaben.at/')
+    # Every request waits 100 seconds for its slot.
+    mongo.source_meta_collection.find_one_and_update.side_effect = ([{'wait_ms': 4000}] * 25 + [{'wait_ms': 0}]) * 5
+    done = 0
+    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+         patch('requests.adapters.HTTPAdapter.send', return_value=MagicMock(status_code=200)):
+        try:
+            for _ in range(5):
+                adapter.send(None)
+                done += 1
+        except WillhabenPaused:
+            assert sum(c.args[0] for c in wait.call_args_list) == 240
+    assert done == sent
 
 
 def test_short_waits_do_not_exhaust_the_willhaben_time_budget():
@@ -1044,6 +1065,20 @@ def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_ke
             assert claim_slot(meta, purchase) == 0
             free_slot()
             assert claim_slot(meta, later) == 0
+            # A full queue keeps every waiting job in order when the poll joins.
+            waiting = [ObjectId() for _ in range(5)]
+            for ticket in waiting:
+                assert claim_slot(meta, ticket) > 0
+            coop, late = ObjectId(), ObjectId()
+            assert claim_slot(meta, coop, True) > 0
+            assert claim_slot(meta, waiting[0]) > 0
+            free_slot()
+            assert claim_slot(meta, coop, True) == 0
+            assert claim_slot(meta, late) > 0
+            for ticket in waiting:
+                free_slot()
+                assert claim_slot(meta, late) > 0
+                assert claim_slot(meta, ticket) == 0
             # The poll never overrides a cooldown.
             meta.update_one(KEY, {'$set': {'until': datetime(2100, 1, 1)}})
             assert claim_slot(meta, ObjectId(), True) > 4000
