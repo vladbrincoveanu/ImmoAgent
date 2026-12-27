@@ -214,7 +214,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <Link href={'/dashboard' + (!coop && mapSearch.size ? '?' + mapSearch : '')} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
-          <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing search={coop ? undefined : listingSearch(search, estimate).toString()} />
+          <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing search={coop ? undefined : (highestShare != null ? mapSearch : listingSearch(search, estimate)).toString()} />
         </div>
         <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing).slice(0, coop ? 2 : 1)} entrance={exact} title={title} />
         <div className={styles.summary}>

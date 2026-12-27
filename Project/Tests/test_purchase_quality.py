@@ -1670,7 +1670,8 @@ def test_sweep_prioritises_current_ads_but_rotates_oldest_checks():
     now = time.time()
     rows = [dict(url=f'https://example.org/{i}', processed_at=now,
                  availability_checked_at=now - (10 + i) * 3600) for i in range(5)]
-    rows += [dict(url='https://example.org/old', processed_at=now - 8 * 86400),
+    rows += [dict(url='https://immobilien.derstandard.at/detail/123', processed_at=now),
+             dict(url='https://example.org/old', processed_at=now - 8 * 86400),
              dict(url='https://example.org/fresh', processed_at=now, availability_checked_at=now),
              dict(url='https://example.org/stale', processed_at=1, availability_checked_at=now - 12 * 3600)]
     (host, queue), = due_checks(rows, now)
@@ -1890,7 +1891,7 @@ def test_willhaben_pause_preserves_partial_batch_and_continues_with_next_host():
     from Application.scraping.willhaben_rate import WillhabenPaused
 
     handler = MagicMock()
-    other = {'url': 'https://immobilien.derstandard.at/detail/877'}
+    other = {'url': 'https://other.invalid/detail/877'}
     handler.active_listing_snapshots.return_value = [
         {'url': f'https://www.willhaben.at/{i}'} for i in range(3)
     ] + [other]

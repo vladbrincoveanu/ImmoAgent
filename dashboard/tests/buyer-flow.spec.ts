@@ -37,6 +37,18 @@ test('one owner price per unit, one card per building, oldest history and routed
   expect(letHome).toMatchObject([{ title: 'Let flat', advertised_lease_end: '31.12.2031', ranking: { value: { points: null } } }]);
 });
 
+test('checks a mandatory parking total against the owner price', async ({ request }) => {
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const listings = client.db('immo').collection('listings');
+  const ad = { ...purchases()[0], purchase_description: 'Anlegerpreis: € 254.200 | Eigennutzerpreis: € 274.800. Verpflichtend Stellplatz € 12.000. Gesamtkaufpreis: € 286.800.',
+    price_total: 254200 };
+  const { insertedId } = await listings.insertOne(ad);
+  try {
+    const detail = await (await request.get('/api/listings/' + insertedId)).json();
+    expect(detail).toMatchObject({ price_total: 274800, parking_treatment: 'required_extra', package_eur: 286800, estimated_equity_eur: 57360 });
+  } finally { await listings.deleteOne({ _id: insertedId }); await client.close(); }
+});
+
 test('guest hearts, notes, hiding, and a shared list without private notes', async ({ page, browser, baseURL }) => {
   await page.goto('/dashboard?type=apartment&district=1100');
   await page.getByRole('button', { name: 'Shortlist', exact: true }).click();
@@ -88,6 +100,7 @@ test('guest daily sale mail requires confirmation and never repeats the same hom
     const mail = (await alert()).mail;
     expect(mail.to).toBe(email);
     expect(mail.text).toContain('2 homes from €274,800');
+    expect(new Set(mail.text.match(/dashboard\/listings\/[a-f0-9]+/g)).size).toBe(2);
     expect(await queueDigests(db)).toBe(0);
     await saved.updateOne(filter, { $unset: { 'sale.mail': '' } });
     expect(await queueDigests(db, new Date(Date.now() + 86400000))).toBe(0);

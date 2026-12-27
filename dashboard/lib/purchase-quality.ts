@@ -83,6 +83,17 @@ export function currentListing() {
 
 export { livingAreaStages };
 
+// Check the fields that can change the buyer price or eligibility, even when
+// a rescrape keeps the headline price. Return a compact revision, never ad text.
+export const termsRevision = { $toString: { $toHashedIndexKey: {
+  price: '$price_total', request: '$price_on_request', title: '$title', text: '$description',
+  body: '$purchase_description', features: '$special_features', available: '$available_from',
+  tenancy: '$availability_status', leasehold: '$leasehold', ownership: '$ownership',
+  commission: '$maklerprovision_pct', feeFree: '$is_provisionsfrei',
+  address: '$address', unit: '$unit_number', property: '$property_id', district: '$bezirk',
+  area: '$area_m2', parking: '$compulsory_parking_eur', included: '$parking_included',
+} } };
+
 // Preserve saved detail IDs while showing the same terms as the transfer feed.
 export async function currentListingById(db: Db, _id: ObjectId) {
   const homes = db.collection('listings');
@@ -90,7 +101,7 @@ export async function currentListingById(db: Db, _id: ObjectId) {
   // and resolve the ad's availability across all its slugs below.
   const row = await homes.aggregate([
     { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } },
-    ...livingAreaStages, ...packageStages(),
+    { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(),
   ]).next();
   if (row?.is_genossenschaft || row?.coop_kind === 'private_transfer') {
     for (const field of ['package_eur', 'parking_eur', 'parking_treatment', 'stated_package_eur']) delete row[field];

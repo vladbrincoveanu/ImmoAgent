@@ -3,7 +3,7 @@ import { ObjectId, type Db, type Document } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore, validateSort } from './validators';
 import { areaPreference, purchaseScorer, total, type RankingPreferences, type Ranking } from './purchase-ranking';
-import { currentPurchase, livingAreaStages, ordinarySale } from './purchase-quality';
+import { currentPurchase, livingAreaStages, ordinarySale, termsRevision } from './purchase-quality';
 import { plausiblePurchaseRate } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
@@ -26,7 +26,7 @@ const fields = ('unit_number url description purchase_description special_featur
   'image_url minio_image_path price_history first_scraped_at first_seen_estimated url_is_valid estimated_down_pct estimated_down_pct_kimv ' +
   'estimated_equity_eur bank_score_confidence school_walk_minutes ubahn_walk_source ubahn_walk_minutes energy_class hwb_value hwb_class_verified ' +
   'maklerprovision_pct is_provisionsfrei betriebskosten betriebskosten_estimated ruecklage_eur_month monthly_charges_eur heating heating_type ' +
-  'parking_treatment parking_eur stated_package_eur package_eur').split(' ');
+  'terms_revision owner_parking_candidate parking_treatment parking_eur stated_package_eur package_eur').split(' ');
 export const listingProjection = { $project: Object.fromEntries(fields.map(field => [field, 1])) };
 
 export function districtStages(postcode: string | null) {
@@ -58,13 +58,13 @@ function marketPrices(rows: Document[]): PriceContext {
   };
 }
 
-async function loadMarket(db: Db, district: string, signal: AbortSignal): Promise<Market> {
+async function loadMarket(db: Db, district: string, signal: AbortSignal, detailId?: string): Promise<Market> {
   const match = district === UNKNOWN_DISTRICT
     ? [{ $match: { $nor: districts.flatMap(d => districtStages(d === UNKNOWN_DISTRICT ? null : d).map(s => s.$match)) } }]
     : districtStages(district);
   const listings = db.collection('listings');
   const ads = await listings.aggregate([...match, { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-    ...livingAreaStages, ...packageStages(), listingProjection], { signal, batchSize: 500 }).toArray();
+    { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(), listingProjection], { signal, batchSize: 500 }).toArray();
   const ids = [...new Set(ads.map(ad => ad.property_id).filter(Boolean))];
   const first = new Map<string, number>();
   // Withdrawn copies can establish age, never current prices or availability.
@@ -80,11 +80,10 @@ async function loadMarket(db: Db, district: string, signal: AbortSignal): Promis
   const rows = mergeCopies(ads.map(ad => {
     const row = buyerAd(ad);
     row._id = String(ad._id);
-    row.first_scraped_at = first.get(row.property_id) ?? row.first_scraped_at;
     // Never persist ad bodies, agent contact information or galleries in a snapshot.
     for (const field of ['description', 'purchase_description', 'special_features']) delete row[field];
     return row;
-  })).filter(row => !row.is_auction && !row.investor_only &&
+  }), first, detailId).filter(row => !row.is_auction && !row.investor_only &&
     (row.price_on_request ? row.price_total == null : plausiblePurchaseRate(row.price_total / row.area_m2)));
   const homes = distinctHomes(rows);
   const score = purchaseScorer(homes);
@@ -117,10 +116,23 @@ function personalRanking(row: Document, market: Market, preferences: RankingPref
 
 export async function listingAssessment(db: Db, ad: Document, preferences: RankingPreferences = {}) {
   const current = buyerAd(ad);
-  const [market] = await preparedMarkets(db, [current.bezirk ?? UNKNOWN_DISTRICT], loadMarket);
-  const prepared = market.rows.find(row => row._id === String(ad._id));
-  const row = prepared && prepared.processed_at === current.processed_at && prepared.headline_price === current.headline_price
-    ? { ...current, ...prepared } : current;
+  const district = current.bezirk ?? UNKNOWN_DISTRICT;
+  let [market] = await preparedMarkets(db, [district], loadMarket);
+  const id = String(ad._id);
+  const byId = (row: Document) => row._id === id;
+  let prepared = market.rows.find(byId);
+  const linked = prepared ?? market.rows.find(row => row.linked_terms?.some(byId));
+  const rebuild = linked?.linked_terms && (!prepared || prepared.processed_at !== current.processed_at ||
+    !unchanged(linked, await currentIds(db, [linked])));
+  if (rebuild) {
+    // Reassess the requested ID even if a newer duplicate now represents the unit.
+    market = await loadMarket(db, district, AbortSignal.timeout(30_000), id);
+    prepared = market.rows.find(byId);
+  }
+  // The live reload can observe a rescrape after the initial detail read.
+  const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
+    : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
+  const row = usePrepared ? { ...current, ...prepared } : current;
   return { row, market, ranking: personalRanking(row, market, preferences), check: priceCheck(market.prices)(row) };
 }
 
@@ -139,18 +151,27 @@ export function publicScore(ranking: Ranking) {
 
 // Checking compact IDs in parallel keeps sold, stale or repriced homes out
 // even when a refresh failed. A changed ask must be assessed again before use.
-async function currentIds(db: Db, rows: Document[]) {
+function copies(row: Document): Document[] {
+  return row.linked_terms ?? [row];
+}
+
+function unchanged(row: Document, live: Map<string, string>) {
+  return copies(row).every(copy => live.has(copy._id) && live.get(copy._id) === copy.terms_revision);
+}
+
+async function currentIds(db: Db, matches: Document[]) {
+  const rows = [...new Set(matches.flatMap(copies).map(row => row._id))];
   const size = Math.max(1, Math.ceil(rows.length / 12));
   const batches = [];
   for (let i = 0; i < rows.length; i += size) {
     const chunk = rows.slice(i, i + size);
-    batches.push(db.collection('listings').aggregate<{ ids: ObjectId[]; prices: number[] }>([
-      { $match: { _id: { $in: chunk.map(row => new ObjectId(row._id)) }, ...currentPurchase() } },
-      { $group: { _id: null, ids: { $push: '$_id' }, prices: { $push: { $ifNull: ['$price_total', null] } } } },
+    batches.push(db.collection('listings').aggregate<{ ids: ObjectId[]; revisions: string[] }>([
+      { $match: { _id: { $in: chunk.map(id => new ObjectId(id)) }, ...currentPurchase() } },
+      { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision } } },
     ], { timeoutMS: 15000 }).toArray());
   }
   return new Map((await Promise.all(batches)).flat().flatMap(part =>
-    part.ids.map((id, i) => [String(id), part.prices?.[i]] as const)));
+    part.ids.map((id, i) => [String(id), part.revisions[i]] as const)));
 }
 
 export function groupBuildings(rows: Document[]) {
@@ -207,7 +228,8 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       if (f.condition === 'new' && (ad.needs_work || !/neubau|erstbezug|neuwertig|^neu$/i.test(condition))) continue;
       if (grade && !(energyGrade(ad) && ENERGY_GRADES.indexOf(energyGrade(ad)!) <= ENERGY_GRADES.indexOf(grade))) continue;
       if (params.get('unfinanceable') === 'false' && ad.estimated_down_pct > 30 && ad.bank_score_confidence !== 'low') continue;
-      if (Number.isFinite(cash) && buyerFinancing(ad.package_eur, plan, ad.estimated_down_pct, ad).cash_needed_eur > cash) continue;
+      if (Number.isFinite(cash) && (plan.ltv == null ? ad.estimated_equity_eur :
+        buyerFinancing(ad.package_eur, plan, ad.estimated_down_pct, ad).cash_needed_eur) > cash) continue;
       const ranking = personalRanking(ad, market, preferences);
       const score = publicScore(ranking);
       if (minimum && (score == null || score < minimum)) continue;
@@ -224,9 +246,10 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
     }
   }
+  // Facts can come from a linked copy. Withhold the unit until the next complete
+  // ranking if any current copy's terms changed, even on a source-filtered search.
   const live = await currentIds(db, matches);
-  const rows = distinctHomes(matches.filter(row => live.has(row._id) &&
-    (live.get(row._id) === undefined || live.get(row._id) === row.headline_price)));
+  const rows = distinctHomes(matches.filter(row => unchanged(row, live)));
   const sort = validateSort(f.sortBy);
   const by = (row: Document) => sort === 'price_asc' ? -(row.package_eur ?? Infinity)
     : sort === 'price_desc' ? row.package_eur ?? -Infinity

@@ -144,7 +144,9 @@ test('only explicit price-on-request homes can be shown without a price on the l
       ]);
       expect(await results(show + '&max_price=850000')).toMatchObject([{ title: 'Lower price' }]);
       expect(await results(show + '&ltv=90&max_equity=250000&sort=price_asc')).toMatchObject(priced);
-      expect(await results(show + '&ltv=auto&max_equity=0&sort=price_asc')).toEqual([]);
+      // Bank mode keeps priced homes with no estimate. A fixed-loan cash cap includes fees.
+      expect(await results(show + '&ltv=auto&max_equity=0&sort=price_asc')).toMatchObject(priced);
+      expect(await results(show + '&ltv=90&max_equity=0&sort=price_asc')).toEqual([]);
     }
 
     await page.goto('/dashboard?' + criteria);

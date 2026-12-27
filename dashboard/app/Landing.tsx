@@ -154,7 +154,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
         <nav className="wrap listing-sources" aria-label={sourceLabel}>
           {ago && <time dateTime={updated!.toISOString()}>{de ? 'Letzte Suche nach neuen Angeboten ' : 'Last scan for new listings '}{ago}</time>}
           <span>{sourceLabel}</span>
-          {['willhaben', 'derstandard', 'immo_kurier', 'wohnnet', 'findmyhome'].map(source =>
+          {['willhaben', 'immo_kurier', 'wohnnet', 'findmyhome'].map(source =>
             <a key={source} href={'/dashboard?sources=' + source}>{SOURCE_LABELS[source]} <Arrow /></a>)}
           <a href="/coop">MyGEWO <Arrow /></a>
           <a className="report-error" href={contact}>{de ? 'Fehler melden' : 'Report a listing error'}</a>

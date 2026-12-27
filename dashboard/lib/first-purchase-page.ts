@@ -20,5 +20,5 @@ export function invalidatePurchasePages() {
 }
 
 export function firstPurchasePage(limit: number, financeableOnly: boolean, load: () => Promise<PurchasePage>, ranked = false) {
-  return purchaseTabs.read((ranked ? 'buyer-v1-' : '') + limit + (financeableOnly ? '-financeable' : '-all'), load);
+  return purchaseTabs.read((ranked ? 'buyer-v2-' : '') + limit + (financeableOnly ? '-financeable' : '-all'), load);
 }

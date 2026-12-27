@@ -7,13 +7,22 @@ import { purchaseScorer } from './purchase-ranking';
 const flat = { _id: 'main', address: 'Beispielstraße 24', bezirk: '1100', area_m2: 60, rooms: 2,
   title: 'Wohnung Top 57', source: 'first', price_total: 254200, processed_at: 1700000000 };
 
-it.each(['Endnutzerpreis: € 274.800,-', '€ 274.800,00 für den Eigennutzer', 'Kaufpreis Eigennutzer EUR 274 800'])(
+it.each(['Endnutzerpreis: € 274.800,-', '€ 274.800,00 für den Eigennutzer', 'Kaufpreis Eigennutzer EUR 274 800',
+  'Eigennutzerpreis: € 274.800 zzgl. Provision 3 %'])(
   'uses the stated price in %s with compulsory parking and keeps the original ask', owner => {
     const row = buyerAd({ ...flat, parking_treatment: 'required_extra', parking_eur: 12000,
       purchase_description: 'Anlegerpreis netto: € 254.200\n' + owner + '\nProvision: 3% zzgl. USt.' });
     expect(row).toMatchObject({ price_total: 274800, package_eur: 286800, headline_price: 254200,
       investor_only: false, price_per_m2: 4580 });
   });
+
+it('separates prices from an adjacent commission clause and units in different staircases', () => {
+  const ad = { ...flat, purchase_description: 'Anlegerpreis: € 254.200,– | Eigennutzerpreis: € 274.800,– | Provision: 3 %' };
+  const rows = mergeCopies([buyerAd({ ...ad, property_id: 'a', title: 'Stiege 1, Top 4' }),
+    buyerAd({ ...ad, property_id: 'a', title: 'Stiege 2, Top 4', availability_status: 'rented' })]);
+  expect(groupBuildings(distinctHomes(rows))).toMatchObject([{ unit_count: 2, lowest_owner_price: 274800 }]);
+  expect(rows[0].possession).toBe('unknown');
+});
 
 it('does not use VAT on the commission or invent an owner price by grossing up', () => {
   expect(buyerAd({ ...flat, purchase_description: 'Käuferprovision 3 % zzgl. USt.' })).toMatchObject({
@@ -22,6 +31,14 @@ it('does not use VAT on the commission or invent an owner price by grossing up',
     expect(buyerAd({ ...flat, title })).toMatchObject({ price_total: null, investor_only: true, price_excluded: true });
   }
   expect(buyerAd({ ...flat, title: 'Zwangsversteigerung' })).toMatchObject({ price_total: null, is_auction: true });
+});
+
+it.each([true, false])('keeps a shared door if one staircase is missing (named first %s)', first => {
+  const pair = [buyerAd({ ...flat, property_id: 'p', title: 'Stiege 1, Top 7', availability_status: 'vacant' }),
+    buyerAd({ ...flat, property_id: 'p', title: 'Top 7', source: 'other', availability_status: 'rented' })];
+  const rows = mergeCopies(first ? pair : pair.reverse());
+  expect(distinctHomes(rows)).toHaveLength(1);
+  expect(rows.every(row => row.possession.endsWith('tenancy'))).toBe(true);
 });
 
 it.each([

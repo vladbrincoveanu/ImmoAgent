@@ -11,7 +11,7 @@ type Load = (db: Db, district: string, signal: AbortSignal) => Promise<Market>;
 
 // Publish all districts together. A failed scan, a deployment or a missed cron
 // must not evict the last complete ranking. Only superseded generations expire.
-const version = 'buyer-v1';
+const version = 'buyer-v2';
 const snapshots = (db: Db) => db.collection<{ _id: string; created: Date; payload?: string;
   generation?: string; previous?: string; expires?: Date }>('purchase_rankings');
 

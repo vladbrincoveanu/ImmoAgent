@@ -30,8 +30,10 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   const fresh = matches.filter(row => !identities(row).some(id => sent.has(id)));
   const lines = groupBuildings(fresh).map(row => {
     const price = row.lowest_owner_price == null ? 'Price on request' : eur(row.lowest_owner_price);
-    return [row.bezirk, row.unit_count > 1 ? row.unit_count + ' homes from ' + price : price,
-      moveInStatus(row), site + '/dashboard/listings/' + row._id].join(' · ');
+    const units = row.unit_count === 1 ? [row] : fresh.filter(home => home.building === row.building);
+    const links = units.map(home => [home.price_total == null ? 'Price on request' : eur(home.price_total),
+      moveInStatus(home), site + '/dashboard/listings/' + home._id].join(' · '));
+    return row.bezirk + ' · ' + (row.unit_count > 1 ? row.unit_count + ' homes from ' + price + '\n' : '') + links.join('\n');
   });
   const ids = fresh.flatMap(identities);
   const query = houseQuery(filters);

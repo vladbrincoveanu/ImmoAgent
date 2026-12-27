@@ -31,6 +31,11 @@ test('the buyer’s cash sets the loan in the list, the opened listing and the m
   await expect(page.getByTestId('financing-estimate')).toContainText('Loan€300,000');
   // The full page gets this home's loan, and the highest share for the way back. Never the cash itself.
   await expect(page.getByRole('link', { name: 'Full page' })).toHaveAttribute('href', /\?(?!.*max_equity).*ltv=75&rate=4\.3&max_ltv=90$/);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Share listing' }).click();
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText()))
+    .not.toMatch(/145205|ltv=75|max_ltv/);
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page.getByTestId('map-financing').first()).toContainText('75% loan · €145,205 cash');

@@ -66,8 +66,8 @@ test('the Market tab shows every visitor the current district prices', async ({ 
   await expect(page).toHaveURL(/\/dashboard\?district=1020$/);
 });
 
-// Both scenarios include closing fees. Auto uses the home's own loan share.
-for (const query of ['max_equity=64573', 'ltv=auto&max_equity=94141']) {
+// The default cap includes fees. Bank estimate mode caps the estimated down payment alone.
+for (const query of ['max_equity=64573', 'ltv=auto&max_equity=60000']) {
   test('a free search applies the limit before choosing homes for ' + query, async ({ page, request }) => {
     const { listings, inventoryTotal } = await (await request.get('/api/listings/top?' + query)).json();
     expect(inventoryTotal).toBe(2);

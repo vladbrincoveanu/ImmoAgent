@@ -4,7 +4,7 @@ import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { listingLocation } from './listing-location';
-import { publishRankings, districtMedians } from './ranked-purchases';
+import { publishRankings, districtMedians, listingAssessment } from './ranked-purchases';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
@@ -30,13 +30,14 @@ const snapshots = {
   async createIndex() {}, async updateMany() {},
 };
 function database(homes: Document[], market: Document[]) {
+  const revision = (row: Document) => JSON.stringify([row.price_total, row.purchase_description]);
   const collection = { aggregate: (stages: Document[]) => ({ toArray: async () => {
     const ids: unknown[] | undefined = stages[0].$match?._id?.$in?.map(String);
     // The market is grouped by home. Later queries look up its homes by ID.
     if (!ids) return market.filter(ad => stages[0].$match.bezirk?.$in.some((code: unknown) =>
-      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk));
+      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk)).map(ad => ({ ...ad, terms_revision: revision(ad) }));
     const found = homes.filter(ad => ids.includes(ad._id));
-    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), prices: found.map(ad => ad.price_total) }] : found;
+    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision) }] : found;
   } }) };
   return { collection: (name: string) => name === 'purchase_rankings' ? snapshots : collection } as unknown as Db;
 }
@@ -133,7 +134,8 @@ describe('location-led purchase search', () => {
   it('requires independent projects and uses equal project weights for both quantiles', async () => {
     const h = home(9);
     place(h);
-    const value = async (rows: Document[]) => (await search([h], rows)).listings[0].ranking!.value;
+    const value = async (rows: Document[]) =>
+      (await search([h, ...rows])).listings.find(row => row._id === h._id)!.ranking!.value;
     expect((await value(sample(8, 1))).points).toBeNull();
     expect((await value(sample(14, 1))).points).toBeNull();
     expect(await value(sample(15, 1))).toMatchObject({ scope: 'District', points: 15 });
@@ -166,8 +168,63 @@ describe('location-led purchase search', () => {
     const inventory = [previous, ...sample(15)];
     const page = await search([current], [], {}, 'max_price=400000', inventory);
     expect(page.listings).toEqual([]);
+    const letHome = { ...previous, purchase_description: 'Unbefristet vermietet.' };
+    expect((await search([letHome], [], {}, 'max_price=400000', inventory)).listings).toEqual([]);
     const updated = await search([current], sample(15), {}, 'max_price=400000');
     expect(updated.listings[0]).toMatchObject({ price_total: 320000, ranking: { value: { rate: 4000, points: 30 } } });
+  });
+
+  it('applies the bank equity cap separately from cash including fees', async () => {
+    const row = { ...home(9), estimated_down_pct: 20, estimated_equity_eur: 80000 };
+    expect((await search([home(10)], [], {}, 'ltv=auto&max_equity=0')).listings).toHaveLength(1);
+    expect((await search([row], [], {}, 'ltv=auto&max_equity=80000')).listings).toHaveLength(1);
+    expect((await search([row], [], {}, 'ltv=auto&max_equity=79999')).listings).toHaveLength(0);
+    expect((await search([row], [], {}, 'ltv=80&max_equity=80000')).listings).toHaveLength(0);
+  });
+
+  it('checks a discarded same-source copy before showing prepared terms on the list and detail', async () => {
+    const shown = { ...home(9), title: 'Top 7', source_enum: 'willhaben', availability_status: 'vacant' };
+    const duplicate = { ...shown, _id: oid(10), availability_status: null };
+    const changed = { ...duplicate, processed_at: 1700000010, purchase_description: 'Unbefristet vermietet.' };
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    process.env.VERCEL = '1';
+    try {
+      stored.clear();
+      await publishRankings(database([], [shown, duplicate]));
+      expect((await search([shown, duplicate], [], {}, 'sources=willhaben')).listings).toHaveLength(1);
+      expect((await search([shown, changed], [], {}, 'sources=willhaben')).listings).toHaveLength(0);
+      // Both ads can be rescraped between the initial detail read and the district reload.
+      const current = [{ ...shown, processed_at: changed.processed_at - 1, estimated_down_pct: 32 }, changed];
+      for (const published of [false, true]) {
+        if (published) await publishRankings(database([], current));
+        const result = await listingAssessment(database(current, current), {
+          ...shown, terms_revision: JSON.stringify([shown.price_total, null]),
+        });
+        expect(result.row).toMatchObject({ _id: shown._id, possession: 'open_ended_tenancy', price_excluded: true,
+          estimated_down_pct: 32 });
+      }
+    } finally { delete process.env.VERCEL; info.mockRestore(); }
+  });
+
+  it('keeps the latest bank estimate after an otherwise unchanged rescrape', async () => {
+    const previous = { ...home(9), processed_at: 1700000000, estimated_down_pct: 20 };
+    const current = { ...previous, processed_at: 1700000020, estimated_down_pct: 32,
+      terms_revision: JSON.stringify([previous.price_total, null]) };
+    const { row } = await listingAssessment(database([current], [previous]), current);
+    expect(row.estimated_down_pct).toBe(32);
+  });
+
+  it('ignores a previous schema and computes the market with current terms', async () => {
+    process.env.VERCEL = '1';
+    try {
+      stored.clear();
+      stored.set('buyer-v1', { generation: 'incompatible' });
+      const read = jest.spyOn(snapshots, 'findOne');
+      try {
+        expect((await search([home(9)], [], {}, 'district=1020')).listings).toHaveLength(1);
+        expect(read).not.toHaveBeenCalledWith({ _id: 'buyer-v1' }, expect.anything());
+      } finally { read.mockRestore(); }
+    } finally { delete process.env.VERCEL; }
   });
 
   it('serves every search from the prepared market, but never a home that has since been sold', async () => {
@@ -212,7 +269,7 @@ describe('location-led purchase search', () => {
       stored.clear();
       await publishRankings(database([], [near]));
       await publishRankings(database([], [home(10)]));
-      stored.delete(stored.get('buyer-v1')!.generation + '/1020');
+      stored.delete(stored.get('buyer-v2')!.generation + '/1020');
       const page = await search([near], [], prefs, 'max_price=400000', []);
       expect(page.listings[0]).toMatchObject({ _id: near._id, ubahn_walk_minutes: 5, ranking: { preference: 15 } });
       expect(error).toHaveBeenCalled();

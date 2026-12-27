@@ -1,9 +1,10 @@
 'use client';
+import { useContext } from 'react';
 import { districts } from '@/lib/district-names';
 
 import { DistrictSelect } from './DistrictSelect';
 import { filtersFromParams, type FilterState, type SortOption } from '@/lib/filters';
-import { useFilters } from '@/lib/useFilters';
+import { FirstPaint, useFilters } from '@/lib/useFilters';
 
 const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
   { value: 'score_desc', label: 'Highest score' },
@@ -60,9 +61,10 @@ const additional: (keyof FilterState)[] = ['homeType', 'minRooms', 'minArea', 'm
 
 export function FilterBar({ open }: { open: () => void }) {
   const { update, ...fields } = useFilters();
+  const preview = useContext(FirstPaint);
   const count = additional.filter(key => fields[key] !== defaults[key] && !(key === 'showUnfinanceable' && fields.ltv)).length;
   return (
-    <div className="purchase-filters quick-filters">
+    <fieldset disabled={preview} className="purchase-filters quick-filters min-w-0">
       <BasicFields value={fields} change={update} />
       <CashField value={fields} change={update} />
       <button className="open-filters" type="button" onClick={open} aria-haspopup="dialog" aria-label="Open filters">
@@ -72,6 +74,6 @@ export function FilterBar({ open }: { open: () => void }) {
         Filters{count > 0 && <span>{count}</span>}
       </button>
       <SortField value={fields.sortBy} change={sortBy => update({ sortBy })} />
-    </div>
+    </fieldset>
   );
 }
