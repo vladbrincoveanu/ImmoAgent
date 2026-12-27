@@ -484,15 +484,15 @@ def test_main_skips_revalidation_for_unavailable_source(monkeypatch, caplog):
 
 
 @pytest.mark.parametrize(
-    ("headers", "expected_message"),
+    ("headers", "expected_message", "expected_waits"),
     [
-        ({"x-amzn-waf-action": "challenge"}, "AWS WAF challenge"),
-        ({}, "HTTP 202 response"),
+        ({"x-amzn-waf-action": "challenge"}, "AWS WAF challenge", [2, 4]),
+        ({}, "HTTP 202 response", []),
     ],
     ids=["waf-header", "unexpected-202"],
 )
 def test_search_scrape_reports_waf_challenge_instead_of_empty_results(
-    monkeypatch, caplog, headers, expected_message
+    monkeypatch, caplog, headers, expected_message, expected_waits
 ):
     class WafResponse:
         status_code = 202
@@ -522,6 +522,8 @@ def test_search_scrape_reports_waf_challenge_instead_of_empty_results(
         raise TimeoutException()
 
     monkeypatch.setattr(scraper, "get_page_with_selenium", timed_out)
+    waits = []
+    monkeypatch.setattr("Application.scraping.derstandard_scraper.smart_sleep", waits.append)
 
     with caplog.at_level(logging.ERROR):
         urls = scraper.extract_listing_urls(scraper.base_url + "/suche/wien/kaufen-wohnung", max_pages=1)
@@ -529,6 +531,7 @@ def test_search_scrape_reports_waf_challenge_instead_of_empty_results(
     assert urls == []
     assert expected_message in caplog.text
     assert scraper.source_available is False
+    assert waits == expected_waits
 
 
 def test_search_scrape_contains_http_fallback_errors(monkeypatch, caplog):
