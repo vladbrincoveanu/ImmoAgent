@@ -60,6 +60,8 @@ try {
   // A shard with no tests passes, so catch a mistyped spec name here.
   const args = process.argv.slice(2);
   if (await start('npx', ['playwright', 'test', ...args, '--list'], { MONGODB_URI: uris[0] }).done) throw new Error('Playwright found no tests to run.');
+  // Next keeps cached query results across builds. Homes from an earlier run would be prerendered into every shard.
+  rmSync('.next/cache/fetch-cache', { recursive: true, force: true });
   // Pages are prerendered differently without a database.
   if (await start('npm', ['run', 'build'], { MONGODB_URI: uris[0] }).done) throw new Error('The dashboard did not build.');
   const codes = await Promise.all(uris.map(async (uri, i) => {
