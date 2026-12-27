@@ -80,6 +80,8 @@ const letUntil = disclosure([
   String.raw`${lease}\s+(?:[^.;,]{1,30}\s+)?(?:endet|läuft|bis)|mietdauer|miet(?:vertrags)?ende|befristung|tenancy|mieter(?:in)?\s+(?:[^.;,\s]+\s+){0,3}bis`,
 ]);
 const leaseEnd = new RegExp(String.raw`(?:\b(?:bis|until)\b(?:\s+(?:zum|einschließlich|inkl\.?|längstens|spätestens|voraussichtlich))*|\b(?:endet|ends|läuft)\b(?:\s+(?:am|mit|im|per|on|in))*|\bmiet(?:vertrags)?ende\b|\bablauf\s+des\s+(?:befristeten\s+)?${lease}(?:\s+(?:am|im|mit|per))?)\s*:?\s*(${date})(?!\s*(?:saniert|renoviert|errichtet))`, 'i');
+// In "Mietvertrag der Baurechtswohnung läuft bis ...", the contract is the subject.
+const rentalSubject = new RegExp(String.raw`\b${lease}\s+(?:(?!\bund\b)[^.;,]){0,30}$`, 'i');
 const landEnd = new RegExp(leasedLand.source + String.raw`[\s:,-]*(?:(?:läuft|gilt|besteht)\s+(?:noch\s+)?)?` + leaseEnd.source, 'gi');
 const built = String.raw`(?:bau|gesamt)?fertigstellung(?:stermin|sdatum)?|bezugsfertig|fertiggestellt|completion`;
 const moveIn = String.raw`(?:wohnungs|schlüssel)?übergabe(?:termin|datum)?|beziehbar|bezugsbereit|bezugsfrei|bestands?frei|mieterfrei|leerstehend|frei(?=\s+ab\b)|verfügbar|(?:erst)?bezug(?:stermin)?|handover|available`;
@@ -143,7 +145,8 @@ function tenureFacts(ad, now = Date.now()) {
   let end = null, dated;
   for (const { key, text } of current) {
     // Remove the handover and land deadlines in place. The tenancy may end on the same date.
-    const tenancy = text.replace(dateAfter, ' ').replace(landEnd, ' ');
+    const tenancy = text.replace(dateAfter, ' ').replace(landEnd, (term, _date, offset, clause) =>
+      rentalSubject.test(clause.slice(0, offset)) ? term : ' ');
     const found = [letUntil, existingTenant, fixedTerm].some(p => p.test(tenancy)) && tenancy.match(leaseEnd);
     if (found) { end = shown(found[1]); dated = key; break; }
   }

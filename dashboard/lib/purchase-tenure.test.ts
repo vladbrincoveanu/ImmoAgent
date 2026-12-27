@@ -60,6 +60,7 @@ describe('move-in status', () => {
     ['Vermietet auf Baurechtsgrund bis 2099', 'Leased land · Let · end date not stated'],
     ['Rented until December 2028', 'Let until December 2028'],
     ['Die Wohnung auf Baurechtsgrund ist derzeit vermietet, und zwar bis 30.06.2028', 'Leased land · Let until 30.06.2028'],
+    ['Der Mietvertrag der Baurechtswohnung läuft noch bis 2028.', 'Leased land · Let until 2028'],
     ['Baurecht läuft noch bis 2099, vermietet bis 2028', 'Leased land · Let until 2028'],
     ['Baurecht bis 2099, vermietet bis 2028.', 'Leased land · Let until 2028'],
     ['Baurechtsgeber ist die Stadt Wien. Vermietet bis 2028.', 'Leased land · Let until 2028'],
