@@ -11,7 +11,9 @@ function getClient(): { client: MongoClient; db: Db } | null {
   if (!cached) {
     // The driver opens two connections at a time by default. A citywide search on a new
     // server needs up to 24, and each takes several round trips to the database.
-    const client = new MongoClient(MONGODB_URI, { maxConnecting: 24 });
+    // Replies are mostly repeated field names and ad text, and production sends only about
+    // 95 KB/s per connection. A server without zlib falls back to uncompressed replies.
+    const client = new MongoClient(MONGODB_URI, { maxConnecting: 24, compressors: ['zlib'] });
     cached = { client, db: client.db('immo') };
   }
   return cached;
