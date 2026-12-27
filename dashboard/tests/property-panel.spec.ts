@@ -184,7 +184,7 @@ test('district trends need at least two months with 30 priced homes', async ({ p
     zero, { ym: '2026-03', count: 30, avg_price: 320000 }, { ym: '2026-04', count: 31, avg_price: 400000 },
   ] } }));
   await page.route(trend, route => route.fulfill({ json: { months: [
-    zero, { ...zero, ym: '2026-03' },
+    zero, ...[3, 1, 1, 799].map((count, i) => ({ ...zero, ym: '2026-0' + (i + 3), count })),
   ] } }), { times: 1 });
   await page.goto('/dashboard?sort=score_desc');
   const card = page.getByRole('link', { name: home.title });
