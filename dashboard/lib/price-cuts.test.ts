@@ -36,9 +36,10 @@ test('a genuine reduction across linked offers counts once', () => {
 
 test.each([
   ['the other site asked the lower price before the period', { price_total: 299000 }, false],
+  ['the other site was only a little cheaper before', { price_total: 311000 }, true],
   ['the other ad is new at the lower price', { price_total: 299000, first_scraped_at: at(2) }, true],
   ['the new ask is another ad’s net price', { price_total: 299000, title: 'Nettopreis für Anleger', first_scraped_at: at(1) }, false],
-  ['another ad still states the higher owner price', { price_total: 315000, description: 'Kaufpreis Eigennutzer: € 315.000' }, false],
+  ['another ad still states the higher owner price', { price_total: 315000, description: 'Kaufpreis Eigennutzer: € 315.000', processed_at: (now - 1.2 * day) / 1000 }, false],
   ['a separate net price was always lower', { price_total: 262500, title: 'Nettopreis für Anleger' }, true],
 ])('checks linked ads when %s', (_, change, kept) => {
   expect(rankCuts([genuine], now, [genuine, linked(change)])).toHaveLength(kept ? 1 : 0);

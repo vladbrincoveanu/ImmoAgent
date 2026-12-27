@@ -3,7 +3,6 @@ import { purchaseTabs } from './default-tab-cache';
 import { districts } from './district-names';
 import { COLLECTIONS } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
-import { median } from './market-history';
 import { priceTimeline } from './property-prices';
 import { currentPurchase, livingAreaStages, ordinarySale } from './purchase-quality';
 import { tenureExclusions, tenureFacts } from './purchase-tenure';
@@ -30,12 +29,13 @@ function knownCheaper(cut: { before: number; price: number; at: number }, copy: 
   const { owner_price, investor_only, is_auction } = tenureFacts(copy);
   const offer = priceTimeline(copy, now);
   // The other ad still states a higher price for owner-occupiers, so the new ask is for investors.
-  if (owner_price && owner_price > cut.price && offer && !offer.archived && (offer.checked ?? 0) >= cut.at) return true;
+  // Portals are read at different times, so its last check can be a little older than the cut.
+  if (owner_price && owner_price > cut.price && offer && !offer.archived && (offer.checked ?? 0) >= cut.at - 2 * 86_400_000) return true;
   if (investor_only || is_auction || (owner_price && owner_price !== copy.price_total)) {
     return !is_auction && Math.abs(copy.price_total / cut.price - 1) < .005;
   }
   // The home was already this cheap elsewhere before the period began.
-  return !!offer?.asks.some(ask => ask.price != null && ask.price <= cut.before * (1 - minPct / 100) &&
+  return !!offer?.asks.some(ask => ask.price != null && ask.price * (1 - minPct / 100) < cut.price &&
     (ask.at == null || ask.at < now - cutDays * 86_400_000));
 }
 
@@ -84,5 +84,5 @@ export async function loadPriceCuts(db: Db) {
       processed_at: 1, listing_status: 1, url_is_valid: 1 }, timeoutMS: 5000 }).toArray() : [];
     return rankCuts(rows, now, linked);
   });
-  return { cuts: page, loadedAt, typical: median(page.map(cut => cut.pct)) };
+  return { cuts: page, loadedAt };
 }
