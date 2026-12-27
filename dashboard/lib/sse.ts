@@ -28,7 +28,6 @@ export function useListingsSSE() {
       eventSource.onopen = () => {
         // A listing may have arrived while the stream was reconnecting.
         if (attempts > 0) updatesPending.current = true;
-        attempts = 0;
       };
 
       eventSource.onmessage = (event) => {
@@ -48,6 +47,9 @@ export function useListingsSSE() {
             return;
           }
 
+          // A listing or a heartbeat. Opening proves nothing: a broken stream
+          // also opens, reports its error and closes.
+          attempts = 0;
           if (parsed.type === 'new_listing' && parsed.data) {
             setError(null);
             updatesPending.current = true;
@@ -78,10 +80,20 @@ export function useListingsSSE() {
       };
     };
 
+    // Someone is looking again: retry a lost stream now, also after giving up.
+    const onVisible = () => {
+      if (document.hidden || giveUp || eventSourceRef.current?.readyState !== EventSource.CLOSED) return;
+      if (retryTimer) clearTimeout(retryTimer);
+      attempts = 1;
+      connect();
+    };
+
     connect();
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       mounted = false;
+      document.removeEventListener('visibilitychange', onVisible);
       if (retryTimer) clearTimeout(retryTimer);
       eventSourceRef.current?.close();
     };

@@ -103,7 +103,8 @@ export async function GET(request: NextRequest) {
         if (closed) return;
         if (Date.now() >= reconnectAt) return cleanup();
         try {
-          controller.enqueue(encoder.encode(`: heartbeat\n\n`));
+          // A message, not a comment: the page must see that the stream works.
+          controller.enqueue(encoder.encode('data: {"type":"heartbeat"}\n\n'));
         } catch {
           cleanup();
         }
