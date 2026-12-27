@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { streamEnded } from './map-fixture';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 
@@ -100,7 +101,7 @@ test('a shared search still catches up with new homes', async ({ page }) => {
   const live = () => calls.filter(call => call.has('refresh')).length;
   await page.route('**/api/listings/stream', route => route.fulfill({ contentType: 'text/event-stream',
     body: 'data: {"type":"new_listing","data":{"_id":"1"}}\n\ndata: {"type":"unsupported"}\n\n' }));
-  const announced = page.waitForEvent('requestfinished', call => call.url().endsWith('/api/listings/stream'));
+  const announced = streamEnded(page);
   await page.goto('/dashboard/map?district=1010');
   await announced;
   // The next search may be a copy from before the new home.

@@ -38,7 +38,8 @@ export default defineConfig({
   // down with it. Production builds do not double-invoke, so the map renders
   // correctly there — testing the prod build exercises what users actually get.
   webServer: {
-    command: 'npm run build && npm run start',
+    // The default closes idle connections after 5s, just as a test may reuse one ("socket hang up").
+    command: 'npm run build && npm run start -- --keepAliveTimeout 60000',
     env: {
       PORT: String(port),
       MONGODB_URI: mongodbUri,

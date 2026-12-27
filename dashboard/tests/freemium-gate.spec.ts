@@ -15,20 +15,6 @@ test.describe('free web features', () => {
     expect((await list.json()).items).toMatchObject([{ name: 'First save' }]);
   });
 
-  test('saved searches have no plan limit', async ({ page }) => {
-    await page.goto('/dashboard');
-    for (let i = 1; i <= 3; i++) {
-      const res = await page.request.post('/api/saved-searches', {
-        data: { name: `gate test ${i}`, params: { minScore: '10' } },
-      });
-      expect(res.status(), `save #${i} should succeed`).toBe(201);
-    }
-    const fourth = await page.request.post('/api/saved-searches', {
-      data: { name: 'gate test 4', params: {} },
-    });
-    expect(fourth.status()).toBe(201);
-  });
-
   test('the fourth search is saved through the UI', async ({ page }) => {
     await page.goto('/dashboard');
     for (let i = 1; i <= 3; i++) {

@@ -11,4 +11,3 @@ def test_new_fields_exist_with_none_defaults():
     assert hasattr(l, 'is_provisionsfrei') and l.is_provisionsfrei is None
     assert hasattr(l, 'bezirk_score') and l.bezirk_score is None
     assert hasattr(l, 'feasibility_passed') and l.feasibility_passed is None
-    assert hasattr(l, 'feasibility_report') is not None

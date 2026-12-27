@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { expect, test } from '@playwright/test';
+import { streamEnded } from './map-fixture';
 
 const home = {
   _id: '000000000000000000000001', title: 'Vienna flat', image_url: '/vienna-small.webp',
@@ -57,7 +58,7 @@ test('live updates keep a clicked home selected through a failed refresh and ret
     // The clicked home would now fall outside the map's result limit.
     await route.fulfill({ json: { listings: focus === home._id ? [home, street] : [street] } });
   });
-  const stream = page.waitForEvent('requestfinished', req => req.url().endsWith('/api/listings/stream'));
+  const stream = streamEnded(page);
   await page.route('**/api/listings/stream', route => route.fulfill({
     contentType: 'text/event-stream',
     body: Array.from({ length: 8 }, (_, id) =>

@@ -17,9 +17,8 @@ test.describe('Map infrastructure overlay + zone stats', () => {
     await page.getByTestId('layers-btn').click();
     await page.getByTestId('layer-row-stations').click();
     await page.getByTestId('layer-row-schools').click();
-    await expect
-      .poll(async () => (await ubahnMarkers.count()) + (await schoolMarkers.count()), { timeout: 15000 })
-      .toBeGreaterThan(10);
+    await expect.poll(() => ubahnMarkers.count()).toBeGreaterThan(5);
+    await expect.poll(() => schoolMarkers.count()).toBeGreaterThan(5);
   });
 
   test('infrastructure API returns GeoJSON FeatureCollection', async ({ request }) => {
@@ -42,25 +41,16 @@ test.describe('Map infrastructure overlay + zone stats', () => {
     expect(kinds.has('ubahn')).toBeTruthy();
   });
 
-  test('zone stats API returns district context for a known listing', async ({ request, page }) => {
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    const firstCardLink = page.locator('[class*="cursor-pointer"]').first();
-    if (await firstCardLink.count() === 0) return;
-
-    const url = await page.evaluate(async () => {
-      const res = await fetch('/api/listings/top?limit=1');
-      const data = await res.json();
-      return data.listings?.[0]?._id;
-    });
-    if (!url) return;
-
-    const res = await request.get(`/api/listings/${url}/zone-stats`);
-    if (!res.ok()) return;
+  test('zone stats API compares a listing with its district', async ({ request }) => {
+    const { listings } = await (await request.get('/api/listings/top?district=1010')).json();
+    const cheapest = listings.find((l: { title: string }) => l.title === 'Fixture flat 1');
+    const res = await request.get(`/api/listings/${cheapest._id}/zone-stats`);
+    expect(res.status()).toBe(200);
     const data = await res.json();
-    expect(data.district).toBeDefined();
-    expect(data.total_in_district).toBeGreaterThan(0);
-    expect(data.avg_price).toBeGreaterThan(0);
-    expect(typeof data.this_listing.price_per_m2_vs_avg_pct).toBe('number');
+    expect(data.district).toBe('1010');
+    expect(data.total_in_district).toBeGreaterThanOrEqual(3);
+    expect(data.avg_price).toBeGreaterThan(300000);
+    expect(data.this_listing.price_per_m2_vs_avg_pct).toBeLessThan(0);
   });
+
 });

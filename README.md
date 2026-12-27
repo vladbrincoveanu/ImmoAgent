@@ -251,12 +251,7 @@ Only the five most recent device sessions can be active, each for up to 30 days.
 python tests/run_tests.py
 
 # Test specific functionality
-python tests/test_github_actions_simple.py
-python tests/test_env_var_fallback.py
-python tests/test_buyer_profiles.py
-
-# Test the Vienna channel configuration
-python tests/test_vienna_channel.py
+python -m pytest Project/Tests/test_config_discovery.py
 
 # Configure the Vienna channel
 python Project/setup_vienna_channel.py

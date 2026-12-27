@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 const FIXTURES = [{
   _id: 'geo-0', title: 'A', url: 'https://example.com/0', source_enum: 'willhaben',
@@ -18,7 +18,7 @@ for (const w of [375, 768, 1280]) {
   test(`map renders @ ${w}px`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: 800 });
     await page.goto('/dashboard/map?sort=score_desc');
-    await page.locator('.leaflet-container:visible').first().waitFor({ timeout: 10000 });
-    await page.screenshot({ path: `.test-out/map-${w}.png`, fullPage: false });
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1);
   });
 }

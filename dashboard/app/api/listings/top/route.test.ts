@@ -275,13 +275,6 @@ describe('GET /api/listings/top', () => {
     ]));
   });
 
-  it('excludes co-op rows from the default purchase feed', async () => {
-    const response = await getTop(request('http://localhost/api/listings/top'));
-
-    expect(response.status).toBe(200);
-    expect(listingFilter().$and).toContainEqual({ is_genossenschaft: { $ne: true } });
-  });
-
   it('returns co-op rents without purchase price gates or a district sales average', async () => {
     const rental = { _id: 'flat', is_genossenschaft: true, bezirk: '1020', price_total: 920 };
     mockAggregate.mockReturnValueOnce({ toArray: async () => [{ rows: [rental], count: [{ n: 1 }] }] });

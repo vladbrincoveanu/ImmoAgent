@@ -1,76 +1,81 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { MongoClient } from 'mongodb';
 import { purchases, seedListings } from './listings-fixture';
 
 seedListings(purchases);
 
-/** The map page opens an EventSource against /api/listings/stream. When the
- * deployment cannot serve change streams (a standalone mongod has no oplog) the
- * server used to just close the stream, and the client retried every 5s for as
- * long as the tab stayed open. These tests pin the connection down in both
- * directions: the server must announce the terminal condition, and the client
- * must stop asking.
- *
- * The request-count bound holds on either deployment: on a replica set the
- * single connection stays open, on a standalone it is closed once and not
- * retried. */
+/** The map opens an EventSource against /api/listings/stream. A deployment that cannot serve change
+ * streams used to just close it, and the client retried every 5s for as long as the tab stayed open. */
 test.describe('SSE listings stream', () => {
-  test('does not reconnect in a loop on /dashboard/map', async ({ page }) => {
-    // Long by design: the assertion is "no extra connects happened over a real
-    // time window", which cannot be collapsed into a web-first assertion.
-    test.setTimeout(60000);
+  const stream = '**/api/listings/stream';
 
-    const streamRequests: string[] = [];
-    page.on('request', (req) => {
-      if (req.url().includes('/api/listings/stream')) streamRequests.push(req.url());
-    });
-
-    // Not networkidle: an SSE connection is by definition never idle, so
-    // waiting for it is what made this test hang rather than fail.
+  async function openAndCount(page: Page) {
+    await page.clock.install();
+    const connects: string[] = [];
+    page.on('request', req => { if (req.url().includes('/api/listings/stream')) connects.push(req.url()); });
+    // Not networkidle: an open stream is never idle.
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('.leaflet-container').first()).toBeVisible();
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expect.poll(() => connects.length).toBeGreaterThan(0);
+    return connects;
+  }
 
-    // The old client retried at a fixed 5s, so a 16s window caught ~4 connects.
-    // Anything above 2 means backoff/give-up is not working.
-    await page.waitForTimeout(16000);
-
-    expect(
-      streamRequests.length,
-      `expected at most 2 SSE connects, saw ${streamRequests.length}`
-    ).toBeLessThanOrEqual(2);
+  test('does not reconnect in a loop on /dashboard/map', async ({ page }) => {
+    const connects = await openAndCount(page);
+    // The old client retried at a fixed 5s, so 16s caught about 4 connects.
+    await page.clock.runFor(16_000);
+    expect(connects.length).toBeLessThanOrEqual(2);
   });
 
-  test('stream delivers a live event or a terminal unsupported notice', async ({ baseURL }) => {
-    // A replica set keeps the connection open with 30-second heartbeats.
-    // Read one frame directly instead of buffering the entire response.
-    test.setTimeout(50000);
-    const res = await fetch(new URL('/api/listings/stream', baseURL), { signal: AbortSignal.timeout(45000) });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toContain('text/event-stream');
-    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  test('stops for good when the server cannot serve live updates', async ({ page }) => {
+    await page.route(stream, route => route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"unsupported"}\n\n' }));
+    const connects = await openAndCount(page);
+    await page.clock.runFor(120_000);
+    expect(connects).toHaveLength(1);
+  });
+
+  test('backs off and gives up while the stream keeps failing', async ({ page }) => {
+    await page.route(stream, route => route.fulfill({ status: 503 }));
+    const connects = await openAndCount(page);
+    await expect.poll(async () => { await page.clock.runFor(60_000); return connects.length; }).toBe(6);
+    for (let i = 0; i < 3; i++) await page.clock.runFor(60_000);
+    expect(connects).toHaveLength(6);
+    // A dead stream must not take the map down with it.
+    await expect(page.locator('[data-testid="map-top-bar"] [data-testid="profile-selector"]')).toBeVisible();
+    await expect(page.locator('.leaflet-container')).toBeVisible();
+  });
+
+  test('stream announces a new listing by its ID alone, or that it is unsupported', async ({ baseURL }) => {
+    const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+    const homes = client.db('immo').collection('listings');
+    const run = randomUUID();
+    // Nothing arrives, not even the headers, before the first event. Keep adding homes until the server notices one.
+    const add = () => homes.insertOne({ run, url: 'https://fixture.invalid/' + randomUUID(), title: 'Private', url_is_valid: false });
+    let added = add();
+    const timer = setInterval(() => { added = added.then(add); }, 250);
+    const abort = new AbortController();
     try {
+      const res = await fetch(new URL('/api/listings/stream', baseURL), { signal: abort.signal });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
       let frame = '';
       while (!frame.includes('\n\n')) {
         const { value, done } = await reader.read();
         if (done) break;
         frame += value;
       }
-      expect(frame).toMatch(/unsupported|heartbeat|new_listing/);
       if (frame.includes('"type":"unsupported"')) expect((await reader.read()).done).toBe(true);
+      else expect(JSON.parse(frame.split('\n\n')[0].replace(/^data: /, ''))).toEqual({
+        type: 'new_listing', data: { _id: expect.stringMatching(/^[a-f0-9]{24}$/) },
+      });
     } finally {
-      await reader.cancel();
+      clearInterval(timer);
+      abort.abort();
+      await added;
+      await homes.deleteMany({ run });
+      await client.close();
     }
-  });
-
-  test('map page still renders while live updates are unavailable', async ({ page }) => {
-    await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-
-    // A dead SSE connection must not take the page down with it. Scoped to the
-    // desktop top bar: the page also renders a ProfileSelector inside
-    // `mobile-map-fallback`, so a bare `header`-scoped locator matches two
-    // elements and fails Playwright's strict mode.
-    await expect(
-      page.locator('[data-testid="map-top-bar"] [data-testid="profile-selector"]')
-    ).toBeVisible();
-    await expect(page.locator('.leaflet-container').first()).toBeVisible();
   });
 });

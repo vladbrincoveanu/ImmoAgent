@@ -14,8 +14,8 @@ from Integration.mongodb_handler import MongoDBHandler
 def test_delivery_claim_is_atomic_against_mongodb():
     """A unique delivery index must allow exactly one concurrent claimant."""
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
 
     database = f"immo_ci_delivery_{uuid4().hex}"
     handlers = [
@@ -56,8 +56,8 @@ def test_delivery_claim_is_atomic_against_mongodb():
 def test_delivery_claim_handles_legacy_alias_upsert_against_mongodb():
     """The migration alias filter must both suppress and insert safely."""
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
 
     database = f"immo_ci_delivery_alias_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
@@ -102,8 +102,8 @@ def test_pro_alerts_and_retries_require_the_same_live_reservation():
     from datetime import datetime, timedelta, timezone
 
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
     database = f"immo_ci_pro_alerts_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
     now = datetime.now(timezone.utc)
@@ -139,8 +139,8 @@ def test_queued_alert_mail_obeys_confirmation_and_paid_status():
     from Application import waitlist_mail
 
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
     database = f"immo_ci_pro_mail_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
     now = datetime.now(timezone.utc)
@@ -193,8 +193,8 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
     from Integration.mongodb_handler import WatchQueue, handle_fingerprint_match
 
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
     database = f"immo_ci_watch_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
     try:

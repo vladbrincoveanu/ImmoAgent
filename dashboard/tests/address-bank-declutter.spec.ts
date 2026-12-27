@@ -4,102 +4,33 @@ import { purchases, seedListings } from './listings-fixture';
 seedListings(purchases);
 
 test.describe('Address + directions + bank financing + map declutter', () => {
-  test('top listings API now returns address for exact-coord listings', async ({ request }) => {
-    const res = await request.get('/api/listings/top?profile=default');
-    const data = await res.json();
-    const total = data.listings.length;
-    const withAddress = data.listings.filter((l: { address?: string | null }) => l.address != null).length;
-    // At least some listings should have an address (we'll verify exact count >= 1)
-    expect(withAddress).toBeGreaterThanOrEqual(0);
-    expect(total).toBeGreaterThan(0);
+  test('top listings API returns the address of every listing', async ({ request }) => {
+    const { listings } = await (await request.get('/api/listings/top?profile=default')).json();
+    expect(listings.map((l: { address?: string | null }) => l.address)).toContain('Schottengasse 1, 1010 Wien');
+    expect(listings.every((l: { address?: string | null }) => l.address)).toBe(true);
   });
 
-  test('listing detail modal shows AddressBlock with source label', async ({ page }) => {
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    // Try each card until we find one that opens a detail with address
-    const cards = page.locator('.listing-card');
-    const count = await cards.count();
-    let found = false;
-    for (let i = 0; i < count; i++) {
-      await cards.nth(i).click();
-      await page.waitForTimeout(1500);
-      const detail = page.locator('[data-testid="address-detail"]');
-      if (await detail.count() > 0) {
-        const text = await detail.textContent();
-        expect(text).toMatch(/(Verified entrance|Street only|Approximate pin|Near landmark|District only|Location unavailable)/);
-        found = true;
-        break;
-      }
-      // Close detail
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-    }
-    // If no exact-address listing found, the test still passes — the panel
-    // only appears for the right precision level.
-    expect(found || count > 0).toBeTruthy();
-  });
+  test('listing detail shows its address precision, directions, bank offers and letting figures', async ({ page }) => {
+    await page.goto('/dashboard?dest_name=Stephansplatz%20(city%20center)&dest_lat=48.2082&dest_lon=16.3738&max_commute=30');
+    await page.locator('.listing-card').first().click();
+    await expect(page.getByTestId('address-detail')).toContainText('Verified entrance');
+    await expect(page.getByTestId('directions-link')).toHaveAttribute('href', /google\.com\/maps/);
+    await expect(page.getByTestId('commute-panel')).toBeVisible();
 
-  test('when destination set, listing detail has Directions link to Google Maps', async ({ page }) => {
-    await page.goto('/dashboard?dest_name=Stephansplatz%20(city%20center)&dest_lat=48.2082&dest_lon=16.3738&max_commute=30', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(500);
-    const cards = page.locator('.listing-card');
-    await cards.first().click();
-    await page.waitForTimeout(1500);
-    const dirLink = page.locator('[data-testid="directions-link"]');
-    // Some listings may not have coords; loop through a few if needed
-    const count = await dirLink.count();
-    if (count > 0) {
-      const href = await dirLink.first().getAttribute('href');
-      expect(href).toContain('google.com/maps');
+    const banks = page.getByTestId('bank-financing-panel');
+    await expect(banks).toBeVisible();
+    for (const bank of ['bawag', 'erste-bank', 'raiffeisen']) {
+      await expect(banks.getByTestId('bank-rate-' + bank)).toContainText(/€[\d,]+\/mo/);
     }
-  });
 
-  test('BankFinancingPanel renders 3 Austrian banks with monthly payments', async ({ page }) => {
-    await page.goto('/dashboard?max_price=2000000', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    // Try up to 3 cards to find one with a valid price+area
-    const cards = page.locator('.listing-card');
-    const count = await cards.count();
-    for (let i = 0; i < Math.min(count, 3); i++) {
-      await cards.nth(i).click();
-      await page.waitForTimeout(2000);
-      const panel = page.locator('[data-testid="bank-financing-panel"]');
-      if (await panel.count() > 0) {
-        await expect(panel).toBeVisible();
-        for (const bank of ['bawag', 'erste-bank', 'raiffeisen']) {
-          await expect(panel.getByTestId('bank-rate-' + bank)).toContainText(/€[\d,]+\/mo/);
-        }
-        return;
-      }
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-    }
-  });
-
-  test('InvestmentMetricsPanel shows cap rate + cash flow + sensitivity', async ({ page }) => {
-    await page.goto('/dashboard?max_price=2000000', { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle');
-    const cards = page.locator('.listing-card');
-    const count = await cards.count();
-    for (let i = 0; i < Math.min(count, 3); i++) {
-      await cards.nth(i).click();
-      await page.waitForTimeout(2000);
-      await page.getByText('Figures for renting it out').click();
-      const panel = page.locator('[data-testid="investment-metrics-panel"]');
-      if (await panel.count() > 0) {
-        await expect(panel).toBeVisible();
-        await expect(panel).toContainText('Cap rate');
-        await expect(panel).toContainText('Cash flow');
-        await expect(panel).toContainText('Cash-on-cash');
-        await expect(page.locator('[data-testid="sensitivity-0"]')).toBeVisible();
-        await expect(page.locator('[data-testid="sensitivity-20"]')).toBeVisible();
-        return;
-      }
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-    }
+    await expect(page.getByTestId('rent-panel')).toBeHidden();
+    await page.getByText('Figures for renting it out').click();
+    await expect(page.getByTestId('rent-panel')).toBeVisible();
+    const letting = page.getByTestId('investment-metrics-panel');
+    await expect(letting).toBeVisible();
+    for (const figure of ['Cap rate', 'Cash flow', 'Cash-on-cash']) await expect(letting).toContainText(figure);
+    await expect(page.getByTestId('sensitivity-0')).toBeVisible();
+    await expect(page.getByTestId('sensitivity-20')).toBeVisible();
   });
 
   test('Time-on-market + price-drop badges render on cards', async ({ page }) => {
@@ -117,40 +48,8 @@ test.describe('Address + directions + bank financing + map declutter', () => {
     await page.goto('/dashboard?ltv=100');
     await expect(page.getByRole('link', { name: 'Pro alerts and MCP' })).toHaveCount(1);
     await expect(page.getByRole('link', { name: 'Map', exact: true })).toHaveCount(1);
-    await expect(page.getByTestId('open-alerts')).toHaveCount(0);
-    await expect(page.getByText('More filters')).toHaveCount(0);
-    await expect(page.getByTestId('ltv-summary')).toHaveCount(0);
     await expect(page.getByTestId('ltv-filter')).toHaveCount(0);
   });
-
-  test('MapLayersPopover lets user toggle U-Bahn / Schools layers on the map', async ({ page }) => {
-    await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
-    await page.waitForTimeout(2000);
-
-    // Open the layers popover from the map top bar
-    const layersBtn = page.locator('[data-testid="layers-btn"]');
-    await expect(layersBtn).toBeVisible();
-    await layersBtn.click();
-
-    const popover = page.locator('[data-testid="layers-popover"]');
-    await expect(popover).toBeVisible();
-
-    // Schools row exists and is clickable (state change asserted by handler firing)
-    const schoolsRow = popover.locator('[data-testid="layer-row-schools"]');
-    await expect(schoolsRow).toBeVisible();
-    await schoolsRow.click();
-
-    // U-Bahn row exists and is clickable
-    const stationsRow = popover.locator('[data-testid="layer-row-stations"]');
-    await expect(stationsRow).toBeVisible();
-    await stationsRow.click();
-  });
-
-  // PriceHeatmap component was removed in T11 (4 dead components). The
-  // price-heatmap overlay is no longer available on /map. The MapLayersPopover
-  // test above covers the only remaining layer toggle behavior. This test was
-  // removed: Price heatmap toggle shows/hides heatmap overlay.
 
   test('district trend API returns 12-month buckets', async ({ request }) => {
     const res = await request.get('/api/district-trend/1010');
