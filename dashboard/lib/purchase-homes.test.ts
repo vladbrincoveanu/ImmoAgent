@@ -49,8 +49,8 @@ it.each([
   ['Derzeit vermietet bis 31.12.2028', 'Let until 31.12.2028'],
   ['Unbefristet vermietet', 'Let without an end date'],
   ['Vermietete Wohnung', 'Let · end date not stated'],
-  ['Baurechtswohnung', 'Leased land'],
-  ['Kein Hauptwohnsitz erlaubt', 'No full-time residence'],
+  ['Baurechtswohnung', 'Leased land · Move-in status not stated'],
+  ['Kein Hauptwohnsitz erlaubt', 'No full-time residence · Move-in status not stated'],
   ['Voraussichtliche Fertigstellung: Q4 2028', 'Planned handover · Q4 2028'],
 ])('describes the move-in evidence from "%s"', (purchase_description, expected) => {
   expect(moveInStatus(tenureFacts({ purchase_description }))).toBe(expected);
@@ -68,6 +68,27 @@ it('links a numbered unit at two prices and inherits missing facts and the oldes
   expect(units[0]).toMatchObject({ first_scraped_at: Date.parse('2022-10-15') / 1000, lift_present: true,
     commission_free: false, price_excluded: true, possession: 'open_ended_tenancy' });
   expect(groupBuildings(units)).toMatchObject([{ unit_count: 2, lowest_owner_price: 260000 }]);
+});
+
+it.each([true, false])('keeps a tenancy and leased land from a linked copy when the newest ad is blank (blank first %s)', first => {
+  const blank = buyerAd({ ...flat, property_id: 'p', processed_at: 1700000100 });
+  const told = [buyerAd({ ...flat, property_id: 'p', source: 'other', purchase_description: 'Vermietet bis 30.06.2028.' }),
+    buyerAd({ ...flat, property_id: 'p', source: 'third', purchase_description: 'Baurechtsgrund. Vermietete Wohnung. Kein Hauptwohnsitz möglich.' })];
+  const rows = mergeCopies(first ? [blank, ...told] : [...told, blank]);
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    expect(row).toMatchObject({ possession: 'fixed_term_tenancy', advertised_lease_end: '30.06.2028',
+      leasehold_disclosed: true, restricted_use: true, price_excluded: true });
+    expect(purchaseScorer([])(row).value.points).toBeNull();
+  }
+});
+
+it('scores raw report rows with the same facts as the dashboard', () => {
+  const market = Array.from({ length: 20 }, (_, i) => ({ ...flat, _id: i, property_id: 'm' + i, address: 'Testplatz ' + i }));
+  const points = (purchase_description: string) => purchaseScorer(market)({ ...flat, purchase_description }).value.points;
+  expect(points('Bestandsfrei. Der Stellplatz ist vermietet.')).toBe(15);
+  for (const text of ['Monatliche Nettomiete: € 61,99', 'Baurechtsgeber ist die Stadt', 'Der Mietvertrag läuft bis 30.06.2028',
+    'Hauptwohnsitzmeldung nicht möglich', 'Fertigstellung Dezember 2098']) expect(points(text)).toBeNull();
 });
 
 it('keeps ineligible homes and renovation projects out of ordinary comparisons and avoids a score with no evidence', () => {

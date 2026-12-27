@@ -10,6 +10,8 @@ AUCTION_URL = re.compile(r'/expose/(?:123zwangsversteigerung|asyndrom)/', re.I)
 AUCTION_TITLE = re.compile(r'\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterverfahren\b|\bversteigerungstermin\b', re.I)
 EPOCH_SCALES = (1, 1_000, 1_000_000, 1_000_000_000)  # seconds through nanoseconds
 CLOCK_SKEW_SECONDS = 300
+# Keep the year of a quarter, season or month.
+AVAILABLE_DATE = r'(?:(?:Q[1-4]|[1-4]\.\s*Quartal|[A-Za-zÄä]+)[\s./-]*20\d\d|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}[./]20\d\d)'
 _STATION = r'\b(?:U[- ]?Bahn(?:[- ]?Station)?|U[12346])\b'
 _WALK = r'(?<![\d.,–-])(\d{1,2})\s*(?:Geh[- ]?min(?:uten?)?\.?|Min(?:uten?)?\.?\s+zu\s+Fu(?:ß|ss))\b'
 _WALKS = [

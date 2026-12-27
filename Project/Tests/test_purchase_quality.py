@@ -2561,3 +2561,16 @@ def test_building_refresh_checks_each_current_unit_separately_and_keeps_the_limi
             assert all(row['processed_at'] == now - 600 for row in selected[1:])
         finally:
             rows.drop()
+
+
+@pytest.mark.parametrize('stated, expected', [
+    ('Q4 2028', 'Q4 2028'), ('Q4/2028', 'Q4/2028'), ('4. Quartal 2028', '4. Quartal 2028'),
+    ('Herbst 2028', 'Herbst 2028'), ('01.07.2028', '01.07.2028'), ('12/2028', '12/2028'),
+])
+def test_availability_text_keeps_the_year(stated, expected):
+    from bs4 import BeautifulSoup
+    from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+    soup = BeautifulSoup(f'<p>Verfügbar ab: {stated}</p><p>Zimmer 3</p>', 'html.parser')
+    for scraper in (WillhabenScraper, ImmoKurierScraper):
+        assert object.__new__(scraper).extract_available_from(soup) == expected

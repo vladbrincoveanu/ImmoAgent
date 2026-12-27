@@ -45,3 +45,9 @@ test('a same-price copy with another headline cannot make a repriced house new',
   const bridged = [{ ...original, first_scraped_at: 900 }, repriced, { ...copy, title: second }];
   expect(rankHouses(bridged, withdrawn).map(h => h.first_scraped_at)).toEqual([100, 100]);
 });
+
+test.each([false, true])('a blank copy cannot bring back a let or leased-land house (blank first: %s)', first => {
+  const rows = [house('blank'), house('told', { purchase_description: 'Superädifikat, vermietet bis 30.06.2028.' })];
+  expect(rankHouses(first ? rows : rows.reverse())).toEqual([]);
+  expect(rankHouses([house('new', { purchase_description: 'Übergabe Q4/2098' })])).toMatchObject([{ status: 'Planned handover · Q4 2098' }]);
+});

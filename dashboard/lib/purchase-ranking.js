@@ -1,7 +1,6 @@
 // One calculator for purchase search and the scheduled Python report. Inputs
 // are verified server-side. Nothing here reads or writes a buyer's settings.
-const { indefinitelyRented, leasedLand } = require('./tenure-patterns');
-const { ownerTerms } = require('./owner-terms');
+const { tenureFacts } = require('./tenure-patterns');
 const { atEntrance } = require('./purchase-walks');
 
 const neutral = { energy: 5, condition: 2.5, preferences: 5 };
@@ -104,13 +103,12 @@ function describe(ad) {
   const zip = String(ad.bezirk ?? '');
   const district = /^0?([1-9]|1\d|2[0-3])$/.test(zip) ? String(1000 + Number(zip) * 10) : zip;
   const development = ad.parent_project_id ? (ad.source_enum ?? ad.source) + '/' + ad.parent_project_id : ad.entrance;
-  const text = [ad.title, ad.description, ad.purchase_description, ad.special_features].flat().filter(Boolean);
-  const terms = ad.investor_only == null ? ownerTerms(ad) : ad;
+  // Prepared rows carry the facts merged from every linked copy, without the ad text.
+  const terms = ad.possession ? ad : tenureFacts(ad);
   const traits = {
     renovation: !!terms.needs_work,
-    leasedLand: ad.leasehold === true || ad.ownership === 'leasehold' || text.some(t => leasedLand.test(t)),
-    indefinite: ad.availability_status === 'rented_unbefristet' || indefinitelyRented.test(ad.available_from) ||
-      text.some(t => indefinitelyRented.test(t)),
+    leasedLand: !!terms.leasehold_disclosed,
+    indefinite: terms.possession === 'open_ended_tenancy',
     type: ad.property_type ?? 'flat',
     rooms: ad.rooms, period: band(ad.year_built, [1945, 1980, 2000, 2015]),
     condition: (typeof ad.condition === 'string' && ad.condition.trim().toLowerCase()) || ad.building_condition,
@@ -120,8 +118,7 @@ function describe(ad) {
     tenure: ad.ownership ?? ad.leasehold, tenancy: ad.availability_status,
   };
   const excluded = ad.price_excluded || terms.investor_only || terms.is_auction || terms.restricted_use ||
-    traits.leasedLand || traits.indefinite || /^rented/.test(ad.availability_status) ||
-    text.some(t => /(?<!nicht )\bvermietet(?:e[mnrs]?)?\b(?! werden)/i.test(t));
+    terms.leasehold_disclosed || terms.possession.endsWith('tenancy') || terms.completion != null;
   return { ad, district, place, development, traits, excluded,
     home: homeKey(ad), area: ad.area_m2, price: terms.owner_price ?? ad.price_total };
 }

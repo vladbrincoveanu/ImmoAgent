@@ -9,6 +9,7 @@ import type { ListingDetail as Property } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution';
 import { lastChecked, moveInCosts } from '@/lib/move-in-costs';
+import { moveInStatus } from '@/lib/purchase-tenure';
 import { GalleryControls, ListingPhoto, useGallery } from './ListingPhoto';
 import { PriceDropBadge, TimeOnMarketBadge } from './MarketBadges';
 import styles from './ListingDetail.module.css';
@@ -198,7 +199,7 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
       <Facts rows={[
         ['Listing type', listing.coop_kind === 'private_transfer' ? 'Private transfer' : rental ? 'Co-op rental' : 'For sale'],
         ['Provider', rental && listing.coop_kind !== 'private_transfer' ? listing.bautraeger : null],
-        ['Available from', !rental ? listing.available_from : null],
+        ['Move-in', !rental ? moveInStatus(listing) : null],
         ['Commission', listing.commission_free ? 'Provisionsfrei' : null],
         ['Monthly bill', listing.monthly_charges_eur ? formatPrice(listing.monthly_charges_eur) : missing],
         ['Operating costs', listing.betriebskosten != null && listing.betriebskosten > 0

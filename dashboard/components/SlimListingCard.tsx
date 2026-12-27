@@ -5,6 +5,7 @@ import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
 import { useEffect, useRef } from 'react';
 import { eur } from '@/lib/financing';
+import { moveInStatus } from '@/lib/purchase-tenure';
 import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
 import { formatPrice, SOURCE_LABELS } from '@/lib/utils';
@@ -56,6 +57,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
         <span data-testid="title" className="map-title">{listing.title}</span>
         {address && <span className="map-address">{address}</span>}
         <span data-testid="sub" className="map-specs">{facts.join(' · ')}</span>
+        {!is_genossenschaft && <span className="text-sm font-medium" data-testid="move-in">{moveInStatus(listing)}</span>}
         {warning && <span className="text-sm">{warning}</span>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {Math.round(listing.financing.ltv_pct)}% loan · {eur(listing.financing.cash_needed_eur)} cash

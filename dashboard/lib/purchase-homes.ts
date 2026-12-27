@@ -197,8 +197,10 @@ function linkStreetCopies(ads: Document[], first: Map<string, number>) {
   }
 }
 
+const evidence = ['unknown', 'advertised_available', 'tenancy', 'fixed_term_tenancy', 'open_ended_tenancy'];
+
 // Keep one observation per source for source-specific searches. Inherit
-// missing facts only from a linked copy. A newer disclosure wins.
+// missing facts from a linked copy.
 export function mergeCopies(ads: Document[], first = new Map<string, number>(), detailId?: string) {
   linkStreetCopies(ads, first);
   const groups = new Map<string, Document[]>();
@@ -239,13 +241,17 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
           row.betriebskosten = copy.betriebskosten;
           row.betriebskosten_estimated = false;
         }
-        if ((row.possession === 'unknown' && copy.possession !== 'unknown') ||
-            (!row.possession.endsWith('tenancy') && copy.possession.endsWith('tenancy'))) {
-          row.possession = copy.possession;
-          row.possession_source = copy.possession_source;
-          row.advertised_lease_end = copy.advertised_lease_end;
+        // The strongest disclosure wins, whichever copy is newer. Silence never clears a tenancy.
+        if (evidence.indexOf(copy.possession) > evidence.indexOf(row.possession)) {
+          for (const key of ['possession', 'possession_source', 'vacancy_disclosed', 'advertised_lease_end']) row[key] = copy[key];
+        } else if (copy.possession === row.possession) {
+          row.advertised_lease_end ??= copy.advertised_lease_end;
+          row.vacancy_disclosed ??= copy.vacancy_disclosed;
         }
-        if (copy.leasehold_disclosed) row.leasehold_disclosed = true;
+        if (copy.leasehold_disclosed && !row.leasehold_disclosed) {
+          row.leasehold_disclosed = true;
+          row.leasehold_source = copy.leasehold_source;
+        }
         if (copy.restricted_use) row.restricted_use = true;
       }
       row.price_excluded ||= row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;

@@ -4,6 +4,7 @@ import { ListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
 import { eur } from '@/lib/financing';
+import { moveInStatus } from '@/lib/purchase-tenure';
 import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
@@ -39,6 +40,7 @@ export function SelectedCard({ listing, onClose, onViewDetails, onPhotoError }: 
         </div>
         <div data-testid="title" className="map-title">{listing.title}</div>
         {address && <div className="map-address">{address}</div>}
+        {!is_genossenschaft && <p className="text-sm font-medium" data-testid="move-in">{moveInStatus(listing)}</p>}
         {warning && <p className="text-sm">{warning}</p>}
         {listing.financing && <span className="map-specs" data-testid="map-financing">
           {Math.round(listing.financing.ltv_pct)}% loan · {eur(listing.financing.cash_needed_eur)} cash

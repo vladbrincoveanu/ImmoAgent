@@ -351,6 +351,7 @@ export async function searchListings(market: MarketScope, f: z.infer<typeof sear
       asking_eur: row.price_total, eur_per_m2: Math.round(row.price_per_m2 * 100) / 100,
       ubahn_walk_minutes: row.ubahn_walk_minutes,
       ...packageFacts(row), ...tenureFacts(ad), possession: row.possession,
+      vacancy_disclosed: row.vacancy_disclosed, completion: row.completion,
       advertised_lease_end: row.advertised_lease_end, advertised_handover: row.advertised_handover,
       leasehold_disclosed: row.leasehold_disclosed,
       package_basis: row.package_eur == null ? 'unresolved' : row.stated_package_eur ? 'advertised_total'

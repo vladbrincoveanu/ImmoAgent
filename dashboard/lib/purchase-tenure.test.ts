@@ -1,4 +1,4 @@
-import { indefinitelyRented, leasedLand } from './purchase-tenure';
+import { indefinitelyRented, leasedLand, moveInStatus, tenureFacts } from './purchase-tenure';
 
 describe('indefinite tenancy disclosures', () => {
   it.each([
@@ -35,4 +35,61 @@ describe('land ownership disclosures', () => {
     'Eigengrund, weder Baurecht noch Pachtgrund', 'Nicht auf Pachtgrund', 'Baurecht: nein',
     'Baurechtliche Bewilligung', 'Garten kann gepachtet werden',
   ])('keeps %s', text => expect(text).not.toMatch(leasedLand));
+});
+
+describe('move-in status', () => {
+  const now = Date.UTC(2026, 11, 27);
+  const status = (ad: object) => moveInStatus(tenureFacts({ ...ad }, now));
+
+  it.each([
+    ['Hauptmietzins: € 61,99', 'Let · end date not stated'],
+    ['Vermietete Anlagewohnung. Monatliche Nettomiete: € 61,99', 'Let · end date not stated'],
+    ['Die Miete beträgt derzeit € 61,99 monatlich', 'Let · end date not stated'],
+    ['Aufrechtes Bestandsverhältnis', 'Let · end date not stated'],
+    ['Befristet auf 5 Jahre vermietet', 'Let · end date not stated'],
+    ['Das Mietverhältnis wurde unbefristet abgeschlossen', 'Let without an end date'],
+    ['Unbefristete Mietverträge', 'Let without an end date'],
+    ['Vermietet bis zum 30. Juni 2028', 'Let until 30. Juni 2028'],
+    ['Die Wohnung ist bis Ende 2028 vermietet', 'Let until Ende 2028'],
+    ['Aktuell vermietet. Der Mietvertrag endet am 30.06.2028.', 'Let until 30.06.2028'],
+    ['Vermietet bis 30.06.2028, danach bestandsfrei', 'Let until 30.06.2028'],
+    ['Rented until December 2028', 'Let until December 2028'],
+    ['Baurechtsgeber ist die Stadt Wien. Vermietet bis 2028.', 'Leased land · Let until 2028'],
+    ['Leerstehend', 'Advertised vacant'],
+    ['Bestandsfreie Übergabe', 'Advertised vacant'],
+    ['Ab sofort verfügbar', 'Advertised as available now'],
+    ['Bestandsfrei ab 01.07.2027', 'Available from 01.07.2027'],
+    ['Geplante Fertigstellung: 4. Quartal 2028', 'Planned handover · Q4 2028'],
+    ['Fertigstellung voraussichtlich im 2. Halbjahr 2028', 'Planned handover · 2. Halbjahr 2028'],
+    ['Übergabe Q4/2028', 'Planned handover · Q4 2028'],
+    ['Fertigstellung ist für das IV. Quartal 2028 geplant', 'Planned handover · Q4 2028'],
+    ['Fertigstellung: Dezember 2028', 'Planned handover · Dezember 2028'],
+    ['Baubeginn Q1 2026, Fertigstellung Q4 2028', 'Planned handover · Q4 2028'],
+    ['Eine Hauptwohnsitzmeldung ist leider nicht möglich', 'No full-time residence · Move-in status not stated'],
+    ['Ein Hauptwohnsitz kann nicht begründet werden', 'No full-time residence · Move-in status not stated'],
+    ['Dauerhaftes Wohnen ist nicht gestattet', 'No full-time residence · Move-in status not stated'],
+  ])('reads "%s"', (purchase_description, expected) => expect(status({ purchase_description })).toBe(expected));
+
+  it.each([
+    'Nicht mehr vermietet', 'Die Wohnung war bisher vermietet', 'Der Stellplatz ist vermietet',
+    'Kein aufrechtes Mietverhältnis', 'Vermietet: nein', 'Mögliche Mieteinnahmen € 900', 'Nettomiete € 900 erzielbar',
+    'Nicht bestandsfrei', 'Bezugsfrei: nein', 'Fertigstellung 2020', 'Fertigstellung Q3 2026', 'U5 (Fertigstellung 2032)', 'U-Bahn-Fertigstellung 2028',
+    'Nicht nur als Ferienwohnsitz geeignet', 'Kein Hauptwohnsitz erforderlich',
+    'Hauptwohnsitz möglich. Haustiere sind nicht erlaubt.', 'Als Dauerwohnsitz geeignet, Haustiere nicht erlaubt',
+  ])('makes no claim from "%s"', purchase_description => {
+    expect(status({ purchase_description })).toBe('Move-in status not stated');
+  });
+
+  it('lets a promise of vacant handover outweigh a rent figure, never a tenancy', () => {
+    expect(status({ title: 'Bestandsfrei', purchase_description: 'Hauptmietzins: € 900' })).toBe('Advertised vacant');
+    expect(status({ title: 'Bestandsfrei', purchase_description: 'Unbefristet vermietet' })).toBe('Let without an end date');
+  });
+
+  it('keeps the quarter and the year of the availability field', () => {
+    expect(status({ available_from: 'Q4 2028' })).toBe('Planned handover · Q4 2028');
+    expect(status({ available_from: 'Q4', purchase_description: 'Fertigstellung 2028' })).toBe('Planned handover · 2028');
+    expect(status({ available_from: 'Q4' })).toBe('Planned handover · Q4, year not stated');
+    expect(status({ available_from: '2028-12-01' })).toBe('Available from 2028-12-01');
+    expect(status({ available_from: 'befristet' })).toBe('Let · end date not stated');
+  });
 });

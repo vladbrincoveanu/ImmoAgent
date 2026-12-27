@@ -29,18 +29,21 @@ export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = []) {
     const date = earliest(row.first_scraped_at, key && past.get(key));
     if (key && date) past.set(key, date);
   }
+  // A blank copy on another website must not bring back a house that is let or on leased land.
+  const hidden = new Set<string>();
   // Keep every headline until we have matched repriced ads across websites.
   for (const row of rows.toSorted((a, b) => a._id.localeCompare(b._id))) {
     const facts = tenureFacts(row);
-    if (facts.is_auction || facts.investor_only || facts.restricted_use || facts.leasehold_disclosed ||
-        facts.possession.endsWith('tenancy') || row.source === 'derstandard') continue;
     const { _id: url, source, title, postcode, area_m2, rooms, image_url = null } = row;
     const price_total = facts.owner_price ?? row.price_total;
     const key = houseKey({ postcode, price_total, area_m2 });
+    if (facts.restricted_use || facts.leasehold_disclosed || facts.possession.endsWith('tenancy')) hidden.add(key);
+    if (hidden.has(key) || facts.is_auction || facts.investor_only || source === 'derstandard') continue;
     if (!copies.has(key)) copies.set(key, []);
     copies.get(key)!.push({ url, status: moveInStatus(facts), source, title, postcode, price_total, area_m2, rooms, image_url,
       first_scraped_at: earliest(row.first_scraped_at, past.get(key)) ?? undefined });
   }
+  hidden.forEach(key => copies.delete(key));
   shareSightings(copies, past, relistKey, house => house.source, houseKey);
   const houses = [...copies.values()].map(group => {
     const house = group.at(-1)!;
