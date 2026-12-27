@@ -33,6 +33,7 @@ for (const owner of [true, false]) {
 
       expect((await page.request.post(endpoint, { headers: { ...headers, Origin: 'https://example.org' } })).status()).toBe(403);
       await page.goto('/dashboard/taken?district=1010');
+      await page.getByText('Open the Pro market dashboard').click();
       await page.getByLabel(/MCP key/).fill(key);
       await page.getByRole('button', { name: 'Open market dashboard' }).click();
       await expect(page.getByRole('heading', { name: 'Monthly trends' })).toBeVisible();
@@ -52,6 +53,7 @@ for (const owner of [true, false]) {
       expect((await page.request.get('/api/stats/taken')).status()).toBe(402);
       expect((await page.request.post('/api/beta/account', { headers, data: { action: 'alerts' } })).status()).toBe(401);
       await page.getByRole('button', { name: 'Sign out' }).click();
+      await page.getByText('Open the Pro market dashboard').click();
       await expect(page.getByLabel(/MCP key/)).toBeVisible();
       expect((await context.cookies()).some(c => c.name.startsWith('immo_market'))).toBe(false);
       await context.addCookies([session!]);
@@ -61,6 +63,7 @@ for (const owner of [true, false]) {
       await keys.updateOne({ key_hash }, { $set: owner ? { key_hash: 'rotated-' + key_hash } : { paid_until: new Date(0) } });
       expect((await page.request.get(endpoint)).status()).toBe(402);
       await page.reload();
+      await page.getByText('Open the Pro market dashboard').click();
       await expect(page.getByLabel(/MCP key/)).toBeVisible();
       expect((await page.request.post(endpoint, { headers })).status()).toBe(401);
     } finally {

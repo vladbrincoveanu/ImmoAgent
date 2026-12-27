@@ -130,14 +130,73 @@ def set_advertised_walk(listing, text):
     listing.ubahn_walk_source = 'listing' if matches else None
 
 
+def dibeo_purchase_body(soup, listing=None):
+    """The visible description can be a 600-character preview. Match the embedded ad by ID."""
+    state = soup.select_one('script#ng-state[type="application/json"]')
+    canonical = soup.select_one('link[rel="canonical"][href]')
+    if not state or not canonical:
+        return None
+    target = urlsplit(canonical['href'])
+    match = re.fullmatch(r'/expose/(?:[^/]+/)?(\d+)/?', target.path)
+    if target.hostname not in ('www.dibeo.at', 'dibeo.at') or not match:
+        return None
+    try:
+        entries = json.loads(state.get_text())
+    except (ValueError, TypeError):
+        return None
+    for entry in entries.values() if isinstance(entries, dict) else ():
+        response = entry.get('b') if isinstance(entry, dict) else None
+        ad = response.get('realEstate') if isinstance(response, dict) else None
+        if not isinstance(ad, dict) or str(ad.get('id')) != match[1]:
+            continue
+        if listing is not None:
+            # Missing checkboxes and default false values are not disclosures.
+            if (ad.get('equipment') or {}).get('elevator') is True:
+                listing.lift_present = True
+            if (ad.get('advantages') or {}).get('commissionFree') is True:
+                listing.is_provisionsfrei = True
+            if ad.get('availableNow') is True and not getattr(listing, 'available_from', None):
+                listing.available_from = 'sofort'
+            if any((ad.get('openSpace') or {}).get(key) for key in ('balconyCount', 'terraceCount', 'loggiaCount')):
+                listing.balcony_terrace = True
+        fields = ad.get('adFields')
+        details = fields.get('description') if isinstance(fields, dict) else None
+        parts = [ad.get('description')]
+        if isinstance(details, dict):
+            parts.extend(details.get(key) for key in ('description', 'equipment', 'otherInfo'))
+        from bs4 import BeautifulSoup
+        return '\n'.join(dict.fromkeys(BeautifulSoup(value, 'html.parser').get_text(' ', strip=True)
+                                        if '<' in value else value.strip()
+                                        for value in parts if isinstance(value, str) and value.strip())) or None
+    return None
+
+
 def set_advertised_details(listing, soup):
     """Use only the ad's headline and description, excluding recommendations."""
-    description = soup.select_one('[itemprop="description"], .detail-description, .objektbeschreibung')
+    description = soup.select_one('.article-description-text, .detail-description, .objektbeschreibung') or soup.select_one('[itemprop="description"]')
     if not description:
         description = soup.select_one('meta[name="description"]')
     body = (description.get('content') or description.get_text(' ', strip=True)) if description else ''
-    listing.purchase_description = body.strip() or None
-    set_advertised_walk(listing, f"{listing.title or ''} {body}")
+    listing.purchase_description = dibeo_purchase_body(soup, listing) or body.strip() or None
+    set_advertised_walk(listing, f"{listing.title or ''} {listing.purchase_description or ''}")
+
+
+def willhaben_purchase_body(attrs):
+    """The JSON description is the headline. Keep the unit's own prose and fee clauses separate."""
+    from bs4 import BeautifulSoup
+    parts = []
+    for field in ('DESCRIPTION', 'GENERAL_TEXT_ADVERT/Sonstiges', 'GENERAL_TEXT_ADVERT/Preis - Detailinformation',
+                  'GENERAL_TEXT_ADVERT/Zusatzinformationen', 'ESTATE_PRICE/PRICE_DESCRIPTION', 'ADDITIONAL_COST/FEE'):
+        for raw in attrs.get(field) or ():
+            if not isinstance(raw, str):
+                continue
+            # Preserve paragraph boundaries without splitting inline amounts and labels.
+            raw = re.sub(r'</(?:p|li|div)>|<br\s*/?>', r'\g<0>\n', raw, flags=re.I)
+            text = BeautifulSoup(raw, 'html.parser').get_text(' ', strip=False)
+            text = '\n'.join(' '.join(line.split()) for line in text.splitlines() if line.strip())
+            if text:
+                parts.append(('Provision: ' if field == 'ADDITIONAL_COST/FEE' else '') + text)
+    return '\n'.join(dict.fromkeys(parts)) or None
 
 
 def purchase_tenure_fields(existing, incoming):
@@ -147,7 +206,7 @@ def purchase_tenure_fields(existing, incoming):
         return value.strip() if isinstance(value, str) else ''
 
     body = text(incoming, 'purchase_description')
-    if not body and not text(incoming, 'description'):
+    if not body and (not text(incoming, 'description') or text(incoming, 'description') == text(incoming, 'title')):
         # Keep the last body for tenure matching only. Copying it into description
         # would also revive old commission claims and change notification rules.
         body = text(existing, 'purchase_description') or text(existing, 'description')

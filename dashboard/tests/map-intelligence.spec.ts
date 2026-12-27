@@ -50,7 +50,11 @@ test.describe('Map infrastructure overlay + zone stats', () => {
     expect(data.district).toBe('1010');
     expect(data.total_in_district).toBeGreaterThanOrEqual(3);
     expect(data.avg_price).toBeGreaterThan(300000);
-    expect(data.this_listing.price_per_m2_vs_avg_pct).toBeLessThan(0);
+    // Three homes are too few to compare against.
+    const { price_sample, price_per_m2_vs_avg_pct } = data.this_listing;
+    expect(price_sample.n).toBeGreaterThan(0);
+    if (price_sample.n < 10) expect(price_per_m2_vs_avg_pct).toBeNull();
+    else expect(typeof price_per_m2_vs_avg_pct).toBe('number');
   });
 
 });

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { expect, test } from '@playwright/test';
-import { streamEnded } from './map-fixture';
 
 const home = {
   _id: '000000000000000000000001', title: 'Vienna flat', image_url: '/vienna-small.webp',
@@ -48,7 +47,9 @@ test('live updates keep a clicked home selected through a failed refresh and ret
   let release!: () => void;
   const refreshing = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/listings/map**', async route => {
-    const focus = new URL(route.request().url()).searchParams.get('focus');
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has('bounds') && !query.has('refresh')) return route.fulfill({ json: { listings: [home] } });
+    const focus = query.get('focus');
     requests.push(focus);
     if (requests.length === 1) return route.fulfill({ json: { listings: [home] } });
     if (requests.length === 2) {
@@ -58,7 +59,7 @@ test('live updates keep a clicked home selected through a failed refresh and ret
     // The clicked home would now fall outside the map's result limit.
     await route.fulfill({ json: { listings: focus === home._id ? [home, street] : [street] } });
   });
-  const stream = streamEnded(page);
+  const stream = page.waitForResponse(req => req.url().endsWith('/api/listings/stream'));
   await page.route('**/api/listings/stream', route => route.fulfill({
     contentType: 'text/event-stream',
     body: Array.from({ length: 8 }, (_, id) =>
@@ -71,13 +72,20 @@ test('live updates keep a clicked home selected through a failed refresh and ret
   const selected = page.getByTestId('selected-card');
   await expect(selected).toContainText(home.title);
   expect(requests).toEqual([null]);
-  await page.clock.fastForward(15_000);
-  await expect.poll(() => requests).toEqual([null, home._id]);
+  await page.clock.runFor(600);
+  // A viewport refresh can still be in progress on the first timer tick.
+  await expect.poll(async () => {
+    if (requests.length < 2) await page.clock.fastForward(15_000);
+    return [...requests];
+  }).toEqual([null, home._id]);
   await expect(selected).toContainText(home.title);
   const failed = page.waitForResponse(res => res.status() === 503 && res.url().includes('/api/listings/map'));
   release();
   await failed;
-  await page.clock.fastForward(15_000);
+  await expect.poll(async () => {
+    if (requests.length < 3) await page.clock.fastForward(15_000);
+    return [...requests];
+  }).toEqual([null, home._id, home._id]);
   await expect(page.locator('.price-marker')).toHaveCount(2);
   await expect(selected).toContainText(home.title);
   await page.clock.fastForward(15_000);

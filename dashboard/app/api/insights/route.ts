@@ -1,127 +1,36 @@
-import { packageStages, purchaseBudget } from '@/lib/purchase-package';
-import { districtPriceStages, purchaseStages, walkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { validateDistrict } from '@/lib/validators';
-import { buyerProfile } from '@/lib/profile';
-import { profileScoreExpression, purchasePreferences, purchasePricePerSqmConditions, sourceStages } from '@/lib/purchase-listing-query';
+import { rankedPurchases } from '@/lib/ranked-purchases';
 
 export const dynamic = 'force-dynamic';
 
+function average(values: number[], scale = 1) {
+  const valid = values.filter(Number.isFinite);
+  return valid.length ? Math.round(valid.reduce((sum, n) => sum + n, 0) * scale / valid.length) / scale : null;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const district = validateDistrict(searchParams.get('district'));
-  const profile = buyerProfile(searchParams.get('profile')).key;
-  const maxPrice = Number(searchParams.get('max_price') ?? 0) || null;
-  const showUnfinanceable = searchParams.get('unfinanceable') === 'true';
-
   const db = getDb();
   if (!db) return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
-
-  const match: Record<string, unknown> = {
-    $and: [
-      { url_is_valid: { $ne: false } },
-      { listing_status: { $ne: 'taken' } },
-      { price_total: { $gt: 0 } },
-      { area_m2: { $gt: 0 } },
-      ...purchasePricePerSqmConditions(),
-      ...purchasePreferences(searchParams),
-    ],
-  };
-  if (district) match.bezirk = district;
-  if (maxPrice) (match as { price_total: unknown }).price_total = { $gt: 0, $lte: maxPrice };
-
   try {
-    const budget = purchaseBudget(searchParams);
-    const inventory = [...sourceStages(searchParams), ...purchaseStages(match),
-      ...(budget.length ? [...packageStages(), ...budget] : [])];
-    const [agg] = await db.collection('listings').aggregate<{
-      _id: null;
-      count: number;
-      avg_price: number;
-      avg_price_per_m2: number;
-      avg_score: number;
-      below_avg_count: number;
-      unfinanceable_count: number;
-      district_count: number;
-    }>([
-      ...inventory,
-      {
-        $group: {
-          _id: null,
-          count: { $sum: 1 },
-          avg_price: { $avg: '$price_total' },
-          avg_price_per_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } },
-          avg_score: { $avg: profileScoreExpression(profile) },
-          unfinanceable_count: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $gt: ['$estimated_down_pct', 30] },
-                    { $ne: ['$bank_score_confidence', 'low'] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          district_count: { $addToSet: '$bezirk' },
-        },
-      },
-      {
-        $addFields: {
-          district_count: { $size: '$district_count' },
-        },
-      },
-    ]).toArray();
-
-    // Below avg + good transit computed in a second pass per district
-    const districts = (agg?.district_count ?? 0) > 0
-      ? (district ? [district] : await db.collection('listings').distinct('bezirk', { ...match, bezirk: { $exists: true, $ne: null } }))
-      : [];
-
-    let belowAvgCount = 0;
-    let goodTransitCount = 0;
-    let reportedWalkCount = 0;
-    if (districts.length > 0) {
-      const zoneAvgs = await db.collection('listings').aggregate<{ _id: string; avg_m2: number }>(
-        districtPriceStages(districts)
-      ).toArray();
-      const zoneAvgMap: Record<string, number> = {};
-      for (const z of zoneAvgs) zoneAvgMap[z._id] = z.avg_m2;
-
-      const allListings = await db.collection('listings').aggregate([
-        ...inventory,
-        { $project: { price_total: 1, area_m2: 1, bezirk: 1, ubahn_walk_minutes: 1, ubahn_walk_source: 1 } },
-      ]).toArray();
-      for (const l of allListings) {
-        const za = zoneAvgMap[l.bezirk as string];
-        if (za && l.price_total != null && l.price_total / l.area_m2 <= za * 0.9) belowAvgCount += 1;
-        const minutes = walkMinutes(l);
-        if (minutes !== null) {
-          reportedWalkCount += 1;
-          if (minutes <= 5) goodTransitCount += 1;
-        }
-      }
-    }
-
-    const total = agg?.count ?? 0;
-    const visible = showUnfinanceable ? total : Math.max(0, total - (agg?.unfinanceable_count ?? 0));
-
+    const { rows } = await rankedPurchases(db, searchParams);
+    const total = rows.length;
+    const unfinanceable = rows.filter(row => row.estimated_down_pct > 30 && row.bank_score_confidence !== 'low').length;
+    const walks = rows.filter(row => row.ubahn_walk_minutes != null);
+    const below = rows.filter(row => row.price_vs_avg_pct != null && row.price_vs_avg_pct <= -10).length;
     return NextResponse.json({
-      total,
-      visible,
-      unfinanceable_count: agg?.unfinanceable_count ?? 0,
-      avg_price: agg?.avg_price ? Math.round(agg.avg_price) : null,
-      avg_price_per_m2: agg?.avg_price_per_m2 ? Math.round(agg.avg_price_per_m2) : null,
-      avg_score: agg?.avg_score != null ? Math.round(agg.avg_score * 10) / 10 : null,
-      district_count: agg?.district_count ?? 0,
-      below_avg_count: belowAvgCount,
-      good_transit_count: reportedWalkCount ? goodTransitCount : null,
-      reported_walk_count: reportedWalkCount,
-      best_deal_pct: total > 0 ? Math.round((belowAvgCount / total) * 100) : 0,
+      total, visible: searchParams.get('ltv') === 'auto' && searchParams.get('unfinanceable') !== 'true'
+        ? total - unfinanceable : total,
+      unfinanceable_count: unfinanceable,
+      avg_price: average(rows.map(row => row.price_total)),
+      avg_price_per_m2: average(rows.map(row => row.price_per_m2)),
+      avg_score: average(rows.map(row => row.score), 10),
+      district_count: new Set(rows.map(row => row.bezirk).filter(Boolean)).size,
+      below_avg_count: below,
+      good_transit_count: walks.length ? walks.filter(row => row.ubahn_walk_minutes <= 5).length : null,
+      reported_walk_count: walks.length,
+      best_deal_pct: total ? Math.round(below * 100 / total) : 0,
     });
   } catch (err) {
     console.error('[/api/insights]', err);

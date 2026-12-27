@@ -1,6 +1,7 @@
 // One calculator for purchase search and the scheduled Python report. Inputs
 // are verified server-side. Nothing here reads or writes a buyer's settings.
 const { indefinitelyRented, leasedLand } = require('./tenure-patterns');
+const { ownerTerms } = require('./owner-terms');
 const { atEntrance } = require('./purchase-walks');
 
 const neutral = { energy: 5, condition: 2.5, preferences: 5 };
@@ -91,6 +92,7 @@ function band(x, limits) {
 // Match groupedPurchases for legacy publisher copies without a property ID.
 // A private correction must never change the published grouping key.
 function homeKey(ad) {
+  if (ad.home) return ad.home;
   if (ad.property_id != null) return String(ad.property_id);
   const [title, address, unit] = [ad.title, ad.address, ad.unit_number].map(v => String(v ?? '').trim().toLowerCase());
   if (!title || !ad.bezirk || !ad.rooms || !ad.area_m2) return String(ad.url ?? ad._id);
@@ -103,7 +105,9 @@ function describe(ad) {
   const district = /^0?([1-9]|1\d|2[0-3])$/.test(zip) ? String(1000 + Number(zip) * 10) : zip;
   const development = ad.parent_project_id ? (ad.source_enum ?? ad.source) + '/' + ad.parent_project_id : ad.entrance;
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features].flat().filter(Boolean);
+  const terms = ad.investor_only == null ? ownerTerms(ad) : ad;
   const traits = {
+    renovation: !!terms.needs_work,
     leasedLand: ad.leasehold === true || ad.ownership === 'leasehold' || text.some(t => leasedLand.test(t)),
     indefinite: ad.availability_status === 'rented_unbefristet' || indefinitelyRented.test(ad.available_from) ||
       text.some(t => indefinitelyRented.test(t)),
@@ -115,8 +119,11 @@ function describe(ad) {
     metro: band(place.routes?.metro?.[0]?.minutes, [7, 15]),
     tenure: ad.ownership ?? ad.leasehold, tenancy: ad.availability_status,
   };
-  return { ad, district, place, development, traits,
-    home: homeKey(ad), area: ad.area_m2, price: ad.price_total };
+  const excluded = ad.price_excluded || terms.investor_only || terms.is_auction || terms.restricted_use ||
+    traits.leasedLand || traits.indefinite || /^rented/.test(ad.availability_status) ||
+    text.some(t => /(?<!nicht )\bvermietet(?:e[mnrs]?)?\b(?! werden)/i.test(t));
+  return { ad, district, place, development, traits, excluded,
+    home: homeKey(ad), area: ad.area_m2, price: terms.owner_price ?? ad.price_total };
 }
 
 function comparable(home, other) {
@@ -145,7 +152,7 @@ function comparison(home, candidates) {
   const { ad, price, area, place, traits } = home;
   const unknown = Object.keys(traits).filter(k => traits[k] == null);
   const none = { points: null, unknown, count: 0 };
-  if (!(area > 0 && price > 0 && ad.rooms > 0) || ad.price_on_request) return none;
+  if (home.excluded || !(area > 0 && price > 0 && ad.rooms > 0) || ad.price_on_request) return none;
   // Compare on equal terms before counting homes or testing project independence.
   const similar = candidates.filter(other => comparable(home, other));
   const needsWork = ad.required_work_eur > 0 && ad.work_required !== false;
@@ -200,6 +207,7 @@ function purchaseScorer(market, preferences = {}) {
   for (const ad of market) {
     if (!(ad.area_m2 > 0 && ad.price_total > 0 && ad.rooms > 0) || ad.price_on_request) continue;
     const home = describe(ad);
+    if (home.excluded) continue;
     const key = bucket(home);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(home);

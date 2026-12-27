@@ -29,4 +29,12 @@ function atEntrance(key) {
   return { id, name: neighbourhoods[id], routes, date: index.date, green: green < 0 ? null : green / 100 };
 }
 
-module.exports = { atEntrance };
+// Publishing an empty route index would invalidate every last good walk.
+function requireWalks() {
+  atEntrance("check");
+  if (!index.kinds?.includes("metro") || !Object.keys(index.entrances).length) {
+    throw new Error("Missing U-Bahn route index. Keeping the last prepared ranking.");
+  }
+}
+
+module.exports = { atEntrance, requireWalks };

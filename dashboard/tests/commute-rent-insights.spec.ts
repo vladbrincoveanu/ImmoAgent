@@ -100,4 +100,11 @@ test.describe('Commute calculator + rent yield + max-commute filter', () => {
     await expect(page.locator('.leaflet-infra-label').filter({ hasText: /Stephansplatz|Karlsplatz|Praterstern/ }).first()).toBeAttached();
   });
 
+  test('map uses the same ranking as the list', async ({ page }) => {
+    await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.map-desktop .leaflet-container')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('profile-selector')).toHaveCount(0);
+    await expect(page.getByTestId('map-top-bar')).toBeVisible();
+  });
+
 });

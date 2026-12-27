@@ -236,6 +236,47 @@ def deliver_key(seats, now, queue_key):
     return True
 
 
+def deliver_buyer_mail(collection, field, now):
+    """Claim the embedded message and leave the ledger intact on retry."""
+    lease = uuid4().hex
+    item = collection.find_one_and_update(
+        {f"{field}.status": {"$in": ["pending", "sending"]}, f"{field}.due": {"$lte": now}},
+        {"$set": {f"{field}.status": "sending", f"{field}.lease": lease,
+                  f"{field}.due": now + timedelta(minutes=5)}, "$inc": {f"{field}.attempts": 1}},
+        projection={field: 1}, return_document=ReturnDocument.AFTER)
+    if not item:
+        return False
+    mail = item
+    for part in field.split("."):
+        mail = mail[part]
+    claim = {"_id": item["_id"], f"{field}.lease": lease}
+    try:
+        send({**mail, "_id": mail["id"]}, "watch")
+    except (OSError, smtplib.SMTPException, MessageError, ValueError, KeyError) as exc:
+        attempt = mail["attempts"]
+        logger.error("Buyer mail failed (%s), attempt %d", type(exc).__name__, attempt)
+        delay = RETRY_MINUTES[min(attempt, len(RETRY_MINUTES)) - 1]
+        collection.update_one(claim, {"$set": {f"{field}.status": "pending",
+                                               f"{field}.due": now + timedelta(minutes=delay)}})
+    else:
+        collection.update_one(claim, {"$unset": {field: ""}, "$set": {field + "_sent": now}})
+    return True
+
+
+def drain_buyer_mail(db):
+    end = time.monotonic() + 40
+    for _ in range(20):
+        worked = False
+        for collection, field in (("withdrawals", "receipt"), ("withdrawals", "operator"),
+                                  ("saved_searches", "sale.mail"), ("mcp_seats", "withdrawal_notice")):
+            if time.monotonic() > end:
+                return
+            if deliver_buyer_mail(db[collection], field, datetime.now(timezone.utc)):
+                worked = True
+        if not worked:
+            return
+
+
 def drain(requests, alerts=None):
     # Bound the runtime so a mail backlog cannot stall the property poll.
     end = time.monotonic() + 35
@@ -320,5 +361,6 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=8000,
                      tlsCAFile=certifi.where()) as client:
+        drain_buyer_mail(client["immo"])
         drain(client["immo"]["upgrade_requests"], client["immo"]["alert_subscriptions"])
         deliver_watches(WatchQueue(client["immo"]))

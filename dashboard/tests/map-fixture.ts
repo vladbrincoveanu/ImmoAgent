@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { Map } from 'leaflet';
 
 /** Opens the map with its pins, and collects the errors the page reports from then on. */
@@ -24,11 +24,4 @@ export const mapView = (page: Page) => page.locator('.leaflet-container').evalua
   const { __map } = element as HTMLElement & { __map: Map };
   const { lat, lng } = __map.getCenter();
   return { zoom: __map.getZoom(), lat, lng };
-});
-
-/** The page closes an unsupported stream itself, so the request can end as finished or as failed. */
-export const streamEnded = (page: Page) => new Promise<void>(resolve => {
-  const done = (req: Request) => { if (req.url().endsWith('/api/listings/stream')) resolve(); };
-  page.on('requestfinished', done);
-  page.on('requestfailed', done);
 });

@@ -17,10 +17,15 @@ export function plausiblePurchaseRate(eurosPerM2: number) {
 }
 
 export function purchasePricePerSqmConditions() {
+  // Mongo can evaluate $expr before the sibling area match. Guard the
+  // division itself so one malformed import cannot take a report offline.
+  const rate = { $cond: [{ $and: [
+    { $isNumber: '$price_total' }, { $isNumber: '$area_m2' }, { $gt: ['$area_m2', 0] },
+  ] }, { $divide: ['$price_total', '$area_m2'] }, null] };
   return [
     { is_genossenschaft: { $ne: true } },
-    { $expr: { $gte: [{ $divide: ['$price_total', '$area_m2'] }, minPricePerM2] } },
-    { $expr: { $lte: [{ $divide: ['$price_total', '$area_m2'] }, maxPricePerM2] } },
+    { $expr: { $gte: [rate, minPricePerM2] } },
+    { $expr: { $lte: [rate, maxPricePerM2] } },
   ];
 }
 
@@ -65,7 +70,7 @@ export function listingOrder(params: URLSearchParams): Record<string, 1 | -1> {
   switch (sort) {
     case 'price_asc': return { _unpriced: 1, [price]: 1 };
     case 'price_desc': return { [price]: -1 };
-    case 'date_desc': return { processed_at: -1 };
+    case 'date_desc': return params.get('genossenschaft') === 'true' ? { processed_at: -1 } : { first_scraped_at: -1 };
     case 'area_desc': return { area_m2: -1 };
     case 'score_desc': return params.get('genossenschaft') === 'true'
       ? { processed_at: -1 } : { score: -1, processed_at: -1 };

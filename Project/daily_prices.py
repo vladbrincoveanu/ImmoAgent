@@ -41,7 +41,7 @@ from Integration.mongodb_handler import (
 from repair_willhaben_prices import catalogue_page, parse_unit
 
 
-SOURCES = PURCHASE_SOURCES
+SOURCES = tuple(source for source in PURCHASE_SOURCES if source != 'derstandard')
 READ_ERRORS = (requests.RequestException, TimeoutException, RuntimeError, ValueError, TypeError, KeyError, AttributeError)
 
 
@@ -761,7 +761,8 @@ def group(mongo, *, apply):
 
 def report(mongo, *, apply):
     """Assess the persisted state of every listing URL, including duplicates of verified homes."""
-    summary = daily_statistics(mongo.sale_snapshots(), datetime.now(timezone.utc))
+    active_sources = (row for row in mongo.sale_snapshots() if row['source_enum'] in SOURCES)
+    summary = daily_statistics(active_sources, datetime.now(timezone.utc))
     print(summary)
     if apply:
         mongo.save_price_day(summary)

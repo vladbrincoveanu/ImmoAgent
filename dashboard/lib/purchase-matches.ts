@@ -42,7 +42,7 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
   const area = Number(filters.minArea);
   const year = Number(filters.minYear);
   const score = Number(filters.minScore);
-  const district = validateDistrict(filters.district);
+  const districts = filters.district.split(',').map(validateDistrict).filter(Boolean);
   const grade = normalizeEnergyGrade(filters.minEnergyClass);
 
   for (const listing of listings) {
@@ -69,9 +69,9 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
     }
     if (filters.belowAvgPct && Number.isFinite(discount)) {
       const pct = listing.price_vs_avg_pct;
-      if (pct == null) miss('District average unknown');
+      if (pct == null) miss('District median unknown');
       else if (pct > -discount) {
-        miss(`${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'} district average per m²`, (pct + discount) / 100);
+        miss(`${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'} district median per m²`, (pct + discount) / 100);
       }
     }
     const time = walk?.estimate(listing);
@@ -84,7 +84,7 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
 
     // Only the separate wider search can miss these server-side requirements.
     if (listing.alternative) {
-      if (district && listing.bezirk !== district) miss(listing.bezirk ? `In ${listing.bezirk} Wien` : 'District unknown');
+      if (districts.length && !districts.includes(listing.bezirk ?? null)) miss(listing.bezirk ? `In ${listing.bezirk} Wien` : 'District unknown');
       if (commissionFree && !listing.commission_free) miss('Commission may apply');
       if (grade) {
         const actual = normalizeEnergyGrade(listing.hwb_grade);

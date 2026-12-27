@@ -159,7 +159,7 @@ test('a buyer can verify the asking price, change the deposit and take the same 
   const listings = client!.db('immo').collection('listings');
   const sale = { ...purchaseRow('history'), source_enum: 'willhaben', bezirk: '1100', property_id: FIXTURE_ID,
     address: 'Inzersdorfer Straße 60, 1100 Wien', rooms: 3, area_m2: 80, price_total: 390000,
-    condition: 'Sanierungsbedürftig', description: 'Kaufpreis zzgl. Stellplatz € 10.000. Befristet vermietet.',
+    condition: 'Sanierungsbedürftig', description: 'Kaufpreis zzgl. Stellplatz € 10.000. Bestandsfrei.',
     first_scraped_at: new Date('2026-03-26T14:00:00Z'),
     price_history: [{ price_total: 410000, recorded_at: new Date('2026-03-29T22:30:00Z') }],
   };
@@ -183,31 +183,31 @@ test('a buyer can verify the asking price, change the deposit and take the same 
     await expect(example).toContainText('€410,000');
     await expect(example).toContainText('€390,000');
     await expect(example).toContainText('€10,000');
-    await expect(example).toContainText(/fixed-term tenancy/);
+    await expect(example).not.toContainText(/fixed-term tenancy/);
     await expect(example).toContainText('Needs renovation');
-    await expect(example).toContainText('€64,000');
+    await expect(example).toContainText('€86,069');
     const deposit = example.getByRole('slider', { name: /Down payment/ });
     await deposit.press('ArrowRight');
-    await expect(deposit).toHaveValue('10');
-    await expect(example).toContainText('€84,000');
+    await expect(deposit).toHaveValue('15');
+    await expect(example).toContainText('€105,781');
     const buyer = example.getByRole('link', { name: /Adjust/ });
-    await expect(buyer).toHaveAttribute('href', '/buyer-check?ltv=90&fees_pct=11&rate=3.8&listing=' + insertedIds[0]);
+    await expect(buyer).toHaveAttribute('href', '/buyer-check?ltv=85&rate=4.3&listing=' + insertedIds[0]);
     await buyer.click();
-    await expect(page.getByLabel('Financed (%)')).toHaveValue('90');
-    await expect(page.getByText('€84,000', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Financed (%)')).toHaveValue('85');
+    await expect(page.getByText('€105,781', { exact: true })).toBeVisible();
     await page.goto('/de');
     await expect(example).toContainText('Preisverlauf');
     await expect(example).toContainText('Sanierungsbedürftig');
     await expect(example).toContainText(/20\.000\s?€/);
-    await expect(example).toContainText(/64\.000\s?€/);
+    await expect(example).toContainText(/86\.069\s?€/);
     await expect(example.getByRole('slider', { name: /Eigenmittel/ })).toBeVisible();
     await page.goto('/');
     await example.getByRole('button', { name: /Explore this listing/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Property details' });
     await expect(dialog.getByText('Price history')).toBeVisible();
-    await expect(dialog.getByTestId('financing-estimate')).toContainText('€64,000');
+    await expect(dialog.getByTestId('financing-estimate')).toContainText('€86,069');
     await dialog.getByRole('button', { name: 'Market', exact: true }).click();
-    await expect(dialog.getByTestId('district-comparison')).toBeInViewport();
+    await expect(dialog.getByRole('region', { name: 'Market' }).getByTestId('price-comparison')).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(example.getByRole('button', { name: /Explore this listing/ })).toBeFocused();

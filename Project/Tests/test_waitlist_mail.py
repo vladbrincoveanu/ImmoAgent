@@ -241,3 +241,23 @@ def test_malformed_address_fails_alone_without_stopping_the_queue(monkeypatch):
     }
     assert mail.deliver_one(alerts, "confirmation", datetime.now(timezone.utc), [])
     assert alerts.update_one.call_args.args[1]["$set"]["mail.confirmation"]["status"] == "failed"
+
+
+def test_sale_digest_retries_same_message_and_preserves_delivery_ledger():
+    now = datetime.now(timezone.utc)
+    collection = MagicMock()
+    message = {'id': 'stable-mail-id', 'to': 'buyer@example.org', 'subject': 'New homes', 'text': 'Test', 'attempts': 1}
+    collection.find_one_and_update.return_value = {'_id': 42, 'sale': {'mail': message}}
+    with patch.object(mail, 'send', side_effect=[OSError(), None]) as smtp:
+        assert mail.deliver_buyer_mail(collection, 'sale.mail', now)
+        query, write = collection.update_one.call_args.args
+        assert write['$set']['sale.mail.status'] == 'pending'
+        assert write['$set']['sale.mail.due'] > now
+        assert mail.deliver_buyer_mail(collection, 'sale.mail', write['$set']['sale.mail.due'])
+        retry, write = collection.update_one.call_args.args
+        assert retry['sale.mail.lease'] != query['sale.mail.lease']
+        assert write['$unset'] == {'sale.mail': ''}
+        assert [c.args[0]['_id'] for c in smtp.call_args_list] == ['stable-mail-id'] * 2
+        collection.find_one_and_update.return_value = None
+        assert not mail.deliver_buyer_mail(collection, 'sale.mail', now)
+        assert smtp.call_count == 2

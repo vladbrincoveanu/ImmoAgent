@@ -23,14 +23,17 @@ test.describe('Address + directions + bank financing + map declutter', () => {
       await expect(banks.getByTestId('bank-rate-' + bank)).toContainText(/€[\d,]+\/mo/);
     }
 
-    await expect(page.getByTestId('rent-panel')).toBeHidden();
-    await page.getByText('Figures for renting it out').click();
-    await expect(page.getByTestId('rent-panel')).toBeVisible();
-    const letting = page.getByTestId('investment-metrics-panel');
-    await expect(letting).toBeVisible();
-    for (const figure of ['Cap rate', 'Cash flow', 'Cash-on-cash']) await expect(letting).toContainText(figure);
-    await expect(page.getByTestId('sensitivity-0')).toBeVisible();
-    await expect(page.getByTestId('sensitivity-20')).toBeVisible();
+  });
+
+  test('home buyers see the monthly total and cash, with no rental returns table', async ({ page }) => {
+    await page.goto('/dashboard?max_price=2000000');
+    await page.locator('.listing-card').first().click();
+    const panel = page.getByRole('dialog');
+    await expect(panel.getByText('Est. monthly total', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText('Cash needed', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText('Figures for renting it out')).toHaveCount(0);
+    await expect(panel.getByTestId('investment-metrics-panel')).toHaveCount(0);
+    await expect(panel.getByTestId('rent-panel')).toHaveCount(0);
   });
 
   test('Time-on-market + price-drop badges render on cards', async ({ page }) => {

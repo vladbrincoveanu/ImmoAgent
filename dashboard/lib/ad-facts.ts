@@ -1,0 +1,58 @@
+import type { Document } from 'mongodb';
+
+// Scope to the advertiser's prose. Imported district statistics, contact blocks
+// and other ads on the same portal page are not evidence about the apartment.
+const level = /(?<!ab dem |ab |bis zum |vom )\b(\d{1,2})\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b/gi;
+const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?vorhanden|zum |zugang))/i;
+const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|\b(?:lift|aufzug)\b[^.!?\n]{0,25}\b(?:nicht vorhanden|nein)\b)/i;
+const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
+const amount = /^(?:\s|:|derzeit |ca\. |rund |beträgt |monatlich |inkl\.? ust\.?|brutto)*(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)\s*(?:,[-–]+)?\s*(€|eur)?/i;
+
+function monthlyCosts(text: string) {
+  // A reserve fund balance or price per square metre is not a monthly charge.
+  const bill = new Set<number>();
+  const costs = new Set<number>();
+  for (const match of text.matchAll(/\b(monatliche (?:gesamt)?(?:vorschreibung|belastung|kosten)|betriebskosten)(?=[\s:€\d])/gi)) {
+    const rest = text.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
+    const labelled = /^monatliche/i.test(match[1]) ? rest.replace(/^ inklusive [^:.€0-9]{1,65}: */i, '') : rest;
+    const value = labelled.match(amount);
+    if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
+    const euros = Number(value[1].replace(',', '.'));
+    const after = labelled.slice(value[0].length).trimStart();
+    if (!(euros >= 10 && euros < 5000) || /^(?:netto|exkl|zzgl|pro m|\/\s*m|jährlich|pro jahr)/i.test(after)) continue;
+    if (/^monatliche/i.test(match[1]) || /^(?:inkl\.?|inklusive|samt|mit)\s+(?:der )?(?:reparatur)?rücklage/i.test(after)) bill.add(euros);
+    else costs.add(euros);
+  }
+  return { bill: bill.size === 1 ? [...bill][0] : null, costs: costs.size === 1 ? [...costs][0] : null };
+}
+
+export function advertisedFacts(ad: Document) {
+  const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
+  const row: Document = {};
+  if (ad.floor == null && ad.floor_level == null) {
+    const levels = new Set([...text.matchAll(level)].map(m => Number(m[1])));
+    const duplex = text.match(/\bEG\s*\+\s*(\d{1,2})\.\s*OG\b/i);
+    if (duplex) row.floor = 'EG + ' + duplex[1] + '. OG';
+    else if (levels.size === 1) row.floor = [...levels][0];
+    else if (!levels.size && /\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)(?!\w)/i.test(text)) row.floor = 0;
+    else if (!levels.size && /\bdachgescho(?:ss|ß)(?:wohnung)?(?!\w)/i.test(ad.title ?? '')) row.floor = 'Dachgeschoss';
+  }
+  if (ad.lift_present == null) {
+    if (noLift.test(text)) row.lift_present = false;
+    else if (lift.test(text)) row.lift_present = true;
+  }
+  for (const field of ['heating', 'heating_type']) {
+    if (ad[field] && (!/[a-zäöü]/i.test(ad[field]) || /heizungheizungsart/i.test(ad[field]))) row[field] = null;
+  }
+  if (!(ad.heating && row.heating !== null || ad.heating_type && row.heating_type !== null)) {
+    const systems = text.match(heating);
+    if (systems && !/\b(?:kein[e]?|ohne)\s+(?:gas|fernwärme|heizung)/i.test(text)) row.heating = [...new Set(systems)].join(', ');
+  }
+  const { bill, costs } = monthlyCosts(text);
+  if (ad.monthly_charges_eur == null && bill != null) row.monthly_charges_eur = bill;
+  if (costs != null && costs !== (ad.monthly_charges_eur ?? bill) && (ad.betriebskosten == null || ad.betriebskosten_estimated)) {
+    row.betriebskosten = costs;
+    row.betriebskosten_estimated = false;
+  }
+  return row;
+}
