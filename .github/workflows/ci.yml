@@ -98,10 +98,10 @@ jobs:
           path: artifacts
           if-no-files-found: ignore
 
-  dashboard:
-    name: Dashboard tests, type check, and build
+  dashboard_tests:
+    name: Dashboard unit tests and type check
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: dashboard
@@ -126,6 +126,29 @@ jobs:
 
       - name: Type check dashboard
         run: npx tsc --noEmit
+
+  dashboard:
+    name: Dashboard build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Build production dashboard
         env:
@@ -287,20 +310,22 @@ jobs:
   summary:
     name: Required CI summary
     if: always()
-    needs: [python, dashboard, quality, integration]
+    needs: [python, dashboard_tests, dashboard, quality, integration]
     runs-on: ubuntu-24.04
     steps:
       - name: Fail if a required job did not pass
         env:
           PYTHON: ${{ needs.python.result }}
+          DASHBOARD_TESTS: ${{ needs.dashboard_tests.result }}
           DASHBOARD: ${{ needs.dashboard.result }}
           QUALITY: ${{ needs.quality.result }}
           INTEGRATION: ${{ needs.integration.result }}
         run: |
           set -eu
-          printf 'python=%s dashboard=%s quality=%s integration=%s\n' \
-            "$PYTHON" "$DASHBOARD" "$QUALITY" "$INTEGRATION"
+          printf 'python=%s dashboard_tests=%s dashboard=%s quality=%s integration=%s\n' \
+            "$PYTHON" "$DASHBOARD_TESTS" "$DASHBOARD" "$QUALITY" "$INTEGRATION"
           if [ "$PYTHON" != success ] || \
+             [ "$DASHBOARD_TESTS" != success ] || \
              [ "$DASHBOARD" != success ] || \
              [ "$QUALITY" != success ] || \
              [ "$INTEGRATION" != success ]; then
