@@ -149,6 +149,13 @@ export function sourcedWalk(max = 120) {
   };
 }
 
+// The same rule inside a $group. Comparisons here order types as well as values,
+// so text sorts above 120 and a missing value below 0.
+export const sourcedWalkMinutes = { $cond: [{ $and: [
+  { $eq: ['$ubahn_walk_source', 'listing'] },
+  { $gt: ['$ubahn_walk_minutes', 0] }, { $lte: ['$ubahn_walk_minutes', 120] },
+] }, '$ubahn_walk_minutes', null] };
+
 export function walkMinutes(row: Document): number | null {
   const minutes = row.ubahn_walk_minutes;
   return row.ubahn_walk_source === 'listing' && typeof minutes === 'number'
