@@ -22,7 +22,7 @@
 .primary { padding: 12px 22px; background: var(--p-button); border-radius: 9px; color: white; justify-content: center; }
 .primary:hover:enabled { background: #b7231a; }
 .upload, .page aside { align-self: start; padding: 20px; border-radius: 12px; background: var(--p-surface); }
-.page img { display: block; max-width: 100%; max-height: 390px; margin: 0 auto 18px; object-fit: contain; }
+.page img, .page canvas:not([hidden]) { display: block; max-width: 100%; max-height: 390px; margin: 0 auto 18px; object-fit: contain; }
 .review > a { display: block; }
 .review > div { white-space: pre-wrap; margin-top: 12px; }
 .upload p, .review p { font-size: 15px; }
@@ -38,7 +38,7 @@
   .page h1 { margin-bottom: 18px; }
   .page .item { gap: 4px; }
   .upload { grid-row: 1; padding: 14px; }
-  .upload img { max-height: 220px; }
+  .upload img, .upload canvas:not([hidden]) { max-height: 220px; }
   .tabs { column-gap: 12px; font-size: 16px; }
   .primary { width: 100%; }
 }

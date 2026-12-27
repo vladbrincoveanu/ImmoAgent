@@ -8,6 +8,7 @@ import example from '@/lib/social/example.json';
 import s from './social.module.css';
 
 const sample = '/social/vienna-de-2026-12-13.jpg';
+const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const guide = 'https://github.com/vladbrincoveanu/ImmoAgent/blob/main/docs/marketing/instagram-reddit.md';
 const image = (post: Post) => '/api/admin/social?image=' + post._id + '&v=' + post.version;
 const time = (ms: number) => new Date(ms).toLocaleString('en-GB', {
@@ -169,19 +170,35 @@ function Composer({ channel, current, onSave, disabled, startExample, cancel, di
   const instagram = channel === 'instagram';
   const [useSample, setSample] = useState(startExample);
   const [file, setFile] = useState<File>();
-  const [preview, setPreview] = useState('');
+  const [preview, setPreview] = useState<'loading' | 'ready' | 'invalid'>('loading');
+  const canvas = useRef<HTMLCanvasElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const id = useRef('');
   const template = useSample ? example[channel] : undefined;
+  const existingImage = current ? image(current) : useSample ? sample : '';
+  const fileError = file && (file.size > maxImageBytes ? 'Choose an image up to 4 MB.' :
+    !photoTypes.includes(file.type) || preview === 'invalid' ? 'Choose a readable JPEG, PNG or WebP.' : '');
+  const canSave = !instagram || (file ? !fileError && preview === 'ready' : Boolean(existingImage));
   useEffect(() => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-  const src = file ? preview : current ? image(current) : useSample ? sample : '';
+    const target = canvas.current;
+    if (!file || fileError || !target) return;
+    // Draw only decoded pixels. Never give an unverified upload a navigable URL.
+    let active = true;
+    createImageBitmap(file).then(bitmap => {
+      try {
+        if (!active) return;
+        const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
+        target.width = Math.round(bitmap.width * scale);
+        target.height = Math.round(bitmap.height * scale);
+        target.getContext('2d')!.drawImage(bitmap, 0, 0, target.width, target.height);
+        setPreview('ready');
+      } finally { bitmap.close(); }
+    }).catch(() => { if (active) setPreview('invalid'); });
+    return () => { active = false; };
+  }, [file, fileError]);
   return <form className={s.columns} onSubmit={e => {
     e.preventDefault();
+    if (!canSave) return;
     const data = new FormData(e.currentTarget);
     id.current ||= current?._id ?? crypto.randomUUID();
     data.set('id', id.current);
@@ -200,10 +217,7 @@ function Composer({ channel, current, onSave, disabled, startExample, cancel, di
             if (!discard()) return;
             setSample(!useSample);
             setFile(undefined);
-            if (fileInput.current) {
-              fileInput.current.setCustomValidity('');
-              fileInput.current.value = '';
-            }
+            if (fileInput.current) fileInput.current.value = '';
           }}>{useSample ? 'Start blank' : 'Load example'}</button>}
       </div>
       <fieldset key={String(useSample)} disabled={disabled}>
@@ -213,17 +227,18 @@ function Composer({ channel, current, onSave, disabled, startExample, cancel, di
           maxLength={instagram ? 2200 : 40000} defaultValue={current?.text ?? template?.text} /></label>
         {instagram && <label>Alt text<textarea name="alt" required maxLength={1000} rows={3}
           defaultValue={current?.alt ?? (useSample ? example.instagram.alt : '')} /></label>}
-        <button className={s.primary} disabled={instagram && !src}>Save draft</button>
+        <button className={s.primary} disabled={!canSave}>Save draft</button>
       </fieldset>
       <p>Review the saved draft before publishing.</p>
     </div>
     {instagram ? <div className={s.upload}>
-      {src && <img src={src} alt="Selected Instagram image" />}
-      <label>{src ? 'Replace image' : 'Choose image'}<input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp"
+      {file ? <canvas ref={canvas} hidden={preview !== 'ready'} role="img" aria-label="Selected Instagram image" /> :
+        existingImage && <img src={existingImage} alt="Selected Instagram image" />}
+      {fileError && <p role="alert">{fileError}</p>}
+      <label>{file || existingImage ? 'Replace image' : 'Choose image'}<input ref={fileInput} type="file" accept={photoTypes.join(',')}
         disabled={disabled} onChange={event => {
-          const value = event.target.files?.[0];
-          event.target.setCustomValidity(value && value.size > maxImageBytes ? 'Choose an image up to 4 MB.' : '');
-          setFile(value);
+          setPreview('loading');
+          setFile(event.target.files?.[0]);
         }} /></label>
       <p>JPEG, PNG or WebP up to 4 MB. Use 4∶5 for a portrait.</p>
     </div> : <aside><h3>r/ImmoWien</h3>

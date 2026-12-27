@@ -34,6 +34,13 @@ test('a live admin session can prepare both posts without connecting or publishi
     if (await button('Load example').count()) await button('Load example').click();
     await expect(page.getByLabel('Caption')).toHaveValue(/13\. Dezember 2026/);
     await page.getByLabel('Caption').fill(tag);
+    const upload = page.locator('input[type=file]');
+    await upload.setInputFiles({ name: 'invalid.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('Plain text') });
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('Choose a readable JPEG, PNG or WebP');
+    await expect(button('Save draft')).toBeDisabled();
+    await upload.setInputFiles('public/social/vienna-de-2026-12-13.jpg');
+    await expect(page.getByRole('img', { name: 'Selected Instagram image' })).toBeVisible();
+    await expect(page.locator('main img[src^="blob:"]')).toHaveCount(0);
     await button('Save draft').click();
     await expect(page.getByRole('article')).toContainText(tag);
     const photo = await posts.findOne({ text: tag });
