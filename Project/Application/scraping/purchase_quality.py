@@ -11,7 +11,8 @@ AUCTION_TITLE = re.compile(r'\b(?:zwangs)?versteigerung(?:sobjekt)?\b|\bbieterve
 EPOCH_SCALES = (1, 1_000, 1_000_000, 1_000_000_000)  # seconds through nanoseconds
 CLOCK_SKEW_SECONDS = 300
 # Keep the year of a quarter, season or month.
-AVAILABLE_DATE = r'(?:(?:Q[1-4]|[1-4]\.\s*Quartal|[A-Za-zÄä]+)[\s./-]*20\d\d|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}[./]20\d\d)'
+AVAILABLE_DATE = (r'(?:(?:(?:\d{1,2}\.|Anfang|Mitte|Ende)\s*)?(?:Q[1-4](?:\s*[/–-]\s*Q[1-4])?|[A-Za-zÄäÜü]+)[\s./-]*20\d\d|'
+                  r'20\d\d-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}[./]20\d\d)')
 _STATION = r'\b(?:U[- ]?Bahn(?:[- ]?Station)?|U[12346])\b'
 _WALK = r'(?<![\d.,–-])(\d{1,2})\s*(?:Geh[- ]?min(?:uten?)?\.?|Min(?:uten?)?\.?\s+zu\s+Fu(?:ß|ss))\b'
 _WALKS = [

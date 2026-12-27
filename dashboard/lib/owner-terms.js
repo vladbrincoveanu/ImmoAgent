@@ -12,7 +12,7 @@ const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|biet
 const residence = String.raw`(?:(?:haupt|dauer)wohnsitz(?:e?s|meldung|nahme)?|wohnsitz(?:meldung|nahme)|ganzjährige[mnrs]?\s+(?:be)?(?:wohnen|wohnung|nutzung|wohnnutzung)|ganzjahreswohnen|dauer(?:haftes?n?\s+)?wohnen|(?:main|permanent|full-time) residence)`;
 const banned = String.raw`(?:(?:nicht|not)\s+(?:gestattet|erlaubt|zulässig|möglich|genehmigt|begründet|angemeldet|allowed|permitted|possible)|ausgeschlossen|untersagt|unzulässig|verboten|prohibited)`;
 const restrictedUse = new RegExp([
-  String.raw`\b${residence}\b(?:(?!haustier|hund|rauch|vermiet|\bmöglich|\berlaubt|\bgestattet|\bzulässig)[^.;!?\n]){0,45}\b${banned}`,
+  String.raw`\b${residence}\b(?:(?!haustier|tier|hund|rauch|vermiet|airbnb|erforderlich|pflicht|(?:zweit|ferien|neben)wohn|\bmöglich|\berlaubt|\bgestattet|\bzulässig)[^.;!?\n]){0,45}\b${banned}`,
   String.raw`\b(?:kein(?:e[mnrs]?)?|ohne|nicht\s+(?:als|für|zum)|no|not\s+permitted\s+as\s+a)\s+${residence}\b(?!\s+(?:erforderlich|notwendig|nötig|vorgeschrieben|genutzt(?!\s+werden)))`,
   String.raw`\bnicht\s+(?:erlaubt|gestattet|möglich),?\s+(?:hier\s+)?(?:den|einen)\s+${residence}\b`,
   String.raw`\bnicht\s+ganzjährig\s+(?:bewohnbar|nutzbar)`,

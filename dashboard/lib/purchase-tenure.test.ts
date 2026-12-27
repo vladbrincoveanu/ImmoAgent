@@ -45,6 +45,8 @@ describe('move-in status', () => {
     ['Hauptmietzins: € 61,99', 'Let · end date not stated'],
     ['Vermietete Anlagewohnung. Monatliche Nettomiete: € 61,99', 'Let · end date not stated'],
     ['Die Miete beträgt derzeit € 61,99 monatlich', 'Let · end date not stated'],
+    ['Hauptmietzins:\n€ 61,99', 'Let · end date not stated'],
+    ['Miete: € 61,99', 'Let · end date not stated'],
     ['Aufrechtes Bestandsverhältnis', 'Let · end date not stated'],
     ['Befristet auf 5 Jahre vermietet', 'Let · end date not stated'],
     ['Das Mietverhältnis wurde unbefristet abgeschlossen', 'Let without an end date'],
@@ -55,10 +57,15 @@ describe('move-in status', () => {
     ['Vermietet bis 30.06.2028, danach bestandsfrei', 'Let until 30.06.2028'],
     ['Rented until December 2028', 'Let until December 2028'],
     ['Baurechtsgeber ist die Stadt Wien. Vermietet bis 2028.', 'Leased land · Let until 2028'],
+    ['Bestandsfrei nach Ablauf des Mietvertrags 2028', 'Let until 2028'],
     ['Leerstehend', 'Advertised vacant'],
     ['Bestandsfreie Übergabe', 'Advertised vacant'],
     ['Ab sofort verfügbar', 'Advertised as available now'],
     ['Bestandsfrei ab 01.07.2027', 'Available from 01.07.2027'],
+    ['Mieterfrei ab 01.07.2028', 'Available from 01.07.2028'],
+    ['Ab 01.07.2028 frei', 'Available from 01.07.2028'],
+    ['Fertigstellung Q3/Q4 2028', 'Planned handover · Q3–Q4 2028'],
+    ['Baufertigstellung: Ende Q4 2028', 'Planned handover · Q4 2028'],
     ['Geplante Fertigstellung: 4. Quartal 2028', 'Planned handover · Q4 2028'],
     ['Fertigstellung voraussichtlich im 2. Halbjahr 2028', 'Planned handover · 2. Halbjahr 2028'],
     ['Übergabe Q4/2028', 'Planned handover · Q4 2028'],
@@ -73,6 +80,10 @@ describe('move-in status', () => {
   it.each([
     'Nicht mehr vermietet', 'Die Wohnung war bisher vermietet', 'Der Stellplatz ist vermietet',
     'Kein aufrechtes Mietverhältnis', 'Vermietet: nein', 'Mögliche Mieteinnahmen € 900', 'Nettomiete € 900 erzielbar',
+    'Geschätzte Mieteinnahmen € 900', 'Zu erwartende Mieteinnahmen € 900', 'Kaufen statt Miete, Kaufpreis € 250.000',
+    'Darf befristet vermietet werden', 'Kann unbefristet vermietet werden', 'Vermieter saniert das Haus bis 2027',
+    'Die Liegenschaft steht nicht im Baurecht', 'Kein Pacht- oder Baurechtsgrund',
+    'Hauptwohnsitz erforderlich, Zweitwohnsitz nicht erlaubt', 'Ganzjähriges Wohnen, Tierhaltung nicht erlaubt',
     'Nicht bestandsfrei', 'Bezugsfrei: nein', 'Fertigstellung 2020', 'Fertigstellung Q3 2026', 'U5 (Fertigstellung 2032)', 'U-Bahn-Fertigstellung 2028',
     'Nicht nur als Ferienwohnsitz geeignet', 'Kein Hauptwohnsitz erforderlich',
     'Hauptwohnsitz möglich. Haustiere sind nicht erlaubt.', 'Als Dauerwohnsitz geeignet, Haustiere nicht erlaubt',
@@ -83,6 +94,12 @@ describe('move-in status', () => {
   it('lets a promise of vacant handover outweigh a rent figure, never a tenancy', () => {
     expect(status({ title: 'Bestandsfrei', purchase_description: 'Hauptmietzins: € 900' })).toBe('Advertised vacant');
     expect(status({ title: 'Bestandsfrei', purchase_description: 'Unbefristet vermietet' })).toBe('Let without an end date');
+  });
+
+  it('does not read a handover deadline as the end of a tenancy', () => {
+    for (const text of ['Die Wohnung ist nicht vermietet, Übergabe bis spätestens 30.06.2027', 'Kein Mietvertrag, Übergabe bis 30.06.2027',
+      'Die Wohnungen können vermietet werden, Fertigstellung bis Ende 2027']) expect(status({ purchase_description: text })).toMatch(/2027/);
+    expect(tenureFacts({ purchase_description: 'Die Wohnung ist unvermietet, Übergabe bis 30.06.2027' }).possession).toBe('unknown');
   });
 
   it('keeps the quarter and the year of the availability field', () => {

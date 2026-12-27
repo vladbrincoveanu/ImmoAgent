@@ -2565,7 +2565,7 @@ def test_building_refresh_checks_each_current_unit_separately_and_keeps_the_limi
 
 @pytest.mark.parametrize('stated, expected', [
     ('Q4 2028', 'Q4 2028'), ('Q4/2028', 'Q4/2028'), ('4. Quartal 2028', '4. Quartal 2028'),
-    ('Herbst 2028', 'Herbst 2028'), ('01.07.2028', '01.07.2028'), ('12/2028', '12/2028'),
+    ('Frühjahr 2028', 'Frühjahr 2028'), ('1. Juli 2028', '1. Juli 2028'), ('Ende Q4 2028', 'Ende Q4 2028'), ('Q3/Q4 2028', 'Q3/Q4 2028'), ('01.07.2028', '01.07.2028'), ('12/2028', '12/2028'),
 ])
 def test_availability_text_keeps_the_year(stated, expected):
     from bs4 import BeautifulSoup

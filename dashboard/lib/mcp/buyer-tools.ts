@@ -32,11 +32,11 @@ export type BuyerQuery = (market: MarketScope) => Promise<object>;
 // Only live data goes through the trial meter. The two calculators use caller-supplied figures.
 export function registerBuyerTools(server: McpServer, query: (read: BuyerQuery) => Promise<CallToolResult>) {
   server.registerTool('search_listings', {
-    description: 'Find photographed Vienna apartments for sale. Search a listing_id for recorded asks and monthly components. Open-ended tenancies and leased land are excluded unless explicitly included. Always show occupancy and package uncertainty. Never infer vacancy. Use next_offset with the same filters and sort. Default order is verified entrances, streets, then other approximations, or lowest price when there are too many matches to rank. Check the returned sort. Use max_ubahn_distance_m for proximity. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates. Distances are straight-line estimates.',
+    description: 'Find photographed Vienna apartments for sale. Search a listing_id for recorded asks and monthly components. Disclosed tenancies and leased land are excluded unless explicitly included. Always show occupancy and package uncertainty. Never infer vacancy. Use next_offset with the same filters and sort. Default order is verified entrances, streets, then other approximations, or lowest price when there are too many matches to rank. Check the returned sort. Use max_ubahn_distance_m for proximity. Set financing.ltv_pct and financing.max_cash_eur for loan, cash and monthly estimates. Distances are straight-line estimates.',
     inputSchema: searchFilters, annotations,
   }, input => query(async market => ({ ...await searchListings(market, input), charge_eur: 0 })));
   server.registerTool('compare_districts', {
-    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and advertised U-Bahn walks by postcode. Omit districts for all Vienna. Check sample sizes and rent assumptions. Default exclusions cover open-ended tenancies and leased land. Optional financing assumes the purchase package as value and cash-paid charges.',
+    description: 'Compare Vienna purchase asking prices, EUR/m², area, estimated equity and yield, price cuts and advertised U-Bahn walks by postcode. Omit districts for all Vienna. Check sample sizes and rent assumptions. Default exclusions cover disclosed tenancies and leased land. Optional financing assumes the purchase package as value and cash-paid charges.',
     inputSchema: saleFilters, annotations,
   }, input => query(market => compare(market, input)));
   server.registerTool('benchmark_apartment', {

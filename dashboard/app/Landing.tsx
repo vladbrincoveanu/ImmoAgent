@@ -253,8 +253,8 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             <details>
               <summary>{de ? 'Welche Wohnungen zählt die Karte?' : 'Which homes does the map count?'}</summary>
               <p>{de
-                ? 'Die Karte zählt Wohnungen mit Foto und Kaufpreis. Erkennen wir dieselbe Wohnung auf mehreren Portalen, zählt sie einmal. Reservierte und vergebene Angebote, unbefristet vermietete Wohnungen und Baurechtsgründe lassen wir weg. Musst du einen Stellplatz mitkaufen und steht sein Preis im Inserat, rechnen wir ihn dazu.'
-                : 'The map counts homes with a photo and an asking price. When we recognise the same home on several sites, it counts once. We leave out reserved and taken homes, open-ended tenancies and leased land. If you have to buy a parking space and the ad gives its price, we add it before comparing with your budget.'}</p>
+                ? 'Die Karte zählt Wohnungen mit Foto und Kaufpreis. Erkennen wir dieselbe Wohnung auf mehreren Portalen, zählt sie einmal. Reservierte und vergebene Angebote, vermietete Wohnungen und Baurechtsgründe lassen wir weg. Musst du einen Stellplatz mitkaufen und steht sein Preis im Inserat, rechnen wir ihn dazu.'
+                : 'The map counts homes with a photo and an asking price. When we recognise the same home on several sites, it counts once. We leave out reserved and taken homes, let homes and leased land. If you have to buy a parking space and the ad gives its price, we add it before comparing with your budget.'}</p>
             </details>
             <details>
               <summary>{de ? 'Was kostet die Suche?' : 'What can I do for free?'}</summary>
