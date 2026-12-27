@@ -18,6 +18,10 @@ cd ImmoAgent
 pip install -r Project/requirements.txt
 ```
 
+Scheduled workers skip image optimization. Install Pillow separately in your
+maintenance environment if you use the optional MinIO image optimizer.
+Ordinary uploads and image migrations work without Pillow.
+
 ### Configuration
 Copy `config.json.default` to `config.json` and update with your settings:
 
