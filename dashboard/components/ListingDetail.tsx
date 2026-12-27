@@ -15,7 +15,7 @@ import { ListingVisit, WatchListing } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
 import { BuyerSummary } from './BuyerSummary';
 import { BankFinancingPanel } from './BankFinancingPanel';
-import { CommutePanel, RentPanel } from './CommuteAndRentPanel';
+import { CommutePanel } from './CommutePanel';
 import { FinancingEstimate } from './FinancingEstimate';
 import { Neighbourhood } from './Neighbourhood';
 import { NearbyMap } from './NearbyMap';

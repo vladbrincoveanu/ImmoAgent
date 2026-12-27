@@ -31,7 +31,7 @@ export default async function MCPPage() {
           <h2><a className="beta-link" href="#connect">{member ? 'Connect your AI assistant' : 'Try MCP for free'}</a></h2>
           <p>{!member && <>Start with {freeMcpQueries} free queries, then continue with Pro. </>}Search live listings, check price changes and see what similar apartments cost.</p>
           <h2><a className="beta-link" href="/dashboard/taken">Compare Vienna’s property market</a></h2>
-          <p>Track asking prices, price cuts and time online by district and agency each month.{!profilePro && ' Open Market with your MCP key or management key.'}</p>
+          <p>Track asking prices, price cuts and time online by district and agency each month.{!profilePro && <> Already have Pro? <a className="beta-link" href="/mcp/account#market">Open Market with your key</a>.</>}</p>
           <h2><a className="beta-link" href="/buyer-check">Check an apartment before you buy</a></h2>
           <p>Check required parking, estimated upfront cash, tenancy terms and nearby transit before arranging a viewing.</p>
           <h2>Also included with Pro</h2>

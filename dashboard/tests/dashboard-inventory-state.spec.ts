@@ -156,6 +156,72 @@ test('the shortest extra walks appear until a later page has an exact match', as
   await expect(page).toHaveURL(/max_commute=40/);
 });
 
+test('a failed search keeps only previous homes in the newly selected districts', async ({ page }) => {
+  await page.route('**/api/listings/top**', route => new URL(route.request().url()).searchParams.has('district')
+    ? route.fulfill({ status: 500, json: { error: 'Database error' } })
+    : route.fulfill({ json: { nextOffset: null, inventoryTotal: 3, listings: ['1020', '1030', '1100'].map(bezirk => (
+      { _id: bezirk, title: 'Home in ' + bezirk, image_url: '/vienna-small.webp', price_total: 375000, bezirk })) } }));
+  await page.goto('/dashboard?sort=price_asc');
+  const cards = page.locator('.listing-card');
+  await expect(cards).toHaveCount(3);
+  // Change the search in place, as the filters do, so the previous homes stay loaded.
+  for (const [districts, shown] of [['1020,1030', ['1020', '1030']], ['1100', ['1100']], ['1040', []]] as const) {
+    await page.evaluate(district => history.pushState(null, '', '/dashboard?sort=price_asc&district=' + district), districts);
+    await expect(page.getByTestId('dashboard-error')).toBeVisible();
+    await expect(cards).toHaveCount(shown.length);
+    for (const [i, district] of shown.entries()) await expect(cards.nth(i)).toContainText(district);
+    await expect(page.getByTestId('recent-listings')).toHaveCount(shown.length ? 1 : 0);
+  }
+});
+
+test.describe('suggested homes from the listings API', () => {
+  // The home outside the search is the closest to the budget, so an unfiltered fallback would show it first.
+  seedListings(() => purchases().slice(3).map((ad, i) => ({
+    ...ad, bezirk: ['1010', '1020', '1030'][i], address: ['1010 Wien', '1020 Wien', '1030 Wien'][i],
+    title: 'Home in ' + ['1010', '1020', '1030'][i], coordinates: null, coordinate_source: 'district',
+    price_total: [260000, 280000, 290000][i],
+  })));
+  test('come from both selected districts and no other', async ({ page }) => {
+    await page.goto('/dashboard?district=1020,1030&max_price=250000');
+    await expect(page.getByRole('heading', { name: 'Closest matches' })).toBeVisible();
+    const cards = page.locator('.listing-card');
+    await expect(cards).toHaveCount(2);
+    await expect(cards).toContainText(['€30,000 over budget', '€40,000 over budget']);
+    await expect(cards.first()).toContainText('1020');
+    await expect(cards.last()).toContainText('1030');
+  });
+});
+
+test('suggested homes stay in every selected district, with a clear empty state', async ({ page }) => {
+  const searches: string[] = [];
+  let around = 0;
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/more-homes') around++;
+  });
+  await page.route('**/api/listings/top**', route => {
+    searches.push(new URL(route.request().url()).searchParams.get('district') ?? 'all');
+    return route.fulfill({ json: { listings: [] } });
+  });
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const query of ['district=1020,1030', 'district=1020,1030&max_price=500000&min_rooms=3&min_area=70&min_year=2000']) {
+      searches.length = 0;
+      await page.goto('/dashboard?' + query);
+      const empty = page.getByTestId('dashboard-empty');
+      await expect(empty.getByRole('heading')).toHaveText('No exact matches');
+      await expect(empty).toContainText('No current homes match in the selected districts.');
+      await expect(empty.getByRole('button', { name: 'Adjust filters' })).toBeVisible();
+      // A limit can move, so that search asks for alternatives too.
+      await expect.poll(() => searches.length).toBe(query.includes('max_price') ? 2 : 1);
+      expect(new Set(searches)).toEqual(new Set(['1020,1030']));
+      await expect(page.locator('.listing-card')).toHaveCount(0);
+      await expect(page.locator('#around-vienna')).toHaveCount(0);
+    }
+  }
+  expect(around).toBe(0);
+});
+
 test('a budget with no results shows the smallest extra cost without changing the search', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const search = '/dashboard?district=1020&max_price=300000&min_rooms=3';

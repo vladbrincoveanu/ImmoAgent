@@ -168,7 +168,7 @@
 .source button svg { width: 16px; }
 .source p { flex-basis: 100%; }
 .source p[data-available=true], .positive { color: var(--positive); }
-.source p[data-available=false], .negative { color: light-dark(#b92218, var(--p-action)); }
+.source p[data-available=false] { color: light-dark(#b92218, var(--p-action)); }
 .source + h3 { margin-top: 12px; }
 .facts > div, .breakdown dl > div, .comparison > div:nth-child(odd) {
   display: flex;
