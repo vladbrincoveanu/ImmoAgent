@@ -17,7 +17,7 @@ export async function request(url: string, headers: Record<string, string>, body
   try {
     const response = await fetch(url, {
       method: body ? 'POST' : 'GET', body, headers, cache: 'no-store', redirect: 'error',
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(final ? 20_000 : 8_000),
     });
     if (response.status === 401 || response.status === 403) throw new SocialError('Check permissions and reconnect the account.');
     if (response.status === 429) throw new SocialError('Rate limit reached. Try later.');

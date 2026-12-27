@@ -23,7 +23,8 @@ export async function listPosts(db: Db): Promise<Post[]> {
 }
 
 const identity = { id: z.uuid(), version: z.coerce.number().int().min(0) };
-const field = (max: number) => z.string().trim().min(1).max(max);
+// Multipart forms expand each textarea newline to CRLF. Count it once, as the browser does.
+const field = (max: number) => z.string().trim().overwrite(s => s.replace(/\r\n/g, '\n')).min(1).max(max);
 const draft = z.discriminatedUnion('channel', [
   z.object({ ...identity, channel: z.literal('instagram'), text: field(2200), alt: field(1000) }),
   z.object({ ...identity, channel: z.literal('reddit'), text: field(40000), title: field(300).regex(/^[^\n\r]+$/) }),
@@ -131,7 +132,7 @@ export async function deliver(db: Db, id?: string) {
     if (doc.channel === 'instagram' && !doc.container) {
       const key = nonce();
       await posts(db).updateOne(filter, { $set: { key } });
-      url = site + '/api/social/image/' + doc._id + '.' + key;
+      url = site + '/social-image/' + doc._id + '.' + key;
     }
     const result = await publish(auth, { ...doc, url });
     if ('container' in result && (doc.polls ?? 0) >= 4) {

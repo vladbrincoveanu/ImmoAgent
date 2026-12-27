@@ -42,7 +42,7 @@ test('a live admin session can prepare both posts without connecting or publishi
     const jpeg = await page.request.get(path);
     expect(jpeg.headers()['content-type']).toBe('image/jpeg');
     expect((await jpeg.body()).subarray(0, 2).toString('hex')).toBe('ffd8');
-    expect((await page.request.get('/api/social/image/' + photo!._id)).status()).toBe(404);
+    expect((await page.request.get('/social-image/' + photo!._id)).status()).toBe(404);
     await button('Edit draft').click();
     await page.getByLabel('Alt text').fill('Revised description');
     await button('Save draft').click();

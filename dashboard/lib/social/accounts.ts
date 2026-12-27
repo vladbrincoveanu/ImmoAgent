@@ -100,7 +100,7 @@ export async function connect(db: Db, channel: Channel, callback: string, code: 
   await accounts(db).replaceOne({ _id: channel }, account, { upsert: true });
 }
 
-export async function access(db: Db, channel: Channel, user: string): Promise<Access> {
+export async function access(db: Db, channel: Channel, user: string, mode: 'use' | 'renew' = 'use'): Promise<Access> {
   if (!enabled(channel)) throw reconnect();
   const account = await accounts(db).findOne({ _id: channel, user });
   if (!account || (account.expires && account.expires <= Date.now())) throw reconnect();
@@ -110,12 +110,15 @@ export async function access(db: Db, channel: Channel, user: string): Promise<Ac
     if (account.name.toLowerCase() !== process.env.REDDIT_USERNAME!.toLowerCase()) throw reconnect();
     token = (await redditToken({ grant_type: 'refresh_token', refresh_token: token })).access_token;
   } else if (account.expires! < Date.now() + 10 * day) {
-    const fresh = await instagramToken({ grant_type: 'ig_refresh_token', access_token: token });
-    const changed = await accounts(db).updateOne({ _id: channel, user, credential: account.credential },
+    const fresh = await instagramToken({ grant_type: 'ig_refresh_token', access_token: token }).catch(error => {
+      if (mode === 'renew') throw error;
+      return null;
+    });
+    const changed = fresh && await accounts(db).updateOne({ _id: channel, user, credential: account.credential },
       { $set: { credential: seal(channel, user, fresh.token), expires: fresh.expires } });
-    if (changed.matchedCount) token = fresh.token;
+    if (fresh && changed?.matchedCount) token = fresh.token;
     else {
-      // Another due photo may have refreshed the same account first.
+      // Renewal may fail or race another photo. Only use a still-connected, unexpired grant.
       const current = await accounts(db).findOne({ _id: channel, user, expires: { $gt: Date.now() } });
       if (!current) throw reconnect();
       try { token = open(current); } catch { throw reconnect(); }
@@ -130,5 +133,5 @@ export async function maintainInstagram(db: Db) {
   const account = await accounts(db).findOne({
     _id: 'instagram', expires: { $gt: Date.now(), $lt: Date.now() + 10 * day },
   }, { projection: { user: 1 } });
-  if (account) await access(db, 'instagram', account.user);
+  if (account) await access(db, 'instagram', account.user, 'renew');
 }

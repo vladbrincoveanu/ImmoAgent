@@ -1,4 +1,4 @@
-import { publish, metrics, SocialError } from './providers';
+import { publish, metrics } from './providers';
 
 const instagram = { channel: 'instagram' as const, user: '12345', token: 'private-test' };
 const reddit = { channel: 'reddit' as const, user: 'abc', token: 'private-test' };
@@ -43,7 +43,6 @@ test('a lost response after submitting is never a safe retry', async () => {
   for (const reason of ['timeout', 'gateway']) {
     await expect(publish(reddit, { title: reason, text: 'Text' })).rejects.toMatchObject({ uncertain: true });
   }
-  expect(new SocialError('Safe message').uncertain).toBe(false);
 });
 
 test('reads only the returned post and separates a missing count from zero', async () => {

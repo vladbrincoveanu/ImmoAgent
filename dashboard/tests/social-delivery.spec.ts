@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { MongoClient } from 'mongodb';
 import { test, expect } from '@playwright/test';
-import { connect, disconnect } from '../lib/social/accounts';
+import robots from '../app/robots';
+import { connect, disconnect, maintainInstagram } from '../lib/social/accounts';
 import { act, deliver, listPosts, readImage } from '../lib/social/queue';
 import type { Post } from '../lib/social/types';
 
@@ -24,18 +25,19 @@ test('a due post is claimed once and the private JPEG is available only while In
     return data;
   };
   const reply = (data: unknown) => Response.json(data);
-  let mediaKey = '', creations = 0, checks = 0, published = 0, submissions = 0;
+  let mediaPath = '', creations = 0, checks = 0, published = 0, submissions = 0;
   global.fetch = async (target, options) => {
     const url = new URL(String(target));
     if (url.pathname === '/oauth/access_token') return reply({ data: [{ access_token: 'short' }] });
-    if (url.pathname === '/access_token') return reply({ access_token: 'private-token', expires_in: 5184000 });
+    if (url.pathname === '/access_token') return reply({ access_token: 'private-token', expires_in: 86400 });
+    if (url.pathname === '/refresh_access_token') return Response.json({}, { status: 503 });
     if (url.pathname === '/v27.0/me') return reply({ user_id: '123', username: 'operator' });
     if (url.pathname === '/v27.0/123/media') {
       creations++;
       const link = new URL((options?.body as URLSearchParams).get('image_url')!);
-      mediaKey = link.pathname.split('/').pop()!;
+      mediaPath = link.pathname;
       expect(link.origin).toBe('https://immo-wien.xyz');
-      expect((await readImage(db, mediaKey, false)).status).toBe(200);
+      expect((await readImage(db, mediaPath.split('/').pop()!, false)).status).toBe(200);
       return reply({ id: '601' });
     }
     if (url.pathname === '/v27.0/601') return reply({ status_code: ++checks === 1 ? 'IN_PROGRESS' : 'FINISHED' });
@@ -53,7 +55,7 @@ test('a due post is claimed once and the private JPEG is available only while In
     const stored = await db.collection('social_accounts').findOne();
     expect(stored?.credential).toBeTruthy();
     expect(JSON.stringify(stored)).not.toContain('private-token');
-    const create = form('save', 0, { channel: 'instagram', text: 'Wien', alt: 'Two homes' });
+    const create = form('save', 0, { channel: 'instagram', text: 'Wien\r\n' + 'a'.repeat(2195), alt: 'Two homes' });
     await expect(act(db, create)).rejects.toThrow(/image/);
     create.set('image', new Blob([new Uint8Array(await readFile('public/social/vienna-de-2026-12-13.jpg'))]), 'photo.jpg');
     await act(db, create);
@@ -71,8 +73,12 @@ test('a due post is claimed once and the private JPEG is available only while In
     expect((await jobs.findOne({ _id: id }))?.status).toBe('failed');
     expect(creations).toBe(0);
     await connect(db, 'instagram', 'https://example.org/callback', 'again');
+    // Renewal failures should reach the scheduler without blocking a still-valid grant.
+    await expect(maintainInstagram(db)).rejects.toThrow();
     await act(db, form('cancel', 6));
     await act(db, form('publish', 7));
+    const disallowed = [robots().rules].flat().flatMap(rule => rule.disallow ?? []);
+    expect(disallowed.filter(prefix => mediaPath.startsWith(prefix))).toEqual([]);
     const [post] = await listPosts(db);
     expect(post.status).toBe('processing');
     expect(post).not.toHaveProperty('key');
@@ -82,7 +88,7 @@ test('a due post is claimed once and the private JPEG is available only while In
     await Promise.all([deliver(db), deliver(db), deliver(db)]);
     expect([creations, checks, published]).toEqual([1, 2, 1]);
     expect((await jobs.findOne({ _id: id }))?.status).toBe('published');
-    expect((await readImage(db, mediaKey, false)).status).toBe(404);
+    expect((await readImage(db, mediaPath.split('/').pop()!, false)).status).toBe(404);
 
     await connect(db, 'reddit', 'https://example.org/callback', 'reddit');
     const other = { id: randomUUID(), account: 'abc' };
