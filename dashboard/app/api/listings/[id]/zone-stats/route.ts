@@ -1,4 +1,4 @@
-import { currentListing, livingAreaStages, purchaseStages, sourcedWalk } from '@/lib/purchase-quality';
+import { currentListing, livingAreaStages, purchaseStages, sourcedWalkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -38,18 +38,13 @@ export async function GET(
         avg_area: { $avg: '$area_m2' },
         avg_rooms: { $avg: '$rooms' },
         avg_school_min: { $avg: '$school_walk_minutes' },
+        avg_ubahn_min: { $avg: sourcedWalkMinutes },
       },
     },
   ]).toArray();
 
   const budgetMatchCount = districtStats[0]?.budget ?? 0;
-  const infraNearby = await db.collection('listings').aggregate([
-    ...purchaseStages({ bezirk: district, ...sourcedWalk() }),
-    { $group: { _id: null, avg_ubahn_min: { $avg: '$ubahn_walk_minutes' } } },
-  ]).toArray();
-
   const ds = districtStats[0] ?? { count: 0, avg_price: null, avg_price_per_m2: null, min_price: null, max_price: null, avg_area: null, avg_rooms: null };
-  const infra = infraNearby[0] ?? {};
 
   let pricePerM2VsAvg: number | null = null;
   if (price && area && ds.avg_price_per_m2) {
@@ -71,7 +66,7 @@ export async function GET(
       price_per_m2_vs_avg_pct: pricePerM2VsAvg,
     },
     matching_budget: budgetMatchCount,
-    avg_ubahn_minutes: infra.avg_ubahn_min ? Math.round(infra.avg_ubahn_min * 10) / 10 : null,
+    avg_ubahn_minutes: ds.avg_ubahn_min ? Math.round(ds.avg_ubahn_min * 10) / 10 : null,
     avg_school_minutes: ds.avg_school_min ? Math.round(ds.avg_school_min * 10) / 10 : null,
   });
 }
