@@ -53,14 +53,17 @@ export function packageStages(): Document[] {
   return [
     { $set: { _terms: { $concat: [
       { $convert: { input: '$title', to: 'string', onNull: '', onError: '' } }, '; ',
-      { $convert: { input: { $ifNull: ['$description', '$purchase_description'] }, to: 'string', onNull: '', onError: '' } },
+      { $convert: { input: { $ifNull: ['$purchase_description', '$description'] }, to: 'string', onNull: '', onError: '' } },
     ] } } },
     { $set: { _terms: { $cond: [matches(packageSignal), '$_terms', ''] } } },
     { $set: { _totals: prices(total), _spaces: prices(space), _required: matches(compulsory),
       _optional: matches(optional), _included: matches(included) } },
     { $set: { parking_eur: { $ifNull: [{ $first: '$_spaces' }, null] },
       stated_package_eur: { $ifNull: [{ $first: '$_totals' }, null] } } },
-    { $set: { parking_treatment: { $switch: { branches: [
+    { $set: { owner_parking_candidate: { $and: [
+      { $eq: [{ $size: '$_totals' }, 1] }, { $eq: [{ $size: '$_spaces' }, 1] },
+      { $not: ['$_optional'] }, { $not: ['$_included'] }, { $gt: ['$parking_eur', 0] },
+    ] }, parking_treatment: { $switch: { branches: [
       { case: ambiguous, then: 'unclear' },
       { case: '$_optional', then: 'optional' }, { case: '$_included', then: 'included' },
       { case: { $or: ['$_required', { $and: [stated, agrees] }] }, then: 'required_extra' },

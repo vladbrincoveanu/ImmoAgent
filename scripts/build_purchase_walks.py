@@ -106,7 +106,7 @@ def subway_stations(metro):
     return {node: ' / '.join(sorted(names)) for node, names in stations.items()}
 
 
-def network():
+def network(metro_only=False):
     # Keep nodes by OSM identity. Grade-separated ways must never join at
     # their geometric intersection. Traverse reverse edges from public access.
     coords, edges, barriers = {}, defaultdict(list), []
@@ -204,6 +204,22 @@ def network():
                     edges[last].append((node, seconds, stairs))
             last = node
 
+    # When OSM has no linked public entrance, route to the scheduled
+    # station centre. Never add a future station to the scoring network.
+    centres = defaultdict(set)
+    for lat, lon, name, lines in transit['metro']:
+        centres[name].add((lat, lon, lines))
+    known = {part.split(' ', 1)[-1].casefold() for _, label in sites['metro']
+             for part in label.split(' · ')[0].split(' / ')}
+    for name, points in sorted(centres.items()):
+        if name.casefold() in known:
+            continue
+        lines = sorted({line for _, _, refs in points for line in refs.split(', ')})
+        centre = xy(*(sum(p[i] for p in points) / len(points) for i in (0, 1)))
+        sites['metro'][name, f"{'/'.join(lines)} {name} · station centre"].add(centre)
+
+    if metro_only:
+        return coords, edges, geo.STRtree(barriers), sites
     for kind in ('school', 'kindergarten', 'pharmacy'):
         for feature in features('pharmacies' if kind == 'pharmacy' else kind + 's'):
             p = feature['properties']
@@ -300,12 +316,40 @@ def build():
     (DATA / 'vienna-walks.json.gz').write_bytes(gzip.compress(payload, mtime=0))
 
 
+def update_metro():
+    """Rebuild only the subway journeys, retaining other dated city extracts."""
+    path = DATA / 'vienna-walks.json.gz'
+    data = json.loads(gzip.decompress(path.read_bytes()))
+    coords, edges, barriers, sites = network(metro_only=True)
+    homes = [xy(*map(float, key.split(','))) for key in data['entrances']]
+    stops = [(label, point) for (_, label), ps in sites['metro'].items() for point in sorted(ps)]
+    nodes = attachments(coords, barriers, homes + [p for _, p in stops])
+    starts = []
+    for node, (name, _) in zip(nodes[len(homes):], stops):
+        if not node:
+            continue
+        if name not in data['names']:
+            data['names'].append(name)
+        starts.append((int(node), data['names'].index(name)))
+    assert len(starts) > 100
+    routes = journeys(edges, starts, 1, False)
+    for node, row in zip(nodes, data['entrances'].values()):
+        row[2] = list(routes.get(node, {}).items())
+    data['metroDate'] = str(date.today())
+    path.write_bytes(gzip.compress(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode(), mtime=0))
+
+
 if __name__ == '__main__':
     cache = Path(sys.argv[1])
     cache.mkdir(exist_ok=True, parents=True)
     for name, url in SOURCES.items():
+        if '--metro-only' in sys.argv and name != 'Wien.osm.pbf':
+            continue
         if not (cache / name).exists():
             response = requests.get(url, timeout=180)
             response.raise_for_status()
             (cache / name).write_bytes(response.content)
-    build()
+    if '--metro-only' in sys.argv:
+        update_metro()
+    else:
+        build()

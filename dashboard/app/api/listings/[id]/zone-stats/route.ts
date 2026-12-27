@@ -1,4 +1,6 @@
-import { currentListing, livingAreaStages, purchaseStages, sourcedWalk } from '@/lib/purchase-quality';
+import { listingAssessment, routedMinutes } from '@/lib/ranked-purchases';
+import { distinctHomes } from '@/lib/purchase-homes';
+import { currentListingById, walkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
@@ -14,64 +16,31 @@ export async function GET(
   try { oid = new ObjectId(id); }
   catch { return NextResponse.json({ error: 'Invalid listing ID' }, { status: 400 }); }
 
-  const listing = await db.collection('listings').aggregate([
-    { $match: { _id: oid, ...currentListing() } }, ...livingAreaStages,
-  ]).next();
-  if (!listing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (!listing.bezirk) return NextResponse.json({ error: 'No district' }, { status: 422 });
-
-  const district = listing.bezirk;
-  const price = listing.price_total;
-  const area = listing.area_m2;
-
-  const districtStats = await db.collection('listings').aggregate([
-    ...purchaseStages({ bezirk: district, price_total: { $gt: 0 }, area_m2: { $gt: 0 } }),
-    {
-      $group: {
-        _id: null,
-        count: { $sum: 1 },
-        budget: { $sum: { $cond: [{ $lte: ['$price_total', 500000] }, 1, 0] } },
-        avg_price: { $avg: '$price_total' },
-        avg_price_per_m2: { $avg: { $divide: ['$price_total', '$area_m2'] } },
-        min_price: { $min: '$price_total' },
-        max_price: { $max: '$price_total' },
-        avg_area: { $avg: '$area_m2' },
-        avg_rooms: { $avg: '$rooms' },
-        avg_school_min: { $avg: '$school_walk_minutes' },
-      },
-    },
-  ]).toArray();
-
-  const budgetMatchCount = districtStats[0]?.budget ?? 0;
-  const infraNearby = await db.collection('listings').aggregate([
-    ...purchaseStages({ bezirk: district, ...sourcedWalk() }),
-    { $group: { _id: null, avg_ubahn_min: { $avg: '$ubahn_walk_minutes' } } },
-  ]).toArray();
-
-  const ds = districtStats[0] ?? { count: 0, avg_price: null, avg_price_per_m2: null, min_price: null, max_price: null, avg_area: null, avg_rooms: null };
-  const infra = infraNearby[0] ?? {};
-
-  let pricePerM2VsAvg: number | null = null;
-  if (price && area && ds.avg_price_per_m2) {
-    pricePerM2VsAvg = Math.round(((price / area - ds.avg_price_per_m2) / ds.avg_price_per_m2) * 100);
+  const raw = await currentListingById(db, oid);
+  if (!raw || raw.is_genossenschaft || raw.coop_kind === 'private_transfer') {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
-
+  const { row, market, check } = await listingAssessment(db, raw);
+  const district = row.bezirk;
+  if (!district) return NextResponse.json({ error: 'No district' }, { status: 422 });
+  // Use the very same district snapshot and population as the card comparison.
+  const homes = distinctHomes(market.rows).filter(home => !home.price_on_request && home.price_total > 0 && !home.price_excluded);
+  function mean(key: string, scale = 1) {
+    const values = homes.map(home => key === 'ubahn_walk_minutes'
+      ? routedMinutes(home.ranking) ?? walkMinutes(home) : home[key]).filter(Number.isFinite);
+    return values.length ? Math.round(values.reduce((sum, n) => sum + n, 0) * scale / values.length) / scale : null;
+  }
+  const prices = homes.map(home => home.price_total).filter(Number.isFinite);
   return NextResponse.json({
-    district,
-    total_in_district: ds.count,
-    avg_price: ds.avg_price ? Math.round(ds.avg_price) : null,
-    avg_price_per_m2: ds.avg_price_per_m2 ? Math.round(ds.avg_price_per_m2) : null,
-    min_price: ds.min_price,
-    max_price: ds.max_price,
-    avg_area: ds.avg_area ? Math.round(ds.avg_area * 10) / 10 : null,
-    avg_rooms: ds.avg_rooms ? Math.round(ds.avg_rooms * 10) / 10 : null,
+    district, total_in_district: homes.length,
+    avg_price: mean('price_total'), avg_price_per_m2: mean('price_per_m2'),
+    min_price: prices.length ? Math.min(...prices) : null, max_price: prices.length ? Math.max(...prices) : null,
+    avg_area: mean('area_m2', 10), avg_rooms: mean('rooms', 10),
     this_listing: {
-      price,
-      price_per_m2: price && area ? Math.round(price / area) : null,
-      price_per_m2_vs_avg_pct: pricePerM2VsAvg,
+      price: row.price_total, price_per_m2: row.price_per_m2 ? Math.round(row.price_per_m2) : null,
+      price_per_m2_vs_avg_pct: check.price_vs_avg_pct, price_sample: check.price_sample,
     },
-    matching_budget: budgetMatchCount,
-    avg_ubahn_minutes: infra.avg_ubahn_min ? Math.round(infra.avg_ubahn_min * 10) / 10 : null,
-    avg_school_minutes: ds.avg_school_min ? Math.round(ds.avg_school_min * 10) / 10 : null,
+    matching_budget: homes.filter(home => home.package_eur > 0 && home.package_eur <= 500000).length,
+    avg_ubahn_minutes: mean('ubahn_walk_minutes', 10), avg_school_minutes: mean('school_walk_minutes', 10),
   });
 }

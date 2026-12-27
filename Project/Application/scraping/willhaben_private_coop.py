@@ -79,6 +79,8 @@ def crawl_newest(
     max_details: int = MAX_DETAIL_FETCHES_PER_POLL,
     max_feed_urls: Optional[int] = MAX_FEED_URLS_PER_POLL,
     min_detail_interval: float = 0,
+    on_listing: Optional[Callable[[Listing], None]] = None,
+    require_feed: bool = False,
 ) -> List[Listing]:
     """One poll of the newest-first Willhaben feed → the new ads `keep` wants.
 
@@ -91,20 +93,26 @@ def crawl_newest(
     rubric wants transfers only, keyword alerts want everything new and do their
     own matching afterwards.
 
-    Never raises: a blocked or reshaped search page must leave the mygewo half of
-    the poll running."""
+    The combined poll tolerates an unavailable feed. Independent workers need
+    the error to back off and can process each match before the next fetch."""
     url = search_url or WILLHABEN_PRIVATE_COOP_URL
     try:
         response = scraper._fetch_with_retry(url)
     except Exception as e:
+        if require_feed:
+            raise
         logger.error(f"willhaben newest search fetch failed: {e}")
         return []
     if response is None:
+        if require_feed:
+            raise RuntimeError("Willhaben search returned no response")
         logger.error("willhaben newest search returned nothing (blocked?)")
         return []
 
     soup = BeautifulSoup(response.text, "html.parser")
     discovered_urls = scraper.extract_listing_urls(soup)
+    if require_feed and not discovered_urls:
+        raise RuntimeError("Willhaben search contained no listing URLs")
     urls = (discovered_urls[:max_feed_urls]
             if max_feed_urls is not None else discovered_urls)
     logger.info(
@@ -143,6 +151,8 @@ def crawl_newest(
             continue
         if keep(listing):
             out.append(listing)
+            if on_listing is not None:
+                on_listing(listing)
             if ad_id and is_private_transfer(listing):
                 seen_ids.add(ad_id)
 

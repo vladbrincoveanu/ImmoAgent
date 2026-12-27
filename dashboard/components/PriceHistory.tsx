@@ -17,6 +17,7 @@ export function PriceHistory({ sources }: { sources?: PriceSource[] }) {
         <span>{sources.length > 1 ? sources.length + ' sites' :
           changes ? changes + (changes === 1 ? ' change' : ' changes') : 'No changes recorded'}</span>
       </summary>
+      <p>These are the prices in the original ads. Investor and net prices can differ from the owner-occupier price.</p>
       {sources.map(offer => {
         const { source, url, archived, checked, asks } = offer;
         const name = SOURCE_LABELS[source] ?? source;

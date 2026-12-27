@@ -53,5 +53,6 @@ export async function GET(
       avg_price_per_m2: Math.round(t.avg_price_per_m2),
       count: t.count,
     })),
-  });
+  // Like the heatmap, show the last averages at once and update them in the background.
+  }, trend.length ? { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400' } } : undefined);
 }

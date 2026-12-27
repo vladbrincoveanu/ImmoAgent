@@ -21,12 +21,13 @@ test('purchase caps, cash and paging use compulsory parking before fees', async 
     expect((await search({ listing_id, max_price_eur: 300000 })).matched_listings).toBe(0);
     expect((await search({ financing: { ltv_pct: 80, max_cash_eur: 95000 } })).matched_listings).toBe(0);
     const filters = { sort: 'price_asc', max_price_eur: 500000, limit: 1, financing: { ltv_pct: 80 } };
-    expect(await search(filters)).toMatchObject({ matched_listings: 3, next_offset: 1,
+    expect(await search(filters)).toMatchObject({ matched_listings: 2, next_offset: 1 });
+    expect(await search({ ...filters, include_indefinitely_rented: true })).toMatchObject({ matched_listings: 3, next_offset: 1,
       listings: [{ asking_eur: 310000, possession: 'fixed_term_tenancy' }] });
-    const data = await search({ ...filters, offset: 1 });
+    const data = await search(filters);
     expect(data.listings[0]).toMatchObject({ listing_id, asking_eur: 299000, package_eur: 318000,
-      parking_eur: 19000, parking_treatment: 'required_extra', financing: { cash_needed_eur: 98580 } });
-    expect((await search({ ...filters, offset: 2 })).listings[0]).toMatchObject({
+      parking_eur: 19000, parking_treatment: 'required_extra', financing: { cash_needed_eur: 99784.36 } });
+    expect((await search({ ...filters, offset: 1 })).listings[0]).toMatchObject({
       package_eur: 499900, parking_eur: 32000, parking_treatment: 'optional',
     });
     for (const feed of ['top', 'map']) {
@@ -34,10 +35,10 @@ test('purchase caps, cash and paging use compulsory parking before fees', async 
       expect((await result.json()).listings).toEqual([]);
     }
     await page.goto('/dashboard/listings/' + listing_id + '?ltv=80');
-    await expect(page.getByTestId('financing-estimate')).toContainText('Cash needed€98,580');
+    await expect(page.getByTestId('financing-estimate')).toContainText('Cash needed€99,784');
     await expect(page.getByRole('region', { name: 'Before you make an offer' })).toContainText('€318,000');
     await page.getByRole('link', { name: 'Check costs and documents' }).click();
-    await expect(page.getByLabel('Purchase check')).toContainText('€98,580');
+    await expect(page.getByLabel('Purchase check')).toContainText('€99,784');
     await page.getByRole('button', { name: 'Watch this listing' }).click();
     const watched = page.getByRole('region', { name: 'Watched apartments' });
     await expect(watched).toContainText('€318,000');

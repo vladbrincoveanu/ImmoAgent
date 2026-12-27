@@ -387,24 +387,14 @@ def run(no_send: bool = False) -> int:
         logger.error("❌ No MongoDB connection; aborting")
         return 1
 
-    # One bot per feed. Co-op alerts go ONLY to co-op channels — the main channel
-    # excludes co-ops by design, so no TELEGRAM_MAIN_CHAT_ID fallback here.
-    bots = {}
-    chat_ids = {}                       # the ledger is keyed per channel (D2)
-    validation_failures: set[str] = set()
-    if not no_send:
-        token = os.environ.get("TELEGRAM_MAIN_BOT_TOKEN")
-        if token:
-            for kind in ("mygewo", "private_transfer"):
-                chat_id = route(kind)
-                if chat_id:
-                    bots[kind] = TelegramBot(token, chat_id)
-                    chat_ids[kind] = chat_id
-        if not bots:
-            logger.warning("⚠️ no Telegram bot token or co-op channel configured; "
-                           "Telegram source-channel notifications are disabled, "
-                           "but polling/upserts and user-created email alerts continue")
+    try:
+        return poll_all(handler, no_send)
+    finally:
+        handler.close()
 
+
+def poll_all(handler, no_send):
+    """Keep the original single-pass behavior for manual and Actions runs."""
     seen: List[Listing] = []
     ok_adapters = 0
     for name, cfg in coop.SOURCES.items():
@@ -416,17 +406,8 @@ def run(no_send: bool = False) -> int:
 
     if ok_adapters == 0:
         logger.error("❌ All adapters failed")
-        handler.close()
         return 1
-
-    # Share this poll's direct offers across builders and transfers. Calculate
-    # before dispatch so alerts see the same terms as the saved listings.
-    references = provider_references(vars(item) for item in seen)
-    for item in seen:
-        if item.coop_kind == 'mygewo' and item.buyable is False and item.own_funds is None:
-            item.comparable_contribution = estimate_contribution(
-                references, provider_name(item.bautraeger), item.bezirk, item.rooms, item.area_m2,
-                item.price_total, exclude=(item.address,))
+    references = prepare_contributions(seen)
 
     # Willhaben is polled here rather than in the daily scrape because private
     # co-op transfers are first-come-first-served — a sitting tenant passing on
@@ -439,17 +420,7 @@ def run(no_send: bool = False) -> int:
     new_from_willhaben: List[Listing] = []
     if os.environ.get("WILLHABEN_PRIVATE_COOP", "1") != "0":
         try:
-            scraper = WillhabenScraper(config=load_config() or {}, mongo=handler)
-            scraper.contribution_references = references
-            # Load transfer IDs at most once per poll, only on an exact URL miss.
-            known_ids = cache(handler.known_transfer_ids)
-
-            def is_new(url):
-                if handler.get_listing(url) is not None:
-                    return False
-                ad_id = transfer_ad_id(url)
-                return not ad_id or ad_id not in known_ids()
-
+            scraper, is_new = willhaben_source(handler, references)
             new_from_willhaben = crawl_newest(
                 scraper,
                 is_new=is_new,
@@ -467,6 +438,62 @@ def run(no_send: bool = False) -> int:
         except Exception as e:
             # A Willhaben block must not take the mygewo half of the poll with it.
             logger.error(f"❌ willhaben newest adapter failed: {e}")
+
+    process_offers(handler, seen, new_from_willhaben, no_send=no_send)
+    return 0
+
+
+def prepare_contributions(seen):
+    # Share this poll's direct offers across builders and transfers. Calculate
+    # before dispatch so alerts see the same terms as the saved listings.
+    references = provider_references(vars(item) for item in seen)
+    for item in seen:
+        if item.coop_kind == 'mygewo' and item.buyable is False and item.own_funds is None:
+            item.comparable_contribution = estimate_contribution(
+                references, provider_name(item.bautraeger), item.bezirk, item.rooms, item.area_m2,
+                item.price_total, exclude=(item.address,))
+
+    return references
+
+
+def willhaben_source(handler, references):
+    scraper = WillhabenScraper(config=load_config() or {}, mongo=handler)
+    scraper.contribution_references = references
+    # Load transfer IDs at most once per poll, only on an exact URL miss.
+    known_ids = cache(handler.known_transfer_ids)
+
+    def is_new(url):
+        if handler.get_listing(url) is not None:
+            return False
+        ad_id = transfer_ad_id(url)
+        return not ad_id or ad_id not in known_ids()
+
+    return scraper, is_new
+
+
+def process_offers(handler, seen, new_from_willhaben, *, no_send=False):
+    """Match before saving so that a new offer cannot lose its notification.
+
+    Return the URLs that were fully processed for the worker's short-lived
+    cache. A failed lookup, validation or write must remain eligible.
+    """
+    # One bot per feed. Co-op alerts go ONLY to co-op channels — the main channel
+    # excludes co-ops by design, so no TELEGRAM_MAIN_CHAT_ID fallback here.
+    bots = {}
+    chat_ids = {}                       # the ledger is keyed per channel (D2)
+    validation_failures: set[str] = set()
+    if not no_send:
+        token = os.environ.get("TELEGRAM_MAIN_BOT_TOKEN")
+        if token:
+            for kind in ("mygewo", "private_transfer"):
+                chat_id = route(kind)
+                if chat_id:
+                    bots[kind] = TelegramBot(token, chat_id)
+                    chat_ids[kind] = chat_id
+        if not bots:
+            logger.warning("⚠️ no Telegram bot token or co-op channel configured; "
+                           "Telegram source-channel notifications are disabled, "
+                           "but polling/upserts and user-created email alerts continue")
 
     source_existing: Optional[Dict[str, Dict]] = {}
     source_lookup_failed = False
@@ -507,6 +534,7 @@ def run(no_send: bool = False) -> int:
     # So: None means "never fetched", "" means "fetched, nothing there" and is
     # terminal. Downstream both are falsy — `builder_url || url` and CoopThumb's
     # `!src` placeholder already treat "" exactly like None.
+    processed = set()
     detail_fetches = 0
     # Use the same representative as the alerts. In particular, never persist
     # a second URL while the preferred URL is waiting for a validation retry.
@@ -561,7 +589,9 @@ def run(no_send: bool = False) -> int:
                 )
                 listing.image_url = probed["image_url"] or None
                 listing.image_probe_v = probed["image_probe_v"]
-        handler.upsert_coop_listing(_to_doc(listing))
+        result = handler.upsert_coop_listing(_to_doc(listing))
+        if result in ("inserted", "updated", "duplicate"):
+            processed.add(listing_url)
 
     # What the channel carries is whatever a live alert asks for. Zero alerts is
     # therefore zero messages, where the old static filter meant "send
@@ -621,9 +651,11 @@ def run(no_send: bool = False) -> int:
         display_url = getattr(listing, "builder_url", None) or canonical_url
         if not validate_url(canonical_url):          # CLAUDE.md hard rule 2
             logger.warning(f"🚫 broken URL, skipping: {canonical_url}")
+            processed.discard(canonical_url)
             handler.mark_url_invalid(canonical_url)
             continue
         if display_url != canonical_url and not validate_url(display_url):
+            processed.discard(canonical_url)
             logger.warning(f"🚫 broken display URL, skipping: {display_url}")
             continue
         if no_send:
@@ -650,13 +682,12 @@ def run(no_send: bool = False) -> int:
             sent += 1
         else:
             # Release, or one bad minute at Telegram silences the unit forever.
+            processed.discard(canonical_url)
             handler.release_channel_send(chat_id, key)
             logger.error(f"❌ send failed (retry next run): {listing.url}")
 
-    logger.info(f"📱 coop: {sent} alerted/queued from {len(seen)} seen "
-                f"across {ok_adapters}/{len(coop.SOURCES)} adapters")
-    handler.close()
-    return 0
+    logger.info(f"📱 coop: {sent} alerted/queued from {len(seen)} seen")
+    return processed
 
 
 def main():

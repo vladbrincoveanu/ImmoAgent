@@ -59,13 +59,15 @@ test('the Market tab shows every visitor the current district prices', async ({ 
   await expect(prices.getByRole('listitem')).toHaveCount(23);
   await expect(prices.getByRole('listitem').filter({ hasText: 'Leopoldstadt' })).toContainText(/€[4-9],\d{3}/);
   await expect(prices.getByRole('listitem').filter({ hasText: 'Innere Stadt' })).toContainText('Under 5 ads');
+  await expect(page.getByLabel('Management key')).toBeHidden();
+  await page.getByText('Open the Pro market dashboard').click();
   await expect(page.getByLabel('Management key')).toBeVisible();
   await prices.getByRole('link', { name: /Leopoldstadt/ }).click();
   await expect(page).toHaveURL(/\/dashboard\?district=1020$/);
 });
 
-// Cash at the default 95% LTV is 16% of the price with fees. Auto compares each home's own estimate.
-for (const query of ['max_equity=48000', 'ltv=auto&max_equity=60000']) {
+// The default cap includes fees. Bank estimate mode caps the estimated down payment alone.
+for (const query of ['max_equity=64573', 'ltv=auto&max_equity=60000']) {
   test('a free search applies the limit before choosing homes for ' + query, async ({ page, request }) => {
     const { listings, inventoryTotal } = await (await request.get('/api/listings/top?' + query)).json();
     expect(inventoryTotal).toBe(2);

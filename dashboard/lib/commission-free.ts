@@ -53,19 +53,29 @@ export function commissionFreeExpression(): Document {
     { $in: [{ $ifNull: ['$maklerprovision_pct', null] }, [null, 0]] },
     { $or: [
       { $in: ['$is_provisionsfrei', [true, 1]] }, { $eq: ['$maklerprovision_pct', 0] },
-      matches('$title', headline), matches('$description', disclosure),
+      matches('$title', headline), matches('$description', disclosure), matches('$purchase_description', disclosure),
     ] },
     { $not: [matches('$title', conflict)] },
-    { $not: [matches('$description', conflict)] },
+    { $not: [matches('$description', conflict)] }, { $not: [matches('$purchase_description', conflict)] },
   ] };
 }
 
+function feeText(row: Document) {
+  return {
+    title: typeof row.title === 'string' ? row.title : '',
+    description: [row.description, row.purchase_description].filter(s => typeof s === 'string').join('\n'),
+  };
+}
+
+export function hasCommissionConflict(row: Document): boolean {
+  const { title, description } = feeText(row);
+  return (row.maklerprovision_pct != null && row.maklerprovision_pct !== 0) || conflict.test(title) || conflict.test(description);
+}
+
 export function isCommissionFree(row: Document): boolean {
-  const title = typeof row.title === 'string' ? row.title : '';
-  const description = typeof row.description === 'string' ? row.description : '';
+  if (hasCommissionConflict(row)) return false;
+  const { title, description } = feeText(row);
   const pct = row.maklerprovision_pct;
-  if (pct != null && pct !== 0) return false;
-  if (conflict.test(title) || conflict.test(description)) return false;
   return pct === 0 || row.is_provisionsfrei === true || row.is_provisionsfrei === 1 ||
     headline.test(title) || disclosure.test(description);
 }

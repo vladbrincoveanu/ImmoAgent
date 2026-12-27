@@ -15,7 +15,7 @@ export function ScoreSummary({ result }: { result: Ranking }) {
   const { verification, graetzl, value, access, surroundings } = result;
   return <div className="space-y-1 text-sm text-[var(--p-muted)]">
     <p className="font-medium text-[var(--p-ink)]">{graetzl ?? 'Grätzl unknown'}
-      {access[0].minutes != null && <> · {Math.max(1, Math.round(access[0].minutes))} min to U-Bahn</>}</p>
+      {access[0].minutes == null ? ' · U-Bahn walk unknown' : <> · {Math.max(1, Math.round(access[0].minutes))} min to U-Bahn</>}</p>
     <p>{result.pending > 0 ? Math.ceil(result.pending) + ' of 100 points not checked yet' : 'All active criteria assessed'}
       {' · '}{result.confidence} confidence</p>
     {verification && <p>{result.verified ? verification : 'Walks need a house number in the ad’s address'}</p>}
@@ -28,7 +28,8 @@ export function ScoreSummary({ result }: { result: Ranking }) {
 export function PurchaseScore({ result }: { result: Ranking }) {
   const { value, surroundings: env } = result;
   return <section aria-label="Score" className="my-4 space-y-3 rounded-xl border border-[var(--rule)] p-4 text-sm tabular-nums">
-    <h3 className="text-lg font-medium">{result.pending > 0 ? 'Provisional score' : 'Score'} {Math.round(result.score)} / 100</h3>
+    <h3 className="text-lg font-medium">{value.points == null && !result.access.some(r => r.points != null)
+      ? 'Not enough data to score' : (result.pending > 0 ? 'Provisional score ' : 'Score ') + Math.round(result.score) + ' / 100'}</h3>
     <ScoreSummary result={result} />
     <details>
     <summary className="cursor-pointer font-medium min-h-11 content-center">How this score is calculated</summary>
@@ -58,8 +59,7 @@ export function PurchaseScore({ result }: { result: Ranking }) {
       <p className="mt-2">{value.scope ? value.scope + ' comparison' : 'Insufficient comparable homes'} · {value.count} matches
         {value.projects ? ' in ' + value.projects + ' developments' : ''}</p>
       {value.median != null && <>
-        <p>Asking prices per m² · median €{points(value.median)} · lower quartile €{points(value.lower)}</p>
-        <p>This home €{points(value.rate)}/m² · {points(value.delta)}% against the median</p>
+        <p>Value points compare homes with similar size, rooms and condition. The district price range is shown separately.</p>
         {!!value.adjustment && <p>Includes €{points(value.adjustment)} in documented additional costs.</p>}
         {value.unresolved && <p>Verify required work and compulsory costs.</p>}
         {(value.delta ?? 0) <= -15 && <p>Unusually low asking price. Verify the advertised terms.</p>}

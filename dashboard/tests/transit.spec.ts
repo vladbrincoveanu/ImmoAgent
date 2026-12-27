@@ -37,7 +37,7 @@ test('show all three distances on cards, map and details and flag approximate or
     await expect(card.getByTestId('transit-metro')).toContainText('Schottentor');
     await expect(page.locator('.listing-card').filter({ hasText: run + ' unknown' }).getByTestId('transit-unavailable')).toBeVisible();
     await card.click();
-    await expect(page.getByTestId('transit-metro').filter({ hasText: 'U2' })).toBeVisible();
+    await expect(page.getByRole('dialog').getByTestId('transit-metro').filter({ hasText: 'U2' })).toBeVisible();
     const similar = page.getByTestId('comparables-section').locator('a').filter({ hasText: run + ' unknown' });
     await expect(similar.getByTestId('transit-unavailable')).toBeVisible();
     await page.goto('/dashboard/listings/' + insertedIds[0]);

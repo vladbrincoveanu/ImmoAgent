@@ -2,7 +2,7 @@ import type { Document, ObjectId } from 'mongodb';
 import type { ListingBase } from './types';
 
 export type PriceContext = {
-  zones?: { _id: string; median_m2: number; avg_m2?: number; n: number }[];
+  zones?: { _id: string; median_m2: number; lower?: number; upper?: number; avg_m2?: number; n: number }[];
   projects?: { ids: ObjectId[] }[];
 };
 
@@ -54,7 +54,7 @@ export const averageRate = (zone: { avg_m2?: number; median_m2: number }) => zon
 export function priceCheck(context?: PriceContext) {
   const districts = new Map(context?.zones?.map(z => [z._id, z]));
   const repeated = new Set(context?.projects?.flatMap(group => group.ids.map(String)));
-  return (ad: Document): Pick<ListingBase, 'price_warning' | 'price_vs_avg_pct'> => {
+  return (ad: Document): Pick<ListingBase, 'price_warning' | 'price_vs_avg_pct' | 'price_sample'> => {
     const zone = districts.get(ad.bezirk);
     if (ad.is_genossenschaft || ad.price_total == null) return { price_vs_avg_pct: null };
     // These are reasons to verify the advertised amount, never to change it.
@@ -63,7 +63,8 @@ export function priceCheck(context?: PriceContext) {
     return {
       price_warning: repeated.has(String(ad._id)) ? 'project' : low ? 'low' : undefined,
       // Per m², because a small home always costs less in total than the average.
-      price_vs_avg_pct: zone && rate ? Math.round((rate / averageRate(zone) - 1) * 100) : null,
+      price_vs_avg_pct: zone && zone.n >= 10 && rate ? Math.round((rate / zone.median_m2 - 1) * 100) : null,
+      price_sample: zone ? { n: zone.n, median: zone.median_m2, lower: zone.lower, upper: zone.upper } : undefined,
     };
   };
 }

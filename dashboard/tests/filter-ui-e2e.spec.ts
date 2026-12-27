@@ -52,18 +52,11 @@ const MOCK_BY_DISTRICT: Record<string, Array<{
 };
 
 async function installApiMock(page: Page) {
-  // Mock /api/listings/top: respond with listings filtered by district,
-  // and apply the same per-profile score transformation route.ts does
-  // (`score: scores?.[profile] ?? l.score ?? null`).
   await page.route('**/api/listings/top**', async (route) => {
     const url = new URL(route.request().url());
     const districtRaw = url.searchParams.get('district') ?? '';
     const district = SHORT_TO_LONG[districtRaw] ?? districtRaw;
-    const profile = url.searchParams.get('profile') ?? 'default';
-    const items = (MOCK_BY_DISTRICT[district] ?? []).map((l) => ({
-      ...l,
-      score: (l.scores[profile] ?? l.score ?? null),
-    }));
+    const items = MOCK_BY_DISTRICT[district] ?? [];
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -108,61 +101,19 @@ test.describe('Filter system — live UI verification', () => {
     await expect(page.getByText(/2 listings/)).toBeVisible();
   });
 
-  test('selecting profile=owner_occupier re-ranks by owner_occupier score, not default', async ({ page }) => {
-    await page.goto('/dashboard?sort=score_desc', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
-
-    // Default sort by score_desc: a3 (80) > a1 (70) > a4 (65) > a2 (60)
-    // The first card title should be "Leopoldstadt big C" (a3, score 80)
-    const firstCard = page.locator('article, [data-listing], .listing-card, [class*="card"]').first();
-
-    // Switch to owner_occupier profile
-    await page.getByRole('button', { name: 'Open filters' }).click();
-    await page.locator('[data-testid="profile-selector"]').first().selectOption('owner_occupier');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
-    await expect(page).toHaveURL(/profile=owner_occupier/);
-
-    // Re-fetch happens; wait for re-render. owner_occupier scores: a1=85, a3=75, a4=60, a2=55
-    // So new order: a1 (85) > a3 (75) > a4 (60) > a2 (55)
-    // The first listing should now be "Leopoldstadt loft A" (a1, owner_occupier=85)
-    await expect(page.getByText('Leopoldstadt loft A').first()).toBeVisible();
-    // Verify a1's visible score badge (in the rendered card) is 85
-    // (we look for the score 85 in a position adjacent to the a1 title)
-    const a1Card = page.locator('text=Leopoldstadt loft A').first().locator('xpath=ancestor::article[1] | ancestor::div[contains(@class,"card")][1] | ancestor::div[contains(@class,"rounded")][1]').first();
-    await expect(a1Card).toContainText('85');
-  });
-
-  test('compound: district=02 + profile=owner_occupier → 2 listings with owner_occupier scores', async ({ page }) => {
-    const initialResponse = page.waitForResponse(r => r.url().includes('/api/listings/top?district=02'));
-    await page.goto('/dashboard?district=02', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /Vienna apartments/i })).toBeVisible();
-    expect((await initialResponse).ok()).toBe(true);
-    await expect(page.getByText('Leopoldstadt loft A')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('Leopoldstadt big C')).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText('Margareten flat B')).toHaveCount(0);
-    await expect(page.getByText(/2 listings/)).toBeVisible();
-
-    // Switch profile
-    await page.getByRole('button', { name: 'Open filters' }).click();
-    await page.locator('[data-testid="profile-selector"]').first().selectOption('owner_occupier');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
-
-    // Both URL params present (compound)
-    await expect(page).toHaveURL(/district=02/);
-    await expect(page).toHaveURL(/profile=owner_occupier/);
-
-    // Still 2 listings (Leopoldstadt only)
+  test('legacy owner links keep the district and offer a walking limit', async ({ page }) => {
+    await page.goto('/dashboard?district=02&profile=owner_occupier');
     await expect(page.getByText('Leopoldstadt loft A')).toBeVisible();
     await expect(page.getByText('Leopoldstadt big C')).toBeVisible();
     await expect(page.getByText('Margareten flat B')).toHaveCount(0);
-    await expect(page.getByText('Neubau flat D')).toHaveCount(0);
-
-    // Scores: a1 owner_occupier=85, a3 owner_occupier=75 — visible on cards
-    const a1Card = page.locator('text=Leopoldstadt loft A').first().locator('xpath=ancestor::article[1] | ancestor::div[contains(@class,"rounded")][1]').first();
-    const a3Card = page.locator('text=Leopoldstadt big C').first().locator('xpath=ancestor::article[1] | ancestor::div[contains(@class,"rounded")][1]').first();
-    await expect(a1Card).toContainText('85');
-    await expect(a3Card).toContainText('75');
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    await expect(page.getByTestId('profile-selector')).toHaveCount(0);
+    await page.getByLabel(/Max walk to U-Bahn/).selectOption('10');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(/max_ubahn_walk=10/);
+    await expect(page).toHaveURL(/district=02/);
+    await expect(page.getByText('Leopoldstadt loft A')).toBeVisible();
+    await expect(page.getByText('Margareten flat B')).toHaveCount(0);
   });
 });
 

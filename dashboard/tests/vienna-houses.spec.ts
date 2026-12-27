@@ -45,9 +45,9 @@ test('the dashboard shows Vienna houses among the apartments and follows the fil
   const status = page.locator('.search-title').getByRole('status');
   const flats = 6;
   // One house after every two apartments, then the rest. A free search shows some of them.
-  await expect(cards).toHaveCount(flats + freeListings);
-  await expect(status).toHaveText(`Top ${flats + freeListings} of ${flats + total}`);
-  await expect(page.getByTestId('pro-results')).toContainText(`the top ${flats + freeListings} homes`);
+  await expect(cards).toHaveCount(freeListings);
+  await expect(status).toHaveText(`Top ${freeListings} of ${flats + total}`);
+  await expect(page.getByTestId('pro-results')).toContainText(`the top ${freeListings} homes`);
   await expect(cards.nth(0)).toContainText('Fixture flat');
   await expect(cards.nth(1)).toContainText('Fixture flat');
   await expect(cards.nth(2)).toContainText('Fixture cheap');
@@ -65,10 +65,10 @@ test('the dashboard shows Vienna houses among the apartments and follows the fil
   await expect(cards.nth(1)).toContainText('Fixture cheap');
   await expect(cards.nth(0)).toContainText('Fixture flat 6');
 
-  // €410,000 needs €65,600 in cash at the default loan share and fees.
-  await page.goto('/dashboard?max_equity=65600');
+  // €410,000 needs €88,218.60 in cash at the default loan share and fees.
+  await page.goto('/dashboard?max_equity=88218.60');
   await expect(cards.filter({ hasText: 'House ·' })).toHaveCount(1);
-  await page.goto('/dashboard?max_equity=65500');
+  await page.goto('/dashboard?max_equity=88218.59');
   await expect(status).toHaveText('4 listings');
   await expect(cards.filter({ hasText: 'House ·' })).toHaveCount(0);
 
