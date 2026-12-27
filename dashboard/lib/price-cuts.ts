@@ -48,7 +48,7 @@ function knownCheaper(cut: { before: number; price: number; at: number }, copy: 
   const matches = (amount: number) => Math.abs(amount / cut.price - 1) < .005;
   // The other ad states a higher price for owner-occupiers. The new ask is for investors if that ad
   // also names it, however old, or still asked the owner price after the change.
-  if (owner_price && owner_price > cut.price && (statedAmounts(copy).some(matches) ||
+  if (owner_price && owner_price > cut.price && (statedAmounts(copy).some(amount => amount !== owner_price && matches(amount)) ||
       (offer && !offer.archived && (offer.checked ?? 0) >= cut.at))) return true;
   if (terms.investor_only || (owner_price && owner_price !== copy.price_total)) return matches(copy.price_total);
   if (differentTerms(terms)) return false;
