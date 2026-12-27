@@ -1,7 +1,9 @@
 'use client';
 
+import { ChoiceButtons } from './Shortlist';
 import { ListingMark } from './AccountStatus';
-import { purchaseWarning } from './BuyerSummary';
+import { moveInStatus } from '@/lib/purchase-tenure';
+import { PriceComparison, purchaseWarning } from './BuyerSummary';
 import { ScoreSummary } from './PurchaseScore';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { AreaSummary } from './Neighbourhood';
@@ -34,7 +36,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
   if (listing.ranking) search.set('ranking', 'location');
   const id = (part: string) => 'home-' + listing._id + '-' + part;
   const warning = purchaseWarning(listing, listing.price_total);
-  const average = listing.price_vs_avg_pct;
+
   return (
     <article className="group listing-card relative isolate bg-white rounded-xl border border-[var(--rule)] overflow-hidden cursor-pointer hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
       <div id={id('photo')} className="relative aspect-[16/10] overflow-hidden bg-neutral-100">
@@ -48,7 +50,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           <span>{SOURCE_LABELS[listing.source_enum] ?? listing.source_enum}</span>
           {listing.score != null
             ? <span className="font-medium text-neutral-900">Score {Math.round(listing.score)} / 100</span>
-            : profile && profile !== DEFAULT_PROFILE && <span>No profile score</span>}
+            : <span>Not enough data to score</span>}
         </div>
         <h2 className="font-medium text-lg leading-tight line-clamp-2 mt-2 mb-3 break-words">
           {/* The link covers the card. A plain click opens the panel here; a new tab gets the full page. */}
@@ -66,7 +68,12 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         <div id={id('price')}>
         <p className="text-2xl font-medium tracking-tight mb-1">
           {formatPrice(listing.price_total, listing.price_is_estimated)}
+          {listing.owner_price && <span className="block text-xs font-normal tracking-normal">Owner-occupier price</span>}
         </p>
+        {listing.unit_count && listing.unit_count > 1 ? <p className="text-sm mb-1">
+          {listing.unit_count} matching flats{listing.lowest_owner_price != null && ' from ' + eur(listing.lowest_owner_price)}
+        </p> : null}
+        <p className="text-sm font-medium mb-2" data-testid="move-in">{moveInStatus(listing)}</p>
         {warning && (
           <p className="mb-2 flex items-start gap-1.5 text-sm font-medium text-[color:light-dark(#884707,#ffca84)]">
             <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none"
@@ -92,7 +99,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               {Math.round(listing.financing.ltv_pct)}% loan · {eur(listing.financing.down_payment_eur)} down
             </p>}
             <p className="text-neutral-800 font-medium">
-              {eur(listing.financing.monthly_payment_eur)}/mo · {eur(listing.financing.cash_needed_eur)} cash
+              {eur(listing.financing.monthly_total_eur)}/mo est. · {eur(listing.financing.cash_needed_eur)} cash
               {listing.financing.ltv_pct === 100 && ' (fees only)'}
             </p>
           </div>
@@ -125,10 +132,10 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           )}
         </div>
         <div className="mt-3 pt-3 border-t border-neutral-200">
-          {listing.ranking ? <ScoreSummary result={listing.ranking} /> : <>
-            <AreaSummary profile={profile} places={listing.places} transit={listing.transit} />
-            <TransitDistances transit={listing.transit} />
-          </>}
+          {(!listing.ranking || (profile && profile !== DEFAULT_PROFILE)) &&
+            <AreaSummary profile={profile} places={listing.places} transit={listing.transit} />}
+          {listing.ranking && <ScoreSummary result={listing.ranking} />}
+          {(!listing.ranking || (profile && profile !== DEFAULT_PROFILE)) && <TransitDistances transit={listing.transit} />}
         </div>
         <div className="mt-3 flex items-center gap-1 flex-wrap">
           {listing.coordinate_source === 'exact' && (
@@ -151,23 +158,9 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" /> District
             </span>
           )}
-          {!warning && average != null && average !== 0 && (
-            <span data-testid="price-comparison" className={'text-xs font-medium px-1.5 py-0.5 rounded ' + (average <= -10 ? 'text-green-700 bg-green-50' : 'text-neutral-600 bg-neutral-100')}>
-              {Math.abs(average)}% {average < 0 ? 'below' : 'above'} district average per m²
-            </span>
-          )}
-          {listing.ubahn_walk_minutes != null && (
-            <span
-              className={`inline-flex items-center gap-0.5 text-xs font-medium px-1.5 py-0.5 rounded ${
-                listing.ubahn_walk_minutes <= 5 ? 'text-green-700 bg-green-50' :
-                listing.ubahn_walk_minutes <= 10 ? 'text-yellow-700 bg-yellow-50' :
-                'text-gray-600 bg-gray-50'
-              }`}
-              title={`~${listing.ubahn_walk_minutes} min walk to nearest U-Bahn`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1d4ed8]" /> {listing.ubahn_walk_minutes} min walk to U-Bahn
-            </span>
-          )}
+          {!warning && <PriceComparison facts={listing} />}
+          {!listing.ranking && <span className="text-xs">{listing.ubahn_walk_minutes == null
+            ? 'U-Bahn walk unknown' : listing.ubahn_walk_minutes + ' min to U-Bahn'}</span>}
           <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
           {!warning && <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />}
           {destLat != null && destLon != null && destName && (
@@ -176,6 +169,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               : <span className="text-xs text-neutral-600">Walk time unknown · No verified entrance</span>
           )}
         </div>
+        <ChoiceButtons id={listing._id} />
       </div>
     </article>
   );

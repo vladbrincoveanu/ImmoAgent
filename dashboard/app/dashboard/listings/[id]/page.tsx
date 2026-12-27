@@ -1,11 +1,12 @@
+import { ChoiceButtons } from '@/components/Shortlist'
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
-import { listingPriceWarning, listingRanking } from '@/lib/ranked-purchases'
+import { buyerFacts } from '@/lib/top-listings'
+import { listingAssessment, rankedPurchases } from '@/lib/ranked-purchases'
 import { PurchaseScore } from '@/components/PurchaseScore'
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit, WatchListing } from '@/components/AccountStatus'
 import { BuyerSummary } from '@/components/BuyerSummary'
-import { AskMuse } from '@/components/AskMuse'
 import { PriceHistory } from '@/components/PriceHistory'
 import { propertyPrices } from '@/lib/property-prices'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
@@ -20,16 +21,16 @@ import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
-import { financing, financingParams, financingQuery, percent } from '@/lib/financing'
+import { buyerFinancing, financingParams, financingQuery, percent } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
-import { currentListingById, mapSearchStages } from '@/lib/purchase-quality'
+import { currentListingById, mapSearchStages, ordinarySale } from '@/lib/purchase-quality'
 import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
 import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution'
 import { lastChecked, moveInCosts, shortDate } from '@/lib/move-in-costs'
 import { cache } from 'react'
 import { brand, pageInfo } from '@/lib/site'
-import { indexableListing, indexableRentals } from '@/lib/indexable-listings'
+import { indexableRentals } from '@/lib/indexable-listings'
 import { directory, districtPages, euros, quantity, rentalPath } from '@/lib/coop-directory'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
@@ -65,13 +66,8 @@ export async function generateMetadata({ params }: Props) {
     return pageInfo(rentalPath(home), title,
       `${home.provider} · ${quantity(home.area)} m² · ${euros(home.rent)} Miete pro Monat · ${funds}. Details, Lage und Link zum Inserat.`)
   }
-  if (!await db.collection('listings').findOne(
-    { _id: listing._id, ...indexableListing }, { projection: { _id: 1 } }
-  )) return hidden
-  const headline = String(listing.title).trim().slice(0, 100)
-  const facts = [quantity(listing.area_m2) + ' m²', listing.bezirk + ' Wien'].filter(fact => !headline.includes(fact))
-  return pageInfo('/dashboard/listings/' + listing._id, [headline, ...facts].join(' · '),
-    `Apartment for sale in ${listing.bezirk} Vienna. ${listing.area_m2} m², asking price €${listing.price_total.toLocaleString('en-GB')}. Compare listings with ${brand}.`)
+  return { ...hidden, title: { absolute: [listing.title, listing.area_m2 && quantity(listing.area_m2) + ' m²',
+    listing.bezirk && listing.bezirk + ' Wien', brand].filter(Boolean).join(' · ') } }
 }
 
 const amount = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 })
@@ -90,9 +86,33 @@ function Icon({ path }: { path: string }) {
 }
 
 export default async function ListingDetailPage({ params, searchParams }: Props) {
-  const listing = await getListing((await params).id)
-  if (!listing) notFound()
-
+  const { id } = await params
+  const raw = await getListing(id)
+  const db = getDb()
+  if (!db) throw new Error('Database unavailable')
+  if (!raw) {
+    if (!ObjectId.isValid(id)) notFound()
+    const old = await db.collection('listings').findOne({ _id: new ObjectId(id), ...ordinarySale },
+      { projection: { bezirk: 1, rooms: 1, area_m2: 1 } })
+    if (!old?.bezirk) notFound()
+    const search = new URLSearchParams({ type: 'apartment', district: String(old.bezirk) })
+    if (old.rooms > 0) search.set('min_rooms', String(old.rooms))
+    if (old.area_m2 > 0) search.set('min_area', String(Math.floor(.8 * old.area_m2)))
+    const { rows } = await rankedPurchases(db, search)
+    return <main className="wrap py-16">
+      <h1>Ad taken down or no longer available</h1>
+      <p>We can no longer verify this ad.</p>
+      <h2 className="mt-6">Similar homes in {old.bezirk} Wien</h2>
+      <ul className="my-4 space-y-3">{rows.slice(0, 3).map(home =>
+        <li key={home._id}><Link className="underline" href={'/dashboard/listings/' + home._id + '?' + search}>
+          {home.title} · {home.area_m2} m² · {money(home.price_total)}</Link></li>)}</ul>
+      <Link className="underline" href={'/dashboard?' + search}>Browse current homes</Link>
+    </main>
+  }
+  const assessment = raw.is_genossenschaft || raw.coop_kind === 'private_transfer' ? null :
+    await listingAssessment(db, raw, { addresses: (await currentAccount(db, await cookies()))?.ranking?.addresses })
+  const listing = assessment?.row ?? raw
+  const ranking = assessment?.ranking
   const transfer = listing.coop_kind === 'private_transfer'
   const originalShare = transfer && listing.own_funds == null && !listing.contribution_estimate_eur
     ? originalShareLabel(listing.original_contribution_eur) : null
@@ -103,12 +123,11 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const checked = coop && lastChecked(listing)
   const unknown = 'Unknown. ' + (transfer ? 'Check the ad.' : 'Ask the provider.')
   const pin = listingWithArea(listing, { map: true })
-  const facts = purchaseFacts(listing)
+  const facts = assessment ? { ...buyerFacts(listing), ...assessment.check } : purchaseFacts(listing)
   const query = await searchParams
   const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
-  const { ltv, fees, rate } = financingParams(search)
-  const estimate = search.get('ltv') && ltv != null && !coop && facts.package_eur && facts.package_eur > 0
-    ? financing(facts.package_eur, ltv, fees, rate) : undefined
+  const estimate = !coop && facts.package_eur && facts.package_eur > 0
+    ? buyerFinancing(facts.package_eur, financingParams(search), listing.estimated_down_pct, listing) : undefined
   const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
   const district = districts[(Number(listing.bezirk) - 1010) / 10]
   const districtPage = districtPages.find(d => d.postcode === listing.bezirk)
@@ -130,7 +149,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const company = typeof listing.bautraeger === 'string' ? listing.bautraeger.trim() : ''
   const provider = builder && company
   const available = typeof listing.available_from === 'string' && listing.available_from.trim()
-  const seen = shortDate(listing.first_seen_at ?? listing.first_scraped_at)
+  const seen = shortDate(listing.first_scraped_at ?? listing.first_seen_at)
   const highestShare = percent(search.get('max_ltv'))
   const searchPlan = estimate && highestShare != null ? { ...estimate, ltv_pct: highestShare } : estimate
   const mapSearch = listingSearch(search, searchPlan)
@@ -143,27 +162,18 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     $or: [{ bezirk: listing.bezirk, area_m2: listing.area_m2 }, { url: listing.url },
       ...(listing.property_id ? [{ property_id: listing.property_id }] : [])],
   }
-  const canMap = pin.coordinates && !transfer && await getDb()?.collection('listings').aggregate([
+  const canMap = pin.coordinates && !transfer && (assessment ? !listing.is_auction && !listing.investor_only && !listing.restricted_use :
+    await getDb()?.collection('listings').aggregate([
     { $match: candidates }, ...mapSearchStages(mapSearch), { $match: { _id: listing._id } }, { $project: { _id: 1 } },
-  ]).next()
+  ]).next())
   const area = listing.area_m2
   const priced = Number.isFinite(price) && price > 0
   const perMetre = priced && area > 0 ? money(price / area) : null
   const features = Array.isArray(listing.special_features)
     ? listing.special_features.filter((s: unknown) => typeof s === 'string').join(' · ') : null
-  const floor = listing.floor
+  const floor = listing.floor ?? listing.floor_level
   const profile = buyerProfile(coop ? null : query.profile)
-  const db = getDb()
-  const gallery = db ? await photoGallery(db, listing.url) : []
-  const [ranking, priceWarning] = coop || !db ? [] : await Promise.all([
-    profile.key === DEFAULT_PROFILE && query.ranking === 'location'
-      ? listingRanking(db, listing, { addresses: (await currentAccount(db, await cookies()))?.ranking?.addresses }) : undefined,
-    listingPriceWarning(db, listing).catch(error => {
-      console.error('[/dashboard/listings] Could not check the price', error)
-      return undefined
-    }),
-  ])
-  facts.price_warning = priceWarning
+  const gallery = coop ? await photoGallery(db, listing.url) : []
   const score = ranking ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
@@ -172,17 +182,18 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     [transfer ? 'Payment to outgoing tenant (Ablöse)' : 'Improvements (Investitionsablöse)', moveIn && (moveIn.abloese ?? unknown)],
     ['Last checked', checked && checked.date + ' · ' + checked.source],
     ['Purchase option', builder && yesNo(listing.buyable)],
-    ['First seen', (available || checked) && seen],
-    ['Floor', floor === 0 ? 'Ground floor' : floor],
-    ['Lift', yesNo(listing.lift_present)],
+    ['Seen here since', seen],
+    ['Floor', floor === 0 ? 'Ground floor' : floor ?? 'Not stated'],
+    ['Lift', yesNo(listing.lift_present) ?? 'Not stated'],
     ['Kitchen included', yesNo(listing.kitchen_included)],
     ['Features', features || (listing.balcony_terrace ? 'Balcony, terrace or loggia' : null)],
     ['Outdoor space', listing.free_area_m2 > 0 && amount.format(listing.free_area_m2) + ' m²'],
     ['Parking', listing.parking],
     ['Year built', listing.year_built],
     ['Condition', listing.condition],
-    ['Heating', listing.heating || listing.heating_type],
-    ['Operating costs', listing.betriebskosten > 0 &&
+    ['Heating', listing.heating || listing.heating_type || 'Not stated'],
+    ['Monthly bill', listing.monthly_charges_eur > 0 ? money(listing.monthly_charges_eur) : 'Not stated'],
+    ['Operating costs', listing.betriebskosten > 0 && !(listing.monthly_charges_eur && listing.betriebskosten_estimated) &&
       (listing.betriebskosten_estimated ? 'Est. ' : '') + money(listing.betriebskosten) + ' / month'],
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
     ['Heating demand (HWB)', listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
@@ -200,15 +211,12 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
       <ListingVisit id={String(listing._id)} />
       <section className={styles.top} aria-label="Listing overview">
         <div className={styles.tools}>
-          <Link href={'/dashboard' + financingQuery(searchPlan, profile.key)} aria-label="Back to Dashboard">
+          <Link href={'/dashboard' + (!coop && mapSearch.size ? '?' + mapSearch : '')} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
-          {offer && <AskMuse source={offer} kind={transfer ? 'transfer' : builder ? 'coop' : 'sale'}
-            coopPath={builder ? '/dashboard/listings/' + listing._id : undefined}
-            district={listing.bezirk} rooms={listing.rooms} area={area} price={listing.price_is_estimated ? null : price} />}
-          <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing />
+          <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing search={coop ? undefined : (highestShare != null ? mapSearch : listingSearch(search, estimate)).toString()} />
         </div>
-        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing)} entrance={exact} title={title} />
+        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing).slice(0, coop ? 2 : 1)} entrance={exact} title={title} />
         <div className={styles.summary}>
           <div>
             <h1>{title}</h1>
@@ -236,7 +244,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <div>
             <dl className={styles.costs}>
               <div>
-                <dt>{coop ? 'Monthly rent' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
+                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
                 <dd>{priced ? money(price) : <span>{coop ? 'Rent on request' : 'Price on request'}</span>}</dd>
                 {coop && perMetre && <dd className={styles.note}>{perMetre} per m²</dd>}
                 {facts.commission_free && <dd className={styles.note}>Provisionsfrei</dd>}
@@ -280,8 +288,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
       <div className={styles.more}>
         <div className={styles.about}>
+          {!coop && <ChoiceButtons id={String(listing._id)} hide={false} />}
           {!coop && <BuyerSummary facts={facts} id={String(listing._id)} price={price} plan={estimate} />}
-          {!coop && <PriceHistory sources={await propertyPrices(getDb()!, listing)} />}
+          {!coop && <PriceHistory sources={await propertyPrices(db, raw)} />}
           {details.length > 0 && <section>
             <h2>{coop ? 'Rental details' : 'Property details'}</h2>
             <dl className={styles.details}>
@@ -302,8 +311,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         </div>
         <div className={styles.nearby}>
           <NearbyMap listing={pin} />
-          {!ranking && <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key}
-            detailPage />}
+          <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key} detailPage />
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
             data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"
             aria-label="View entrance on Google Maps">Google Maps</a>}

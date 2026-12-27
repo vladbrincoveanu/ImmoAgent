@@ -54,6 +54,8 @@ def test_publisher_identity_and_cross_site_matches_do_not_chain_across_units():
     assert property_groups([dict(ad, listing_status='taken'), peer, archived]) == {}
     assert property_groups([ad, peer, dict(archived, unit_number='5')]) == {1: key, 2: key, 4: key}
     street = 'Neubaugasse 12, 1070 Wien'
+    assert property_groups([dict(ad, address=street, title='Stiege 1 Top 5'),
+                            dict(peer, address=street, title='Stiege 2 Top 5', unit_number='5')]) == {}
     assert property_groups([dict(ad, address=street), peer, dict(archived, address=street, unit_number='5')]) == {
         1: key, 2: key, 4: key}
     assert property_groups([ad, dict(ad, _id=9, url=URL.replace('wohnung-', 'neu-'))]) == {
@@ -229,6 +231,7 @@ def test_source_challenge_never_changes_prices_or_marks_them_checked():
 
 
 def test_price_run_rechecks_every_publisher_after_concurrent_imports():
+    assert 'derstandard' not in SOURCES
     with patch('daily_prices.check_source', return_value=Counter(total=1, unchanged=1)) as check:
         run(Mock(), SOURCES, True)
         assert len({call.kwargs['deadline'] for call in check.call_args_list}) == 1
@@ -245,10 +248,12 @@ def test_scheduled_summary_records_unresolved_urls_even_when_their_home_was_chec
     live = dict(HOME, _id=1, price_checked_at=now, property_id='shared')
     pending = dict(HOME, _id=2, source_enum='immo_kurier', url=DIBEO, property_id='shared')
     search = dict(HOME, _id=3, url='https://www.willhaben.at/iad/')
-    mongo.sale_snapshots.return_value = [live, pending, search]
+    retired = dict(HOME, _id=4, source_enum='derstandard', url='https://immobilien.derstandard.at/detail/15329238')
+    mongo.sale_snapshots.return_value = [live, pending, search, retired]
     with pytest.raises(SystemExit, match='immo_kurier'):
         report(mongo, apply=True)
     saved = mongo.save_price_day.call_args.args[0]
+    assert 'derstandard' not in saved['sources']
     assert saved['verified_properties'] == saved['properties'] == 1
     assert saved['sources']['immo_kurier']['pending'] == 1
     pending['price_checked_at'] = now

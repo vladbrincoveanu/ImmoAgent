@@ -26,7 +26,7 @@ for (const de of [false, true]) {
   test.describe(path, () => {
     test.use({ javaScriptEnabled: !de, viewport: { width: 360, height: 800 } });
 
-    test('email and operator details are disclosed separately, only on request', async ({ page }) => {
+    test('operator is in the HTML and email is available on request', async ({ page }) => {
       const initial = await page.goto(path + '#imprint');
       expect(initial!.headers()['cache-control']).toContain('no-store');
       const html = await initial!.text();
@@ -38,19 +38,12 @@ for (const de of [false, true]) {
       await email.click();
       const link = notice.locator('a[href^="mailto:"]');
       await expect(link).toBeVisible();
-      expectPrivate(html, await link.innerText());
-      await expect(notice.locator('address')).toHaveCount(0);
-
-      await page.goto('about:blank');
-      await page.goto(path + '#imprint');
-      const show = notice.getByRole('button', { name: de ? 'Name und Anschrift anzeigen' : 'Show operator name and address' });
-      const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/legal');
-      await show.click();
-      expect((await response).headers()['cache-control']).toContain('no-store');
+      expect(html).not.toContain('mailto:');
       const address = notice.locator('address');
-      await expect(address).toBeInViewport();
+      await expect(address).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Vertrag widerrufen' })).toHaveAttribute('href', '/withdraw');
       for (const value of operatorFields) await expect(address).toContainText(value);
-      await expect(link).toHaveCount(0);
+      for (const value of operatorFields) expect(html).toContain(value);
     });
   });
 }
@@ -60,11 +53,11 @@ test('a failed disclosure keeps the legal notice available for a retry', async (
   await page.goto('/legal#imprint');
   await ready;
   await page.route('**/legal', route => route.fulfill({ status: 503, body: 'Unavailable' }), { times: 1 });
-  const button = page.getByRole('button', { name: 'Show operator name and address' });
+  const button = page.getByRole('button', { name: 'Show email address' });
   await button.click();
   const notice = page.locator('#imprint');
   await expect(notice.getByRole('alert')).toContainText('Please try again');
-  await expect(notice.locator('address')).toHaveCount(0);
+  await expect(notice.locator('address')).toBeVisible();
   await button.click();
   await expect(notice.locator('address')).toContainText(testOperator.SITE_OPERATOR_ADDRESS);
   await expect(notice.getByRole('alert')).toHaveCount(0);

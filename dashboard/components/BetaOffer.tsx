@@ -19,6 +19,8 @@ export function BetaOffer({ checkout, remaining, compact = false, german: de = f
     {wait ? waitlistTerms : de
       ? 'Das Abo verlängert sich monatlich über Stripe. Du kannst im Konto kündigen. Nach der Zahlung bekommst du deinen MCP-Schlüssel per E-Mail.'
       : 'Renews monthly via Stripe. Cancel in your account. We’ll email your MCP key after payment.'}{' '}
+    {!wait && <>{de ? 'Gesamtpreis inkl. etwaiger USt. ' : 'Total includes applicable VAT. '}
+      <a className="underline" href="/withdraw">{de ? '14 Tage Widerrufsrecht' : '14-day withdrawal right'}</a> · </>}
     <a className="underline" href={de ? '/legal?lang=de#privacy' : '/legal#privacy'}>{de ? 'Datenschutz' : 'Privacy'}</a>
     {' · '}<a className="underline" href={de ? '/legal?lang=de#terms' : '/legal#terms'}>{de ? 'Bedingungen' : 'Terms'}</a>
   </p>;

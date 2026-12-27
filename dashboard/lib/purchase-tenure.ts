@@ -1,3 +1,4 @@
+import { ownerTerms } from './owner-terms';
 import { disclosure, indefinitelyRented, leasedLand } from './tenure-patterns';
 export { indefinitelyRented, leasedLand };
 
@@ -16,13 +17,18 @@ export function purchaseTenureConditions(params: URLSearchParams) {
 export function tenureExclusions(options: { include_indefinitely_rented?: boolean; include_leasehold?: boolean }) {
   const exclude = [];
   if (!options.include_indefinitely_rented) {
-    exclude.push({ availability_status: 'rented_unbefristet' }, { available_from: indefinitelyRented },
+    exclude.push({ availability_status: { $in: ['rented_unbefristet', 'rented_befristet', 'rented'] } },
+      { available_from: indefinitelyRented }, { available_from: existingTenant }, ...adFields(existingTenant),
       ...adFields(indefinitelyRented));
   }
-  if (!options.include_leasehold) exclude.push(...adFields(leasedLand));
+  if (!options.include_leasehold) exclude.push({ leasehold: true }, { ownership: 'leasehold' }, ...adFields(leasedLand));
   return exclude.length ? [{ $nor: exclude }] : [];
 }
 
+export const existingTenant = disclosure([
+  String.raw`(?<!nicht unbefristet\s|nicht befristet\s)vermietet(?:e[mnrs]?)?(?!\s+(?:werden|wird|werden kann|oder verkauft))|aufrechte[mnrs]?\s+miet(?:vertrag|verhältnis)|sitzende[mnrs]?\s+mieter`,
+  String.raw`(?:haupt)?mietzins\s*[:€]|miete netto\s*:\s*\d|(?:bestehende[mnrs]?|laufende[mnrs]?)\s+mietvertrag`,
+]);
 const fixedTerm = disclosure([
   String.raw`befristet\s+vermietet(?:e[mnrs]?)?|befristete[mnrs]?\s+(?:haupt)?miet(?:vertrag|verhältnis)`,
   String.raw`vermietet[\s:(,–-]+(?:befristet|bis\s+\d)|fixed[- ]term tenancy`,
@@ -47,17 +53,39 @@ export function tenureFacts(ad: Record<string, unknown>) {
   const status = ad.availability_status;
   const open = status === 'rented_unbefristet' ? 'availability_status' : evidence(indefinitelyRented);
   const fixed = status === 'rented_befristet' ? 'availability_status' : evidence(fixedTerm) || evidence(leaseEnd);
-  const rented = ad.available_from === 'vermietet' ? 'available_from' : evidence(letFlat);
-  const available = status === 'vacant' ? 'availability_status' : evidence(vacant);
-  const land = evidence(leasedLand);
+  const rented = status === 'rented' ? 'availability_status' : evidence(letFlat) || evidence(existingTenant);
+  const available = status === 'vacant' ? 'availability_status'
+    : /^(?:ab )?sofort\b/i.test(String(ad.available_from)) ? 'available_from' : evidence(vacant);
+  const land = ad.leasehold === true || ad.ownership === 'leasehold' ? 'ownership' : evidence(leasedLand);
   const end = !open && fixed ? fields.flatMap(key => [ad[key]].flat())
     .map(text => typeof text === 'string' ? text.match(leaseEnd) : null).find(Boolean) : null;
+  const full = fields.flatMap(key => [ad[key]].flat()).filter(t => typeof t === 'string').join('\n');
+  const dated = new RegExp(String.raw`(?:bis(?: zum)?\s+)(${date})\s+(?:befristet\s+)?vermietet`, 'i').exec(full);
+  const completion = /(?:fertigstellung|übergabe|beziehbar|bezugsfertig|verfügbar|bezugsbereit)(?:\s+ab)?[\s:,-]*(?:(?:ca\.?|geplant|voraussichtlich|im|für|mit|ab|ist)\s*){0,4}((?:Q[1-4]|[1-4]\.\s*Quartal|Herbst|Frühling|Sommer|Winter|Ende|Anfang)?[\s/.-]*20\d\d)\b/i;
+  const complete = (full.match(completion)?.[1] ?? ('Verfügbar ' + ad.available_from).match(completion)?.[1])
+    ?.trim().replace(/\//g, ' ');
+  const lease = end?.[1] ?? end?.[2] ?? dated?.[1] ?? null;
+  const terms = ownerTerms(ad);
   return {
-    possession: open ? 'open_ended_tenancy' : fixed ? 'fixed_term_tenancy' : rented ? 'tenancy'
+    ...terms,
+    completion: complete || null,
+    possession: open ? 'open_ended_tenancy' : fixed || dated ? 'fixed_term_tenancy' : rented ? 'tenancy'
       : available ? 'advertised_available' : 'unknown',
     possession_source: open || fixed || rented || available || null,
-    advertised_lease_end: end?.[1] ?? end?.[2] ?? null,
-    advertised_handover: typeof ad.available_from === 'string' ? ad.available_from.match(handover)?.[1] ?? null : null,
+    advertised_lease_end: open ? null : lease,
+    advertised_handover: complete || (typeof ad.available_from === 'string' ? ad.available_from.match(handover)?.[1] ?? null : null),
     leasehold_disclosed: land ? true : null, leasehold_source: land ?? null,
   } as const;
+}
+
+export function moveInStatus(facts: Partial<ReturnType<typeof tenureFacts>>) {
+  if (facts.restricted_use) return 'No full-time residence';
+  if (facts.leasehold_disclosed) return 'Leased land';
+  if (facts.possession === 'open_ended_tenancy') return 'Let without an end date';
+  if (facts.advertised_lease_end) return 'Let until ' + facts.advertised_lease_end;
+  if (facts.possession?.endsWith('tenancy')) return 'Let · end date not stated';
+  if (facts.completion) return 'Planned handover · ' + facts.completion;
+  if (facts.possession === 'advertised_available') return 'Advertised vacant';
+  if (facts.advertised_handover) return 'Available from ' + facts.advertised_handover;
+  return 'Move-in status not stated';
 }

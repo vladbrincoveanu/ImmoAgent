@@ -1,61 +1,94 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { randomUUID } from 'node:crypto';
 import type { Db, Document } from 'mongodb';
-import { unstable_cache } from 'next/cache';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import type { PriceContext } from './price-check';
-import { purchaseScorer } from './purchase-ranking';
 
-// One district's current homes, with every score that does not depend on the buyer.
-// Homes only compare within their district, so each one can be loaded and refreshed alone.
-export type Market = { rows: Document[]; scores: { base: number; graetzl: number | null }[]; prices: PriceContext };
-type Load = (db: Db, district: string, signal: AbortSignal) => Promise<Pick<Market, 'rows' | 'prices'>>;
-
-// Homes without a readable district still belong in a citywide search.
 export const UNKNOWN_DISTRICT = 'unknown';
 export const districts = [...Object.keys(DISTRICT_CENTROIDS), UNKNOWN_DISTRICT];
+export type Market = { rows: Document[]; prices: PriceContext };
+type Load = (db: Db, district: string, signal: AbortSignal) => Promise<Market>;
 
-async function build(db: Db, district: string, load: Load, signal: AbortSignal): Promise<Market> {
-  const { rows, prices } = await load(db, district, signal);
-  const score = purchaseScorer(rows);
-  const scores = rows.map(row => {
-    const { earned, fixed, preference, graetzlId } = score(row);
-    return { base: earned + fixed - (preference ?? 0), graetzl: graetzlId };
-  });
-  return { rows, scores, prices };
+// Publish all districts together. A failed scan, a deployment or a missed cron
+// must not evict the last complete ranking. Only superseded generations expire.
+const version = 'buyer-v2';
+const snapshots = (db: Db) => db.collection<{ _id: string; created: Date; payload?: string;
+  generation?: string; previous?: string; expires?: Date }>('purchase_rankings');
+
+export async function publishMarkets(db: Db, load: Load) {
+  const collection = snapshots(db);
+  await collection.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  const generation = randomUUID();
+  const created = new Date();
+  const signal = AbortSignal.timeout(12 * 60_000);
+  let total = 0;
+  await Promise.all(districts.map(async district => {
+    const market = await load(db, district, signal);
+    const payload = gzipSync(JSON.stringify(market)).toString('base64');
+    total += market.rows.length;
+    await collection.insertOne({ _id: generation + '/' + district, created, payload });
+    console.info('Prepared purchase ranking', { district, rows: market.rows.length, bytes: payload.length });
+  }));
+  if (!total) throw new Error('Empty purchase market. Keeping the last complete ranking.');
+  const latest = await collection.findOne({ _id: version });
+  await collection.replaceOne({ _id: version }, { generation, created,
+    ...(latest?.generation && { previous: latest.generation }) }, { upsert: true });
+  // Leave the previous generation available for recovery and in-flight reads.
+  if (latest) await collection.updateMany({ created: { $lt: latest.created }, payload: { $exists: true },
+    expires: { $exists: false } }, { $set: { expires: new Date(Date.now() + 86400000) } });
+  return total;
 }
 
-class NotPrepared extends Error {}
+type Bundle = { generation: string; data: Map<string, Market> };
+const hot = new WeakMap<Db, Bundle>();
+const pending = new WeakMap<Db, Promise<Bundle>>();
 
-// Each two-hourly warm-up writes a new entry, so an unfinished one leaves the last market in place.
-// Entries outlive the oldest one a search accepts. An expired entry would make searches reload it.
-const period = 2 * 3600;
-const accepted = 4;
-const currentPeriod = () => Math.floor(Date.now() / 1000 / period);
-const entry = (district: string, number: number, load: () => Promise<string>) =>
-  // Next adds the callback's source to the key. A bound function's source never changes,
-  // so the market survives a deployment that compiles this file differently.
-  unstable_cache(load.bind(null), ['ranking-market', district, String(number)], { revalidate: 2 * accepted * period })();
-
-// Production MongoDB limits each connection to about 100 KB/s. A search cannot download
-// the market itself, so without a prepared one it uses the standard order at once.
-export async function rankingMarket(db: Db, district: string, load: Load, signal: AbortSignal): Promise<Market | undefined> {
-  // Only the hosted site has a warm-up. Elsewhere read the market live.
-  if (!process.env.VERCEL) return build(db, district, load, signal);
-  const newest = currentPeriod();
-  for (let age = 0; age < accepted; age++) {
+async function readBundle(db: Db, load: Load) {
+  const collection = snapshots(db);
+  const latest = await collection.findOne({ _id: version }, { timeoutMS: 3000 });
+  const last = hot.get(db);
+  if (last && last.generation === latest?.generation) return last;
+  for (const generation of [latest?.generation, latest?.previous]) {
+    if (!generation) continue;
     try {
-      const market = await entry(district, newest - age, async () => { throw new NotPrepared(); });
-      return JSON.parse(gunzipSync(Buffer.from(market, 'base64')).toString());
+      const data = new Map<string, Market>();
+      await Promise.all(districts.map(async name => {
+        const part = await collection.findOne({ _id: generation + '/' + name }, { timeoutMS: 15000 });
+        if (!part?.payload) throw new Error('Missing district ' + name);
+        data.set(name, JSON.parse(gunzipSync(Buffer.from(part.payload, 'base64')).toString()));
+      }));
+      return { generation, data };
     } catch (error) {
-      if (!(error instanceof NotPrepared)) throw error;
+      console.error('Could not load prepared ranking', generation, error);
     }
   }
+  if (last) return last;
+  // First installation only. Use the same calculator, never a second score.
+  const data = new Map<string, Market>();
+  const signal = AbortSignal.timeout(50_000);
+  await Promise.all(districts.map(async name => data.set(name, await load(db, name, signal))));
+  return { generation: 'bootstrap', data };
 }
 
-export async function warmRankingMarkets(db: Db, load: Load) {
-  const signal = AbortSignal.timeout(50_000);
-  const number = currentPeriod();
-  // Large districts exceed Next's 2 MB limit per entry uncompressed. A retry only loads missing districts.
-  await Promise.all(districts.map(district => entry(district, number, async () =>
-    gzipSync(JSON.stringify(await build(db, district, load, signal)), { level: 1 }).toString('base64'))));
+export async function preparedMarkets(db: Db, names: string[], load: Load) {
+  // Local development and unit fixtures can use the live inventory.
+  if (!process.env.VERCEL && !process.env.PREPARED_PURCHASES) {
+    const signal = AbortSignal.timeout(30_000);
+    return Promise.all(names.map(name => load(db, name, signal)));
+  }
+  let read = pending.get(db);
+  if (!read) {
+    read = readBundle(db, load).then(bundle => {
+      hot.set(db, bundle);
+      return bundle;
+    }).catch(error => {
+      const last = hot.get(db);
+      if (!last) throw error;
+      console.error('Using last complete purchase ranking', error);
+      return last;
+    }).finally(() => pending.delete(db));
+    pending.set(db, read);
+  }
+  const { data } = await read;
+  return names.map(name => data.get(name)!);
 }

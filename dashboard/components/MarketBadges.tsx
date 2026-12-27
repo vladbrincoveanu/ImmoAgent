@@ -11,29 +11,11 @@ export function TimeOnMarketBadge({ processedAt }: TimeOnMarketBadgeProps) {
   const ageMs = Date.now() - ms;
   const days = Math.floor(ageMs / (1000 * 60 * 60 * 24));
 
-  let label: string;
-  let cls: string;
-  if (days < 0) {
-    return null;
-  } else if (days === 0) {
-    label = 'fresh today';
-    cls = 'bg-emerald-100 text-emerald-800';
-  } else if (days < 3) {
-    label = `${days}d old`;
-    cls = 'bg-emerald-50 text-emerald-700';
-  } else if (days < 7) {
-    label = `${days}d on market`;
-    cls = 'bg-blue-50 text-blue-700';
-  } else if (days < 30) {
-    label = `${days}d on market`;
-    cls = 'bg-gray-100 text-gray-700';
-  } else if (days < 90) {
-    label = `${days}d on market`;
-    cls = 'bg-yellow-50 text-yellow-800';
-  } else {
-    label = `${days}d stale`;
-    cls = 'bg-red-50 text-red-800';
-  }
+  if (days < 0) return null;
+  const label = 'Seen here since ' + new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Vienna',
+  }).format(ms);
+  const cls = days < 1 ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-100 text-neutral-700';
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-xs font-medium rounded px-1.5 py-0.5 ${cls}`}

@@ -373,3 +373,12 @@ def test_common_buyer_limits_are_inclusive():
 ])
 def test_gallery_keeps_each_photo_once_in_the_publishers_order(source, url, page, expected):
     assert ad_photos(source, BeautifulSoup(page, 'html.parser'), url) == expected
+
+
+def test_findmyhome_keeps_numeric_energy_and_late_disclosures():
+    html = FMH + ('<div id="show_1_beschreibung">Beschreibung</div>'
+                  '<div id="show_1_desc">' + 'Wohnung ' * 600 + 'Unbefristet vermietet.</div>'
+                  '<div id="energieausweis2">Heizwärmebedarf in kWh/m²/Jahr: 90,3</div>')
+    ad = parse_ad('findmyhome', detail_link('findmyhome', '/1234567'), BeautifulSoup(html, 'html.parser'))
+    assert ad.hwb_value == 90.3
+    assert ad.description.endswith('Unbefristet vermietet.')

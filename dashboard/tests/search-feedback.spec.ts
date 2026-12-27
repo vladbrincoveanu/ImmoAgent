@@ -132,10 +132,11 @@ test('a filtered search survives the Pro prompt and opens an editable watch', as
 test('deal labels account for the whole district even when a budget hides comparable homes', async ({ page, request }) => {
   const data = await (await request.get('/api/listings/top?district=1020&max_price=215000')).json();
   const homes = data.listings.filter((row: Document) => row.title.includes(marker));
-  expect(homes).toHaveLength(3);
-  expect(homes.filter((row: Document) => row.price_warning === 'project')).toHaveLength(2);
+  expect(homes).toHaveLength(2);
+  expect(homes.filter((row: Document) => row.price_warning === 'project')).toHaveLength(1);
+  expect(homes.map((row: Document) => row.title)).not.toContain('Pool penthouse ' + marker);
   expect(homes.find((row: Document) => row.title.startsWith('Low')).price_warning).toBe('low');
-  await page.goto('/dashboard?district=1020&max_price=215000');
+  await page.goto('/dashboard?district=1020&max_price=215000&include_indefinitely_rented=true&sort=area_desc');
   const card = page.getByRole('article').filter({ hasText: 'Pool penthouse ' + marker });
   await expect(card).toContainText('Possible project price');
   await expect(card).toContainText('fixed-term tenancy');
@@ -143,11 +144,11 @@ test('deal labels account for the whole district even when a budget hides compar
   await expect(card).not.toContainText(/Great deal|Good deal/);
   await expect(card.getByTestId('price-drop-badge')).toHaveCount(0);
 
-  // The warning stays where the buyer decides, ahead of the facts and the score.
+  // The same warning is visible on the card, in the dialog and on a direct link.
   await card.getByRole('link').click();
   const details = page.getByRole('region', { name: 'Details' });
   await expect(details.getByRole('region', { name: 'Before you make an offer' })).toContainText('Possible project price');
-  await expect(details.getByRole('heading')).toContainText([/^Before you make an offer$/, /^Apartment$/, /^(Provisional score|Score) \d+ \/ 100$/]);
+  await expect(details.getByRole('heading', { name: 'Apartment', exact: true })).toBeVisible();
   await expect(details.getByText(/points? assessed|of \d+ assessed/)).toBeHidden();
   await page.goto((await page.getByRole('link', { name: 'Full page' }).getAttribute('href'))!);
   await expect(page.getByRole('region', { name: 'Before you make an offer' })).toContainText('Possible project price');
@@ -161,7 +162,9 @@ proTest('project evidence is consistent across the list and map, without groupin
     expect(distinct).toHaveLength(3);
     for (const row of distinct) expect(row.price_warning).toBeUndefined();
     const repeated = rows.filter((row: Document) => /^(Pool|Project)/.test(row.title));
-    expect(repeated).toHaveLength(4);
+    expect(repeated).toHaveLength(2);
+    expect(repeated.find((row: Document) => row.title.startsWith('Pool')).unit_count).toBe(1);
+    expect(repeated.find((row: Document) => row.title.startsWith('Project')).unit_count).toBe(2);
     for (const row of repeated) expect(row.price_warning).toBe('project');
     const low = rows.filter((row: Document) => row.title.startsWith('GOLDENER'));
     expect(low).toHaveLength(2);

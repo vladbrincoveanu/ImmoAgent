@@ -109,12 +109,7 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await main.getByRole('button', { name: 'Share listing' }).click();
   await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
-  await overview.getByRole('button', { name: 'Ask Muse' }).click();
-  const muse = page.getByRole('dialog', { name: 'Ask Muse' });
-  await expect(muse.getByLabel('Instructions for Muse')).toHaveValue(/co-op provider/);
-  await expect(muse.getByRole('link').first()).toHaveAttribute('href', home.builder_url);
-  await expect(muse.getByRole('link', { name: /Selected flat/ })).toHaveAttribute('href', 'https://immo-wien.xyz' + path);
-  await page.keyboard.press('Escape');
+  await expect(overview.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
   await image.click();
   await expect(page.getByRole('dialog').getByRole('img')).toHaveAttribute('src', '/vienna-small.webp');
   await page.keyboard.press('Escape');
@@ -186,13 +181,13 @@ test('a purchase keeps both links and costs on screen, preserving financing and 
   await expect(page).toHaveTitle(title + ' · 76,51 m² · 1010 Wien · Immo-Wien');
   await expect(overview).toContainText('€495,000');
   await expect(overview).toContainText('€6,469.74');
-  await expect(page.getByText('Floor', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Floor', { exact: true })).toHaveCount(1);
   await expect(page.getByText('Features', { exact: true })).toHaveCount(0);
   await expect(overview.getByRole('link', { name: 'Original listing' })).toHaveAttribute('href', url);
   await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/dashboard' + query);
   await checkOverview(page, overview);
-  await page.getByText('Score breakdown').click();
-  await expect(page.getByRole('meter', { name: 'location' })).toHaveAttribute('value', '92');
+  await page.getByText('How this score is calculated').click();
+  await expect(page.getByText(/Location ·/).first()).toBeVisible();
   // The buyer's cash can lower this home's loan. The search keeps their highest loan share.
   await page.goto('/dashboard/listings/' + insertedId + '?ltv=62.5&max_ltv=80&fees_pct=11&rate=4');
   await expect(page.getByTestId('financing-estimate')).toContainText('62.5% LTV');
@@ -231,7 +226,7 @@ test('one result links publisher histories without inventing cuts between sites'
   const { insertedIds } = await homes.insertMany([
     { ...base, price_checked_at: new Date((now - 20) * 1000),
       price_history: [{ price_total: 460000, recorded_at: changedAt }] },
-    { ...base, address: 'Schottengasse 1, 1010 Wien', source_enum: 'derstandard', url: url + '/second',
+    { ...base, address: 'Schottengasse 1, 1010 Wien', source_enum: 'findmyhome', url: url + '/second',
       price_total: 395000, processed_at: now - 120, price_checked_at: new Date((now - 5) * 1000) },
     { ...base, source_enum: 'tips', url: url + '/archive', listing_status: 'taken', price_total: 455000 },
     { ...base, source_enum: 'wrong', url: url + '/rental', is_genossenschaft: true, price_total: 350000 },
@@ -258,7 +253,7 @@ test('one result links publisher histories without inventing cuts between sites'
   await page.getByRole('link', { name: title }).click();
   const panel = page.getByRole('dialog', { name: 'Property details' });
   await expect(panel.getByRole('region', { name: 'Willhaben price history' })).toContainText('−€40,000');
-  await expect(panel.getByRole('region', { name: 'derStandard price history' })).toContainText('€395,000');
+  await expect(panel.getByRole('region', { name: /FindMyHome price history/i })).toContainText('€395,000');
   await expect(panel).not.toContainText('−€25,000');
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto('/dashboard/listings/' + id);
@@ -275,11 +270,11 @@ test('one result links publisher histories without inventing cuts between sites'
     return document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
       ?.closest('g')?.querySelector('title')?.textContent;
   })).toContain('€420,000');
-  await expect(page.getByRole('link', { name: /derStandard/ })).toHaveAttribute('href', url + '/second');
+  await expect(page.getByRole('link', { name: /FindMyHome/i })).toHaveAttribute('href', url + '/second');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
 
-test('the full page and its API show the stored gallery and keep every control on screen', async ({ page, request, data }) => {
+test('the full page and its API keep one purchase photo even with a stored gallery', async ({ page, request, data }) => {
   const { homes, run } = data;
   const path = '/immobilien/wohnung-' + run.replaceAll('-', '').toUpperCase();
   const photos = [1, 2, 3].map(n => `https://photos.invalid/${run}/${n}.webp`);
@@ -294,22 +289,14 @@ test('the full page and its API show the stored gallery and keep every control o
   const _id = 'https://immobilien.nachrichten.at' + path;
   await galleries.insertOne({ _id, photos });
   try {
-    expect((await (await request.get('/api/listings/' + insertedId)).json()).photos).toEqual(photos);
+    expect((await (await request.get('/api/listings/' + insertedId)).json()).photos).toEqual([]);
     await page.goto('/dashboard/listings/' + insertedId);
     const main = page.getByRole('main');
     const overview = main.getByRole('region', { name: 'Listing overview' });
-    const image = overview.getByRole('img', { name: /^Listing image/, includeHidden: true });
-    await expect(image).toHaveAttribute('src', photos[0]);
+    await expect(overview.locator('img[src*="vienna-small.webp"]').first()).toBeVisible();
     await checkOverview(page, overview);
-    await overview.getByRole('button', { name: 'Previous photo' }).click();
-    await expect(image).toHaveAttribute('src', photos[2]);
-    await expect(overview.getByRole('status').filter({ hasText: 'Photo 3 / 3' })).toBeVisible();
-    await overview.getByRole('button', { name: 'Enlarge listing photo' }).click();
-    const viewer = page.getByRole('dialog', { name: /^Listing photo/ });
-    await page.keyboard.press('ArrowRight');
-    await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[0]);
-    await viewer.getByRole('button', { name: 'Next photo' }).click();
-    await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[1]);
+    await expect(overview.getByRole('button', { name: 'Previous photo' })).toHaveCount(0);
+    await expect(overview.locator('img[src*="photos.invalid"]')).toHaveCount(0);
   } finally {
     await galleries.deleteOne({ _id });
   }

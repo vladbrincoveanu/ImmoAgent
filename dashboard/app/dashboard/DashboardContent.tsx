@@ -1,4 +1,7 @@
 'use client';
+import { freeListings } from '@/lib/site';
+
+import { ShortlistLink, useShortlist } from '@/components/Shortlist';
 
 import { useListingPhotos, usePhotographedListings } from '@/components/ListingPhoto';
 
@@ -8,7 +11,6 @@ import { TransitCredit } from '@/components/TransitDistances';
 import { MarkOffer, usePro } from '@/components/AccountStatus';
 import { ProResults } from '@/components/ProResults';
 import { ListingCard } from '@/components/ListingCard';
-import { ActiveProfile } from '@/components/ProfileSelector';
 import { FilterBar } from '@/components/FilterBar';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { HouseCard } from '@/components/HomeCards';
@@ -85,9 +87,8 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const settings = useRankingSettings();
   const preferences = profile === DEFAULT_PROFILE ? settings.preferences : undefined;
   const [initial] = useState(() => searchParams.size ? null : initialPurchasePage(snapshot, Infinity));
-  // After a quiet period the page is older, and a new deployment can lack the location ranking.
-  // Show it at once and update it in place.
-  const [stale] = useState(() => !!initial && (!!initial.rankingUnavailable || !initialPurchasePage(snapshot)));
+  // Refresh a stale shared page in place.
+  const [stale] = useState(() => !!initial && (!initialPurchasePage(snapshot)));
   const [rows, setListings] = useState<ListingBase[]>(initial?.listings ?? []);
   const [alternatives, setAlternatives] = useState<ListingBase[] | null>(null);
   const candidates = useMemo(() => {
@@ -109,7 +110,6 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const [loading, setLoading] = useState(!initial);
   const [updating, setUpdating] = useState(false);
   const [fetchError, setFetchError] = useState(false);
-  const [rankingUnavailable, setRankingUnavailable] = useState(!!initial?.rankingUnavailable);
   const { id: selectedId, open: openListing, close: closeListing } = useOpenListing();
   const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -119,7 +119,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const revision = useRef(initial?.revision);
   const applied = useRef({ profile, preferences });
   const pendingRequest = useRef<AbortController | null>(null);
-  const fetchListings = useCallback(async (offset = 0, { refresh = false, standardScores = false, quiet = false } = {}) => {
+  const fetchListings = useCallback(async (offset = 0, { refresh = false, quiet = false } = {}) => {
     // Pagination and suggestions belong to the same search. Cancel both only
     // when the user refreshes, changes the search or leaves the page.
     if (!offset) pendingRequest.current?.abort();
@@ -149,7 +149,6 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
       if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
       params.set('sort', sortBy);
       if (offset) params.set('offset', String(offset));
-      if (standardScores) params.set('standard_scores', '1');
       if (refresh) params.set('refresh', '1');
 
       const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal, preferences);
@@ -160,7 +159,6 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
       }
       revision.current = data.revision;
       setFetchError(false);
-      setRankingUnavailable(!!data.rankingUnavailable);
       setNextOffset(data.nextOffset ?? null);
       setLocked(!!data.locked);
       setInventoryTotal(data.inventoryTotal ?? null);
@@ -239,10 +237,11 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const enrichedListings = useMemo(() => listings.map(l => {
     const price = l.package_eur === undefined ? l.price_total : l.package_eur;
     if (!price) return l;
-    return { ...l, customLtv: ltvShare != null, financing: buyerFinancing(price, { ltv: ltvShare, cash, fees: feeShare, rate: yearlyRate }, l.estimated_down_pct) };
+    return { ...l, customLtv: ltvShare != null, financing: buyerFinancing(price, { ltv: ltvShare, cash, fees: feeShare, rate: yearlyRate }, l.estimated_down_pct, l) };
   }), [listings, ltvShare, cash, feeShare, yearlyRate]);
 
-  const { matches: filteredListings, closest } = purchaseMatches(enrichedListings, filters, walk);
+  const { hidden } = useShortlist();
+  const { matches: filteredListings, closest } = purchaseMatches(enrichedListings.filter(row => !hidden.includes(row._id)), filters, walk);
   // Open a suggestion with the search that found it. Keep the original
   // dashboard filters untouched so Back returns to the buyer's search.
   const suggestion = closest.find(row => row.listing._id === selectedId)?.listing;
@@ -264,10 +263,11 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const failed = fetchError && !onlyHouses;
   // Apartments don't wait for the houses, but an empty result does.
   const pending = onlyHouses ? houses.pending : loading || (houses.pending && !failed && !filteredListings.length);
-  const matches = mixHomes(onlyHouses ? [] : filteredListings, housePhotos, sortBy, nextOffset !== null || locked);
+  const combined = mixHomes(onlyHouses ? [] : filteredListings, housePhotos, sortBy, nextOffset !== null || locked);
+  const matches = pro ? combined : combined.slice(0, freeListings);
   const empty = !matches.length;
   const suggested = empty && !onlyHouses ? closest : [];
-  const freeOnly = !pro && ((locked && !onlyHouses) || houses.total > houses.homes.length);
+  const freeOnly = !pro && (combined.length > freeListings || (locked && !onlyHouses) || houses.total > houses.homes.length);
   const limited = freeOnly && !empty;
   const total = onlyHouses ? houses.total : inventoryTotal === null ? null : inventoryTotal + houses.total;
   const cards = empty ? suggested.map(row => ({ ...row, house: undefined })) : matches.map(card => ({ ...card, reason: undefined }));
@@ -277,7 +277,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
     <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
       <button type="button" className={empty ? undefined : 'rounded-md border border-border px-5 py-3 font-medium hover:bg-gray-50'}
-        disabled={loadingMore || updating} onClick={() => fetchListings(nextOffset, { standardScores: rankingUnavailable })}>
+        disabled={loadingMore || updating} onClick={() => fetchListings(nextOffset)}>
         {loadingMore ? 'Loading…' : `Load more listings · ${nextOffset + shownHouses}${total === null ? ' shown' : ` of ${total}`}`}
       </button>
     </div>
@@ -299,8 +299,9 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
             </span>
             {limited && <a href="/mcp#access">See all with Pro</a>}</div>}
           </div>
-          {!onlyHouses && <div className="search-actions">
+          <div className="search-actions">
             <SaveSearchButton />
+            {!onlyHouses && <>
             <button type="button" aria-label="Market overview" aria-expanded={statsOpen}
               title="Market overview" onClick={() => setStatsOpen(value => !value)}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -312,19 +313,15 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
                 <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6" />
               </svg>
             </button>
-          </div>}
+            </>}
+          </div>
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
-        <ActiveProfile className="-mt-2 mb-5" />
+        <ShortlistLink />
         {!onlyHouses && <>
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>
           {settings.failure && <p role="alert">{settings.failure}</p>}
-          {!loading && !fetchError && rankingUnavailable && (
-            <p role="status" className="mb-5 text-sm">
-              Showing standard scores while location ranking is unavailable. Refresh to try again.
-            </p>
-          )}
         </>}
         {sources && <button type="button" onClick={() => update({ sources: '' })}
           className="mb-3 text-sm underline underline-offset-4">
@@ -337,7 +334,10 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
         {houses.failed && !pending && !failed && <p role="alert" className="mb-5">Couldn’t load the houses. Please try again later.</p>}
 
         {pending ? (
-          <p role="status" className="text-gray-500">Loading...</p>
+          <div role="status" className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <span className="sr-only">Loading...</span>
+            {[1,2,3,4,5,6].map(n => <div key={n} className="rounded-xl h-80 bg-neutral-100 motion-safe:animate-pulse" />)}
+          </div>
         ) : failed ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-6" data-testid="dashboard-error">
             <h2 className="text-base font-semibold text-red-900">Unable to load purchase listings</h2>
@@ -365,7 +365,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
                   walking time or district comparison here, so a filter on one of these hides them all.</p>}
                 {loadMore ? loadMore : minEnergyClass || commissionFree ? <>
                   <p>{minEnergyClass
-                    ? 'Homes without a confirmed HWB class are excluded.'
+                    ? 'Homes without numeric heating demand are excluded.'
                     : 'Only ads that explicitly waive buyer commission qualify.'}</p>
                   <button type="button"
                     onClick={() => update(minEnergyClass ? { minEnergyClass: '' } : { commissionFree: false })}>
@@ -396,7 +396,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
             )}
           </>
         )}
-        {!onlyHouses && (loading || fetchError) && recent.length > 0 && (
+        {!onlyHouses && !loading && fetchError && recent.length > 0 && (
           <section className="mt-6" data-testid="recent-listings" aria-labelledby="recent-listings">
             <h2 id="recent-listings" className="closest-title">Recently loaded homes</h2>
             <p className="mb-4 text-sm">These may not match your current filters.</p>
@@ -407,8 +407,8 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
             </div>
           </section>
         )}
-        <MoreHomes homeType={homeType} maxPrice={maxPrice}
-          minRooms={requirements.minRooms} minArea={requirements.minArea} />
+        {!district && !pending && <MoreHomes homeType={homeType} maxPrice={maxPrice}
+          minRooms={requirements.minRooms} minArea={requirements.minArea} />}
       </div>
 
       {filterDrawerOpen && <FilterDrawer homeTypes onClose={() => setFilterDrawerOpen(false)} />}

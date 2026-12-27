@@ -14,12 +14,12 @@ import { useRankingSettings } from '@/components/RankingSettings';
 import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
-import { ActiveProfile, ProfileSelector } from '@/components/ProfileSelector';
+import { useShortlist } from '@/components/Shortlist';
 import { usePro } from '@/components/AccountStatus';
 import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
-import { DEFAULT_PROFILE, isValidProfile } from '@/lib/profile';
+import { DEFAULT_PROFILE } from '@/lib/profile';
 import { buyerFinancing, defaultLtv, financingParams } from '@/lib/financing';
 import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
@@ -113,6 +113,13 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     return () => narrow.removeEventListener('change', onChange);
   }, []);
 
+  const [viewport, setViewport] = useState('');
+  useEffect(() => {
+    if (!bounds || genossenschaft || focus) return setViewport('');
+    const timer = setTimeout(() => setViewport([bounds.south, bounds.west, bounds.north, bounds.east].join(',')), 300);
+    return () => clearTimeout(timer);
+  }, [bounds, genossenschaft, focus]);
+
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -146,6 +153,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         // Prioritize a clicked pin before the result limit without making
         // the map treat a background update as a change of search.
         const query = params.toString();
+        if (viewport) params.set('bounds', viewport);
         const selected = selection.current;
         if (background && selected) params.set('focus', selected);
         // New homes must not wait for the shared copy of this search to expire.
@@ -193,7 +201,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       clearInterval(timer);
       controller.abort();
     };
-  }, [focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, showUnfinanceable,
+  }, [viewport, focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, showUnfinanceable,
       belowAvgPct, maxCommute, destLat, destLon, includeUnknownWalk, genossenschaft, updatesPending, retry, preferences]);
 
   // The shared first page holds the free homes. Load the rest once Pro is confirmed.
@@ -208,7 +216,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
     const maxPriceNum = maxPrice ? Number(maxPrice) : null;
     const maxEquityNum = maxEquity ? Number(maxEquity) : null;
     return listings.map(l => l.is_genossenschaft || scenario.ltv == null || !l.price_total || l.package_eur === null ? l : {
-      ...l, financing: buyerFinancing(l.package_eur ?? l.price_total, scenario),
+      ...l, financing: buyerFinancing(l.package_eur ?? l.price_total, scenario, l.estimated_down_pct, l),
     }).filter((l) => {
       if (!l.is_genossenschaft && !l.image_url) return false;
       if (maxPriceNum != null && Number.isFinite(maxPriceNum) && l.price_total != null && (l.package_eur === null || (l.package_eur ?? l.price_total) > maxPriceNum)) return false;
@@ -229,7 +237,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   }, [listings, scenario, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, walk]);
 
   const verified = useMemo(() => matches.filter(l => l.coordinate_source === 'exact'), [matches]);
-  const filteredListings = verifiedOnly ? verified : matches;
+  const { hidden } = useShortlist();
+  const filteredListings = useMemo(() => (verifiedOnly ? verified : matches).filter(row => !hidden.includes(row._id)),
+    [hidden, verifiedOnly, verified, matches]);
 
   const viewportListings = useMemo(() => {
     if (!bounds) return filteredListings;
@@ -300,14 +310,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           setLayersOpen(false);
               update({ genossenschaft: !genossenschaft });
         }}
-        profileSlot={!genossenschaft &&
-          <ProfileSelector
-            value={profile}
-            onChange={(v) => {
-              if (isValidProfile(v)) update({ profile: v });
-            }}
-          />
-        }
+        profileSlot={null}
         layersPopover={
           <MapLayersPopover
             open={layersOpen}
@@ -321,7 +324,6 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         }
       />
 
-      <ActiveProfile className="px-[var(--gut)] py-2 border-b border-[var(--rule)]" />
       {focus && selectedListingId === focus && !loading && !failed && !selectedListing?.coordinates && (
         <p role="status" className="py-2 text-center text-sm">This listing is unavailable on the map with these filters.</p>
       )}
@@ -344,12 +346,12 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
 
         <div className="flex-1 min-h-0 relative">
           {/* Open the map on the full list, not on the free homes it replaces. */}
-          {loading && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed ? (
+          {loading && !viewport && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed ? (
             <div className="grid h-full place-content-center gap-3 text-center" role="alert">
               <p>Couldn’t load listings.</p>
               <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
             </div>
-          ) : filteredListings.length === 0 ? (
+          ) : !viewport && filteredListings.length === 0 ? (
             <div className="h-full grid place-content-center gap-2 text-center text-neutral-600">
               {verifiedOnly ? 'No verified entrances match your filters.' : 'No listings match your filters.'}
               {verifiedOnly && <button className="underline" onClick={() => setVerifiedOnly(false)}>Include approximate locations</button>}
@@ -367,7 +369,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
               onBoundsChange={setBounds}
             />
           )}
-          {selectedListing && !loading && !mobile && (
+          {!!viewport && !loading && !failed && filteredListings.length === 0 &&
+            <p className="absolute z-[500] top-3 left-4 bg-white rounded p-2 text-sm" role="status">No listings match your filters.</p>}
+          {selectedListing && !mobile && (
             <SelectedCard onPhotoError={onPhotoError} listing={selectedListing} onClose={handleCloseDetail} onViewDetails={openListing} />
           )}
         </div>

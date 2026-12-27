@@ -3,7 +3,6 @@ import { eur } from './financing';
 export const SOURCE_LABELS: Record<string, string> = {
   willhaben: 'Willhaben',
   immo_kurier: 'Dibeo (Kurier)',
-  derstandard: 'derStandard',
   wohnnet: 'wohnnet',
   findmyhome: 'FindMyHome',
   nachrichten: 'OÖNachrichten',

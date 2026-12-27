@@ -196,40 +196,38 @@ def calculate_renovation_needed_rating(listing: Dict[str, Any]) -> int:
         logging.warning(f"Error calculating renovation needed rating: {e}")
         return 3  # Default to medium
 
-def calculate_balcony_terrace(listing: Dict[str, Any]) -> bool:
-    """
-    Determine if property has balcony or terrace based on description.
-    
-    Returns:
-        bool: True if balcony/terrace detected, False otherwise
-    """
-    try:
-        # Check special features
-        special_features = listing.get('special_features', [])
-        if isinstance(special_features, list):
-            for feature in special_features:
-                if any(keyword in feature.lower() for keyword in ['balkon', 'terrasse', 'loggia']):
-                    return True
-        
-        # Check title and description
-        title = (listing.get('title') or '').lower()
-        if any(keyword in title for keyword in ['balkon', 'terrasse', 'loggia']):
-            return True
-        
-        # Check structured analysis if available
-        structured_analysis = listing.get('structured_analysis', {})
-        if isinstance(structured_analysis, dict):
-            features = structured_analysis.get('features', [])
-            if isinstance(features, list):
-                for feature in features:
-                    if any(keyword in feature.lower() for keyword in ['balkon', 'terrasse', 'loggia']):
-                        return True
-        
-        return False
-        
-    except Exception as e:
-        logging.warning(f"Error calculating balcony/terrace: {e}")
-        return False
+
+_OUTDOOR_SPACE = re.compile(
+    r'\b(?:(kein(?:e|en)?|ohne)\s+(?:eigen(?:e|en)\s+)?)?\w*(?:balkone?|terrassen?|loggia|loggien)\b'
+    r'(?:\s*:?\s*(nein|nicht vorhanden)\b)?', re.I)
+
+
+def calculate_balcony_terrace(listing: Dict[str, Any]) -> Optional[bool]:
+    """Keep the unit's own disclosure through batch scoring. Silence is unknown for sales."""
+    coop = listing.get('is_genossenschaft')
+    if not coop and listing.get('balcony_terrace') is not None:
+        return bool(listing['balcony_terrace'])
+
+    parts = [listing.get('title')]
+    analysis = listing.get('structured_analysis')
+    for features in (listing.get('special_features'), analysis.get('features') if isinstance(analysis, dict) else None):
+        if isinstance(features, list):
+            parts.extend(features)
+    if coop:
+        return any(re.search(r'balkon|terrasse|loggia', part, re.I) for part in parts if isinstance(part, str))
+
+    parts.append(listing.get('purchase_description') or listing.get('description'))
+    # A unit without a balcony can still have a terrace.
+    result = None
+    for part in parts:
+        if not isinstance(part, str):
+            continue
+        for match in _OUTDOOR_SPACE.finditer(part):
+            if not (match[1] or match[2]):
+                return True
+            result = False
+    return result
+
 
 def calculate_floor_level(listing: Dict[str, Any]) -> Optional[int]:
     """Only explicit ground floors score as level zero. An unnumbered attic has no known level."""
@@ -266,4 +264,4 @@ def calculate_all_ratings(listing: Dict[str, Any]) -> Dict[str, Any]:
         'renovation_needed_rating': calculate_renovation_needed_rating(listing),
         'balcony_terrace': calculate_balcony_terrace(listing),
         'floor_level': calculate_floor_level(listing)
-    } 
+    }
