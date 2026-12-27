@@ -931,16 +931,70 @@ def test_willhaben_quick_scan_fetches_each_page_once(quick_scan, attempts):
     assert scraper.session.get.call_count == attempts
 
 
-def test_willhaben_contention_defers_after_twenty_seconds_without_sending():
-    from Application.scraping.willhaben_rate import WillhabenAdapter, WillhabenPaused
+@pytest.mark.parametrize('config, limit', [({'rotate_pages': True}, 300), ({'rotate_pages': True, 'quick_scan': True}, 240)])
+def test_willhaben_contention_defers_without_sending_and_sooner_on_the_hourly_visit(config, limit):
+    from Application.scraping.willhaben_rate import WillhabenPaused
+    from Application.scraping.willhaben_scraper import WillhabenScraper
 
     mongo = MagicMock()
+    adapter = WillhabenScraper(config=config, mongo=mongo).session.get_adapter('https://www.willhaben.at/')
     mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 4000}
-    with patch('Application.scraping.willhaben_rate.sleep') as wait, \
+    clock = [0]
+    with patch('Application.scraping.willhaben_rate.monotonic', side_effect=lambda: clock[0]), \
+         patch('Application.scraping.willhaben_rate.sleep', side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
          patch('requests.adapters.HTTPAdapter.send') as send, pytest.raises(WillhabenPaused):
-        WillhabenAdapter(mongo).send(None)
-    assert sum(c.args[0] for c in wait.call_args_list) == 20
+        adapter.send(None)
+    assert clock[0] == limit
     send.assert_not_called()
+
+
+@pytest.mark.parametrize('config, sent', [({'quick_scan': True}, 9), ({}, 20)])
+def test_hourly_willhaben_visit_stops_in_time_to_save_when_downloads_are_slow(config, sent):
+    from Application.scraping.willhaben_rate import WillhabenPaused
+    from Application.scraping.willhaben_scraper import WillhabenScraper
+
+    mongo = MagicMock()
+    adapter = WillhabenScraper(config=config, mongo=mongo).session.get_adapter('https://www.willhaben.at/')
+    # Each request waits four seconds for its slot, then downloads for 25.
+    mongo.source_meta_collection.find_one_and_update.side_effect = [{'wait_ms': 4000}, {'wait_ms': 0}] * 20
+    clock, starts = [0], []
+
+    def spend(seconds):
+        clock[0] += seconds
+
+    def download(*_, **__):
+        starts.append(clock[0])
+        spend(25)
+        return MagicMock(status_code=200)
+
+    with patch('Application.scraping.willhaben_rate.monotonic', side_effect=lambda: clock[0]), \
+         patch('Application.scraping.willhaben_rate.sleep', side_effect=spend), \
+         patch('requests.adapters.HTTPAdapter.send', side_effect=download):
+        try:
+            for _ in range(20):
+                adapter.send(None)
+        except WillhabenPaused:
+            assert starts[-1] < 240
+    assert len(starts) == sent
+
+
+def test_hourly_willhaben_visit_does_not_download_when_a_slow_slot_claim_ends_after_the_cutoff():
+    from Application.scraping import willhaben_rate
+
+    clock = [0]
+
+    def claim(*_):
+        clock[0] += 130
+        return 0
+
+    adapter = willhaben_rate.WillhabenAdapter(MagicMock(), hourly=True)
+    with patch.object(willhaben_rate, 'monotonic', side_effect=lambda: clock[0]), \
+         patch.object(willhaben_rate, 'claim_slot', side_effect=claim), \
+         patch('requests.adapters.HTTPAdapter.send', return_value=MagicMock(status_code=200)) as send:
+        adapter.send(None)
+        with pytest.raises(willhaben_rate.WillhabenPaused):
+            adapter.send(None)
+    send.assert_called_once()
 
 
 def test_short_waits_do_not_exhaust_the_willhaben_time_budget():
@@ -1002,6 +1056,90 @@ def test_willhaben_first_waiter_keeps_its_turn_when_a_faster_job_wakes_first():
             # A cancelled job must not hold its turn indefinitely.
             meta.update_one(KEY, {'$set': {'until': datetime(2000, 1, 1)}})
             assert claim_slot(meta, ObjectId()) == 0
+        finally:
+            meta.drop()
+
+
+@pytest.mark.integration
+def test_co_op_poll_gets_every_contested_willhaben_slot_and_the_purchase_scan_keeps_its_turn():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from Application.scraping.willhaben_rate import KEY, claim_slot
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        meta = client.immo_ci['urgent_' + str(ObjectId())]
+
+        def free_slot():
+            meta.update_one(KEY, {'$currentDate': {'until': True}})
+
+        def slot_opened(seconds):
+            meta.update_one(KEY, [{'$set': {'until': {'$subtract': ['$$NOW', seconds * 1000]}}}])
+
+        try:
+            assert claim_slot(meta, ObjectId()) == 0
+            purchase, later = ObjectId(), ObjectId()
+            assert claim_slot(meta, purchase) > 0
+            assert claim_slot(meta, later) > 0
+            for _ in range(3):
+                coop = ObjectId()
+                assert claim_slot(meta, coop, True) > 0
+                free_slot()
+                assert claim_slot(meta, purchase) > 0  # Woke first, still gives way.
+                assert claim_slot(meta, coop, True) == 0
+            # A poll that arrives as the slot opens also goes first.
+            free_slot()
+            assert claim_slot(meta, ObjectId(), True) == 0
+            # Once the poll is done, the others continue in their own order.
+            free_slot()
+            assert claim_slot(meta, later) > 0
+            assert claim_slot(meta, purchase) == 0
+            free_slot()
+            assert claim_slot(meta, later) == 0
+            # A full queue keeps every waiting job in order when the poll joins.
+            waiting = [ObjectId() for _ in range(5)]
+            for ticket in waiting:
+                assert claim_slot(meta, ticket) > 0
+            coop, late = ObjectId(), ObjectId()
+            assert claim_slot(meta, coop, True) > 0
+            assert claim_slot(meta, waiting[0]) > 0
+            free_slot()
+            assert claim_slot(meta, coop, True) == 0
+            assert claim_slot(meta, late) > 0
+            for ticket in waiting:
+                free_slot()
+                assert claim_slot(meta, late) > 0
+                assert claim_slot(meta, ticket) == 0
+            free_slot()
+            assert claim_slot(meta, late) == 0
+            # A poll that wakes two seconds late still gets its slot.
+            purchase, coop = ObjectId(), ObjectId()
+            assert claim_slot(meta, coop, True) > 0
+            assert claim_slot(meta, purchase) > 0
+            slot_opened(2)
+            assert claim_slot(meta, purchase) > 0
+            assert claim_slot(meta, coop, True) == 0
+            # A poll that died holds the others up for one turn only.
+            assert claim_slot(meta, ObjectId(), True) > 0
+            assert claim_slot(meta, later) > 0
+            slot_opened(4.5)
+            assert claim_slot(meta, later) > 0  # Woke first, still behind the other job.
+            assert claim_slot(meta, purchase) == 0
+            slot_opened(0)
+            assert claim_slot(meta, later) == 0
+            # Two dead workers cost one short wait each, never a false cooldown.
+            for _ in range(2):
+                assert claim_slot(meta, ObjectId(), True) > 0
+            assert claim_slot(meta, purchase) > 0
+            slot_opened(0)
+            assert 0 < claim_slot(meta, purchase) <= 4000
+            slot_opened(5.5)
+            assert claim_slot(meta, purchase) == 0
+            # The poll never overrides a cooldown.
+            meta.update_one(KEY, {'$set': {'until': datetime(2100, 1, 1)}})
+            assert claim_slot(meta, ObjectId(), True) > 4000
         finally:
             meta.drop()
 
@@ -1146,6 +1284,27 @@ def test_hourly_willhaben_visit_spends_one_search_and_25_requests_on_ads_it_has_
 
     mongo.listing_exists.side_effect = None  # Everything is held: a healthy visit with nothing to fetch.
     assert willhaben_pass(config, 1, mongo, respond)[::2] == (([], 'willhaben', True, False), [])
+
+
+def test_hourly_willhaben_visit_keeps_flats_listed_before_a_project_that_runs_out_of_time():
+    from Application.scraping.willhaben_rate import WillhabenPaused
+    project = 'https://www.willhaben.at/iad/immobilien/d/neubauprojekt/wien/block-%d'
+    flats = [WILLHABEN_FLAT % n for n in range(3)]
+    unit = WILLHABEN_FLAT % 'unit'
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    mongo.listing_exists.return_value = False
+
+    def respond(url, **_):
+        if url == project % 2:
+            raise WillhabenPaused('out of time')
+        return willhaben_page([unit] if url == project % 1 else
+                              [flats[0], project % 1, flats[1], project % 2, flats[2]])
+
+    config = {'rotate_pages': True, 'quick_scan': True, 'criteria': {}, 'willhaben': {'max_pages': 1}}
+    result, _, fetched, _ = willhaben_pass(config, 1, mongo, respond)
+    assert fetched == [flats[0], unit, flats[1]]
+    assert result[2] is False  # The visit still reports that it stopped early.
 
 
 @pytest.mark.integration

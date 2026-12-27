@@ -97,12 +97,13 @@ class WillhabenScraper(PurchaseScraper):
 
     def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json",
                  telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None,
-                 *, mongo: Optional[MongoDBHandler] = None):
+                 *, mongo: Optional[MongoDBHandler] = None, urgent: bool = False):
         self.mongo = mongo if mongo is not None else MongoDBHandler(
             uri=(config or {}).get('mongodb_uri') or mongo_uri, maintain_indexes=False)
         self._owns_mongo = mongo is None
-        full_scan = bool(config and config.get('rotate_pages') and not config.get('quick_scan'))
-        self.session = paced_session(self.mongo, full_scan=full_scan)
+        hourly = bool(config and config.get('quick_scan'))
+        full_scan = bool(config and config.get('rotate_pages') and not hourly)
+        self.session = paced_session(self.mongo, full_scan=full_scan, hourly=hourly, urgent=urgent)
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
@@ -1697,14 +1698,20 @@ class WillhabenScraper(PurchaseScraper):
 
         hourly = getattr(self, 'quick_scan', False) is True
         for page, links in search_pages(self, 'willhaben', max_pages, fetch):
-            units, expansions, left = [], 0, 0
+            units, batch, spent, left = set(), [], 0, 0
             for link in links:
                 found = [link]
                 if self.is_project_url(link):
-                    if hourly and expansions + len(units) >= MAX_DETAIL_FETCHES_PER_POLL:
+                    if hourly and spent >= MAX_DETAIL_FETCHES_PER_POLL:
                         left += 1
                         continue
-                    expansions += 1
+                    if batch:
+                        # Fetch the flats listed above first, so a stop here cannot lose them.
+                        yield page, batch
+                        if not self.source_available:
+                            return
+                        batch = []
+                    spent += 1
                     try:
                         found = self.expand_project_to_units(link)
                     except WillhabenPaused as exc:
@@ -1717,16 +1724,18 @@ class WillhabenScraper(PurchaseScraper):
                     # Ads we already hold prove the search works even when nothing is new.
                     self.detail_checks.cached += len(found) - len(unseen)
                     found = unseen
-                units.extend(found)
-            if hourly:
-                # shortcut: 25 requests per visit after the search, raise it if ads are left over every hour
-                room = MAX_DETAIL_FETCHES_PER_POLL - expansions
-                left += len(units[room:])
-                units = units[:room]
-                if left:
-                    logger.info("Willhaben hourly visit: %d listings left for a later visit (limit %d requests)",
-                                left, MAX_DETAIL_FETCHES_PER_POLL)
-            yield page, units
+                units.update(found)
+                if hourly:
+                    # shortcut: 25 requests per visit after the search, raise it if ads are left over every hour
+                    room = MAX_DETAIL_FETCHES_PER_POLL - spent
+                    left += len(found[room:])
+                    found = found[:room]
+                    spent += len(found)
+                batch.extend(found)
+            if left:
+                logger.info("Willhaben hourly visit: %d listings left for a later visit (limit %d requests)",
+                            left, MAX_DETAIL_FETCHES_PER_POLL)
+            yield page, batch
 
     def _ensure_serializable(self, data):
         """Ensure all data is JSON serializable for MongoDB"""
