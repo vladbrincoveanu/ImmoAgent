@@ -16,7 +16,12 @@ function ad(name: string, before: number, price: number, extra = {}) {
 test.beforeAll(async ({ request }) => {
   await client.connect();
   await listings().insertMany([
-    ad('small', 315000, 299000), ad('same-home', 315000, 299000, { source_enum: 'immo_kurier' }),
+    ad('small', 315000, 299000, { property_id: prefix + 'linked' }),
+    // Only the link shows that this is the same home: its earlier price differed.
+    ad('same-home', 312000, 299000, { source_enum: 'immo_kurier', property_id: prefix + 'linked' }),
+    ad('owner', 0, 274800, { bezirk: '1210', price_history: [], property_id: prefix + 'net',
+      description: 'Anlegerpreis: € 254.200 netto. Kaufpreis Eigennutzer: € 274.800' }),
+    ad('net', 274800, 254200, { bezirk: '1210', source_enum: 'immo_kurier', property_id: prefix + 'net' }),
     ad('large', 319000, 279000, { bezirk: '1200' }), ad('rise', 280000, 299000), ad('reserved', 350000, 310000, { purchase_reserved: true }),
     ad('let', 206000, 180000, { title: 'Betongold - unbefristet vermietet' }),
   ]);
@@ -57,3 +62,70 @@ for (const { path, other, heading, row, language } of [
     expect(errors).toEqual([]);
   });
 }
+
+for (const { width, path, name } of [
+  { width: 1280, path: '/', name: 'Price cuts' }, { width: 375, path: '/', name: 'Price cuts' },
+  { width: 375, path: '/de', name: 'Preissenkungen' },
+]) {
+  test(`the ${width}px menu on ${path} opens price cuts without an account`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(path);
+    if (width < 1000) await page.getByRole('button', { name: /^(Open menu|Menü öffnen)$/ }).click();
+    await page.locator('#site-links').getByRole('link', { name, exact: true }).click();
+    await expect(page.getByTestId('cut-count')).toHaveText('2');
+    await expect(page.locator('#site-links a[aria-current=page]')).toHaveText(name);
+  });
+}
+
+test('a district survives reload, back, sharing and a language switch', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.goto('/price-cuts?utm_source=reddit_test');
+  const district = page.getByLabel('District');
+  const count = page.getByTestId('cut-count');
+  const lead = page.locator('main p').first();
+
+  await district.selectOption('1180');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page).toHaveURL(/\/price-cuts\?utm_source=reddit_test&district=1180$/);
+  await expect(lead).toContainText('1 home in 1180 Währing in the past 14 days. The median cut was 5.1%');
+  const row = page.locator('main li');
+  await expect(row).toHaveCount(1);
+  const saved = await listings().findOne({ url: prefix + 'small' });
+  await expect(row.getByRole('link')).toHaveAttribute('href', '/dashboard/listings/' + saved!._id);
+  for (const text of ['€315,000', '€299,000', '−5.1%']) await expect(row).toContainText(text);
+
+  await page.reload();
+  await expect(district).toHaveValue('1180');
+  await expect(count).toHaveText('1');
+
+  const prompt = page.waitForEvent('dialog');
+  const click = page.getByRole('button', { name: 'Share page' }).click();
+  const dialog = await prompt;
+  expect(dialog.defaultValue()).toBe('https://immo-wien.xyz/price-cuts?district=1180');
+  await dialog.dismiss();
+  await click;
+
+  await district.selectOption('1080');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(lead).toHaveText('We recorded no matching price cuts in 1080 Josefstadt in the past 14 days.');
+  await expect(row).toHaveCount(0);
+  await page.goBack();
+  await expect(district).toHaveValue('1180');
+  await expect(count).toHaveText('1');
+
+  await page.getByRole('link', { name: 'Deutsch' }).click();
+  await expect(page).toHaveURL(/\/de\/preissenkungen\?district=1180&utm_source=reddit_test$/);
+  await expect(lead).toContainText('1 Wohnung in 1180 Währing');
+  await page.getByRole('link', { name: 'Bezirk zurücksetzen' }).click();
+  await expect(page).toHaveURL(/\/de\/preissenkungen\?utm_source=reddit_test$/);
+  await expect(count).toHaveText('2');
+  await expect(page.getByLabel('Bezirk')).toHaveValue('');
+  await page.goBack();
+  await expect(page.getByLabel('Bezirk')).toHaveValue('1180');
+  await expect(count).toHaveText('1');
+});
+
+test('an investor price on a linked ad is not a price cut', async ({ page }) => {
+  await page.goto('/price-cuts?district=1210');
+  await expect(page.locator('main p').first()).toHaveText('We recorded no matching price cuts in 1210 Floridsdorf in the past 14 days.');
+});

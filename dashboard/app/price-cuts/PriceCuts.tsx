@@ -1,9 +1,11 @@
+import Form from 'next/form';
+import Link from 'next/link';
 import { districts } from '@/lib/district-names';
 import { validateDistrict } from '@/lib/validators';
 import { median } from '@/lib/market-history';
 import { ListingMark } from '@/components/AccountStatus';
 import { ShareSearch } from '@/components/ShareSearch';
-import { campaignLink } from '@/lib/campaign';
+import { campaignLink, campaignSource } from '@/lib/campaign';
 import { directory, type Language } from '@/lib/coop-directory';
 import { getDb } from '@/lib/mongodb';
 import { priceCuts } from '@/lib/price-cut-paths';
@@ -44,6 +46,10 @@ export async function PriceCuts({ searchParams, language }: PriceCutsProps & { l
   const title = titles[language];
   const path = priceCuts[language];
   const home = de ? '/de' : '/';
+  const source = campaignSource(utm_source);
+  const search = new URLSearchParams({ ...(code && { district: code }), ...(source && { utm_source: source }) }).toString();
+  const other = (de ? priceCuts.en : priceCuts.de) + (search && '?' + search);
+  const place = code ? ` in ${code} ${districts[(Number(code) - 1010) / 10]}` : '';
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const euro = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
   const day = (at: number, month: 'long' | 'short') => <time dateTime={new Date(at).toISOString()}>
@@ -62,28 +68,30 @@ export async function PriceCuts({ searchParams, language }: PriceCutsProps & { l
         <a href={home}>{de ? 'Wien' : 'Vienna'}</a>
         <span aria-current="page">{de ? 'Preissenkungen' : 'Price cuts'}</span>
       </nav>
-      <a href={campaignLink(de ? priceCuts.en : priceCuts.de, utm_source)} lang={de ? 'en' : 'de-AT'}
+      <a href={other} lang={de ? 'en' : 'de-AT'}
         hrefLang={de ? 'en' : 'de-AT'}>{de ? 'English' : 'Deutsch'}</a>
-      <ShareSearch pathname={path} directoryLanguage={language} />
+      <ShareSearch pathname={path + (code ? '?district=' + code : '')} directoryLanguage={language} />
     </div>
     <h1>{title}</h1>
-    <form className="my-4 flex flex-wrap items-center gap-3">
-      <label>{de ? 'Bezirk' : 'District'} <select className="rounded border p-2" name="district" defaultValue={code ?? ''}>
+    <Form action={path} className="my-4 flex flex-wrap items-center gap-3">
+      {source && <input type="hidden" name="utm_source" value={source} />}
+      <label>{de ? 'Bezirk' : 'District'} <select key={code} className="rounded border p-2" name="district" autoComplete="off" defaultValue={code ?? ''}>
         <option value="">{de ? 'Ganz Wien' : 'All Vienna'}</option>
         {districts.map((name, i) => <option key={name} value={1010 + i * 10}>{i + 1}. {name}</option>)}
       </select></label>
       <button className="underline">{de ? 'Anzeigen' : 'Apply'}</button>
-    </form>
-    <p className={styles.lead}>
+      {code && <Link className="underline" href={campaignLink(path, utm_source)}>{de ? 'Bezirk zurücksetzen' : 'Clear district'}</Link>}
+    </Form>
+    <p className={styles.lead} aria-live="polite">
       {!report ? (de ? 'Die Preise lassen sich gerade nicht laden. Bitte versuche es später erneut.'
         : 'We couldn’t load the prices. Please try again later.')
-      : !cuts.length ? (de ? `In den letzten ${cutDays} Tagen haben wir keine passende Preissenkung erfasst.`
-        : `We recorded no matching price cuts in the past ${cutDays} days.`)
-      : de ? <>Bei <strong data-testid="cut-count">{cuts.length}</strong> {cuts.length === 1 ? 'Wohnung' : 'Wohnungen'} haben wir in den
+      : !cuts.length ? (de ? `In den letzten ${cutDays} Tagen haben wir${place} keine passende Preissenkung erfasst.`
+        : `We recorded no matching price cuts${place} in the past ${cutDays} days.`)
+      : de ? <>Bei <strong data-testid="cut-count">{cuts.length}</strong> {cuts.length === 1 ? 'Wohnung' : 'Wohnungen'}{place} haben wir in den
         letzten {cutDays} Tagen einen niedrigeren Angebotspreis erfasst. Der mittlere Nachlass (Median) beträgt{' '}
         <strong>{number.format(typical!)} %</strong>. Stand {day(report.loadedAt, 'long')}.</>
       : <>We recorded a lower asking price on <strong data-testid="cut-count">{cuts.length}</strong>{' '}
-        {cuts.length === 1 ? 'home' : 'homes'} in the past {cutDays} days. The median cut was{' '}
+        {cuts.length === 1 ? 'home' : 'homes'}{place} in the past {cutDays} days. The median cut was{' '}
         <strong>{number.format(typical!)}%</strong>. As of {day(report.loadedAt, 'long')}.</>}
     </p>
     {cuts.length > 0 && <>
@@ -112,8 +120,8 @@ export async function PriceCuts({ searchParams, language }: PriceCutsProps & { l
     <section className={styles.guide}>
       <h2>{de ? 'Wie wir zählen' : 'How we count'}</h2>
       <p>{de
-        ? 'Wir vergleichen den aktuellen Angebotspreis mit dem vorherigen Preis im selben Inserat. Das Datum zeigt, wann wir den neuen Preis gesehen haben. Du siehst Senkungen von 2 bis 30 %. Stand im selben Inserat früher schon ein niedrigerer Preis als der vorherige, lassen wir es weg. Unbefristet vermietete Wohnungen und Wohnungen auf Baurechtsgrund lassen wir ebenfalls weg, wenn das Inserat darauf hinweist. Erkennen wir dieselbe Wohnung auf mehreren Portalen, zählt sie einmal.'
-        : 'We compare the current asking price with the previous one in the same ad. The date is when we saw the new price. The list covers cuts of 2 to 30%. If the same ad once asked less than its previous price, we leave it out. We also leave out homes with an open-ended tenancy or leased land if the ad says so. When we recognise a home on several sites, it counts once.'}</p>
+        ? 'Wir vergleichen den aktuellen Angebotspreis mit dem vorherigen Preis im selben Inserat. Das Datum zeigt, wann wir den neuen Preis gesehen haben. Du siehst Senkungen von 2 bis 30 %. Stand im selben Inserat früher schon ein niedrigerer Preis als der vorherige, lassen wir es weg. Unbefristet vermietete Wohnungen und Wohnungen auf Baurechtsgrund lassen wir ebenfalls weg, wenn das Inserat darauf hinweist. Erkennen wir dieselbe Wohnung auf mehreren Portalen, zählt sie einmal. War sie vor diesem Zeitraum anderswo schon ähnlich günstig, zählt sie nicht.'
+        : 'We compare the current asking price with the previous one in the same ad. The date is when we saw the new price. The list covers cuts of 2 to 30%. If the same ad once asked less than its previous price, we leave it out. We also leave out homes with an open-ended tenancy or leased land if the ad says so. When we recognise a home on several sites, it counts once. It doesn’t count if another site already asked about that little before this period.'}</p>
       <p>{de
         ? 'Auch ein gesenkter Preis kann noch hoch sein. Öffne die Wohnung und vergleiche den Preis pro m² mit dem Bezirk. Den tatsächlichen Verkaufspreis kennen wir nicht.'
         : 'A lower price can still be a high one. Open the home and compare its price per m² with the district. We don’t know the final sale price.'}</p>

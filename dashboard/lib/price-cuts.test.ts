@@ -23,6 +23,33 @@ test.each([
   expect(recentCut({ ...ad, ...change }, now)).toBeNull();
 });
 
+const linked = (change: object) => ({ ...ad, _id: 'linked', property_id: 'p', price_history: [], ...change });
+const genuine = { ...ad, property_id: 'p' };
+
+test('a genuine reduction across linked offers counts once', () => {
+  const second = linked({ source_enum: 'immo_kurier', price_history: [{ price_total: 315000, recorded_at: at(3) }] });
+  const lagging = linked({ _id: 'lagging', price_total: 315000 });
+  const withdrawn = { ...second, _id: 'withdrawn', listing_status: 'taken' };
+  expect(rankCuts([genuine, second], now, [genuine, second, lagging, withdrawn]))
+    .toEqual([expect.objectContaining({ before: 315000, price: 299000 })]);
+});
+
+test.each([
+  ['the other site asked the lower price before the period', { price_total: 299000 }, false],
+  ['the other ad is new at the lower price', { price_total: 299000, first_scraped_at: at(2) }, true],
+  ['the new ask is another ad’s net price', { price_total: 299000, title: 'Nettopreis für Anleger', first_scraped_at: at(1) }, false],
+  ['another ad still states the higher owner price', { price_total: 315000, description: 'Kaufpreis Eigennutzer: € 315.000' }, false],
+  ['a separate net price was always lower', { price_total: 262500, title: 'Nettopreis für Anleger' }, true],
+])('checks linked ads when %s', (_, change, kept) => {
+  expect(rankCuts([genuine], now, [genuine, linked(change)])).toHaveLength(kept ? 1 : 0);
+});
+
+test('a linked ad without its own reduction is not a price cut', () => {
+  const copy = linked({ price_total: 270000, first_scraped_at: at(1) });
+  const owner = { ...ad, property_id: 'p', price_total: 315000, price_history: [] };
+  expect(rankCuts([owner, copy], now, [owner, copy])).toEqual([]);
+});
+
 test('counts a home once and puts the largest cut first', () => {
   const rows = [
     ad, { ...ad, _id: 'other site', source_enum: 'immo_kurier', area_m2: 52.3 },

@@ -32,7 +32,7 @@ function PageLinks({ pathname, close, query = '' }: { pathname: string; close: (
   return pages.map(({ href, label, german, icon }) => (
     <Link key={href} prefetch={href === '/dashboard/location' ? false : undefined}
       href={destination(href)} onClick={close}
-      aria-current={pathname === href || (href === '/dashboard' && pathname === '/dashboard/map') || (href === '/coop' && (pathname.startsWith('/coop/') || pathname.startsWith(directory.de))) ? 'page' : undefined}>
+      aria-current={pathname === href || (href === priceCuts.en && pathname === priceCuts.de) || (href === '/dashboard' && pathname === '/dashboard/map') || (href === '/coop' && (pathname.startsWith('/coop/') || pathname.startsWith(directory.de))) ? 'page' : undefined}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
         <path d={icon} />
