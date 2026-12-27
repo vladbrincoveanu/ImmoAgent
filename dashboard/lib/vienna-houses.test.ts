@@ -1,4 +1,4 @@
-import { filterHouses, houseFilters, rankHouses } from './vienna-houses';
+import { filterHouses, houseFilters, rankHouses, sortHouses } from './vienna-houses';
 
 jest.mock('./default-tab-cache', () => ({ purchaseTabs: {} }));
 
@@ -10,4 +10,22 @@ test('a house on two websites shows once, the cheapest house comes first and fil
   expect(filterHouses(houses, houseFilters({ district: '1210', maxPrice: '700000' }))).toHaveLength(1);
   expect(filterHouses(houses, houseFilters({ minRooms: '1' }))).toHaveLength(1);
   expect(filterHouses(houses, houseFilters({ district: 'x', maxPrice: '-1', minRooms: ['2', '3'] }))).toHaveLength(2);
+});
+
+test('a house keeps its first date after a new price or a second ad, and ties always sort the same way', () => {
+  const title = 'Einfamilienhaus am Bach mit Garten und Garage';
+  const ads = [house('b', { first_scraped_at: 900 }), house('a', { first_scraped_at: 800, area_m2: 150 }),
+    house('relisted', { title, price_total: 650000, first_scraped_at: 950 })];
+  const withdrawn = [house('old', { title, price_total: 690000, first_scraped_at: 100 }),
+    house('copy', { first_scraped_at: 200 })];
+  const houses = rankHouses(ads, withdrawn);
+  expect(houses).toEqual(rankHouses(ads.toReversed(), withdrawn));
+  expect(houses.map(h => [h.url, h.price_total, h.first_scraped_at])).toEqual(
+    [['relisted', 650000, 100], ['a', 700000, 800], ['b', 700000, 200]]);
+  expect(sortHouses(houses, 'date_desc').map(h => h.url)).toEqual(['a', 'b', 'relisted']);
+  // A generic headline does not identify a house.
+  const generic = { title: 'Einfamilienhaus' };
+  expect(rankHouses([house('new', { ...generic, first_scraped_at: 900 })],
+    [house('sold', { ...generic, price_total: 690000, first_scraped_at: 100 })])[0].first_scraped_at).toBe(900);
+  expect(rankHouses([house('undated')])[0].first_scraped_at).toBeUndefined();
 });

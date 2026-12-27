@@ -9,7 +9,7 @@ import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
 import { distribution, type DistrictPrices } from './market-history';
-import { buyerAd, distinctHomes, earliestSeen, mergeCopies, rankingInput } from './purchase-homes';
+import { buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, pastSightings, rankingInput } from './purchase-homes';
 import { listingPhoto } from './listing-photo';
 import { filtersFromParams } from './filters';
 import { selectedSources } from './utils';
@@ -35,6 +35,17 @@ export function districtStages(postcode: string | null) {
   const alias = new RegExp(`^\\s*(?:${postcode}|${n}|${postcode.slice(1, 3)})\\s*$`);
   return [{ $match: { bezirk: { $in: [Number(postcode), n, alias] } } }];
 }
+
+// Withdrawn ads only date a home. Read the parts of their text that name a unit or a floor, not the whole ad.
+const unitMentions = new RegExp(String.raw`(?:(?:ab dem |ab |bis zum |vom )?\b\d{1,2}\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b` +
+  String.raw`|\bEG\s*\+\s*\d{1,2}\.\s*OG\b|\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)` +
+  String.raw`|\b(?:top|stiege|stg|trakt|flügel)\.?\s*(?:nr\.?\s*)?[:.-]?\s*\w+(?:\s*-?\s*zi\w*)?)`, 'i');
+const mentions = (field: string) => ({ $map: { in: '$$this.match', input: { $regexFindAll: { regex: unitMentions,
+  input: { $convert: { input: '$' + field, to: 'string', onNull: '', onError: '' } } } } } });
+const pastProjection = { $project: { ...Object.fromEntries(('unit_number title address bezirk parent_project_id source_enum source ' +
+  'price_total area_m2 rooms floor floor_level coordinates coordinate_source first_scraped_at first_seen_at processed_at ' +
+  'price_history.date price_history.recorded_at').split(' ').map(field => [field, 1])),
+  description: mentions('description'), purchase_description: mentions('purchase_description') } };
 
 function marketPrices(rows: Document[]): PriceContext {
   const valid = rows.filter(r => !r.price_on_request && r.price_total > 0 && !r.price_excluded && r.bezirk);
@@ -66,8 +77,12 @@ async function loadMarket(db: Db, district: string, signal: AbortSignal, detailI
   const ads = await listings.aggregate([...match, { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
     { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(), listingProjection], { signal, batchSize: 500 }).toArray();
   const ids = [...new Set(ads.map(ad => ad.property_id).filter(Boolean))];
-  const first = new Map<string, number>();
   // Withdrawn copies can establish age, never current prices or availability.
+  // A reload for one home keeps the date from the prepared ranking instead of reading them again.
+  const past = detailId ? [] : await listings.aggregate([...match, { $match: { $and: [ordinarySale, { $nor: [currentPurchase()] }],
+    area_m2: { $gt: 0 } } }, ...livingAreaStages, pastProjection], { signal, batchSize: 500 }).toArray();
+  const first = pastSightings(past.map(ad => ({ ...ad, description: ad.description?.join('\n'),
+    purchase_description: ad.purchase_description?.join('\n') || undefined })));
   if (ids.length) {
     const peers = await listings.find({ ...ordinarySale, property_id: { $in: ids } }, { signal, projection: {
       property_id: 1, first_scraped_at: 1, first_seen_at: 1, processed_at: 1, 'price_history.date': 1, 'price_history.recorded_at': 1,
@@ -122,6 +137,7 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   const byId = (row: Document) => row._id === id;
   let prepared = market.rows.find(byId);
   const linked = prepared ?? market.rows.find(row => row.linked_terms?.some(byId));
+  const known = linked ?? market.rows.find(row => row.home === current.home);
   const rebuild = linked?.linked_terms && (!prepared || prepared.processed_at !== current.processed_at ||
     !unchanged(linked, await currentIds(db, [linked])));
   if (rebuild) {
@@ -133,6 +149,8 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
     : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
   const row = usePrepared ? { ...current, ...prepared } : current;
+  // An ad refreshed since the last ranking is as old as the home was then.
+  row.first_scraped_at = earliest(row.first_scraped_at, known?.first_scraped_at);
   return { row, market, ranking: personalRanking(row, market, preferences), check: priceCheck(market.prices)(row) };
 }
 

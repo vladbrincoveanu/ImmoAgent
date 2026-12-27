@@ -141,7 +141,7 @@ export function Availability({ listing, source, available, onCheck }: {
     <div className={styles.source}>
       <div>
         <strong>{new URL(source).hostname.replace(/^www\./, '')}</strong>
-        <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
+        <TimeOnMarketBadge firstSeen={listing.first_scraped_at} />
       </div>
       {available !== false && <button type="button" onClick={check} disabled={checking}>
         <Icon path="M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5" />

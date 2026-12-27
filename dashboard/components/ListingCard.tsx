@@ -161,7 +161,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
           {!warning && <PriceComparison facts={listing} />}
           {!listing.ranking && <span className="text-xs">{listing.ubahn_walk_minutes == null
             ? 'U-Bahn walk unknown' : listing.ubahn_walk_minutes + ' min to U-Bahn'}</span>}
-          <TimeOnMarketBadge processedAt={listing.first_scraped_at ?? listing.processed_at} />
+          <TimeOnMarketBadge firstSeen={listing.first_scraped_at} />
           {!warning && <PriceDropBadge priceHistory={listing.price_history} currentPrice={listing.price_total} />}
           {destLat != null && destLon != null && destName && (
             listing.coordinate_source === 'exact' && listing.coordinates

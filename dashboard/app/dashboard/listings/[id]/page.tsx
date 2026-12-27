@@ -268,7 +268,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
               </div>}
               {score != null && <div><dt>{scoreLabel}</dt><dd>{score}/100</dd></div>}
               {(available || checked || seen) && <div>
-                <dt>{available ? 'Available from' : checked ? 'Last checked' : 'First seen'}</dt>
+                <dt>{available ? 'Available from' : checked ? 'Last checked' : 'Seen here since'}</dt>
                 <dd>{available || (checked ? checked.date : seen)}</dd>
               </div>}
             </dl>}

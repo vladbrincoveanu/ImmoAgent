@@ -29,11 +29,15 @@ const snapshots = {
   async replaceOne({ _id }: Document, doc: Document) { stored.set(_id, doc); },
   async createIndex() {}, async updateMany() {},
 };
-function database(homes: Document[], market: Document[]) {
+function database(homes: Document[], market: Document[], withdrawn: Document[] = []) {
   const revision = (row: Document) => JSON.stringify([row.price_total, row.purchase_description]);
   const collection = { aggregate: (stages: Document[]) => ({ toArray: async () => {
     const ids: unknown[] | undefined = stages[0].$match?._id?.$in?.map(String);
     // The market is grouped by home. Later queries look up its homes by ID.
+    // MongoDB returns only the matches of this expression, never the whole text of a withdrawn ad.
+    if (!ids && stages[1].$match.$and) return withdrawn.map(ad => ({ ...ad, ...Object.fromEntries(
+      ['description', 'purchase_description'].map(field => [field, [...String(ad[field] ?? '').matchAll(
+        new RegExp(stages.at(-1)!.$project[field].$map.input.$regexFindAll.regex, 'gi'))].map(match => match[0])])) }));
     if (!ids) return market.filter(ad => stages[0].$match.bezirk?.$in.some((code: unknown) =>
       code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk)).map(ad => ({ ...ad, terms_revision: revision(ad) }));
     const found = homes.filter(ad => ids.includes(ad._id));
@@ -274,6 +278,67 @@ describe('location-led purchase search', () => {
       expect(page.listings[0]).toMatchObject({ _id: near._id, ubahn_walk_minutes: 5, ranking: { preference: 15 } });
       expect(error).toHaveBeenCalled();
     } finally { delete process.env.VERCEL; error.mockRestore(); info.mockRestore(); }
+  });
+
+  it('lists the newest home first in the current and the previous generation, before cutting the page', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const days = (n: number) => now - n * 86400;
+    const dated = (id: number, age: number, extra = {}) => ({ ...home(id), first_scraped_at: days(age), processed_at: now, ...extra });
+    const older = Array.from({ length: 25 }, (_, i) => dated(i + 1, 12 + i % 3));
+    for (const flat of older) place(flat, { metro: walk(3) });
+    const fresh = dated(40, 1, { title: 'New flat', address: '1020 Wien' });
+    // Shown as two days old, although a withdrawn ad for the same door had a price in October.
+    const relisted = dated(41, 2, { title: 'Wohnung Top 4', address: 'Taborstraße 40' });
+    const old = { ...relisted, _id: oid(42), title: 'Altbau', description: 'Sanierter Altbau. Die Wohnung Top 4 ist hell.', price_total: 450000,
+      first_scraped_at: days(60), price_history: [{ price_total: 470000, recorded_at: days(72) }] };
+    const undated = { ...home(43), processed_at: now };
+    const market = [undated, relisted, ...older, fresh];
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    process.env.VERCEL = '1';
+    try {
+      stored.clear();
+      await publishRankings(database([], market, [old]));
+      const check = async () => {
+        const page = async (query: string) => (await topListings(database(market, []), new URLSearchParams(query))).page;
+        const top = await page('sort=date_desc&limit=20');
+        expect(top).toMatchObject({ inventoryTotal: 28, listings: expect.any(Array) });
+        expect(top.listings[0]._id).toBe(fresh._id);
+        expect((await page('sort=score_desc&limit=20&max_price=400000')).listings.map(row => row._id)).not.toContain(fresh._id);
+        const all = (await page('sort=date_desc&limit=100')).listings;
+        expect(all.slice(0, 20).map(row => row._id)).toEqual(top.listings.map(row => row._id));
+        const dates = all.map(row => Number(row.first_scraped_at));
+        expect(dates).toEqual([...dates].sort((a, b) => b - a));
+        // The current price stays, only the date comes from the withdrawn ad.
+        expect(all.at(-2)).toMatchObject({ _id: relisted._id, first_scraped_at: days(72), price_total: 400000 });
+        expect(all.at(-1)).toMatchObject({ _id: undated._id, first_scraped_at: null });
+      };
+      await check();
+      const first = stored.get('buyer-v2')!.generation;
+      // The next generation refreshes every ad and loses a district, so searches fall back to the previous one.
+      await publishRankings(database([], market.map(row => ({ ...row, processed_at: now + 60 })), [old]));
+      await check();
+      const { generation, previous } = stored.get('buyer-v2')!;
+      expect(previous).toBe(first);
+      stored.delete(generation + '/1020');
+      await check();
+      // An ad refreshed after the ranking keeps the home's date on its own page.
+      const ad = { ...relisted, processed_at: now + 120 };
+      expect((await listingAssessment(database([ad], []), ad)).row.first_scraped_at).toBe(days(72));
+    } finally { delete process.env.VERCEL; errors.mockRestore(); info.mockRestore(); }
+  });
+
+  it.each([
+    ['the same staircase', { description: 'Stiege 2, Top 4' }, { purchase_description: 'Stiege 2, Top 4' }, true],
+    ['another staircase', { description: 'Stiege 1, Top 4' }, { purchase_description: 'Stiege 2, Top 4' }, false],
+    ['the ground floor', { description: 'Die Wohnung liegt im Erdgeschoß.' }, { description: 'Die Wohnung liegt im Erdgeschoß.' }, true],
+    ['two storeys', { description: 'Maisonette, EG + 1. OG' }, { description: 'Maisonette, EG + 1. OG' }, true],
+    ['three rooms', { description: 'Top 3-Zimmer Wohnung', area_m2: 71 }, { description: 'Top 3-Zimmer Neubau' }, false],
+  ])('reads %s from the text of a withdrawn ad', async (_, past, now, matches) => {
+    const ad = { ...home(50), title: 'Helle Wohnung', first_scraped_at: 1780000000, processed_at: 1790000000 };
+    const db = database([], [{ ...ad, ...now }], [{ ...ad, _id: oid(51), price_total: 420000, first_scraped_at: 1760000000, ...past }]);
+    const { row } = await listingAssessment(db, { ...ad, ...now });
+    expect(row).toMatchObject({ price_total: 400000, first_scraped_at: matches ? 1760000000 : 1780000000 });
   });
 
   it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {
