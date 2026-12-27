@@ -14,11 +14,11 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }));
 });
 
-for (const w of [375, 768, 1280]) {
-  test(`map renders @ ${w}px`, async ({ page }) => {
-    await page.setViewportSize({ width: w, height: 800 });
-    await page.goto('/dashboard/map?sort=score_desc');
-    await expect(page.locator('.leaflet-container')).toBeVisible();
-    await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1);
-  });
-}
+// The phone layout ends at 767px. desktop-redesign covers a phone and a desktop.
+test('map renders at the narrowest desktop width', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 800 });
+  await page.goto('/dashboard/map?sort=score_desc');
+  await expect(page.locator('.leaflet-container')).toBeVisible();
+  await expect(page.locator('.leaflet-marker-icon')).toHaveCount(1);
+  await expect(page.getByTestId('listing-rail')).toBeVisible();
+});

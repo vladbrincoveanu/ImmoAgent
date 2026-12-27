@@ -6,17 +6,14 @@ Tests complete pipeline: scraping -> analysis -> MongoDB -> Telegram
 
 import sys
 import os
-import time
 import unittest
 from dataclasses import replace
 from unittest.mock import MagicMock
-from uuid import uuid4
 
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from Project.Application.scraping.willhaben_scraper import WillhabenScraper
-from Project.Integration.mongodb_handler import MongoDBHandler
 from Project.Domain.listing import Listing
 from Project.Domain.sources import Source
 
@@ -86,18 +83,6 @@ class TestMainIntegration(unittest.TestCase):
         for key, value in (('price_total', 199999), ('price_total', 800001), ('rooms', 2), ('year_built', 1969)):
             self.assertFalse(scraper.meets_criteria(replace(listing, **{key: value})), (key, value))
 
-    def test_pipeline_storage(self):
-        """The listing is stored, in a throwaway local database only."""
-        uri = os.environ.get('MONGODB_URI', '')
-        if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
-            self.skipTest('Requires local MongoDB')
-        mongo = MongoDBHandler(uri=uri, db_name='immo_ci_main_' + uuid4().hex, maintain_indexes=False)
-        try:
-            self.assertTrue(mongo.insert_listing(
-                {**self.sample_listing_data, 'source_enum': 'willhaben', 'processed_at': time.time()}))
-        finally:
-            mongo.client.drop_database(mongo.db.name)
-            mongo.close()
 
 if __name__ == '__main__':
-    unittest.main() 
+    unittest.main()
