@@ -28,9 +28,9 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    const walk = page.getByRole('dialog').getByLabel(/Max walk to U-Bahn/);
+    const walk = page.getByRole('dialog').getByRole('radiogroup', { name: 'Max walk to U-Bahn' });
     await expect(walk).toBeVisible();
-    await expect(walk.locator('option')).toHaveText(['Any walk', '5 minutes', '10 minutes', '15 minutes']);
+    await expect(walk.locator('label')).toHaveText(['Any', '5 min', '10 min', '15 min']);
   });
 
   test('/dashboard/map preserves walk limit in the link back to results', async ({ page }) => {

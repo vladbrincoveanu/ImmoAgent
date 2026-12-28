@@ -9,8 +9,8 @@ const types = [['apartment', 'Apartments'], ['house', 'Houses']] as const;
 const names = { '': 'Homes', apartment: 'Apartments', house: 'Houses' };
 
 export function HomeTypes({ value, change }: { value: FilterState['homeType']; change: (value: FilterState['homeType']) => void }) {
-  return <div role="group" aria-label="Home type" className="col-span-full grid grid-cols-2 gap-x-3">
-    {types.map(([type, label]) => <label key={type} className="flex items-center gap-2 min-h-11 cursor-pointer">
+  return <div role="group" aria-label="Home type" className="col-span-full grid grid-cols-2 gap-3">
+    {types.map(([type, label]) => <label key={type} className="option-tile" data-any={!value}>
       {/* Unticking the last type switches to the other one, so a search always has a type. */}
       <input type="checkbox" checked={value !== (type === 'house' ? 'apartment' : 'house')}
         onChange={() => change(value && value !== type ? '' : type === 'house' ? 'apartment' : 'house')} />
