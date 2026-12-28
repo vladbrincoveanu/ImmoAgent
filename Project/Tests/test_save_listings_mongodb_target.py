@@ -77,11 +77,13 @@ def test_concurrent_insert_continues_only_for_the_same_url(same_url):
     handler.close.assert_called_once()
 
 
-def test_actions_authenticates_with_private_client_files_only_while_opening(monkeypatch):
+def test_actions_keeps_tls_credentials_in_memory_only_while_opening(monkeypatch):
     from base64 import b64encode
     from pathlib import Path
     from Application import waitlist_mail
 
+    if not hasattr(os, "memfd_create"):
+        pytest.skip("GitHub MongoDB jobs run on Linux")
     monkeypatch.setenv("MONGODB_TLS", b64encode(b'{"ca":"issuer","cert":"client","key":"private"}').decode())
     paths = []
 
@@ -90,7 +92,7 @@ def test_actions_authenticates_with_private_client_files_only_while_opening(monk
         ca, client = Path(options["tlsCAFile"]), Path(options["tlsCertificateKeyFile"])
         assert ca.read_text() == "issuer"
         assert client.read_text() == "client\nprivate"
-        assert client.parent.stat().st_mode & 0o077 == 0
+        assert all("memfd:" in os.readlink(path) and path.stat().st_mode & 0o077 == 0 for path in (client, ca))
         paths.extend([ca, client])
         return MagicMock()
 

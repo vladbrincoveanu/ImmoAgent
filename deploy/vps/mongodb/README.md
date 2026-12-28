@@ -75,8 +75,9 @@ Use service-specific MongoDB users scoped to `immo`, the proxy address,
 `tls=true` and `directConnection=true` because the replica advertises localhost.
 For `MONGODB_TLS`, base64 encode a UTF-8 JSON object with three PEM strings.
 Use `ca` for the server CA, `cert` for the client certificate and `key` for its
-private key. Treat the entire bundle as a secret. Leave this variable unset
-on Atlas and loopback. Keep production credentials out of previews.
+private key. Treat the entire bundle as a secret. Remote Python jobs use
+Linux anonymous file descriptors. Leave this variable unset on Atlas and
+loopback. Keep production credentials out of previews.
 
 For a populated target, put a dedicated read-only URI and certificate bundle in
 `MONGODB_PROBE_URI` and `MONGODB_PROBE_TLS` temporarily. Run the MongoDB on K3s

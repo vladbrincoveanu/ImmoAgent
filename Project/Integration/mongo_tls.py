@@ -3,8 +3,20 @@ from base64 import b64decode
 from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
+
+
+@contextmanager
+def _pem(contents):
+    # The Linux runners can give PyMongo a file path without storing PEMs on disk.
+    fd = os.memfd_create("mongo-tls")
+    try:
+        os.fchmod(fd, 0o600)
+        data = contents.encode()
+        if os.write(fd, data) != len(data):
+            raise OSError("Incomplete MongoDB certificate")
+        yield f"/proc/self/fd/{fd}"
+    finally:
+        os.close(fd)
 
 
 @contextmanager
@@ -23,9 +35,5 @@ def mongo_tls():
         raise ValueError("Invalid MONGODB_TLS") from None
 
     # PyMongo reads these synchronously into its SSLContext at construction.
-    with TemporaryDirectory() as directory:
-        issuer = Path(directory) / "ca.pem"
-        client = Path(directory) / "client.pem"
-        issuer.write_text(ca)
-        client.write_text(cert + "\n" + key)
-        yield {"tls": True, "tlsCAFile": str(issuer), "tlsCertificateKeyFile": str(client)}
+    with _pem(ca) as issuer, _pem(cert + "\n" + key) as client:
+        yield {"tls": True, "tlsCAFile": issuer, "tlsCertificateKeyFile": client}
