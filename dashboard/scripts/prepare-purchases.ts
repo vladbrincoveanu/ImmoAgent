@@ -6,7 +6,7 @@ import { auditInventory } from '../lib/inventory-audit';
 import { publishMarketReport } from '../lib/market-report';
 
 async function main() {
-  const client = new MongoClient(process.env.MONGODB_URI!, { maxConnecting: 24 });
+  const client = new MongoClient(process.env.MONGODB_URI!, { maxConnecting: 24, compressors: ['zlib'] });
   try {
     const db = client.db('immo');
     const report = await auditInventory(db);
