@@ -88,7 +88,7 @@ export { livingAreaStages };
 export const termsRevision = { $toString: { $toHashedIndexKey: {
   price: '$price_total', request: '$price_on_request', title: '$title', text: '$description',
   body: '$purchase_description', features: '$special_features', available: '$available_from',
-  tenancy: '$availability_status', leasehold: '$leasehold', ownership: '$ownership',
+  lift: '$lift_present', tenancy: '$availability_status', leasehold: '$leasehold', ownership: '$ownership',
   commission: '$maklerprovision_pct', feeFree: '$is_provisionsfrei',
   address: '$address', unit: '$unit_number', property: '$property_id', district: '$bezirk',
   area: '$area_m2', parking: '$compulsory_parking_eur', included: '$parking_included',
