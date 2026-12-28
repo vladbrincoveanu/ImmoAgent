@@ -66,7 +66,12 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const [loading, setLoading] = useState(!query);
   const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState(focus);
-  useEffect(() => { setSelectedListingId(focus); }, [focus]);
+  // A linked home opens among all results. Once the buyer uses the map, load the area they look at.
+  const [explored, setExplored] = useState(false);
+  useEffect(() => {
+    setSelectedListingId(focus);
+    setExplored(false);
+  }, [focus]);
   const selection = useRef(selectedListingId);
   useEffect(() => { selection.current = selectedListingId; }, [selectedListingId]);
   const [bounds, setBounds] = useState<ViewportBounds | null>(null);
@@ -115,10 +120,10 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
 
   const [viewport, setViewport] = useState('');
   useEffect(() => {
-    if (!bounds || genossenschaft || focus) return setViewport('');
+    if (!bounds || genossenschaft || (focus && !explored)) return setViewport('');
     const timer = setTimeout(() => setViewport([bounds.south, bounds.west, bounds.north, bounds.east].join(',')), 300);
     return () => clearTimeout(timer);
-  }, [bounds, genossenschaft, focus]);
+  }, [bounds, genossenschaft, focus, explored]);
 
   const [retry, setRetry] = useState(0);
 
@@ -344,9 +349,10 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           />
         )}
 
-        <div className="flex-1 min-h-0 relative">
+        <div className="flex-1 min-h-0 relative" onPointerDownCapture={() => setExplored(true)}
+          onWheelCapture={() => setExplored(true)} onKeyDownCapture={() => setExplored(true)}>
           {/* Open the map on the full list, not on the free homes it replaces. */}
-          {loading && !viewport && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed ? (
+          {loading && !viewport && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed && !viewport ? (
             <div className="grid h-full place-content-center gap-3 text-center" role="alert">
               <p>Couldn’t load listings.</p>
               <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
@@ -369,8 +375,13 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
               onBoundsChange={setBounds}
             />
           )}
-          {!!viewport && !loading && !failed && filteredListings.length === 0 &&
-            <p className="absolute z-[500] top-3 left-4 bg-white rounded p-2 text-sm" role="status">No listings match your filters.</p>}
+          {/* A failed or slow area keeps the map where the buyer moved it. */}
+          {!!viewport && failed && <p className="absolute z-[500] top-3 left-16 bg-white rounded p-2 text-sm" role="alert">
+            Couldn’t load this area. <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
+          </p>}
+          {!!viewport && !failed && (loading || filteredListings.length === 0) &&
+            <p className="absolute z-[500] top-3 left-16 bg-white rounded p-2 text-sm" role="status">
+              {loading ? 'Loading homes in this area…' : 'No listings match your filters.'}</p>}
           {selectedListing && !mobile && (
             <SelectedCard onPhotoError={onPhotoError} listing={selectedListing} onClose={handleCloseDetail} onViewDetails={openListing} />
           )}

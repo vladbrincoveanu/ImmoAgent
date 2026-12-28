@@ -347,6 +347,9 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const plan = financingParams(params);
   const cash = f.maxEquity ? Number(f.maxEquity) : Infinity;
   const walk = walkLimit(f.maxCommute, f.destLat, f.destLon, f.includeUnknownWalk);
+  // A linked home stays selected while the buyer moves the map around it. Every other filter still applies.
+  const linked = bounds && focus ? markets.flatMap(market => market.rows).find(row => row._id === focus) : undefined;
+  const pinned = linked && (linked.building ?? linked.home);
   const matches: Document[] = [];
   for (const market of markets) {
     const check = priceCheck(market.prices);
@@ -387,7 +390,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
         const pin = listingLocation(ad);
         if (walk && !walk.matches(pin)) continue;
         const p = pin.coordinates;
-        if (bounds && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) continue;
+        if (bounds && (ad.building ?? ad.home) !== pinned && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) continue;
       }
       matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
     }
