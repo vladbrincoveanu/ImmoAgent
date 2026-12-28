@@ -31,18 +31,20 @@ const snapshots = {
 };
 function database(homes: Document[], market: Document[], withdrawn: Document[] = []) {
   const revision = (row: Document) => JSON.stringify([row.price_total, row.purchase_description]);
+  const byId = (rows: Document[], ids: unknown[]) => rows.filter(ad => ids.map(String).includes(ad._id));
   const collection = { aggregate: (stages: Document[]) => ({ toArray: async () => {
-    const ids: unknown[] | undefined = stages[0].$match?._id?.$in?.map(String);
-    // The market is grouped by home. Later queries look up its homes by ID.
+    const { _id, $or, bezirk } = stages[0].$match;
     // MongoDB returns only the matches of this expression, never the whole text of a withdrawn ad.
-    if (!ids && stages[1].$match.$and) return withdrawn.map(ad => ({ ...ad, ...Object.fromEntries(
+    if (stages[1].$match?.$and) return withdrawn.map(ad => ({ ...ad, ...Object.fromEntries(
       ['description', 'purchase_description'].map(field => [field, [...String(ad[field] ?? '').matchAll(
         new RegExp(stages.at(-1)!.$project[field].$map.input.$regexFindAll.regex, 'gi'))].map(match => match[0])])) }));
-    if (!ids) return market.filter(ad => stages[0].$match.bezirk?.$in.some((code: unknown) =>
-      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk)).map(ad => ({ ...ad, terms_revision: revision(ad) }));
-    const found = homes.filter(ad => ids.includes(ad._id));
-    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision) }] : found;
-  } }) };
+    // The market is grouped by home. Later queries look up its homes by ID. None of them has a property ID.
+    const wanted: unknown[] | undefined = (_id ?? $or?.[0]._id)?.$in;
+    const found = (wanted ? byId(homes, wanted) : market.filter(ad => bezirk?.$in.some((code: unknown) =>
+      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk))).map((ad): Document => ({ ...ad, terms_revision: revision(ad) }));
+    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision),
+      projects: found.map(ad => ad.parent_project_id ?? null) }] : found;
+  } }), find: ({ _id }: Document) => ({ toArray: async () => byId(market, _id.$in) }) };
   return { collection: (name: string) => name === 'purchase_rankings' ? snapshots : collection } as unknown as Db;
 }
 function search(homes: Document[], sample: Document[] = [], prefs: RankingPreferences | null = {}, extra = '',
