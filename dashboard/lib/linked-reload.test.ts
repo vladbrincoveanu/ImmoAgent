@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, it, jest } from '@jest/globals';
 import { ObjectId, type Db, type Document } from 'mongodb';
-import { listingAssessment, loadMarket, publishRankings } from './ranked-purchases';
+import { listingAssessment, loadMarket, publishRankings, rankedPurchases } from './ranked-purchases';
 import { buyerAd, earliest } from './purchase-homes';
 import { preparedMarkets } from './ranking-snapshot';
 
@@ -11,7 +11,7 @@ type Read = { bounded: boolean; comparison?: boolean };
 let ads: Document[], reads: Read[], stored: Map<string, Document>, failReads: boolean;
 
 const revision = (ad: Document) => JSON.stringify([ad.price_total, ad.price_on_request, ad.title, ad.description, ad.purchase_description,
-  ad.availability_status, ad.leasehold, ad.address, ad.unit_number, ad.property_id, ad.bezirk, ad.area_m2]);
+  ad.availability_status, ad.leasehold, ad.address, ad.unit_number, ad.property_id, ad.bezirk, ad.area_m2, ad.lift_present]);
 // The revision covers the published size. Readers get the corrected one.
 const observe = (ad: Document): Document => ({ ...structuredClone({ ...ad, _id: null }), _id: ad._id, terms_revision: revision(ad),
   area_m2: ad.purchase_area?.living_m2 ?? ad.area_m2 });
@@ -113,6 +113,17 @@ it('shows a tenancy that a linked copy has gained', async () => {
   await publish(shown, copy, ...others());
   rescrape(copy, { purchase_description: 'Unbefristet vermietet.' });
   expect((await expectSmall(shown)).row).toMatchObject({ _id: String(shown._id), possession: 'open_ended_tenancy', price_excluded: true });
+});
+
+it('withholds a flat and reads it again when only the lift claim of a linked copy changes', async () => {
+  const [shown, copy] = pair();
+  Object.assign(shown, { lift_present: true, image_url: '/photo.jpg' });
+  await publish(shown, copy, ...others());
+  const search = async () => (await rankedPurchases(open(), new URLSearchParams('district=1020&lift=true&sources=willhaben'))).homes;
+  expect(await search()).toMatchObject([{ _id: String(shown._id) }]);
+  rescrape(copy, { lift_present: false });
+  expect(await search()).toEqual([]);
+  expect((await expectSmall(shown)).row.lift_present).toBeNull();
 });
 
 it('shows a changed price from either copy', async () => {
