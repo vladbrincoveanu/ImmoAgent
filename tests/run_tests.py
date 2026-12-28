@@ -1,21 +1,11 @@
 #!/usr/bin/env python3
-import unittest
-import sys
+"""Runs every Python test through pytest, so conftest.py keeps them off real services."""
 import os
+import sys
 
-# Add Project root to path for imports
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../Project')))
+import pytest
 
-if __name__ == "__main__":
-    # Discover and run all tests in the 'tests/' directory
-    loader = unittest.TestLoader()
-    suite = loader.discover('tests', pattern='test_*.py')
-    
-    # Quiet by default (token-efficient for agents); -v restores verbose output
-    verbosity = 2 if "-v" in sys.argv or "--verbose" in sys.argv else 1
-    runner = unittest.TextTestRunner(verbosity=verbosity)
-    result = runner.run(suite)
-    
-    # Exit with a non-zero status code if any tests failed
-    if not result.wasSuccessful():
-        sys.exit(1)
+root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+os.chdir(root)
+sys.path.insert(0, root)
+sys.exit(pytest.main(['-q', 'tests', 'Project/Tests', *sys.argv[1:]]))

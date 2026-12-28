@@ -207,7 +207,6 @@ def setup_vienna_channel():
     print("✅ Config updated")
     print()
     print("🚀 Your ViennaApartmentsLive channel is ready!")
-    print("💡 Run 'python tests/test_vienna_channel.py' to test")
     print("💡 Run 'python Project/run.py --send-to-telegram' to start scraping and posting")
     
     return True

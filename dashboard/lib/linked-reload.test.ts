@@ -1,0 +1,398 @@
+import { afterAll, beforeEach, expect, it, jest } from '@jest/globals';
+import { ObjectId, type Db, type Document } from 'mongodb';
+import { listingAssessment, loadMarket, publishRankings } from './ranked-purchases';
+import { buyerAd, earliest } from './purchase-homes';
+import { preparedMarkets } from './ranking-snapshot';
+
+// An in-memory listings collection that applies the ID, property, district and availability filters
+// and records every read, so a test can tell the small reload from the full one. A bounded read asks for
+// certain ads, or gets nothing but IDs and revisions for a district. The full reload is not bounded.
+type Read = { bounded: boolean; comparison?: boolean };
+let ads: Document[], reads: Read[], stored: Map<string, Document>, failReads: boolean;
+
+const revision = (ad: Document) => JSON.stringify([ad.price_total, ad.price_on_request, ad.title, ad.description, ad.purchase_description,
+  ad.availability_status, ad.leasehold, ad.address, ad.unit_number, ad.property_id, ad.bezirk, ad.area_m2]);
+// The revision covers the published size. Readers get the corrected one.
+const observe = (ad: Document): Document => ({ ...structuredClone({ ...ad, _id: null }), _id: ad._id, terms_revision: revision(ad),
+  area_m2: ad.purchase_area?.living_m2 ?? ad.area_m2 });
+function matches(ad: Document, only: Document): boolean {
+  if (only.$or && !only.$or.some((part: Document) => matches(ad, part))) return false;
+  if (only._id?.$in && !only._id.$in.some((id: ObjectId) => ad._id.equals(id))) return false;
+  return !only.property_id || only.property_id.$in.includes(ad.property_id);
+}
+const bounded = (only: Document): boolean => only._id || only.property_id || only.$or?.every(bounded);
+
+function open(): Db {
+  const answer = (rows: () => Document[]) => ({ toArray: async () => {
+    if (failReads) throw new Error('Database unavailable');
+    return rows();
+  } });
+  const listings = {
+    aggregate(stages: Document[]) {
+      const [first] = stages.map(stage => stage.$match);
+      const narrow = !!bounded(first) || !!first.$or?.some?.((part: Document) => part._id);
+      const group = stages.at(-1)!.$group;
+      reads.push({ bounded: narrow || !!group, comparison: !narrow && !!group });
+      // Withdrawn ads only date a home. Only the ranking and the live market read them.
+      const past = stages[1]?.$match?.$and;
+      const found = () => ads.filter(ad => !ad.withdrawn === !past && (!narrow || matches(ad, first)) &&
+        (first._id || (first.$nor && !ad.bezirk) || stages.some(stage => stage.$match?.bezirk?.$in?.includes(Number(ad.bezirk))))).map(observe)
+        .map(ad => past ? { ...ad, description: [], purchase_description: [ad.purchase_description ?? ''] } : ad);
+      return answer(() => group
+        ? [{ ids: found().map(ad => ad._id), revisions: found().map(ad => ad.terms_revision),
+          projects: found().map(ad => ad.parent_project_id ?? null) }] : found());
+    },
+    find(query: Document) {
+      reads.push({ bounded: !!bounded(query) });
+      return answer(() => ads.filter(ad => matches(ad, { _id: query._id, property_id: query.property_id })).map(observe));
+    },
+  };
+  const snapshots = {
+    async findOne({ _id }: Document) { return stored.get(_id); },
+    async insertOne(doc: Document) { stored.set(doc._id, doc); },
+    async replaceOne({ _id }: Document, doc: Document) { stored.set(_id, doc); },
+    async createIndex() {}, async updateMany() {},
+  };
+  return { collection: (name: string) => name === 'purchase_rankings' ? snapshots : listings } as unknown as Db;
+}
+
+const now = Math.floor(Date.now() / 1000);
+let serial = 0;
+const at = (seconds: number) => new ObjectId(Math.floor(seconds).toString(16).padStart(8, '0') + (++serial).toString(16).padStart(16, '0'));
+const ad = (patch: Document = {}): Document => ({ _id: at(now - 86400), title: 'Wohnung Top 7', address: 'Taborstraße 9', bezirk: '1020',
+  source_enum: 'willhaben', price_total: 400000, area_m2: 80, rooms: 3, url: 'https://example.org/' + serial,
+  processed_at: now - 7200, first_scraped_at: now - 86400, work_required: false, parking_included: true, ...patch });
+const others = () => Array.from({ length: 16 }, (_, i) => ad({ title: 'Haus Top ' + (100 + i), price_total: 400000 + i * 1000, parent_project_id: i % 5 + 1 }));
+
+async function publish(...rows: Document[]) {
+  ads = rows;
+  await publishRankings(open());
+  reads = [];
+}
+const rescrape = (row: Document, patch: Document) => Object.assign(row, { processed_at: now - 60 }, patch);
+const view = (row: Document, db = open()) => listingAssessment(db, observe(row));
+// What the page shows after reading the whole district again.
+async function viewFull(ad: Document) {
+  const [id, district, current] = [String(ad._id), ad.bezirk ?? 'unknown', buyerAd(observe(ad))];
+  const market = await loadMarket(open(), district, AbortSignal.timeout(30_000), id);
+  const row: Document = { ...current, ...market.rows.find(row => row._id === id) };
+  // The page never shows a home as newer than the ranking does.
+  const [{ rows }] = await preparedMarkets(open(), [district], loadMarket);
+  const known = rows.find(row => row._id === id) ?? rows.find(row => row.linked_terms?.some((copy: Document) => copy._id === id))
+    ?? rows.find(row => row.home === current.home);
+  return { row: { ...row, first_scraped_at: earliest(row.first_scraped_at, known?.first_scraped_at) } as Document };
+}
+const small = () => reads.every(read => read.bounded) && reads.some(read => read.comparison);
+function facts(row: Document) {
+  const { ranking, ...shown } = row;
+  return JSON.parse(JSON.stringify(shown));
+}
+async function expectSmall(row: Document) {
+  reads = [];
+  const result = await view(row);
+  // No read may cover a whole district.
+  expect(reads.filter(read => !read.bounded)).toEqual([]);
+  expect(small()).toBe(true);
+  expect(facts(result.row)).toEqual(facts((await viewFull(row)).row));
+  return result;
+}
+
+beforeEach(() => {
+  process.env.VERCEL = '1';
+  jest.spyOn(console, 'info').mockImplementation(() => {});
+  [ads, reads, stored, failReads] = [[], [], new Map(), false];
+});
+afterAll(() => { delete process.env.VERCEL; });
+
+function pair() {
+  return [ad({ property_id: 'p' }), ad({ property_id: 'p', source_enum: 'immo_kurier', title: 'Schöne Wohnung' })];
+}
+
+it('shows a tenancy that a linked copy has gained', async () => {
+  const [shown, copy] = pair();
+  await publish(shown, copy, ...others());
+  rescrape(copy, { purchase_description: 'Unbefristet vermietet.' });
+  expect((await expectSmall(shown)).row).toMatchObject({ _id: String(shown._id), possession: 'open_ended_tenancy', price_excluded: true });
+});
+
+it('shows a changed price from either copy', async () => {
+  const [shown, copy] = pair();
+  await publish(shown, copy, ...others());
+  rescrape(copy, { price_total: 350000 });
+  expect((await expectSmall(copy)).row).toMatchObject({ price_total: 350000, headline_price: 350000 });
+  const { row, market } = await expectSmall(shown);
+  expect(row.price_total).toBe(400000);
+  expect(market.rows.find(home => home._id === String(copy._id))).toMatchObject({ price_total: 350000 });
+  // The new terms count towards the comparison without a second copy of the home.
+  expect(market.rows).toHaveLength(18);
+});
+
+it('drops a withdrawn copy and its disclosures', async () => {
+  const [shown, copy] = pair();
+  copy.purchase_description = 'Unbefristet vermietet.';
+  await publish(shown, copy, ...others());
+  copy.withdrawn = true;
+  const { row, market } = await expectSmall(shown);
+  expect(row.possession).toBe('unknown');
+  expect(market.rows.some(home => home._id === String(copy._id))).toBe(false);
+});
+
+it('shows new rooms, floor, photo and bank estimate when the terms stay the same', async () => {
+  const [shown, copy] = pair();
+  await publish(shown, copy, ...others());
+  const changed = { rooms: 4, floor: '3', image_url: '/new.jpg', estimated_down_pct: 32 };
+  rescrape(shown, changed);
+  expect((await expectSmall(shown)).row).toMatchObject(changed);
+});
+
+it('keeps the ID and the merged tenancy of a copy the ranking left out', async () => {
+  const [shown, other] = pair();
+  const left = ad({ property_id: 'p', processed_at: now - 9000, purchase_description: 'Unbefristet vermietet.' });
+  await publish(shown, other, left, ...others());
+  const { row, market } = await expectSmall(left);
+  expect(row).toMatchObject({ _id: String(left._id), url: left.url, possession: 'open_ended_tenancy' });
+  expect(market.rows.some(home => home._id === row._id)).toBe(true);
+  // The representative copy inherits the tenancy as well.
+  rescrape(other, {});
+  expect((await expectSmall(other)).row.possession).toBe('open_ended_tenancy');
+});
+
+it.each([['a shared property ID', { property_id: 'p', title: 'Neu inseriert', address: '1020 Wien' }], ['only the door', { title: 'Neu inseriert, Top 7' }]])(
+  'finds a copy added since the ranking through %s', async (_, link) => {
+    const [shown, copy] = pair();
+    await publish(shown, copy, ...others());
+    ads.push(ad({ _id: at(now), source_enum: 'derstandard', availability_status: 'rented_unbefristet', ...link }));
+    rescrape(copy, { price_total: 390000 });
+    expect((await expectSmall(shown)).row).toMatchObject({ possession: 'open_ended_tenancy', linked_terms: { length: 3 } });
+  });
+
+it('cancels a property link when a new ad names another door', async () => {
+  const [shown, copy] = pair();
+  copy.purchase_description = 'Unbefristet vermietet.';
+  await publish(shown, copy, ...others());
+  ads.push(ad({ _id: at(now), property_id: 'p', source_enum: 'derstandard', title: 'Wohnung Top 8' }));
+  rescrape(copy, { price_total: 390000 });
+  const { row } = await expectSmall(shown);
+  expect(row.possession).toBe('unknown');
+  expect(row.linked_terms).toBeUndefined();
+});
+
+it('takes the first-seen date from a withdrawn ad for the same property', async () => {
+  const [shown, copy] = pair();
+  await publish(shown, copy, ...others());
+  ads.push(ad({ property_id: 'p', withdrawn: true, first_scraped_at: 1640995200 }));
+  rescrape(copy, { price_total: 390000 });
+  expect((await expectSmall(shown)).row.first_scraped_at).toBe(1640995200);
+});
+
+// The headline, street and precise size match, so the ads describe one home at two prices.
+const headline = { title: 'Helle Wohnung', area_m2: 71.5 };
+it.each([['another publisher', 1, 1640995200], ['two homes of one publisher', 2, now - 86400]])(
+  'dates a home by the same headline at another price from %s', async (_, count, date) => {
+    const shown = ad({ ...headline, property_id: 'p' }), copy = ad({ property_id: 'p', source_enum: 'immo_kurier', title: 'Altbau' });
+    await publish(shown, copy, ...others());
+    for (let i = 0; i < count; i++) ads.push(ad({ ...headline, _id: at(now), source_enum: 'derstandard', price_total: 420000 + i, first_scraped_at: 1640995200 }));
+    rescrape(copy, { price_total: 390000 });
+    const { row } = await expectSmall(shown);
+    expect(row).toMatchObject({ price_total: 400000, first_scraped_at: date, linked_terms: { length: 2 } });
+  });
+
+// One publisher omits the house number. The long headline links the ads while no third ad shares it.
+const long = { title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn' };
+it.each([['links', 1, 'open_ended_tenancy'], ['no longer links', 2, 'unknown']])(
+  '%s an ad without a house number when %i new ads share the headline', async (_, count, possession) => {
+    const shown = ad({ ...long, property_id: 'p' }), copy = ad({ property_id: 'p', source_enum: 'immo_kurier', title: 'Altbau' });
+    await publish(shown, copy, ...others());
+    for (let i = 0; i < count; i++) ads.push(ad({ ...long, _id: at(now), source_enum: 'x' + i, address: 'Taborstraße, 1020 Wien',
+      availability_status: 'rented_unbefristet' }));
+    rescrape(shown, { image_url: '/new.jpg' });
+    expect((await expectSmall(shown)).row.possession).toBe(possession);
+  });
+
+it('finds a door whose staircase is no longer known', async () => {
+  const [shown, copy] = pair();
+  // Publishers can state different sizes for one door.
+  const plain = ad({ property_id: 'q', area_m2: 82, source_enum: 'derstandard', availability_status: 'rented_unbefristet' });
+  const stairs = ad({ property_id: 'q', area_m2: 82, source_enum: 'findmyhome', title: 'Stiege 2, Top 7' });
+  await publish(shown, copy, plain, stairs, ...others());
+  stairs.withdrawn = true;
+  rescrape(copy, { price_total: 390000 });
+  expect((await expectSmall(shown)).row.possession).toBe('open_ended_tenancy');
+});
+
+async function expectFull(row: Document) {
+  reads = [];
+  const result = await view(row);
+  expect(reads.some(read => !read.bounded)).toBe(true);
+  expect(facts(result.row)).toEqual(facts((await viewFull(row)).row));
+  return result;
+}
+
+it('finds a match among homes the ranking left out', async () => {
+  const [shown, copy] = pair();
+  // An investor offer alone is never ranked, so the prepared rows cannot reveal its tenancy.
+  const investor = ad({ title: 'Anlegerwohnung Top 9', source_enum: 'derstandard', availability_status: 'rented_unbefristet' });
+  await publish(shown, copy, investor, ...others());
+  rescrape(shown, { title: 'Wohnung Top 9' });
+  expect((await expectSmall(shown)).row.possession).toBe('open_ended_tenancy');
+});
+
+// Project IDs belong to one publisher.
+const vague = { address: '1020 Wien', parent_project_id: 5, source_enum: 'willhaben' };
+it.each<[string, Document, Document, Document]>([
+  ['whose door is corrected', {}, { title: 'Wohnung Top 8', area_m2: 95 }, { title: 'Wohnung Top 7' }],
+  ['that joins the project', vague, { title: 'Neubau, Top 7', address: '1020 Wien', area_m2: 95, source_enum: 'willhaben' }, { parent_project_id: 5 }],
+  ['whose rooms are corrected', { title: 'Helle Wohnung', floor: '2', area_m2: 71.5 },
+    { title: 'Altbau', floor: '2', area_m2: 71.5, rooms: 4 }, { rooms: 3 }],
+  ['whose size is corrected', { title: 'Helle Wohnung', floor: '2', area_m2: 71.5 },
+    { title: 'Altbau', floor: '2', area_m2: 80 }, { purchase_area: { weighted_m2: 80, living_m2: 71.5 } }],
+])('finds a ranked let ad %s', async (_, home, other, change) => {
+  const shown = ad(home), copy = ad({ source_enum: 'immo_kurier', ...home });
+  const found = ad({ source_enum: 'derstandard', availability_status: 'rented_unbefristet', ...other });
+  await publish(shown, copy, found, ...others());
+  // The time of the last scrape stays the same.
+  Object.assign(found, change);
+  rescrape(shown, { image_url: '/new.jpg' });
+  expect((await expectSmall(shown)).row).toMatchObject({ possession: 'open_ended_tenancy', linked_terms: { length: 3 } });
+});
+
+it('reads homes without a district in full', async () => {
+  const [shown, copy] = pair().map(row => Object.assign(row, { bezirk: null, address: null }));
+  await publish(shown, copy, ...others());
+  rescrape(copy, { purchase_description: 'Unbefristet vermietet.' });
+  expect((await expectFull(shown)).row.possession).toBe('open_ended_tenancy');
+});
+
+// Two ads without a property ID or a door, linked by title, size and price.
+const titled = (patch: Document = {}) => ad({ title: 'Traumwohnung am Augarten', address: '1020 Wien', area_m2: 71, ...patch });
+it.each([
+  ['a new', () => titled({ _id: at(now) }), () => {}],
+  ['a relisted', () => titled({ withdrawn: true, processed_at: now - 9 * 86400 }), (row: Document) => rescrape(row, { withdrawn: false })],
+  // None of these change processed_at.
+  ['a no longer reserved', () => titled({ withdrawn: true }), (row: Document) => { row.withdrawn = false; }],
+  ['a repriced', () => titled({ price_total: 410000 }), (row: Document) => { row.price_total = 400000; }],
+  ['a corrected', () => titled({ rooms: 4 }), (row: Document) => { row.rooms = 3; }],
+])('finds %s let ad that shares only title, size and price', async (_, make, change) => {
+  const shown = titled(), copy = titled({ source_enum: 'immo_kurier' });
+  const found = Object.assign(make(), { source_enum: 'derstandard', availability_status: 'rented_unbefristet' });
+  const added = found._id.getTimestamp() > new Date((now - 60) * 1000);
+  await publish(shown, copy, ...(added ? [] : [found]), ...others());
+  if (added) ads.push(found);
+  change(found);
+  rescrape(shown, { image_url: '/new.jpg' });
+  expect((await expectSmall(shown)).row).toMatchObject({ possession: 'open_ended_tenancy', price_excluded: true, linked_terms: { length: 3 } });
+});
+
+it('reads only linked ads after a price cut on a home without a property ID or door', async () => {
+  const shown = titled(), copy = titled({ source_enum: 'immo_kurier' });
+  await publish(shown, copy, ...others());
+  rescrape(shown, { price_total: 385000 });
+  const { row } = await expectSmall(shown);
+  expect(row.price_total).toBe(385000);
+  expect(row.linked_terms).toBeUndefined();
+});
+
+it('reloads the district when three rounds do not find every copy', async () => {
+  const [shown, copy] = pair();
+  copy.title = 'Schöne Wohnung, Top 7';
+  // Each property ID covers two doors, and the second door leads to the next property ID.
+  const chain = ([['p', 'q', 11], ['q', 'r', 12], ['r', 's', 13]] as const).flatMap(([from, to, top]) => [from, to].map((property_id, i) =>
+    ad({ property_id, title: 'Wohnung Top ' + top, source_enum: 'x' + i, area_m2: 60 + top })));
+  await publish(shown, copy, ...chain, ...others());
+  rescrape(copy, { price_total: 390000 });
+  await expectFull(shown);
+});
+
+it.each(['on a server', 'locally'])('works without any prepared ranking %s', async place => {
+  if (place === 'locally') delete process.env.VERCEL;
+  const [shown, other] = pair();
+  // Without a ranking the market is read live. It leaves out this older copy from the same source.
+  const left = ad({ property_id: 'p', processed_at: now - 9000, purchase_description: 'Unbefristet vermietet.' });
+  ads = [shown, other, left, ...others()];
+  expect((await view(left)).row).toMatchObject({ _id: String(left._id), possession: 'open_ended_tenancy', linked_terms: { length: 3 } });
+});
+
+it('fails rather than show earlier terms when a read fails', async () => {
+  const [shown, copy] = pair();
+  await publish(shown, copy, ...others());
+  const db = open();
+  await view(shown, db);
+  rescrape(shown, { price_total: 390000 });
+  failReads = true;
+  await expect(view(shown, db)).rejects.toThrow('Database unavailable');
+});
+
+function freeze(value: unknown) {
+  if (value && typeof value === 'object') Object.values(Object.freeze(value)).forEach(freeze);
+}
+
+it('never changes the shared prepared market', async () => {
+  const [shown, copy] = pair();
+  await publish(shown, copy, ...others());
+  const db = open();
+  const market = async () => (await preparedMarkets(db, ['1020'], async () => { throw new Error('Not prepared'); }))[0];
+  const before = await market();
+  const text = JSON.stringify(before);
+  freeze(before);
+  rescrape(copy, { price_total: 300000, purchase_description: 'Unbefristet vermietet.' });
+  reads = [];
+  const result = await view(shown, db);
+  expect(small()).toBe(true);
+  expect(result.market).not.toBe(before);
+  expect(await market()).toBe(before);
+  expect(JSON.stringify(before)).toBe(text);
+});
+
+// Any ad can start or stop matching any other, with or without a newer processed_at.
+it('shows the same facts as a full reload across many generated districts', async () => {
+  let seed = 20261227;
+  const random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  const pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
+  const chance = (share: number) => random() < share;
+  let unique = 0, quick = 0, compared = 0;
+  const terms = () => pick<Document>([{}, {}, { availability_status: 'rented_unbefristet' }, { availability_status: 'vacant' },
+    { purchase_description: 'Derzeit vermietet bis 31.12.2028' }, { leasehold: true }, { purchase_description: 'Kein Hauptwohnsitz erlaubt' },
+    { maklerprovision_pct: 3 }, { is_provisionsfrei: true }]);
+  const place = () => ({ title: pick(['Wohnung Top 1', 'Stiege 1, Top 1', 'Stiege 2, Top 1', 'Wohnung Top 2', 'Helle Wohnung', 'Altbau', 'Großzügige Altbauwohnung mit Balkon in ruhiger Lage']),
+    address: pick(['Taborstraße 9', 'Taborstraße 9', 'Taborstraße 10', '1020 Wien']) });
+  const generated = (patch: Document = {}) => ad({ ...place(), ...terms(), source_enum: pick(['willhaben', 'immo_kurier', 'derstandard', 'x']),
+    ...(chance(.6) && { property_id: pick(['p', 'q', 'r']) }), price_total: pick([300000, 300000, 400000, 405000]), area_m2: pick([60, 71.5]), rooms: pick([2, 3]),
+    ...(chance(.6) && { floor: pick(['1', '2']) }), ...(chance(.3) && { lift_present: chance(.5) }), ...(chance(.3) && { betriebskosten: 200 }),
+    ...(chance(.1) && { price_total: null, price_on_request: true }), ...(chance(.1) && { title: 'Anlegerwohnung Top 1' }),
+    processed_at: now - 7200 - Math.floor(random() * 9000), first_scraped_at: now - 86400 - Math.floor(random() * 1e6),
+    withdrawn: chance(.08), ...patch });
+  for (let run = 0; run < 1000; run++) {
+    const rows = Array.from({ length: 4 + Math.floor(random() * 10) }, () => generated());
+    await publish(...rows, ...others().slice(0, 3));
+    const opened = pick(rows);
+    for (let i = 1 + Math.floor(random() * 4); i--;) {
+      const row = pick(rows);
+      const fresh = chance(.5) ? { processed_at: now - 60 - Math.floor(random() * 60) } : {};
+      pick([
+        () => Object.assign(row, fresh, terms()),
+        () => Object.assign(row, fresh, { price_total: 310000 + ++unique, price_on_request: false }),
+        () => Object.assign(row, fresh, { rooms: 5, floor: String(100 + ++unique), area_m2: 60 + ++unique / 1000, image_url: '/' + unique, estimated_down_pct: 32 }),
+        () => Object.assign(row, fresh, { property_id: pick(['p', 'q', 'r', undefined]) }),
+        () => Object.assign(row, fresh, { price_total: pick([300000, 400000]), rooms: pick([2, 3]), floor: pick(['1', '2', undefined]) }),
+        () => { row.withdrawn = !row.withdrawn; },
+        () => Object.assign(row, fresh, place()),
+        () => Object.assign(opened, fresh, place()),
+        () => { ads.push(generated({ _id: at(now), ...fresh })); },
+        () => { ads.push(generated({ _id: at(now), ...fresh })); },
+      ])();
+    }
+    if (chance(.5)) rescrape(opened, { image_url: '/again.jpg' });
+    if (opened.withdrawn) continue;
+    reads = [];
+    const result = await view(opened);
+    if (!reads.some(read => read.comparison || !read.bounded)) continue;
+    if (small()) quick++;
+    const full = await viewFull(opened);
+    compared++;
+    try { expect(facts(result.row)).toEqual(facts(full.row)); }
+    catch (error) { throw new Error(`District ${run}: ${JSON.stringify(ads.slice(0, 40), null, 1)}\nOpened ${opened._id}\n${error}`); }
+  }
+  // Most cases must exercise the small reload, or the comparison proves nothing.
+  expect(compared).toBeGreaterThan(200);
+  expect(quick / compared).toBeGreaterThan(.6);
+}, 60_000);

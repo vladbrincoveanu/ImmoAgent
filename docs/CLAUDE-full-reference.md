@@ -110,7 +110,6 @@ bash Project/run_full_pipeline.sh --max-pages 1 --willhaben-only
 cd Tests
 python run_tests.py                       # Run all tests
 python test_buyer_profiles.py            # Test specific functionality
-python test_github_actions_simple.py
 ```
 
 ## Architecture

@@ -1,3 +1,5 @@
+import hashlib
+import html
 import json
 import logging
 import math
@@ -6,12 +8,13 @@ import re
 import time
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Dict, Any, Iterator, Optional, List, Tuple
 from urllib.parse import urlsplit
 
 import pymongo
-from bson import ObjectId
+from bson import Decimal128, ObjectId
 from bson.errors import BSONError
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
@@ -35,7 +38,7 @@ from Application.scraping.purchase_quality import (
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
-from Application.coop_units import gesiba_url, has_street
+from Application.coop_units import gesiba_url, has_street, same_unit, unit_key, unit_link
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
 from Domain.listing import ComparableContribution, ContributionEstimate, OriginalContribution
@@ -63,6 +66,22 @@ NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
 # Large getMore responses timed out on the scheduled inventory reads. Limit the
 # number of ads per response while still consuming the entire cursor.
 _SNAPSHOT_BATCH_SIZE = 100
+
+
+def _bson_sort_key(value) -> tuple:
+    """Order scalar values as MongoDB does: null or missing, numbers, text, ids, booleans, dates."""
+    if value is None:
+        return (0,)
+    if isinstance(value, bool):  # Before numbers: a bool is an int in Python.
+        return 4, value
+    if isinstance(value, Decimal128):
+        value = value.to_decimal()
+    if isinstance(value, (int, float, Decimal)):
+        return (1, 0) if value != value else (1, 1, value)  # NaN is the lowest number.
+    for rank, kind in ((2, str), (3, ObjectId), (5, datetime)):
+        if isinstance(value, kind):
+            return rank, value
+    return (6,)  # Objects and arrays are never written to the sorted fields.
 
 
 def partial_retry_limit() -> int:
@@ -270,6 +289,15 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
     return replacement
 
 
+def find_coop_unit(collection, group: str, listing: Dict) -> Optional[Dict]:
+    """Find the saved row of this flat among those that share its xsrc fingerprint."""
+    query = {"content_fingerprint_xsrc": group}
+    first = collection.find_one(query)
+    if not first or same_unit(first, listing):
+        return first
+    return next((row for row in collection.find(query) if same_unit(row, listing)), None)
+
+
 def observation_filter(row: Dict) -> Dict:
     """Reject writes racing a withdrawal, photo repair or newer observation."""
     return {key: row.get(key) for key in ('_id', 'processed_at', 'image_url', 'url_is_valid', 'listing_status', 'taken_at',
@@ -456,6 +484,26 @@ class WatchQueue:
             "$set": {"watching.$.price": row["price_total"]}, "$unset": {"watching.$.due": "", "watching.$.attempts": ""}})
 
 
+def migration_manifest(db):
+    """Fingerprint every document without decoding BSON or relying on insertion order."""
+    result = {}
+    for info in db.list_collections():
+        name = info["name"]
+        if info["type"] != "collection" or name.startswith("system."):
+            raise ValueError(f"Unsupported namespace for migration: {name}")
+        collection = db[name]
+        digest = hashlib.sha256()
+        for batch in collection.find_raw_batches(sort=[("_id", 1)]):
+            digest.update(batch)
+        result[name] = {
+            "options": info["options"],
+            "indexes": collection.index_information(),
+            "count": collection.count_documents({}),
+            "sha256": digest.hexdigest(),
+        }
+    return result
+
+
 class MongoDBHandler:
     def __init__(self, uri: str = None, db_name: str = "immo", collection_name: str = "listings",
                  *, maintain_indexes: bool = True):
@@ -595,7 +643,7 @@ class MongoDBHandler:
             if xfp:
                 listing_data['content_fingerprint_xsrc'] = xfp
                 try:
-                    existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
+                    existing = find_coop_unit(self.collection, xfp, listing_data)
                     if existing:
                         # Prefer Bauträger-direct (canonical apply URL) over Willhaben.
                         if (listing_data.get('coop_source') == 'bautraeger_direct'
@@ -693,7 +741,7 @@ class MongoDBHandler:
                 xfp = compute_xsrc_fingerprint(SimpleNamespace(**listing_data))
                 if xfp:
                     listing_data['content_fingerprint_xsrc'] = xfp
-                    existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
+                    existing = find_coop_unit(self.collection, xfp, listing_data)
                     if not existing and xfp.startswith("gesiba:"):
                         # The first refresh of a legacy unit must also recognize
                         # its old, address-based fingerprint under either URL.
@@ -1678,16 +1726,10 @@ class MongoDBHandler:
             logging.info(f"📋 Found {len(urls)} listings sent to Telegram in last {days} days")
             return urls
             
-        except pymongo.errors.OperationFailure as e:
-            if "authentication" in str(e).lower() or "unauthorized" in str(e).lower():
-                logging.warning(f"⚠️  MongoDB authentication required, returning empty list: {e}")
-                return []
-            else:
-                logging.error(f"MongoDB query error: {e}")
-                return []
         except Exception as e:
+            # An empty answer would let a report repeat homes it has already sent.
             logging.error(f"MongoDB query error: {e}")
-            return []
+            raise
 
     def get_unsent_listings(self):
         try:
@@ -1825,17 +1867,26 @@ class MongoDBHandler:
             logger.error(f"Unexpected delivery index setup failure: {e}")
             return False
 
-    def _legacy_delivery_url_hashes(self, fingerprint: str) -> List[str]:
-        """Find URL keys stored before co-op deliveries gained xsrc keys."""
-        if self.collection is None:
-            return []
-        hashes = []
-        for listing in self.collection.find(
-                {"content_fingerprint_xsrc": fingerprint}):
-            url = listing.get("url")
-            if isinstance(url, str) and url:
-                hashes.append(url_hash(url))
-        return hashes
+    def _earlier_claims(self, key: str, unit=None) -> Tuple[Optional[str], List[str], List[str]]:
+        """What this flat may already be claimed under: (shared key, own keys, links).
+
+        Claims once used the xsrc fingerprint, which several flats can share. Such
+        a claim counts only when it also carries one of this flat's links."""
+        group = compute_xsrc_fingerprint(unit) if unit is not None else key
+        links = [getattr(unit, "builder_url", None), getattr(unit, "url", None)]
+        keys = []
+        if self.collection is not None:
+            for row in self.collection.find({"content_fingerprint_xsrc": group}):
+                if unit is not None and not same_unit(row, unit):
+                    continue
+                url = row.get("url")
+                if isinstance(url, str) and url:
+                    keys.append(url_hash(url))
+                links += [url, row.get("builder_url")]
+                if unit_link(row):
+                    keys.append(unit_key(group, unit_link(row)))
+        links = [link for link in dict.fromkeys(links) if isinstance(link, str) and link]
+        return (group if group != key else None), keys, links
 
     def claim_delivery(self, alert_id, url_hash: str,
                        chat_id: Optional[str] = None,
@@ -1844,7 +1895,8 @@ class MongoDBHandler:
                        email_subject: Optional[str] = None,
                        email_body: Optional[str] = None,
                        delivery_fingerprint: Optional[str] = None,
-                       legacy_delivery_url_hash: Optional[str] = None) -> bool:
+                       legacy_delivery_url_hash: Optional[str] = None,
+                       unit=None) -> bool:
         """Take ownership of one (alert, ad) delivery. True if we now own it.
 
         False means another poll already claimed it — including a poll that
@@ -1860,14 +1912,16 @@ class MongoDBHandler:
         configured channel succeeds. When ``delivery_fingerprint`` is present,
         existing URL-keyed rows for the canonical listing are also treated as
         claimed during the key transition. ``legacy_delivery_url_hash`` covers
-        a current URL whose listing row has not been indexed yet."""
+        a current URL whose listing row has not been indexed yet. ``unit`` is the
+        co-op listing, needed to find claims made under an older key."""
         try:
             legacy_hashes = ([legacy_delivery_url_hash]
                              if legacy_delivery_url_hash else [])
+            group, links = None, []
             if delivery_fingerprint:
-                for legacy_hash in self._legacy_delivery_url_hashes(
-                        delivery_fingerprint):
-                    if legacy_hash not in legacy_hashes:
+                group, earlier, links = self._earlier_claims(delivery_fingerprint, unit)
+                for legacy_hash in earlier:
+                    if legacy_hash not in (url_hash, *legacy_hashes):
                         legacy_hashes.append(legacy_hash)
 
             delivery = {
@@ -1889,6 +1943,14 @@ class MongoDBHandler:
                 "url_hash": (claim_keys[0] if len(claim_keys) == 1
                               else {"$in": claim_keys}),
             }
+            if group and links:
+                # The stored message is the only record of which flat an older claim was for.
+                forms = {form.rstrip('/') for link in links for form in (link, html.escape(link, quote=False))}
+                sent = {"$regex": f"(?:{'|'.join(map(re.escape, sorted(forms)))})(?![\\w-])"}
+                claim_filter = {"alert_id": alert_id, "$or": [
+                    {"url_hash": claim_filter["url_hash"]},
+                    {"url_hash": group, "$or": [{"message": sent}, {"email_body": sent}]},
+                ]}
             existing = self.db["alert_deliveries"].find_one_and_update(
                 claim_filter,
                 {"$setOnInsert": delivery},
@@ -2079,7 +2141,7 @@ class MongoDBHandler:
             logger.error(f"Unexpected coop channel send index failure: {e}")
             return False
 
-    def claim_channel_send(self, chat_id: str, dedup_key: str, url: str) -> bool:
+    def claim_channel_send(self, chat_id: str, dedup_key: str, url: str, unit=None) -> bool:
         """Take ownership of one (channel, unit) broadcast. True if we now own it.
 
         Insert BEFORE the send, so a crash mid-send costs one missed unit rather
@@ -2092,6 +2154,13 @@ class MongoDBHandler:
                 if self.db["coop_channel_sends"].find_one({
                     "chat_id": chat_id, "url": {"$regex": rf"\A{TRANSFER_SLUG}{ad_id}/?(?:[?#].*)?\z"},
                 }, {"_id": 1}):
+                    return False
+            if unit is not None:
+                group, keys, links = self._earlier_claims(dedup_key, unit)
+                earlier = [{"dedup_key": {"$in": keys}}]
+                if group:
+                    earlier.append({"dedup_key": group, "url": {"$in": links}})
+                if self.db["coop_channel_sends"].find_one({"chat_id": chat_id, "$or": earlier}, {"_id": 1}):
                     return False
             self.db["coop_channel_sends"].insert_one({
                 "chat_id": chat_id,
@@ -2160,7 +2229,7 @@ class MongoDBHandler:
                     {"coop_kind": {"$exists": True, "$nin": [None, ""]}},
                     {"url": {"$regex": r"mygewo\.at"}},
                 ]},
-                {"url": 1, "coop_kind": 1, "builder_url": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
+                {"url": 1, "coop_kind": 1, "coop_source": 1, "builder_url": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
                  "address": 1, "area_m2": 1, "rooms": 1},
             ))
         except Exception as e:
@@ -2201,6 +2270,9 @@ class MongoDBHandler:
 
         Returns:
             List of listing dictionaries sorted by score (highest first)
+
+        Raises:
+            PyMongoError: The query failed, which is not the same as finding no listings.
         """
         try:
             if not self.client:
@@ -2231,8 +2303,11 @@ class MongoDBHandler:
                     query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})
                 cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
             else:
-                # distinct_purchases sorts by normalised observation time, preserving this tie order.
-                cursor = self.db.listings.find(query).sort([("source_enum", 1), ("price_checked_at", -1), ("_id", -1)])
+                # Whole ads exceed the server's 32 MB sort limit, so order them here. distinct_purchases
+                # sorts by normalised observation time, preserving this tie order.
+                cursor = list(self.db.listings.find(query, batch_size=_SNAPSHOT_BATCH_SIZE))
+                for field, newest_first in (("_id", True), ("price_checked_at", True), ("source_enum", False)):
+                    cursor.sort(key=lambda row: _bson_sort_key(row.get(field)), reverse=newest_first)
             purchases = distinct_purchases(cursor)
             if profile is not None:
                 purchases = map(with_verified_living_area, purchases)
@@ -2272,7 +2347,7 @@ class MongoDBHandler:
             return filtered
         except pymongo.errors.PyMongoError as e:
             logging.error(f"MongoDB error fetching top listings: {e}")
-            return []
+            raise
 
     def _log_top_listings_summary(self, filtered, total_count, min_score, days_old,
                                    excluded_districts, min_rooms,

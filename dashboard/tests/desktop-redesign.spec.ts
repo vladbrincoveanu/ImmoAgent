@@ -39,52 +39,37 @@ test('the filter drawer opens on Filters click, Apply sets the badge and closes 
 
 test('MapLayersPopover toggles U-Bahn + Schools; default state has only Listings on', async ({ page }) => {
   await page.goto('/dashboard/map');
-  await page.locator('[data-testid="layers-btn"]').click();
-  const pop = page.locator('[data-testid="layers-popover"]');
+  await page.getByTestId('layers-btn').click();
+  const pop = page.getByTestId('layers-popover');
   await expect(pop).toBeVisible();
-  const stationsToggle = pop.locator('[data-testid="layer-toggle-stations"]');
-  const schoolsToggle = pop.locator('[data-testid="layer-toggle-schools"]');
-  // Default: stations off → click to turn on
-  await stationsToggle.click();
-  // After click the toggle reflects on state; we just check the click handler fired
-  await schoolsToggle.click();
-  // Close by clicking outside
+  const row = (key: string) => pop.getByTestId('layer-row-' + key);
+  await expect(row('listings')).toContainText('Listings');
+  await expect(row('listings')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('heatmap')).toHaveAttribute('aria-pressed', 'false');
+  for (const [key, name] of [['stations', 'U-Bahn'], ['schools', 'School']]) {
+    await expect(row(key)).toContainText(name);
+    await expect(row(key)).toHaveAttribute('aria-pressed', 'false');
+    await pop.getByTestId('layer-toggle-' + key).click();
+    await expect(row(key)).toHaveAttribute('aria-pressed', 'true');
+  }
   await page.locator('body').click({ position: { x: 10, y: 10 } });
   await expect(pop).toBeHidden();
 });
 
 test('T7: price pins use charcoal by default, red when selected, no tier-style variations', async ({ page }) => {
   await page.goto('/dashboard/map');
-  await page.waitForSelector('.leaflet-marker-icon', { timeout: 10000 });
-  await page.waitForTimeout(500);
+  const pins = page.locator('.leaflet-marker-icon > div');
+  await expect(pins.first()).toBeVisible();
+  for (const pin of await pins.all()) await expect(pin).toHaveCSS('background-color', 'rgb(23, 23, 22)');
 
-  // Collect default pin background colors
-  const defaultColors = await page.evaluate(() => {
-    const icons = Array.from(document.querySelectorAll('.leaflet-marker-icon > div')) as HTMLElement[];
-    return icons.map((el) => window.getComputedStyle(el).backgroundColor);
-  });
-
-  const CHARCOAL = 'rgb(23, 23, 22)';
-  for (const c of defaultColors) {
-    expect(c, `default pin color mismatch: ${c}`).toBe(CHARCOAL);
-  }
-
-  // Click first marker → that pin should turn red
   const first = page.locator('.leaflet-marker-icon').first();
   await first.click();
-  await page.waitForTimeout(400);
-
-  const selectedColor = await first.locator('div').first().evaluate(
-    (el) => window.getComputedStyle(el as HTMLElement).backgroundColor
-  );
-  const SELECTED = 'rgb(217, 43, 33)';
-  expect(selectedColor, `selected pin color mismatch: ${selectedColor}`).toBe(SELECTED);
+  await expect(first.locator('div').first()).toHaveCSS('background-color', 'rgb(217, 43, 33)');
 });
 
 test('T8: SelectedCard opens at bottom-left 320px wide with fact chips and View listing CTA', async ({ page }) => {
   await page.goto('/dashboard/map');
   await page.locator('.leaflet-marker-icon').first().click();
-  await page.waitForTimeout(300);
   const card = page.locator('[data-testid="selected-card"]');
   await expect(card).toBeVisible();
   const box = await card.boundingBox();

@@ -95,18 +95,18 @@ test('returning from the co-op map shows both purchase filters', async ({ page }
   await expect(drawer.getByRole('checkbox', { name: /Hide rented homes/ })).toBeChecked();
 });
 
-test('all three exclusions are checked by default at the end of the apartment filters', async ({ page }) => {
+test('all three exclusions are checked by default in their own section', async ({ page }) => {
   await page.goto('/dashboard');
   await page.getByRole('button', { name: 'Open filters' }).click();
-  const apartment = page.getByRole('dialog').getByRole('group', { name: 'Home', exact: true });
-  const boxes = apartment.getByRole('checkbox');
+  const exclusions = page.getByRole('dialog').getByRole('group', { name: 'Exclusions', exact: true });
+  const boxes = exclusions.getByRole('checkbox');
   const labels = await boxes.evaluateAll(inputs => inputs.map(input => input.closest('label')?.textContent ?? ''));
-  expect(labels.slice(-3)).toEqual([
+  expect(labels).toEqual([
     expect.stringContaining('Hide rented homes'),
     expect.stringContaining('Hide homes on leased land'),
     expect.stringContaining('Hide homes without a listed price'),
   ]);
-  for (const box of (await boxes.all()).slice(-3)) await expect(box).toBeChecked();
+  for (const box of await boxes.all()) await expect(box).toBeChecked();
 });
 
 test('only explicit price-on-request homes can be shown without a price on the list and map', async ({ request, baseURL, page }) => {
