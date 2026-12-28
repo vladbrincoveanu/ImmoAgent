@@ -222,11 +222,11 @@ describe('location-led purchase search', () => {
     process.env.VERCEL = '1';
     try {
       stored.clear();
-      stored.set('buyer-v1', { generation: 'incompatible' });
+      stored.set('buyer-v2', { generation: 'incompatible' });
       const read = jest.spyOn(snapshots, 'findOne');
       try {
         expect((await search([home(9)], [], {}, 'district=1020')).listings).toHaveLength(1);
-        expect(read).not.toHaveBeenCalledWith({ _id: 'buyer-v1' }, expect.anything());
+        expect(read).not.toHaveBeenCalledWith({ _id: 'buyer-v2' }, expect.anything());
       } finally { read.mockRestore(); }
     } finally { delete process.env.VERCEL; }
   });
@@ -273,7 +273,7 @@ describe('location-led purchase search', () => {
       stored.clear();
       await publishRankings(database([], [near]));
       await publishRankings(database([], [home(10)]));
-      stored.delete(stored.get('buyer-v2')!.generation + '/1020');
+      stored.delete(stored.get('buyer-v3')!.generation + '/1020');
       const page = await search([near], [], prefs, 'max_price=400000', []);
       expect(page.listings[0]).toMatchObject({ _id: near._id, ubahn_walk_minutes: 5, ranking: { preference: 15 } });
       expect(error).toHaveBeenCalled();
@@ -298,7 +298,9 @@ describe('location-led purchase search', () => {
     process.env.VERCEL = '1';
     try {
       stored.clear();
+      stored.set('buyer-v2', { generation: 'old-dates' });
       await publishRankings(database([], market, [old]));
+      expect(stored.get('buyer-v3')!.previous).toBeUndefined();
       const check = async () => {
         const page = async (query: string) => (await topListings(database(market, []), new URLSearchParams(query))).page;
         const top = await page('sort=date_desc&limit=20');
@@ -314,11 +316,11 @@ describe('location-led purchase search', () => {
         expect(all.at(-1)).toMatchObject({ _id: undated._id, first_scraped_at: null });
       };
       await check();
-      const first = stored.get('buyer-v2')!.generation;
+      const first = stored.get('buyer-v3')!.generation;
       // The next generation refreshes every ad and loses a district, so searches fall back to the previous one.
       await publishRankings(database([], market.map(row => ({ ...row, processed_at: now + 60 })), [old]));
       await check();
-      const { generation, previous } = stored.get('buyer-v2')!;
+      const { generation, previous } = stored.get('buyer-v3')!;
       expect(previous).toBe(first);
       stored.delete(generation + '/1020');
       await check();

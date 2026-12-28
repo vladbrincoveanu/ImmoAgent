@@ -29,3 +29,13 @@ test('a house keeps its first date after a new price or a second ad, and ties al
     [house('sold', { ...generic, price_total: 690000, first_scraped_at: 100 })])[0].first_scraped_at).toBe(900);
   expect(rankHouses([house('undated')])[0].first_scraped_at).toBeUndefined();
 });
+
+test('a same-price copy with another headline cannot make a repriced house new', () => {
+  const title = 'Einfamilienhaus am Bach mit Garten und Garage';
+  const original = house('a', { title, first_scraped_at: 100 });
+  const repriced = house('b', { title, source: 'willhaben', price_total: 650000, first_scraped_at: 800 });
+  const copy = house('c', { source: 'immoscout', first_scraped_at: 900 });
+  for (const ads of [[original, repriced], [original, repriced, copy], [copy, repriced, original]]) {
+    expect(rankHouses(ads).map(h => [h.price_total, h.first_scraped_at])).toEqual([[650000, 100], [700000, 100]]);
+  }
+});

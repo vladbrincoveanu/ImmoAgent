@@ -1,6 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import type { Db, Document } from 'mongodb';
+import { BUYER_VERSION as version } from './dashboard-snapshot';
 import { DISTRICT_CENTROIDS } from './district-centroids';
 import type { PriceContext } from './price-check';
 
@@ -11,7 +12,6 @@ type Load = (db: Db, district: string, signal: AbortSignal) => Promise<Market>;
 
 // Publish all districts together. A failed scan, a deployment or a missed cron
 // must not evict the last complete ranking. Only superseded generations expire.
-const version = 'buyer-v2';
 const snapshots = (db: Db) => db.collection<{ _id: string; created: Date; payload?: string;
   generation?: string; previous?: string; expires?: Date }>('purchase_rankings');
 

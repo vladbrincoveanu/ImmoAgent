@@ -1,5 +1,6 @@
 import { moveInStatus, tenureFacts } from './purchase-tenure';
 import type { Db } from 'mongodb';
+import { BUYER_VERSION } from './dashboard-snapshot';
 import { purchaseTabs } from './default-tab-cache';
 import { earliest, shareSightings } from './purchase-homes';
 import { freeListings } from './site';
@@ -12,6 +13,8 @@ export type StoredHouse = {
   image_url?: string | null;
 };
 
+export type House = Omit<StoredHouse, '_id' | 'processed_at' | 'purchase_description' | 'available_from'> & { url: string; image_url: string | null; status?: string };
+
 const houseKey = (home: Pick<StoredHouse, 'postcode' | 'price_total' | 'area_m2'>) =>
   [home.postcode, home.price_total, Math.round(home.area_m2)].join('/');
 // A house can return at a different price under the same headline. A short one such as "Einfamilienhaus" fits many houses.
@@ -20,13 +23,13 @@ const relistKey = ({ title, postcode, area_m2, rooms }: Pick<StoredHouse, 'title
 
 /** Cheapest first. Agents advertise one house on several websites, so keep it once. Withdrawn ads only date a house. */
 export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = []) {
-  const homes = new Map<string, Omit<StoredHouse, '_id' | 'processed_at' | 'purchase_description' | 'available_from'> & { url: string; image_url: string | null; status?: string }>();
+  const copies = new Map<string, House[]>();
   const past = new Map<string, number>();
   for (const row of withdrawn) for (const key of [houseKey(row), relistKey(row)]) {
     const date = earliest(row.first_scraped_at, key && past.get(key));
     if (key && date) past.set(key, date);
   }
-  // Every load picks the same ad for a house.
+  // Keep every headline until we have matched repriced ads across websites.
   for (const row of rows.toSorted((a, b) => a._id.localeCompare(b._id))) {
     const facts = tenureFacts(row);
     if (facts.is_auction || facts.investor_only || facts.restricted_use || facts.leasehold_disclosed ||
@@ -34,16 +37,23 @@ export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = []) {
     const { _id: url, source, title, postcode, area_m2, rooms, image_url = null } = row;
     const price_total = facts.owner_price ?? row.price_total;
     const key = houseKey({ postcode, price_total, area_m2 });
-    const first = earliest(row.first_scraped_at, homes.get(key)?.first_scraped_at, past.get(key));
-    homes.set(key, { url, status: moveInStatus(facts), source, title, postcode, price_total, area_m2, rooms, image_url,
-      ...(first && { first_scraped_at: first }) });
+    if (!copies.has(key)) copies.set(key, []);
+    copies.get(key)!.push({ url, status: moveInStatus(facts), source, title, postcode, price_total, area_m2, rooms, image_url,
+      first_scraped_at: row.first_scraped_at });
   }
-  const houses = [...homes.values()];
-  shareSightings(houses, past, relistKey, house => house.source, houseKey);
+  for (const [key, group] of copies) {
+    const first = earliest(past.get(key), ...group.map(ad => ad.first_scraped_at));
+    if (first) for (const ad of group) ad.first_scraped_at = first;
+  }
+  const groups = [...copies.values()];
+  shareSightings(groups.flat(), past, relistKey, house => house.source, houseKey);
+  const houses = groups.map(group => {
+    const house = group.at(-1)!;
+    house.first_scraped_at = earliest(...group.map(ad => ad.first_scraped_at)) ?? undefined;
+    return house;
+  });
   return houses.sort((a, b) => a.price_total - b.price_total || a.url.localeCompare(b.url));
 }
-
-export type House = ReturnType<typeof rankHouses>[number];
 
 export function houseFilters(params: Record<string, string | string[] | undefined>) {
   const positive = (key: string) => {
@@ -84,5 +94,5 @@ export async function currentHouses(db: Db, now = Date.now()) {
 }
 
 export function loadHouses(db: Db) {
-  return purchaseTabs.read('vienna-houses', () => currentHouses(db));
+  return purchaseTabs.read(BUYER_VERSION + '-vienna-houses', () => currentHouses(db));
 }
