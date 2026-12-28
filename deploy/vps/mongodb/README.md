@@ -10,6 +10,12 @@ handoff separate. Its rollback stops services named `immoagent-*`.
 
 ## Stage without changing clients
 
+For the single-node Kubernetes deployment, follow [Install K3s and MongoDB](k3s/README.md),
+then return to [remote access](#prove-remote-access-before-downtime). Choose one
+installation method. Both use the same local port and credentials directory.
+
+### Standalone systemd alternative
+
 Use a reviewed, root-owned [worker release](../README.md) with its Python
 environment, or stage the same tree and Python requirements separately. Install
 verified [MongoDB 8.0 binaries](https://www.mongodb.com/docs/community-platform-support/)
@@ -83,7 +89,11 @@ first. Do not widen the firewall to the internet.
    database consumer, including reusable callers. Find them with
    `git grep -l MONGODB_URI -- .github/workflows` (CI uses test data).
    If workers are live, move `/etc/immoagent/live` aside, stop the target and
-   its services and confirm they are inactive. Keep all writers off through
+   its services and confirm they are inactive. For user services also move
+   `~/.config/immoagent/live` and `~/.config/immoagent/live-standalone` aside
+   as applicable. Stop the corresponding user targets, timers and services.
+   Check `systemctl --user list-units 'immoagent*'` as the worker owner. The
+   copy guard checks only the system marker. Keep all writers off through
    verification. [Atlas Free has no oplog dump](https://www.mongodb.com/docs/atlas/unsupported-commands/).
 3. Run the copy once. Enter the Atlas URI at the hidden prompt or pipe it on
    stdin from a secret manager. Never pass it in arguments. The script refuses
@@ -105,7 +115,9 @@ first. Do not widen the firewall to the internet.
    counters or update a listing.
 6. Set the remote `MONGODB_URI` for GitHub Actions and Vercel production and
    redeploy. Give stopped VPS workers the local `MONGODB_URI` via
-   [configure.py](../configure.py). Keep all other keys, particularly the
+   [configure.py](../configure.py) for system units. For user units, replace
+   the encrypted `MONGODB_URI` in the worker account's credential store
+   using `systemd-creds --user`. Keep all other keys, particularly the
    mail queue key. Run the worker preflight and check the new dashboard.
    Expect writes on the VPS from here on. Keep old deployments fenced.
    Reopen traffic and resume only the previously active schedulers. Check a
