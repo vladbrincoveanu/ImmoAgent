@@ -8,16 +8,14 @@ from bson import ObjectId
 
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.portal_scraper import PortalScraper
-from Application.scraping.purchase_identity import advert_id
-from Application.scraping.purchase_quality import retry_detail_url
 from Application.scraping.willhaben_scraper import WillhabenScraper
-from Integration.mongodb_handler import MongoDBHandler
+from Integration.mongodb_handler import MAX_DETAIL_REFRESH, MongoDBHandler
 
 
 def listing_ids(value):
     ids = list(dict.fromkeys(value.replace(',', ' ').split()))
-    if not 1 <= len(ids) <= 60 or not all(ObjectId.is_valid(item) for item in ids):
-        raise ValueError('Supply between 1 and 60 listing IDs')
+    if not 1 <= len(ids) <= MAX_DETAIL_REFRESH or not all(ObjectId.is_valid(item) for item in ids):
+        raise ValueError(f'Supply between 1 and {MAX_DETAIL_REFRESH} listing IDs')
     return [ObjectId(item) for item in ids]
 
 
@@ -30,13 +28,13 @@ def reader(source, mongo):
     return PortalScraper(source, mongo, {})
 
 
-def refresh(mongo, ids):
-    stats = Counter(requested=len(ids))
+def refresh(mongo, ids, *, include_building=False):
+    rows = mongo.selected_purchase_snapshots(ids, include_building=include_building)
+    stats = Counter(requested=len(ids), selected=len(rows))
     scrapers = {}
-    for row in mongo.selected_purchase_snapshots(ids):
-        source, url = row['source_enum'], row.get('url')
-        if not isinstance(url, str) or not advert_id(source, url) or retry_detail_url(source, url) != url:
-            continue
+    failures = 0
+    for row in rows:
+        source, url = row['source_enum'], row['url']
         if source not in scrapers:
             scrapers[source] = reader(source, mongo)
         scraper = scrapers[source]
@@ -47,7 +45,15 @@ def refresh(mongo, ids):
         try:
             ad = scraper.scrape_single_listing(url)
         except requests.RequestException:
+            ad = None
+        # Some readers return None for an unreachable detail page.
+        if ad is None:
+            failures += 1
+            stats['unreadable'] += 1
+            if include_building and failures >= 2:
+                break
             continue
+        failures = 0
         if mongo.refresh_purchase_details(row, ad):
             stats['updated'] += 1
             stats[source] += 1
@@ -58,7 +64,7 @@ if __name__ == '__main__':
     selected = listing_ids(os.environ['LISTING_IDS'])
     mongo = MongoDBHandler(uri=os.environ['MONGODB_URI'], maintain_indexes=False)
     try:
-        stats = refresh(mongo, selected)
+        stats = refresh(mongo, selected, include_building=os.getenv('INCLUDE_BUILDING') == 'true')
         print('Purchase detail refresh:', dict(stats))
         if not stats['updated']:
             raise SystemExit('No matching active purchase details confirmed')

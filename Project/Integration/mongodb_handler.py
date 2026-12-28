@@ -27,7 +27,8 @@ from Application.helpers.listing_validator import (
 from Application.helpers.url_hash import url_hash
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL, TRANSFER_SLUG, transfer_ad_id
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
-from Application.scraping.purchase_identity import property_groups
+from Application.helpers.vienna_addresses import match_address
+from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
     PURCHASE_SOURCES, distinct_purchases, observation_seconds, purchase_tenure_fields, retry_detail_url, timestamp_seconds, verified_return,
@@ -42,6 +43,8 @@ from Application.coop_contributions import provider_references
 from Application.purchase_ranking import district_code, rank_purchases, with_verified_living_area
 
 logger = logging.getLogger(__name__)
+
+MAX_DETAIL_REFRESH = 60
 
 # Per-profile precalculation support
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
@@ -1257,13 +1260,45 @@ class MongoDBHandler:
         with pymongo.timeout(5):  # the scan is over; do not hold the job for the client's 30 seconds
             self.db["scan_runs"].insert_one(doc)
 
-    def selected_purchase_snapshots(self, ids: List[ObjectId]) -> List[Dict]:
-        return list(self.collection.find({
-            '_id': {'$in': ids}, 'source_enum': {'$in': ['willhaben', 'immo_kurier', *PORTALS]},
+    def selected_purchase_snapshots(self, ids: List[ObjectId], *, include_building=False) -> List[Dict]:
+        def individual_sale(row):
+            source, url = row['source_enum'], row.get('url')
+            return isinstance(url, str) and advert_id(source, url) and retry_detail_url(source, url) == url
+
+        if include_building and len(ids) != 1:
+            raise ValueError('A building refresh requires one listing ID')
+        active = {
+            'source_enum': {'$in': ['willhaben', 'immo_kurier', *PORTALS]},
             'url_is_valid': {'$ne': False}, 'listing_status': {'$ne': 'taken'},
             'is_genossenschaft': {'$ne': True}, 'coop_kind': {'$ne': 'private_transfer'},
             'coop_source': {'$ne': 'bautraeger_direct'},
-        }))
+        }
+        if include_building:
+            active['purchase_reserved'] = {'$ne': True}
+        selected = [row for row in self.collection.find({**active, '_id': {'$in': ids}}) if individual_sale(row)]
+        if not include_building or not selected:
+            return selected
+
+        # A rechecked flat can lose its price points and expose the next stale unit.
+        # Only expand a numbered street address. Each ad must still pass its own checks.
+        seed = selected[0]
+        code = district_code(seed.get('bezirk'))
+        entrance = code and match_address(seed.get('address'), code)
+        if not entrance or entrance[0] != 'exact':
+            return selected
+        number = int(code[1:3])
+        aliases = [int(code), number, re.compile(rf'^\s*({code}|{number}|{number:02d})\s*$')]
+        candidates = {
+            **active, '_id': {'$ne': seed['_id']}, 'source_enum': seed['source_enum'], 'bezirk': {'$in': aliases},
+            '$or': self._observation_windows(time.time() - 7 * 86400),
+        }
+        with self.collection.find(candidates).sort([('processed_at', 1), ('_id', 1)]) as rows:
+            for row in rows:
+                if individual_sale(row) and match_address(row.get('address'), code) == entrance:
+                    selected.append(row)
+                    if len(selected) == MAX_DETAIL_REFRESH:
+                        break
+        return selected
 
     def refresh_purchase_details(self, row: Dict, ad) -> bool:
         """Leave repricing, withdrawals and relists to their normal workers."""
@@ -1276,7 +1311,8 @@ class MongoDBHandler:
         if (not checked or checked <= max(timestamp_seconds(row.get(k)) or 0 for k in ('processed_at', 'price_checked_at'))
                 or (ad.price_on_request is True) != (row.get('price_on_request') is True)
                 or ad.price_total != row.get('price_total') or ad.area_m2 != row.get('area_m2')
-                or any(row.get(k) and getattr(ad, k) and row[k] != getattr(ad, k) for k in ('bezirk', 'rooms', 'unit_number'))):
+                or (row.get('bezirk') and ad.bezirk and district_code(row['bezirk']) != district_code(ad.bezirk))
+                or any(row.get(k) and getattr(ad, k) and row[k] != getattr(ad, k) for k in ('rooms', 'unit_number'))):
             return False
         body = (ad.purchase_description or ad.description or '').strip()
         if not body or body == ad.title:
@@ -1291,7 +1327,7 @@ class MongoDBHandler:
                 fields[key] = getattr(ad, key)
         match = observation_filter(row)
         match.update({k: row.get(k) for k in ('url', 'source_enum', 'price_total', 'price_on_request', 'area_m2',
-                                             'is_genossenschaft', 'coop_kind', 'coop_source')})
+                                             'is_genossenschaft', 'coop_kind', 'coop_source', 'purchase_reserved')})
         return bool(self.collection.update_one(match, {'$set': fields}).matched_count)
 
     def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
