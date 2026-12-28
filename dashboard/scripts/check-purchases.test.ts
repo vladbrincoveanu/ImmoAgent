@@ -44,11 +44,11 @@ test('checks both searches 50 times on plain and legacy ranking URLs', async () 
 test.each([
   ['a two-room flat', () => ({ ...familyFlat, rooms: 2 }), 'load 1: listing below the room minimum'],
   ['an undersized flat', () => ({ ...familyFlat, area_m2: 64 }), 'load 1: listing below the area minimum'],
-  ['a change on one load', (load: number) => ({ ...familyFlat, score: load === 7 ? 71 : 70 }),
+  ['a package price change on one load', (load: number) => ({ ...familyFlat, package_eur: load === 7 ? 475000 : 450000 }),
     'load 7: order, prices, scores, groups or walks changed'],
 ])('fails the family search on %s without printing listing data', async (_, family, reason) => {
   const { code, output } = await run(family);
   expect(code).toBe(1);
   expect(output).toContain('Family search, ' + reason);
-  expect(output).not.toMatch(/private-id|450000/);
+  expect(output).not.toMatch(/private-id|450000|475000/);
 });
