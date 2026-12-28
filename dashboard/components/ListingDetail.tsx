@@ -154,7 +154,8 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
                   coordinates={listing.coordinates} destLat={destination?.lat}
                   destLon={destination?.lon} destName={destination?.name} variant="detail" />
                 <NearbyMap listing={listing} mapHref={mapHref} />
-                <Neighbourhood addressShown transit={listing.transit} places={listing.places} profile={params.get('profile')} />
+                <Neighbourhood addressShown transit={listing.transit} places={listing.places}
+                  roadNoise={listing.road_noise_night_db} profile={params.get('profile')} />
                 <CommutePanel listing={listing} destination={destination} />
                 {ranking && settings && <PrivateAddress settings={settings} id={id} />}
                 {!ranking && <LocalDistances listing={listing} />}

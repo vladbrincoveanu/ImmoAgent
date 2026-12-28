@@ -1,5 +1,6 @@
 // Server only. No listing coordinates are sent to the city or a geocoder.
 import data from '@/data/vienna-places.json';
+import roadNoise from '@/data/vienna-road-night.json';
 import markets from '@/public/vienna-supermarkets.json';
 import { listingLocation } from './listing-location';
 import { nearest, position } from './nearest';
@@ -36,8 +37,17 @@ export function surroundings(pin: ReturnType<typeof listingLocation>, forMap = f
   return { transit, places };
 }
 
+const nightBands: Record<string, number[]> = roadNoise;
+
+function nightRange(pin: ReturnType<typeof listingLocation>): [number, number] | null {
+  if (pin.coordinate_source !== 'exact' || !pin.coordinates) return null;
+  const { lat, lon } = pin.coordinates;
+  const band = nightBands[lat.toFixed(6) + ',' + lon.toFixed(6)];
+  return band ? [band[0], band[1]] : null;
+}
+
 // Only individual listing views need marker coordinates and the extra categories.
 export function listingWithArea(ad: Record<string, unknown>, { map = false } = {}) {
   const pin = listingLocation(ad);
-  return { ...pin, ...surroundings(pin, map) };
+  return { ...pin, ...surroundings(pin, map), ...(map && { road_noise_night_db: nightRange(pin) }) };
 }

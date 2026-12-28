@@ -326,7 +326,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         </div>
         <div className={styles.nearby}>
           <NearbyMap listing={pin} />
-          <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key} detailPage />
+          <Neighbourhood transit={pin.transit} places={pin.places} roadNoise={pin.road_noise_night_db}
+            profile={profile.key} detailPage />
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
             data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"
             aria-label="View entrance on Google Maps">Google Maps</a>}
