@@ -173,7 +173,12 @@ jobs:
   browser:
     name: Dashboard browser tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+    # Every shard builds the app and starts its own MongoDB, so shards share no state.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: dashboard
@@ -216,13 +221,13 @@ jobs:
           exit 1
 
       - name: Run browser tests
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Upload browser test diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: browser-test-results-${{ github.run_id }}
+          name: browser-test-results-${{ github.run_id }}-${{ matrix.shard }}
           path: dashboard/test-results
           if-no-files-found: ignore
 
