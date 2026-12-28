@@ -31,6 +31,7 @@ jobs:
       - name: Verify individual asking prices on Willhaben
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           APPLY: ${{ inputs.apply }}
         run: |
           args=()

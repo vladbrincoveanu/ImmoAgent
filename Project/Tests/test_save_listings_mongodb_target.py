@@ -75,3 +75,28 @@ def test_concurrent_insert_continues_only_for_the_same_url(same_url):
     assert handler.collection.find_one.call_args_list[2].args[0] == {'url': ads[0].url}
     assert handler.collection.insert_one.call_args.args[0]['url'] == ads[1].url
     handler.close.assert_called_once()
+
+
+def test_actions_authenticates_with_private_client_files_only_while_opening(monkeypatch):
+    from base64 import b64encode
+    from pathlib import Path
+    from Application import waitlist_mail
+
+    monkeypatch.setenv("MONGODB_TLS", b64encode(b'{"ca":"issuer","cert":"client","key":"private"}').decode())
+    paths = []
+
+    def check(uri, **options):
+        assert options["tls"] is True
+        ca, client = Path(options["tlsCAFile"]), Path(options["tlsCertificateKeyFile"])
+        assert ca.read_text() == "issuer"
+        assert client.read_text() == "client\nprivate"
+        assert client.parent.stat().st_mode & 0o077 == 0
+        paths.extend([ca, client])
+        return MagicMock()
+
+    uri = "mongodb://db.example.org:443/immo?tls=true"
+    with patch.object(mongodb_handler_module, 'MongoClient', side_effect=check), \
+            patch.object(waitlist_mail, 'MongoClient', side_effect=check):
+        mongodb_handler_module.MongoDBHandler(uri=uri, maintain_indexes=False)
+        waitlist_mail.mail_client(uri)
+    assert len(paths) == 4 and all(not p.exists() for p in paths)

@@ -35,6 +35,7 @@ jobs:
       - name: Verify rents against Willhaben
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
         run: |
           args=()

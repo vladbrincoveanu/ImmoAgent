@@ -37,6 +37,7 @@ jobs:
         id: prices
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
           RECENT: ${{ github.event.schedule == '37 8,14 * * *' && '--recent' || '' }}
         run: python -u daily_prices.py $MODE $RECENT
@@ -44,6 +45,7 @@ jobs:
         if: ${{ !cancelled() && steps.prices.outcome != 'skipped' }}
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
         run: python -u daily_prices.py --group $MODE
 
@@ -51,5 +53,6 @@ jobs:
         if: ${{ !cancelled() && steps.prices.outcome != 'skipped' }}
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           MODE: ${{ (github.event_name == 'schedule' || inputs.apply) && '--apply' || '' }}
         run: python -u daily_prices.py --stats $MODE

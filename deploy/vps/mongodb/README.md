@@ -53,30 +53,36 @@ keys on an existing installation.
 
 ## Prove remote access before downtime
 
-The Vercel dashboard and remaining GitHub jobs cannot use loopback. Provision
-a private route or dedicated, allowlisted egress for **both**. Keep the MongoDB
-port closed externally. One option is HAProxy on the VPS with a trusted,
-auto-renewed certificate for the database hostname. Adapt this TCP listener
-to the private interface and a file of authorized client addresses.
+The Vercel dashboard and GitHub jobs cannot use VPS loopback. Keep the
+MongoDB port closed externally. For remote clients use a private route or
+a TCP proxy that requires mutual TLS. Bind only the intended interface. The server
+certificate needs a SAN matching the exact hostname or IP in the remote
+URI. Use a dedicated client CA, issue separate client certificates for
+each service and track certificate expiry.
 
 ```haproxy
 listen immo
     mode tcp
-    bind 10.0.0.2:27019 ssl crt /etc/haproxy/db.pem ssl-min-ver TLSv1.2
-    tcp-request connection reject unless { src -f /etc/haproxy/immo-clients }
+    bind 10.0.0.2:27019 ssl crt /etc/haproxy/db.pem ca-file /etc/haproxy/clients.crt verify required ssl-min-ver TLSv1.2
     timeout connect 5s
     timeout client 10m
     timeout server 10m
     server local 127.0.0.1:27018
 ```
 
-In a secret manager, derive the remote URI from the local app URI by changing
-`127.0.0.1:27018` to the certificate hostname and proxy port, and `tls=false`
-to `tls=true`. Keep `directConnection=true` because the replica advertises
-localhost. Verify TLS, authentication and read access from each actual runtime
-without writing to the empty database. Check an unauthorized client is blocked.
-If shared runners lack a route, arrange private networking or dedicated runners
-first. Do not widen the firewall to the internet.
+Keep `MONGODB_URI` and `MONGODB_TLS` together in each production secret store.
+Use service-specific MongoDB users scoped to `immo`, the proxy address,
+`tls=true` and `directConnection=true` because the replica advertises localhost.
+For `MONGODB_TLS`, base64 encode a UTF-8 JSON object with three PEM strings.
+Use `ca` for the server CA, `cert` for the client certificate and `key` for its
+private key. Treat the entire bundle as a secret. Leave this variable unset
+on Atlas and loopback. Keep production credentials out of previews.
+
+For a populated target, put a dedicated read-only URI and certificate bundle in
+`MONGODB_PROBE_URI` and `MONGODB_PROBE_TLS` temporarily. Run the MongoDB on K3s
+workflow manually on main to verify a read from a hosted runner. Remove the
+probe secrets after verification. Check access from the dashboard runtime
+separately. Verify that a client without a valid certificate is blocked.
 
 ## Copy and switch
 
@@ -113,7 +119,7 @@ first. Do not widen the firewall to the internet.
    `sudo "$python" -I -B "$dir/migrate.py" verify` one last time. Do this before
    any dashboard requests or deployment. Even viewing an offer can write
    counters or update a listing.
-6. Set the remote `MONGODB_URI` for GitHub Actions and Vercel production and
+6. Set the remote `MONGODB_URI` and matching `MONGODB_TLS` for GitHub Actions and Vercel production and
    redeploy. Give stopped VPS workers the local `MONGODB_URI` via
    [configure.py](../configure.py) for system units. For user units, replace
    the encrypted `MONGODB_URI` in the worker account's credential store
@@ -124,7 +130,7 @@ first. Do not widen the firewall to the internet.
    saved search transaction, live listing updates, queue progress and the
    next scrape. Check Atlas directly for unexpected writes.
 
-**Rollback.** Before new writes, revert every URI, redeploy and resume the old
+**Rollback.** Before new writes, restore every URI and TLS setting, redeploy and resume the old
 schedulers. After any new writes, pause all consumers again and preserve both
 databases. Reconcile changes, including delivery claims, into a verified
 writable target with sufficient space before switching. Reverting to stale

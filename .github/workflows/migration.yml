@@ -29,17 +29,20 @@ jobs:
       - name: Run derStandard cleanup migration
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
         run: |
           python Project/cleanup_derstandard_issues.py
 
       - name: Run garbage listing cleanup
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
         run: |
           python Project/scripts/cleanup_empty_titles.py --confirm
 
       - name: Backfill bank scores
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
         run: |
           python Project/scripts/backfill_bank_scores.py
