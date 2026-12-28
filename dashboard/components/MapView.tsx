@@ -327,7 +327,7 @@ function SchoolsLayer({ schools }: { schools: SchoolFeature[] }) {
   );
 }
 
-type DistrictStats = Record<string, { avg_price_per_m2: number; count: number }>;
+type DistrictStats = Record<string, { median_per_m2: number; count: number }>;
 
 function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
   const [geojson, setGeojson] = useState<GeoJsonObject | null>(null);
@@ -343,7 +343,8 @@ function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
       .then(([gj, s]) => {
         if (cancelled) return;
         setGeojson(gj as GeoJsonObject);
-        setStats((s?.districts ?? {}) as DistrictStats);
+        // A response cached before a release can lack the median.
+        setStats(Object.fromEntries(Object.entries((s?.districts ?? {}) as DistrictStats).filter(([, stat]) => stat.median_per_m2 > 0)));
       })
       .catch(() => {});
     return () => {
@@ -357,7 +358,7 @@ function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
     const bezirk = feature?.properties?.bezirk as string | undefined;
     const stat = bezirk ? stats[bezirk] : undefined;
     if (!stat) return { fillOpacity: 0, weight: 0, opacity: 0 };
-    return { fillColor: priceToColor(stat.avg_price_per_m2), fillOpacity: 0.45, color: '#ffffff', weight: 1 };
+    return { fillColor: priceToColor(stat.median_per_m2), fillOpacity: 0.45, color: '#ffffff', weight: 1 };
   };
 
   const onEachFeature = (feature: Feature, layer: L.Layer) => {
@@ -365,7 +366,7 @@ function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
     const stat = bezirk ? stats[bezirk] : undefined;
     if (bezirk && stat) {
       layer.bindTooltip(
-        `${bezirk} · average asking price €${stat.avg_price_per_m2.toLocaleString('de-AT')}/m² · ${stat.count} listings`,
+        `${bezirk} · median asking price €${stat.median_per_m2.toLocaleString('en-GB')}/m² · ${stat.count} homes`,
         { sticky: true, direction: 'top' },
       );
     }
@@ -431,7 +432,7 @@ export const MapView = memo(function MapView({
           data-testid="heatmap-legend"
           className="absolute bottom-4 left-3 z-[1000] bg-[var(--p-card)] rounded-lg shadow px-3 py-2 text-[11px]"
         >
-          <div className="font-semibold mb-1">Average asking price per m²</div>
+          <div className="font-semibold mb-1">Median asking price per m²</div>
           <div
             className="h-2 w-32 rounded"
             style={{ background: 'linear-gradient(to right, rgb(26,152,80), rgb(255,221,100), rgb(215,48,39))' }}
