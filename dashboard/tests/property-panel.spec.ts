@@ -317,12 +317,12 @@ test('removed properties and failed availability checks have distinct messages',
   await fixtures(page);
   await page.route(path, r => r.fulfill({ status: 404, json: { error: 'Not found' } }), { times: 1 });
   await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: false } }));
-  await page.goto('/dashboard?sort=score_desc');
+  await page.goto('/dashboard?max_equity=200000');
   const card = page.getByRole('link', { name: home.title });
   await card.click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByRole('alert')).toContainText('no longer available');
-  await expect(panel.getByRole('link', { name: 'See similar homes' })).toHaveAttribute('href', '/dashboard/listings/' + home._id);
+  await expect(panel.getByRole('link', { name: 'See similar homes' })).toHaveAttribute('href', '/dashboard/listings/' + home._id + '?max_equity=200000');
   await page.keyboard.press('Escape');
   await card.click();
   await panel.getByRole('button', { name: 'Check availability' }).click();

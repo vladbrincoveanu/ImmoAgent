@@ -13,6 +13,8 @@ const declaredZero = String.raw`(?:${zero}\s*${fee}|\b${fee}\s*(?::\s*)?${zero})
 const waived = String.raw`(?:ohne|keine|keinerlei)\s+${fee}`;
 // Require a complete statement to avoid "keine Angabe" and conditional waivers.
 const buyerWaiver = String.raw`(?:^|[.!;\n])\s*käufer(?:provision|courtage)(?:\s*:\s*|\s+)(?:keine|entfällt)(?=\s*(?:[.!;\n]|$))`;
+// An offer that ends on Friday is no waiver. A new line starts another statement.
+const unconditional = String.raw`(?![^\S\n]*,?[^\S\n]*(?:wenn|falls|sofern|bei|bis)\b)`;
 const seller = String.raw`für\s+(?:(?:den|die)\s+)?(?:verk(?:ä|ae)ufer|vermieter)`;
 
 const headline = new RegExp(String.raw`\b(?:${free}|${waived})|${declaredZero}|${buyerWaiver}`, 'i');
@@ -22,8 +24,8 @@ const disclosure = new RegExp([
   declaredZero,
   buyerWaiver,
   String.raw`(?:^|[.!;:\n])\s*(?:${free}|${waived})(?=\s*(?:[.!;\n]|$))`,
-  String.raw`\b(?:${free}|${waived})\s+${buyer}`,
-  String.raw`\b(?:verkauf|(?:diese|die) wohnung|(?:dieses|das) objekt)\s+(?:erfolgt|ist)\s+(?:${buyer}\s+)?(?:${free}|${waived})(?!\s*,?\s*(?:wenn|falls|sofern|bei|bis)\b)`,
+  String.raw`\b(?:${free}|${waived})\s+${buyer}\b${unconditional}`,
+  String.raw`\b(?:verkauf|(?:diese|die) wohnung|(?:dieses|das) objekt)\s+(?:erfolgt|ist)\s+(?:${buyer}\s+)?(?:${free}|${waived})(?!\s+${buyer})${unconditional}`,
   String.raw`\bfällt\s+(?:${buyer}\s+)?${waived}\s+an(?=\s*(?:[.!;\n]|$))`,
   String.raw`\b${fee}\s+(?:be)?(?:zahlt|trägt|übernimmt)\s+(?:der|die)\s+(?:abgeber|verkäufer|bauträger)(?:in)?(?=\s*(?:[.!;\n]|$))`,
 ].join('|'), 'i');

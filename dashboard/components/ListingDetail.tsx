@@ -97,7 +97,9 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
   const address = listing?.entrance_label ?? listing?.street_label ?? listing?.address;
   const fullSearch = listingSearch(params, plan);
   if (ranking) fullSearch.set('ranking', 'location');
-  const similar = <a className="underline" href={'/dashboard/listings/' + id + (fullSearch.size ? '?' + fullSearch : '')}>See similar homes</a>;
+  // This stays in the buyer's own tab, so keep the private limits that shared links leave out.
+  const search = paramsFromFilters(filtersFromParams(params));
+  const similar = <a className="underline" href={'/dashboard/listings/' + id + (search.size ? '?' + search : '')}>See similar homes</a>;
   const mapHref = !fromMap && listing?.coordinates && available !== false
     ? listingMapUrl(id, paramsFromFilters(filtersFromParams(params, '/dashboard'))) : undefined;
   const point = validateCoordinates(params.get('dest_lat'), params.get('dest_lon'));
