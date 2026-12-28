@@ -15,12 +15,12 @@ async function lookups(page: Page, answer: (id: string, n: number) => object | '
   });
   return count;
 }
-async function openSaved(page: Page) {
+async function openSaved(page: Page, hash = '') {
   await page.addInitScript(([a, b]) => {
     if (!localStorage.getItem('immo-buyer-list')) localStorage.setItem('immo-buyer-list',
       JSON.stringify({ saved: [a, b], hidden: [], notes: { [a]: 'Note a', [b]: 'Note b' } }));
   }, [first, second]);
-  await page.goto('/dashboard/shortlist');
+  await page.goto('/dashboard/shortlist' + hash);
   return page.getByRole('article');
 }
 const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('immo-buyer-list')!));
@@ -72,12 +72,16 @@ test('a network error can be retried, and a late answer for a home taken off the
 
 test('a signed-out shared view retries a failed lookup without private notes', async ({ page }) => {
   await lookups(page, (id, n) => id === second && n === 1 ? { status: 503, json: {} } : home(id));
-  await page.goto(`/dashboard/shortlist#${first},${second}`);
-  const cards = page.getByRole('article');
+  // This browser has its own notes for the same homes, so a shared card that showed them would fail here.
+  const cards = await openSaved(page, `#${first},${second}`);
+  await expect(page.getByRole('heading', { name: 'Shared shortlist' })).toBeVisible();
   await expect(cards.nth(0).getByRole('link', { name: 'Home a' })).toBeVisible();
   await expect(cards.nth(1)).toContainText(failed);
   await expect(page.getByLabel('Private note')).toHaveCount(0);
+  await expect(page.getByText(/Note [ab]/)).toHaveCount(0);
   await cards.nth(1).getByRole('button', { name: 'Try again' }).click();
   await expect(cards.nth(1).getByRole('link', { name: 'Home b' })).toBeVisible();
   await expect(page.getByLabel('Private note')).toHaveCount(0);
+  await expect(page.getByText(/Note [ab]/)).toHaveCount(0);
+  expect((await stored(page)).notes).toEqual({ [first]: 'Note a', [second]: 'Note b' });
 });
