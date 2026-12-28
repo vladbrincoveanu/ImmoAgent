@@ -553,6 +553,9 @@ class MongoDBHandler:
                 partialFilterExpression={"content_fingerprint_xsrc": {"$exists": True}},
                 name="coop_xsrc_fp",
             )
+            # The co-op pages read only these few homes. Without an index each visit scans every listing.
+            for field, value in (("is_genossenschaft", True), ("coop_kind", "private_transfer")):
+                self.collection.create_index(field, partialFilterExpression={field: value}, name=f"{field}_only")
             # Per-profile score indexes (compound with processed_at for stable tiebreak)
             for _profile in PROFILE_NAMES:
                 try:
