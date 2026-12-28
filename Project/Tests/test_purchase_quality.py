@@ -2293,6 +2293,73 @@ def test_targeted_refresh_skips_withdrawals_unsupported_sources_and_concurrent_c
             rows.drop()
 
 
+def test_targeted_refresh_requires_findmyhome_removal_notice_at_the_exact_url():
+    from refresh_purchase_details import refresh
+
+    url = 'https://www.findmyhome.at/5483303'
+    row = dict(_id='chosen', source_enum='findmyhome', url=url)
+    notice = '<h1>404 – Die gesuchte Immobilie ist leider weg.</h1>'.encode()
+    for status, body, final, building, extra, removed in [
+        (404, notice, url, False, {}, True),
+        (410, notice, url, False, {}, False),
+        (404, notice, url + '1', False, {}, False),
+        (404, b'<h1>Page not found</h1>', url, False, {}, False),
+        (200, notice, url, False, {}, False),
+        (403, notice, url, False, {}, False),
+        (429, notice, url, False, {}, False),
+        (503, notice, url, False, {}, False),
+        (404, notice, url, True, {}, False),
+        (404, notice, url, False, {'builder_url': url + '2'}, False),
+        (404, notice, url, False, {'purchase_reserved': True}, False),
+    ]:
+        handler = MagicMock()
+        handler.selected_purchase_snapshots.return_value = [dict(row, **extra)]
+        handler.record_availability.return_value = 1
+        response = requests.Response()
+        response.status_code, response._content, response.url = status, body, final
+        with patch('refresh_purchase_details.time.sleep'), patch('requests.Session.get', return_value=response):
+            stats = refresh(handler, [row['_id']], include_building=building)
+        assert stats['withdrawn'] == handler.record_availability.call_count == int(removed)
+        assert stats['unreadable'] == int(not removed)
+        if removed:
+            handler.record_availability.assert_called_once_with([(row, 'removed', ANY)])
+
+
+def test_targeted_findmyhome_withdrawal_preserves_history_and_respects_new_observations():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from refresh_purchase_details import refresh
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['removed_' + str(ObjectId())]
+        base = dict(source_enum='findmyhome', processed_at=time.time() - 300, price_total=345500,
+                    price_history=[{'price_total': 365500}], first_scraped_at=time.time() - 86400)
+        url = 'https://www.findmyhome.at/548330'
+
+        def fetch(link, **kwargs):
+            if link == url + '2':
+                rows.update_one({'url': link}, {'$set': {'processed_at': time.time()}})
+            if link == url + '3':
+                raise requests.Timeout()
+            return MagicMock(status_code=404, url=link, content=b'<h1>404 - Die gesuchte Immobilie ist leider weg.</h1>')
+
+        try:
+            ids = rows.insert_many([dict(base, url=url + i) for i in '123']).inserted_ids
+            with patch('refresh_purchase_details.time.sleep'), patch('requests.Session.get', side_effect=fetch):
+                stats = refresh(handler, ids)
+            assert stats['withdrawn'] == stats['unreadable'] == 1
+            assert rows.count_documents({'listing_status': 'taken'}) == 1
+            gone = rows.find_one({'url': url + '1'})
+            assert gone['offline_reason'] == 'removed' and gone['url_is_valid'] is False
+            assert all(gone[key] == value for key, value in base.items())
+        finally:
+            rows.drop()
+
+
 def test_building_refresh_stops_after_two_consecutive_network_failures():
     from refresh_purchase_details import refresh
 
