@@ -304,10 +304,11 @@ test('the full page and its API keep one purchase photo even with a stored galle
 
 test('road noise links to the night map and shows outdoor bands only for a supported entrance', async ({ page, data }) => {
   const { homes, run, url } = data;
-  const home = { run, title: 'Flat', area_m2: 70, rooms: 3, price_total: 360000,
+  const home = { run, title: 'Helle Altbauwohnung mit drei Zimmern und Balkon', area_m2: 70, rooms: 3, price_total: 360000,
     source_enum: 'willhaben', image_url: '/vienna-small.webp', processed_at: Math.floor(Date.now() / 1000) };
   const { insertedIds } = await homes.insertMany([
     { ...home, url, bezirk: '1100', address: 'Laxenburger Straße 4' },
+    { ...home, url: url + '/copy', bezirk: '1100', address: 'Laxenburger Straße', source_enum: 'findmyhome' },
     { ...home, title: 'Flat with incomplete coverage', url: url + '/gap', bezirk: '1010', address: 'Schottengasse 6–8' },
   ]);
   await page.setViewportSize({ width: 320, height: 812 });
@@ -319,10 +320,15 @@ test('road noise links to the night map and shows outdoor bands only for a suppo
   await expect(area.getByRole('link', { name: 'www.laerminfo.at' })).toHaveAttribute('href', 'https://www.laerminfo.at/');
   await expect(area.getByRole('link', { name: 'Road noise map' })).toHaveAttribute('href', /cstrasse22_nacht/);
   expect(await area.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  await page.goto('/dashboard/listings/' + insertedIds[1]);
-  await expect(area).toBeVisible();
-  await expect(area).not.toContainText('dB');
-  await expect(area.getByRole('link', { name: 'Road noise map' })).toBeVisible();
+  // A matching ad can supply the missing house number for grouping. It cannot verify noise for the copy.
+  const copy = await page.request.get('/api/listings/' + insertedIds[1]);
+  expect(await copy.json()).toMatchObject({ address: 'Laxenburger Straße 4', road_noise_night_db: null });
+  for (const id of [insertedIds[1], insertedIds[2]]) {
+    await page.goto('/dashboard/listings/' + id);
+    await expect(area).toBeVisible();
+    await expect(area).not.toContainText('dB');
+    await expect(area.getByRole('link', { name: 'Road noise map' })).toBeVisible();
+  }
 
   // The dialog loads the same range through the listing API.
   await page.route('**/api/listings/top**', r => r.fulfill({ json: {
