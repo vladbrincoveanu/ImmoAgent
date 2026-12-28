@@ -80,14 +80,28 @@ async function readMarketReport(db: Db, district: string | null, size: keyof typ
   const options = { maxTimeMS, signal };
   const scans = await db.collection('scan_runs').find({}, { ...options, projection: { _id: 0, started_at: 1 } }).toArray();
   // Catch-up days are judged on a portal's ads across Vienna, so a district report reads all 23 districts too.
-  // The database limits the speed of each connection, so read the districts side by side. One failure fails the
-  // report. Joining them in a fixed order keeps ads that left at the same moment in the same order.
-  const rows = await Promise.all(Object.keys(DISTRICT_CENTROIDS).map(bezirk => db.collection('listings').aggregate([
-    { $match: { ...marketSaleAd, bezirk,
-      price_total: { $gt: 0 }, area_m2: areas.all } },
-    { $match: { $and: [...purchasePricePerSqmConditions(), ...(sourceFilter ? [sourceFilter] : [])] } },
-    { $project: marketProjection },
-  ], options).toArray()));
+  // The database limits the speed of each connection, so read several districts side by side. A few at a time
+  // leave connections and database time for other visitors. One failure fails the report and starts no more reads.
+  const districts = Object.keys(DISTRICT_CENTROIDS);
+  const rows: Document[][] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (next < districts.length) {
+      const i = next++;
+      try {
+        // Joining them in a fixed order keeps ads that left at the same moment in the same order.
+        rows[i] = await db.collection('listings').aggregate([
+          { $match: { ...marketSaleAd, bezirk: districts[i],
+            price_total: { $gt: 0 }, area_m2: areas.all } },
+          { $match: { $and: [...purchasePricePerSqmConditions(), ...(sourceFilter ? [sourceFilter] : [])] } },
+          { $project: marketProjection },
+        ], options).toArray();
+      } catch (error) {
+        next = districts.length;
+        throw error;
+      }
+    }
+  }));
   // Catch-up is also judged on every floor area, so the size selection is applied to the rows afterwards.
   const { $gte = 0, $lt = Infinity } = areas[size] as { $gte?: number; $lt?: number };
   return buildMarketReport(rows.flat(), district, Date.now(), scans.map(run => run.started_at),

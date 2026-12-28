@@ -141,7 +141,7 @@ it('releases a stalled cursor at the deadline without caching a partial report o
   }
 });
 
-it('reads all districts at once and joins them in the same order whichever finishes first', async () => {
+it('reads at most eight districts at once and joins them in the same order whichever finishes first', async () => {
   const end = new Date(now - 3600000);
   const replies: (() => void)[] = [];
   aggregate.mockImplementation(pipeline => ({ toArray: () => new Promise(resolve => {
@@ -151,9 +151,11 @@ it('reads all districts at once and joins them in the same order whichever finis
   }) }));
   const read = async (order: (list: typeof replies) => typeof replies) => {
     const report = loadMarketReport(db as unknown as Db, null, 'all');
-    await new Promise(resolve => setImmediate(resolve));
-    expect(replies).toHaveLength(23);
-    for (const reply of order(replies.splice(0))) { reply(); await Promise.resolve(); }
+    for (const waiting of [8, 8, 7]) {
+      await new Promise(resolve => setImmediate(resolve));
+      expect(replies).toHaveLength(waiting);
+      for (const reply of order(replies.splice(0))) { reply(); await Promise.resolve(); }
+    }
     return report;
   };
   const report = await read(list => list);
@@ -166,6 +168,7 @@ it('fails the whole report when one district fails', async () => {
   aggregate.mockReturnValueOnce(cursor([ad]))
     .mockReturnValueOnce({ toArray: async () => { throw new Error('connection closed'); } });
   expect((await request()).status).toBe(503);
+  expect(aggregate.mock.calls.length).toBeLessThan(23);
   expect(mockCache.size).toBe(0);
   expect((await request()).status).toBe(200);
 });
