@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { ObjectId } from 'mongodb';
-import { freeListings } from '../lib/site';
 import { seedListings } from './listings-fixture';
 
+// The agreed limit, stated here so that a change to the app's own constant fails this test.
+const cap = 20;
 const now = Math.floor(Date.now() / 1000);
 // The street is not in Vienna's address register, so a home keeps the publisher pin given here
 // and its house number alone names the building.
@@ -18,14 +19,16 @@ const flat = (house: number, price_total: number, more: object = {}) => {
 };
 // Five columns of five buildings each. Prices rise by house number, so the last column is past the limit.
 const spot = (i: number) => ({ lat: 48.2203 + i % 5 * .0006, lon: 16.382 + Math.floor(i / 5) * .003 });
-const inside = Array.from({ length: freeListings + 5 }, (_, i) => flat(i + 1, 300000 + i * 5000, { coordinates: spot(i) }));
-const outside = Array.from({ length: freeListings + 2 }, (_, i) => flat(i + 1, 210000 + i * 1000, {
+const inside = Array.from({ length: 25 }, (_, i) => flat(i + 1, 300000 + i * 5000, { coordinates: spot(i) }));
+const outside = Array.from({ length: 22 }, (_, i) => flat(i + 1, 210000 + i * 1000, {
   bezirk: '1100', address: `Kartentestgasse ${i + 1}, 1100 Wien`, coordinates: { lat: 48.174 + i * .0001, lon: 16.376 } }));
 const units = [
   flat(3, 312000, { unit_number: '2', coordinates: spot(2) }),
   flat(3, 308000, { unit_number: '3', coordinates: spot(2) }),
   // The cheapest home in the building misses the buyer's filter.
   flat(3, 250000, { unit_number: '4', coordinates: spot(2), rooms: 2 }),
+  // This one matches and is cheaper too, but its own pin is just outside every box.
+  flat(3, 290000, { unit_number: '5', coordinates: { lat: 48.2185, lon: 16.385 } }),
 ];
 // One ad names only its district, the other not even that. The map has no point of their own for them.
 const unmapped = [flat(0, 200000, { address: '1020 Wien', coordinate_source: undefined }),
@@ -61,11 +64,11 @@ test('a free map search applies the area, filters and building groups before its
   };
 
   const city = await search('map', large);
-  expect(expected(large)).toHaveLength(freeListings + 5);
-  expect(city.homes).toEqual(expected(large).slice(0, freeListings));
-  expect(new Set(city.listings.map((home: { address: string }) => home.address)).size).toBe(freeListings);
+  expect(expected(large)).toHaveLength(25);
+  expect(city.homes).toEqual(expected(large).slice(0, cap));
+  expect(new Set(city.listings.map((home: { address: string }) => home.address)).size).toBe(cap);
   expect(city.locked).toBe(true);
-  // The representative is the cheapest matching unit, not the cheaper two-room flat.
+  // The representative is the cheapest matching unit in the area, not the cheaper two-room or off-screen flat.
   expect(city.listings.find((home: { address: string }) => home.address === units[0].address)).toMatchObject({
     _id: String(units[1]._id), price_total: 308000, unit_count: 3, lowest_owner_price: 308000 });
 
@@ -77,7 +80,7 @@ test('a free map search applies the area, filters and building groups before its
 
   // Homes without a point of their own stay out of every area above, but the list still shows them.
   const list = await search('top');
-  expect(list.homes).toEqual(expected().slice(0, freeListings));
+  expect(list.homes).toEqual(expected().slice(0, cap));
   expect(list.listings.slice(0, 2)).toMatchObject([
     { _id: String(unmapped[0]._id), coordinate_source: 'district' },
     { _id: String(unmapped[1]._id), coordinate_source: 'none', coordinates: null },
