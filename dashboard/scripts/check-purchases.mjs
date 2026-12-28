@@ -41,7 +41,7 @@ async function run() {
     for (let i = 1; i <= 50; i++) {
       const rows = await page(search, `load ${i}`, i % 2 ? {} : { ranking: 'location' });
       const current = rows.map(r => [r._id, r.price_total, r.score, r.ubahn_walk_minutes, r.unit_count,
-        r.package_eur, r.lowest_owner_price]);
+        r.package_eur, r.lowest_owner_price, r.price_history]);
       first ??= current;
       check(isDeepStrictEqual(current, first), `${search.name}, load ${i}: order, prices, scores, groups or walks changed`);
     }
