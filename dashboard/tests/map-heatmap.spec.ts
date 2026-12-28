@@ -25,7 +25,8 @@ const GEOJSON = {
   ],
 };
 
-const HEATMAP = { districts: { '1070': { median_per_m2: 6200, count: 42 }, '1010': { median_per_m2: 9000, count: 12 } } };
+// 1010 has the shape of a response cached before the median.
+const HEATMAP = { districts: { '1070': { median_per_m2: 6200, count: 42 }, '1010': { avg_price_per_m2: 9000, count: 12 } } };
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/listings/map**', (route) =>

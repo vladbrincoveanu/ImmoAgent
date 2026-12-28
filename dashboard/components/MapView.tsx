@@ -343,7 +343,8 @@ function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
       .then(([gj, s]) => {
         if (cancelled) return;
         setGeojson(gj as GeoJsonObject);
-        setStats((s?.districts ?? {}) as DistrictStats);
+        // A response cached before a release can lack the median.
+        setStats(Object.fromEntries(Object.entries((s?.districts ?? {}) as DistrictStats).filter(([, stat]) => stat.median_per_m2 > 0)));
       })
       .catch(() => {});
     return () => {
