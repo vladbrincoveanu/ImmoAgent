@@ -109,7 +109,8 @@ export async function loadPriceCuts(db: Db) {
       ...livingAreaStages,
       { $project: { title: 1, description: 1, purchase_description: 1, special_features: 1, bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
         url: 1, relist_events: 1, price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1 } },
-    ], { timeoutMS: 5000 }).toArray();
+      // Name the index. To choose one, Mongo would first run the text checks once for each candidate, which takes seconds.
+    ], { hint: { _id: 1 }, timeoutMS: 5000 }).toArray();
     const now = Date.now();
     const homes = [...new Set(rows.filter(row => row.property_id && recentCut(row, now)).map(row => row.property_id))];
     // Withdrawn ads still show what the home cost before.
