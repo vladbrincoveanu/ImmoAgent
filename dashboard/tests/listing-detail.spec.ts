@@ -418,3 +418,31 @@ test('road noise links to the night map and shows outdoor bands only for a suppo
   await panel.getByRole('button', { name: 'Area', exact: true }).click();
   await expect(panel).toContainText('45–69 dB');
 });
+
+test('a flat with contradictory lift claims stays listed as not stated and never matches the lift filter', async ({ page, request, data }) => {
+  const { homes, run, url } = data;
+  const ads = [['willhaben', true], ['findmyhome', false], ['immo_sn', undefined]].map(([source_enum, lift_present], i) => ({
+    run, url: url + '/' + i, source_enum, title: 'Helle Wohnung', unit_number: '57', address: 'Gudrunstraße 120, 1100 Wien', bezirk: '1100',
+    price_total: 254200, area_m2: 45.31, rooms: 2, image_url: '/vienna-small.webp', url_is_valid: true,
+    processed_at: Math.floor(Date.now() / 1000) - i * 60, ...(lift_present !== undefined && { lift_present }),
+  }));
+  const { insertedIds } = await homes.insertMany(ads);
+  const ids = Object.values(insertedIds).map(String);
+  const found = async (query: string) => {
+    const response = await request.get('/api/listings/top?district=1100&' + query);
+    expect(response.ok()).toBe(true);
+    return (await response.json()).listings.filter((ad: { _id: string }) => ids.includes(ad._id));
+  };
+  expect(await found('sort=date_desc')).toHaveLength(1);
+  expect(await found('sources=willhaben')).toHaveLength(1);
+  expect(await found('lift=true')).toEqual([]);
+  expect(await found('lift=true&sources=willhaben')).toEqual([]);
+  for (const id of ids) {
+    await page.goto('/dashboard/listings/' + id);
+    await expect(page.getByRole('main').getByText('Lift', { exact: true }).locator('..')).toContainText('Not stated');
+  }
+  expect((await homes.find({ run }).sort({ url: 1 }).toArray()).map(ad => ad.lift_present)).toEqual([true, false, undefined]);
+  // With the contradicting ad gone, the remaining claim counts again.
+  await homes.deleteOne({ _id: insertedIds[1] });
+  expect(await found('lift=true&sources=willhaben')).toHaveLength(1);
+});
