@@ -801,6 +801,12 @@ def recorded(scan):
                     })
                 except Exception as exc:
                     logging.warning("Could not record the scan run (%s)", type(exc).__name__)
+            # End MongoDB sessions while PyMongo can still use Python's import machinery.
+            if 'mongo' in scan_run:
+                try:
+                    scan_run.pop('mongo').close()
+                except Exception as exc:
+                    logging.warning("Could not close the scan client (%s)", type(exc).__name__)
     return wrapper
 
 
@@ -844,6 +850,7 @@ def main(args=None):
     
     # The handler already pings MongoDB. Do not write a dummy listing or send chat probes.
     mongo = MongoDBHandler(uri=config.get('mongodb_uri'))
+    scan_run['mongo'] = mongo
     if mongo.collection is None:
         raise RuntimeError("Scrape could not connect to MongoDB")
 
@@ -906,7 +913,7 @@ def main(args=None):
     all_listings: List[Listing] = []
     scraping_results = {}
     # From here the run is recorded, whatever its outcome.
-    scan_run.update(mongo=mongo, results=scraping_results, started=refresh_started,
+    scan_run.update(results=scraping_results, started=refresh_started,
                     kind='hourly' if args.quick_scan else 'full')
     
     logging.info(f"🔍 Starting parallel scraping of {len(scrapers_to_run)} sources...")
