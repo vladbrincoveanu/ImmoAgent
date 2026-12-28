@@ -191,6 +191,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # Downloads while the next steps run; "Wait for MongoDB" below checks the result.
+      # The app uses transactions, which need a replica set; a service container cannot pass --replSet.
+      - name: Start MongoDB in the background
+        run: |
+          docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all \
+            >"$RUNNER_TEMP/mongo-start.log" 2>&1 &
+
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -202,13 +209,11 @@ jobs:
         run: npm ci
 
       - name: Install the test browser
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --only-shell chromium
 
-      # The app uses transactions, which need a replica set; a service container cannot pass --replSet.
-      - name: Start an empty MongoDB replica set
+      - name: Wait for MongoDB
         run: |
           set -euo pipefail
-          docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
           for attempt in $(seq 1 30); do
             if docker exec mongo mongosh --quiet --eval \
               'try { rs.status().ok } catch (e) { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] }).ok }' \
@@ -217,6 +222,7 @@ jobs:
             fi
             sleep 2
           done
+          cat "$RUNNER_TEMP/mongo-start.log"
           docker logs mongo
           exit 1
 
