@@ -18,6 +18,8 @@ test('a live admin session can prepare both posts without connecting or publishi
   try {
     expect((await page.request.post(api, { headers })).status()).toBe(403);
     expect((await page.request.get(api + '?image=test')).status()).toBe(403);
+    expect((await page.request.get(api + '?video=test')).status()).toBe(403);
+    expect((await page.request.get(api + '?comparison')).status()).toBe(403);
     expect((await page.request.post('/api/social/due')).status()).toBe(403);
     await accounts.insertOne({ _id: id, name: 'Tester', admin: false,
       sessions: [{ digest: hash(token), expires: new Date(Date.now() + 300000) }] });
@@ -59,6 +61,14 @@ test('a live admin session can prepare both posts without connecting or publishi
       id: photo!._id, version: String(photo!.version), action: 'publish', account: 'wrong',
     } });
     expect(stale.status()).toBe(400);
+    await button('TikTok').click();
+    await expect(button('Save draft')).toBeDisabled();
+    await expect(button('Generate video and caption')).toBeVisible();
+    await button('Instagram').click();
+    await button('Reel').click();
+    await button('Commute time').click();
+    await expect(page.getByLabel('Extra minutes each way')).toHaveValue('20');
+    await expect(upload).toHaveAttribute('accept', 'video/mp4');
     await button('Reddit · r/ImmoWien').click();
     await button('Load example').click();
     await expect(page.getByLabel('Post title')).toHaveValue(/Favoriten/);

@@ -81,3 +81,42 @@ test('successful consent saves an encrypted grant and returns a clean URL', asyn
   expect((await finish()).headers.get('location')).toBe(origin + '/admin/social?connection=failed&channel=instagram');
   expect(global.fetch).toHaveBeenCalledTimes(3);
 });
+
+test('TikTok uses the account-holder URL, binds consent to the same admin and seals both tokens', async () => {
+  const callback = origin + '/api/admin/social/tiktok';
+  const context = { params: Promise.resolve({ channel: 'tiktok' }) };
+  process.env.TIKTOK_CLIENT_ID = 'app';
+  process.env.TIKTOK_CLIENT_SECRET = 'test-secret';
+  const start = () => POST(new NextRequest(callback, {
+    method: 'POST', headers, body: new URLSearchParams({ profile: marker, action: 'connect' }),
+  }), context);
+  process.env.TIKTOK_AUTH_URL = 'https://tiktok.com.invalid/authorize';
+  expect((await start()).headers.get('location')).toBe(origin + '/admin/social?connection=failed&channel=tiktok');
+  process.env.TIKTOK_AUTH_URL = 'https://www.tiktok.com/authorize?client_key=app&scope=profile&state=unused';
+  const consent = await start() as NextResponse;
+  const url = new URL(consent.headers.get('location')!);
+  expect(url.searchParams.get('redirect_uri')).toBe(callback);
+  expect(url.searchParams.get('client_key')).toBe('app');
+  expect(url.searchParams.get('scope')).toBe('profile');
+  expect(url.href).not.toContain('test-secret');
+  const cookie = consent.cookies.get('immo_social_consent')!;
+  const finish = (state: string) => GET(new NextRequest(callback + '?code=single&state=' + state, {
+    headers: { ...headers, cookie: headers.cookie + '; immo_social_consent=' + cookie.value },
+  }), context);
+  await finish('unused');
+  expect(global.fetch).not.toHaveBeenCalled();
+  (global.fetch as jest.Mock)
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { open_id: 'brand', access_token: 'private-test',
+      refresh_token: 'private-grant', expires_in: 86400, refresh_token_expires_in: 31536000 } }))
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { username: 'operator' } }));
+  const result = await finish(url.searchParams.get('state')!);
+  expect(result.headers.get('location')).toBe(origin + '/admin/social?connection=connected&channel=tiktok');
+  const [[exchange, options], [me, init]] = (global.fetch as jest.Mock).mock.calls;
+  expect(exchange).toBe('https://business-api.tiktok.com/open_api/v1.3/tt_user/oauth2/token/');
+  expect(JSON.parse(options.body)).toEqual({ grant_type: 'authorization_code', client_id: 'app',
+    client_secret: 'test-secret', auth_code: 'single', redirect_uri: callback });
+  expect(new URL(me).searchParams.get('business_id')).toBe('brand');
+  expect(init.headers['Access-Token']).toBe('private-test');
+  expect(save.mock.calls[0][1]).toMatchObject({ _id: 'tiktok', name: 'operator', user: 'brand' });
+  expect(JSON.stringify(save.mock.calls[0][1])).not.toContain('private-');
+});

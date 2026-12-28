@@ -18,7 +18,7 @@ function back(req: NextRequest, channel: string, result: string) {
 
 export async function POST(req: NextRequest, context: Context) {
   const { channel } = await context.params;
-  if (channel !== 'instagram' && channel !== 'reddit') return error(404, 'Unknown channel');
+  if (channel !== 'instagram' && channel !== 'reddit' && channel !== 'tiktok') return error(404, 'Unknown channel');
   const db = getDb();
   if (!db || !accountRequest(req)) return error(403, 'Invalid origin');
   const marker = await adminMarker(db, req.cookies);
@@ -38,13 +38,13 @@ export async function POST(req: NextRequest, context: Context) {
 
 export async function GET(req: NextRequest, context: Context) {
   const { channel } = await context.params;
-  if (channel !== 'instagram' && channel !== 'reddit') return error(404, 'Unknown channel');
+  if (channel !== 'instagram' && channel !== 'reddit' && channel !== 'tiktok') return error(404, 'Unknown channel');
   const db = getDb();
   const marker = db && await adminMarker(db, req.cookies);
   const flow = req.cookies.get(cookie)?.value;
   const age = Date.now() - Number(flow?.split('.')[0]);
   const query = req.nextUrl.searchParams;
-  const code = query.get('code');
+  const code = query.get('code') || (channel === 'tiktok' && query.get('auth_code'));
   if (!db || !marker || !flow || !code || query.has('error') || !(age >= 0 && age < 600_000) ||
     query.get('state') !== state(marker, channel, flow)) return back(req, channel, 'failed');
   try {

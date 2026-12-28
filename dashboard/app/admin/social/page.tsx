@@ -14,8 +14,8 @@ export default async function SocialPage({ searchParams }: { searchParams: Promi
   const db = getDb();
   const marker = db && await adminMarker(db, session);
   if (!db || !marker) redirect('/account');
-  const [instagram, reddit, posts, params] = await Promise.all([
-    connection(db, 'instagram'), connection(db, 'reddit'), listPosts(db), searchParams,
+  const [instagram, reddit, tiktok, posts, params] = await Promise.all([
+    connection(db, 'instagram'), connection(db, 'reddit'), connection(db, 'tiktok'), listPosts(db), searchParams,
   ]);
   return <main className={'wrap ' + styles.page} id="top">
     <a href="/admin">← Admin tools</a>
@@ -23,6 +23,6 @@ export default async function SocialPage({ searchParams }: { searchParams: Promi
     {params.connection === 'failed' && <p role="alert">Couldn’t connect. Check the account and publishing permissions.</p>}
     {params.connection === 'connected' && <p role="status">Account connected. Review the destination before publishing.</p>}
     {params.connection === 'removed' && <p role="status">Account disconnected.</p>}
-    <Publisher initial={params.channel === 'reddit' ? 'reddit' : 'instagram'} marker={marker} accounts={{ instagram, reddit }} posts={posts} scheduled={scheduler()} />
+    <Publisher initial={params.channel === 'reddit' || params.channel === 'tiktok' ? params.channel : 'instagram'} marker={marker} accounts={{ instagram, reddit, tiktok }} posts={posts} scheduled={scheduler()} />
   </main>;
 }

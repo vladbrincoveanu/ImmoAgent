@@ -20,7 +20,7 @@ export default async function AdminPage() {
     <h2><a className="beta-link" href="/admin/demand">Pro demand</a></h2>
     <p>See Google search queries, landing page conversions, paid subscriptions, waitlist requests and MCP feedback.</p>
     <h2><a className="beta-link" href="/admin/social">Social posts</a></h2>
-    <p>Prepare, schedule and check posts for Instagram and r/ImmoWien.</p>
+    <p>Prepare, schedule and check posts for Instagram, TikTok and r/ImmoWien.</p>
     <BankScores marker={marker} />
     <ScanStats marker={marker} />
     <Usage marker={marker} />

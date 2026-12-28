@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { useProfileMarker } from '@/components/AccountStatus';
 import { channels, labels, maxImageBytes, type Channel, type Connection, type Post } from '@/lib/social/types';
 import example from '@/lib/social/example.json';
+import { preview, upload, VideoComposer } from './VideoComposer';
 import s from './social.module.css';
 
 const sample = '/social/vienna-de-2026-12-13.jpg';
@@ -14,7 +15,7 @@ const image = (post: Post) => '/api/admin/social?image=' + post._id + '&v=' + po
 const time = (ms: number) => new Date(ms).toLocaleString('en-GB', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Vienna',
 }) + ' Vienna';
-const state = { draft: 'Draft', scheduled: 'Scheduled', published: 'Published', processing: 'Preparing image',
+const state = { draft: 'Draft', scheduled: 'Scheduled', published: 'Published', processing: 'Processing',
   sending: 'Sending', failed: 'Failed', uncertain: 'Check channel' };
 
 type Props = { initial: Channel; marker: string; accounts: Record<Channel, Connection>; posts: Post[]; scheduled: boolean };
@@ -23,14 +24,19 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
   const router = useRouter();
   const [selected, select] = useState('');
   const [channel, choose] = useState<Channel>(initial);
+  const [reel, setReel] = useState(false);
   const [editing, edit] = useState<Post>();
   const dirty = useRef(false);
   const [pending, setPending] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [refreshing, transition] = useTransition();
   const [error, fail] = useState('');
   const disabled = useProfileMarker() !== marker || pending || refreshing;
   const post = posts.find(p => p._id === selected);
   const account = accounts[channel];
+  const other = channel === 'instagram' ? 'tiktok' : 'instagram';
+  const sibling = post?.video && posts.find(p => p.video === post.video && p.channel === other);
+  const videoMode = channel === 'tiktok' || (channel === 'instagram' && (editing ? editing.video : reel));
   const editor = useRef<HTMLDivElement>(null);
 
   function discard() {
@@ -43,9 +49,18 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
     if (!discard()) return;
     select(id);
     choose(channel);
+    setReel(false);
     edit(undefined);
     fail('');
     editor.current?.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function send(form: FormData) {
+    const res = await fetch('/api/admin/social', { method: 'POST', headers: { 'X-Immo-Profile': marker }, body: form });
+    if (!res.ok) {
+      const problem = await res.json().catch(() => null);
+      throw new Error(problem?.error || 'Refresh to check whether the action went through.');
+    }
   }
 
   async function submit(form: FormData) {
@@ -54,20 +69,26 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
     try {
       if (form.get('image') === 'example') {
         const response = await fetch(sample);
-        if (!response.ok) throw new Error();
+        if (!response.ok) throw new Error('Could not load the sample image.');
         form.set('image', await response.blob(), 'vienna.jpg');
       }
-      const res = await fetch('/api/admin/social', { method: 'POST', headers: { 'X-Immo-Profile': marker }, body: form });
-      if (!res.ok) fail((await res.json()).error);
-      else {
-        dirty.current = false;
-        select(String(form.get('id')));
-        edit(undefined);
+      const movie = form.get('movie');
+      if (movie instanceof File) {
+        setUploading(true);
+        form.delete('movie');
+        form.set('video', await upload(movie, send));
       }
-    } catch { fail('Refresh to check whether the action went through.'); }
+      await send(form);
+      dirty.current = false;
+      select(String(form.get('id')));
+      const target = form.get('channel');
+      if (target === 'instagram' || target === 'tiktok') choose(target);
+      edit(undefined);
+    } catch (e) { fail(e instanceof Error ? e.message : 'Refresh to check whether the action went through.'); }
     finally {
       transition(() => router.refresh());
       setPending(false);
+      setUploading(false);
     }
   }
 
@@ -82,6 +103,28 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
     void submit(form);
   }
 
+  function reuse() {
+    if (!post?.video) return;
+    if (sibling) return open(other, sibling._id);
+    const form = new FormData();
+    form.set('action', 'save');
+    form.set('channel', other);
+    // The clip UUID is stable across tabs and distinct from the original draft ID.
+    form.set('id', post.video);
+    form.set('version', '0');
+    form.set('video', post.video);
+    form.set('text', post.text);
+    void submit(form);
+  }
+
+  // A publish-now approval continues while this review is open, including
+  // when the scheduler is off. Other tabs and cron share the atomic claim.
+  useEffect(() => {
+    if (disabled || error || !post?.video || post.status !== 'processing' || !post.due) return;
+    const timer = window.setTimeout(() => run('finish'), Math.max(1000, post.due - Date.now() + 1000));
+    return () => window.clearTimeout(timer);
+  }, [disabled, error, post]);
+
   return <>
     <div className={s.bar}>
       <div className={s.tabs} aria-label="Channel">
@@ -90,17 +133,24 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
       </div>
       <form className={s.row} onSubmit={e => { if (!discard()) e.preventDefault(); }} method="post" action={'/api/admin/social/' + channel}>
         <input type="hidden" name="profile" value={marker} />
-        {account.name && <><strong>{channel === 'instagram' ? '@' : 'u/'}{account.name}</strong>
+        {account.name && <><strong>{channel === 'reddit' ? 'u/' : '@'}{account.name}</strong>
           <input type="hidden" name="user" value={account.user} /></>}
         {account.enabled ? <button disabled={disabled} className={s.link} name="action" value={account.user ? 'disconnect' : 'connect'}>
-          {account.user ? 'Disconnect' : 'Connect ' + (channel === 'instagram' ? 'Instagram' : 'Reddit')}
+          {account.user ? 'Disconnect' : 'Connect ' + (channel === 'reddit' ? 'Reddit' : labels[channel])}
         </button> : <a href={guide} target="_blank" rel="noreferrer">Account setup ↗</a>}
       </form>
     </div>
 
     <div ref={editor} onChange={() => { if (editing || !post) dirty.current = true; }}>
-      {!post || editing ? <Composer key={channel + selected} channel={channel} current={editing} discard={discard}
-        onSave={submit} disabled={disabled} startExample={!posts.length} cancel={() => { if (discard()) edit(undefined); }} /> :
+      {!post && channel === 'instagram' && <div className={s.tabs}>
+        <button disabled={disabled} aria-pressed={!reel} onClick={() => { if (reel && discard()) setReel(false); }}>Photo</button>
+        <button disabled={disabled} aria-pressed={reel} onClick={() => { if (!reel && discard()) setReel(true); }}>Reel</button>
+      </div>}
+      {!post || editing ? videoMode ?
+        <VideoComposer key={channel + selected} channel={channel} current={editing} onSave={submit} disabled={disabled}
+          onDirty={() => { dirty.current = true; }} cancel={() => { if (discard()) edit(undefined); }} /> :
+        <Composer key={channel + selected} channel={channel === 'reddit' ? channel : 'instagram'} current={editing} discard={discard}
+          onSave={submit} disabled={disabled} startExample={!posts.length} cancel={() => { if (discard()) edit(undefined); }} /> :
         <section className={s.columns}>
           <div>
             <div className={s.bar}>
@@ -110,6 +160,9 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
             {post.status === 'draft' ? <>
               <p>{account.name ? 'Ready for ' + labels[channel] + ' as ' + account.name + '.' :
                 'Connect ' + labels[channel] + ' to publish. You can still edit or copy this draft.'}</p>
+              {post.video && <p>{channel === 'tiktok'
+                ? 'TikTok will label this public video as promoting Immo-Wien. Comments on, Duet and Stitch off.'
+                : 'This Reel will also appear in the Instagram feed.'}</p>}
               <div className={s.row}>
                 <button className={s.primary} disabled={disabled || !account.user} onClick={() => run('publish')}>Publish now</button>
                 <button className={s.link} disabled={disabled} onClick={() => edit(post)}>Edit draft</button>
@@ -126,9 +179,13 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
               <p>{post.name} · {time(post.status === 'scheduled' ? post.due! : post.updated)}</p>
               {post.message && <p role="alert">{post.message}</p>}
               {post.status === 'sending' && <p>Refresh to check delivery. If this persists, check the channel before posting again.</p>}
-              {post.status === 'processing' && <button className={s.primary} disabled={disabled}
-                onClick={() => run('finish')}>Check and publish after {time(post.due!)}</button>}
-              {['scheduled', 'processing', 'failed'].includes(post.status) &&
+              {post.status === 'processing' && <>
+                {post.video && <p>{channel === 'tiktok' ? 'Submitted to TikTok. ' : 'Preparing the Reel. '}
+                  Keep this page open for automatic checks{scheduled ? ' or let the scheduler finish' : ''}.</p>}
+                <button className={s.primary} disabled={disabled}
+                  onClick={() => run('finish')}>{channel === 'tiktok' ? 'Check status' : 'Check and publish'} after {time(post.due!)}</button>
+              </>}
+              {(post.status === 'scheduled' || post.status === 'failed' || (post.status === 'processing' && channel !== 'tiktok')) &&
                 <button className={s.link} disabled={disabled} onClick={() => run('cancel')}>
                   {post.status === 'scheduled' ? 'Cancel schedule' : 'Return to draft'}</button>}
               {post.status === 'published' && <>
@@ -136,13 +193,18 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
                 {post.stats && <p>{channel === 'instagram' ? 'Likes ' + (post.stats.likes ?? '—') : 'Score ' + (post.stats.score ?? '—')}
                   {' · Comments '}{post.stats.comments ?? '—'}</p>}
                 <div className={s.row}>
-                  <button className={s.outline} disabled={disabled} onClick={() => run('metrics')}>Refresh engagement</button>
+                  {channel === 'tiktok' ? <a href={'https://www.tiktok.com/@' + encodeURIComponent(post.name!) + '/video/' + post.remoteId}
+                    target="_blank" rel="noreferrer">View on TikTok ↗</a> :
+                    <button className={s.outline} disabled={disabled} onClick={() => run('metrics')}>Refresh engagement</button>}
                   {post.stats?.url && <a href={post.stats.url} target="_blank" rel="noreferrer">View post ↗</a>}
                 </div>
               </>}
             </>}
+            {post.video && <button className={s.outline} disabled={disabled} onClick={reuse}>
+              {sibling ? 'Open ' + labels[other] + ' post' : 'Create ' + labels[other] + ' draft'}</button>}
           </div>
           <article className={s.review}>
+            {post.video && <video src={preview(post)} controls playsInline aria-label="Saved video" />}
             {post.alt && <a href={image(post)} download="immo-wien.jpg"><img src={image(post)} alt={post.alt} /></a>}
             {post.title && <h3>{post.title}</h3>}
             <div>{post.text}</div>
@@ -150,6 +212,7 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
           </article>
         </section>}
     </div>
+    {uploading && <p role="status">Saving video…</p>}
     {error && <p role="alert">{error}</p>}
     <div className={s.bar}>
       <h2>Posts</h2>
@@ -165,7 +228,7 @@ export function Publisher({ initial, marker, accounts, posts, scheduled }: Props
 }
 
 function Composer({ channel, current, onSave, disabled, startExample, cancel, discard }: {
-  channel: Channel; current?: Post; onSave: (form: FormData) => void; disabled: boolean; startExample: boolean; cancel: () => void; discard: () => boolean;
+  channel: 'instagram' | 'reddit'; current?: Post; onSave: (form: FormData) => void; disabled: boolean; startExample: boolean; cancel: () => void; discard: () => boolean;
 }) {
   const instagram = channel === 'instagram';
   const [useSample, setSample] = useState(startExample);
