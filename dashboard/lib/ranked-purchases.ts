@@ -459,17 +459,22 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const units = new Map<string, Document[]>();
   for (const row of current) {
     const key = row.building ?? row.home;
-    units.set(key, [...units.get(key) ?? [], row]);
+    const unit = units.get(key);
+    if (unit) unit.push(row);
+    else units.set(key, [row]);
   }
   const shown: Document[] = [];
   let next = page.offset;
   let total = groups.length;
   while (shown.length < page.limit && next < groups.length) {
-    const batch = groups.slice(next, next + page.limit - shown.length).map(row => ({ row, all: units.get(row.building ?? row.home)! }));
-    next += batch.length;
+    // Many sold homes in a row must not take a query each.
+    const batch = groups.slice(next, next + Math.max(20, page.limit - shown.length)).map(row => ({ row, all: units.get(row.building ?? row.home)! }));
     const gone = await changedIds(db, batch.flatMap(({ all }) => all));
     for (const { row, all } of batch) {
-      const left = all.filter(unit => !gone.has(unit._id));
+      if (shown.length === page.limit) break;
+      next++;
+      // Without the linked home, its neighbours outside the area have no reason to stay.
+      const left = all.filter(unit => !gone.has(unit._id) && !(gone.has(focus) && elsewhere.has(unit._id)));
       if (!left.length) total--;
       else if (left.length === all.length) shown.push(row);
       else {
