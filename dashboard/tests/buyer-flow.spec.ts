@@ -12,7 +12,7 @@ seedListings(() => {
   return [base, { ...base, url: b.url, title: 'Same flat', source_enum: 'findmyhome', price_total: 274800,
     price_history: [{ date: Date.now() / 1000 - 74 * 86400, price_total: 298000 }] },
     { ...base, title: 'Neighbour', unit_number: '58', property_id: 'buyer-test-58', url: c.url,
-      price_total: 310000, purchase_description: 'Bezugsfrei. Provision 3% zzgl. USt.' },
+      price_total: 310000, purchase_description: 'Bezugsfrei. Monatliche Kosten (exkl. MWSt): 195 EUR. Provision 3% zzgl. USt.' },
     { ...d, title: 'Let flat', purchase_description: 'Vermietet bis 31.12.2031' },
     { ...e, title: 'Ground lease', purchase_description: 'Die Wohnung steht auf Baurechtsgrund.' },
     { ...f, title: 'Nettopreis für Anleger' },

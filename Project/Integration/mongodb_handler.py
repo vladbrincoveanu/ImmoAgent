@@ -895,9 +895,17 @@ class MongoDBHandler:
 
     def save_homes(self, collection: str, homes: List[Dict]) -> int:
         """Vienna houses and homes outside Vienna stay out of the listings that Vienna prices, rankings and alerts read."""
-        writes = [pymongo.UpdateOne({'_id': home['url']}, {
-            '$set': home, '$setOnInsert': {'first_scraped_at': home['processed_at']}}, upsert=True)
-                  for home in homes if is_valid_listing_data(home, require_purchase_fields=True)[0]]
+        writes = []
+        for home in homes:
+            if not is_valid_listing_data(home, require_purchase_fields=True)[0]:
+                continue
+            # Read the previous observation before overwriting it. Older imports
+            # have no creation date because the URL itself is the document ID.
+            fields = {key: {'$literal': value} for key, value in home.items()}
+            fields['first_scraped_at'] = {'$ifNull': ['$first_scraped_at', '$processed_at', home['processed_at']]}
+            fields['first_seen_estimated'] = {'$ifNull': [
+                '$first_seen_estimated', {'$and': ['$processed_at', {'$not': ['$first_scraped_at']}]}]}
+            writes.append(pymongo.UpdateOne({'_id': home['url']}, [{'$set': fields}], upsert=True))
         if writes:
             self.db[collection].bulk_write(writes, ordered=False)
         return len(writes)
