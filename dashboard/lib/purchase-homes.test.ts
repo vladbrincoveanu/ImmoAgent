@@ -22,6 +22,7 @@ it.each(['Eigennutzerpreis: € 274.800 – € 350.000', 'Eigennutzerpreis: 274
   'Eigennutzerpreis: € 274.800,– – € 350.000,–', 'Für Anleger und Eigennutzer: € 274.800 – € 350.000',
   'Eigennutzerpreis: € 274.800 – € 350.000 (Garage optional)', 'Eigennutzerpreis: € 274.800 brutto – € 350.000',
   'Eigennutzerpreis: € 274.800,–-€ 350.000,–', 'Eigennutzerpreis: € 274.800 –\n€ 350.000',
+  'Anlegerpreis: € 254.200 – € 320.000, Eigennutzerpreis auf Anfrage',
   '€ 350.000 – € 274.800 für Eigennutzer', 'Eigennutzerpreis: € 350.000 – € 274.800',
   'Anlegerpreis: € 254.200 – € 300.000 Eigennutzerpreis inkl. USt: € 274.800 – € 350.000'])(
   'does not use an end of the project range in %s as the price of one flat', purchase_description => {
@@ -33,7 +34,8 @@ it.each(['Eigennutzerpreis: € 274.800,–', 'Eigennutzerpreis: € 274.800,-',
   'Eigennutzerpreis: € 274.800,– – Stellplatz: € 25.000,–', 'Eigennutzerpreis: € 274.800 – € 25.000 KFZ-Stellplatz',
   'Eigennutzerpreis: € 274.800,-- € 25.000 Tiefgaragenplatz',
   'Anlegerpreis: € 254.200 – Eigennutzerpreis: € 274.800', 'Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer – Stellplatz € 25.000',
-  'Kaufpreis netto: € 254.200 – € 274.800 für Eigennutzer', 'Anlegerpreis: € 254.200 – € 274.800 als Eigennutzer',
+  'Kaufpreis netto: € 254.200 – € 274.800 für Eigennutzer zzgl. € 25.000 Garage',
+  'Kaufpreis (exkl. USt): € 254.200 – € 274.800 für Eigennutzer', 'Anlegerpreis: € 254.200 – € 274.800 als Eigennutzer',
   'Kaufpreis: € 254.200 netto – € 274.800 für Eigennutzer', 'Eigennutzerpreis: € 274.800 – € 286.800 inkl. Stellplatz',
   'Eigennutzerpreis: € 274.800,–\n€ 286.800 inkl. Stellplatz',
   'Eigennutzerpreis: € 274.800 – € 254.200 für Anleger'])(
