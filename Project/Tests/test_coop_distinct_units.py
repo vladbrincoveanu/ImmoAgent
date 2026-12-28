@@ -172,6 +172,84 @@ def test_a_willhaben_copy_still_merges_with_the_builder_offer(mongo):
     assert claims("copy first", ad, flat("26d4cae3")) == [(True, True), (False, False)]
 
 
+def refresh(handler, listings, singles):
+    """Poll known flats and record which of them needed the one-by-one path."""
+    single = handler.upsert_coop_listing
+    with patch.object(handler, "upsert_coop_listing",
+                      side_effect=lambda unit: singles.append(unit["url"]) or single(unit)):
+        assert poll(handler, listings) == (0, 0)
+    return {row["url"]: row for row in handler.collection.find()}
+
+
+@pytest.mark.integration
+def test_known_flats_are_refreshed_in_one_group(mongo):
+    poll(mongo, building())
+    first = building()[0].url
+    mongo.collection.update_one({"url": first}, {"$set": {"sent_to_telegram_at": 5.0, "deposit_eur": 900}})
+    higher = [flat(number, area, rent + 10 if number == UNITS[1][0] else rent) for number, area, rent in UNITS]
+    singles = []
+    stored = refresh(mongo, higher, singles)
+    assert singles == []
+    # Five flats share one group key. Each keeps its own row, rent and state.
+    assert {url: row["price_total"] for url, row in stored.items()} == {unit.url: unit.price_total for unit in higher}
+    assert [old["price_total"] for old in stored[higher[1].url]["price_history"]] == [UNITS[1][2]]
+    assert (stored[first]["sent_to_telegram"], stored[first]["sent_to_telegram_at"], stored[first]["deposit_eur"]) == (
+        True, 5.0, 900)
+
+
+@pytest.mark.integration
+def test_one_refused_flat_does_not_stop_the_group(mongo, caplog):
+    poll(mongo, building())
+    mongo.db.command("collMod", "listings", validator={"builder_url": {"$ne": BUILDER + UNITS[2][0]}})
+    singles = []
+    stored = refresh(mongo, [flat(number, area, rent + 1) for number, area, rent in UNITS], singles)
+    # The rents are applied once although the whole group was repeated.
+    assert len(singles) == 5
+    for number, _, rent in UNITS:
+        row = stored[BUILDER + number]
+        refused = number == UNITS[2][0]
+        assert row["price_total"] == (rent if refused else rent + 1)
+        assert [old["price_total"] for old in row.get("price_history") or []] == ([] if refused else [rent])
+        assert row["sent_to_telegram"] is True
+    assert "1 of 5 co-op units could not be saved" in caplog.text
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("change", [
+    {"telegram_delivery": {"coop": {"state": "sent"}}}, {"image_probe_v": 9}, {"deposit_eur": 900},
+    {"price_history": [{"price_total": 1.0}]}, {"listing_status": "taken", "offline_reason": "removed"}])
+def test_a_write_during_the_poll_is_kept(mongo, change):
+    poll(mongo, building())
+    url = building()[0].url
+    read = mongo.get_listings_by_urls
+
+    def read_then_change(urls):
+        stored = read(urls)
+        mongo.collection.update_one({"url": url}, {"$set": change})
+        return stored
+
+    singles = []
+    with patch.object(mongo, "get_listings_by_urls", side_effect=read_then_change):
+        stored = refresh(mongo, building(), singles)
+    assert url in singles
+    assert {key: stored[url][key] for key in change} == change
+
+
+@pytest.mark.integration
+def test_a_send_during_a_single_refresh_is_kept(mongo):
+    poll(mongo, building())
+    unit = building()[0]
+    build = mongo._coop_replacement
+
+    def send_then_build(existing, listing, **kw):
+        mongo.collection.update_one({"url": unit.url}, {"$set": {"telegram_delivery": {"coop": {"state": "sent"}}}})
+        return build(existing, listing, **kw)
+
+    with patch.object(mongo, "_coop_replacement", side_effect=send_then_build):
+        assert mongo.upsert_coop_listing(run_coop._to_doc(unit)) == "duplicate"
+    assert mongo.collection.find_one({"url": unit.url})["telegram_delivery"] == {"coop": {"state": "sent"}}
+
+
 @pytest.mark.integration
 def test_the_daily_scan_saves_every_flat_too(mongo):
     from Application.main import save_listings_to_mongodb

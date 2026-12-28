@@ -141,6 +141,7 @@ def _mongo_mock(get_listing_ret=None, alerts=None):
     h.collection = object()          # not None → run() proceeds
     h.get_listing.return_value = get_listing_ret
     h.get_listings_by_urls.return_value = {}
+    h.refresh_coop_listings.return_value = set()  # everything takes the one-by-one path
     # One owner-verified alert = "everything on this feed", which is what these
     # tests assumed before the channel filter existed. Zero alerts now means
     # silence.
