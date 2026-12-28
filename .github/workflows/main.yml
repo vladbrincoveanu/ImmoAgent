@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize]
 
 permissions:
+  actions: read # Reads the result of an earlier review of the same pull request
   contents: read
   pull-requests: write # Allows the AI to post code review comments on the PR
 
@@ -50,7 +51,25 @@ jobs:
           github_action_config.push_commands: '["/review"]'
           github_action_config.enable_output: "true"
 
+      # The script reads this step's result by name to find the last real review.
       - name: Enforce PR Agent findings
+        if: steps.pr_agent.outputs.review != ''
         env:
           PR_AGENT_REVIEW_JSON: ${{ steps.pr_agent.outputs.review }}
         run: python scripts/check_pr_agent_review.py
+
+      # PR Agent skips a push that only merged the base branch.
+      - name: Reuse the last review
+        if: steps.pr_agent.outputs.review == ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_BASE: refs/review/base
+        run: |
+          git fetch --quiet --no-tags --unshallow --filter=blob:none origin \
+            "+refs/heads/$PR_BASE_REF:refs/review/base" "+refs/pull/$PR_NUMBER/head:refs/review/head"
+          python scripts/check_pr_agent_review.py --reuse-last-review
