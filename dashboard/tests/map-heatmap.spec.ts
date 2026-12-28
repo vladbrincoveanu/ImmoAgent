@@ -57,7 +57,7 @@ test('the district layer labels asking prices in its tooltip and legend', async 
   // MapView also renders one).
   const legend = page.locator('.map-desktop [data-testid="heatmap-legend"]');
   await expect(legend).toBeVisible();
-  await expect(legend).toContainText('Average asking price per m²');
+  await expect(legend).toContainText('Median asking price per m²');
 
   // Hover a polygon → tooltip shows district + €/m².
   await polys.first().hover();
