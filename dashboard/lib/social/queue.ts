@@ -8,9 +8,9 @@ import { metrics, publish, SocialError } from './providers';
 import { sealClip, streamClip, uploadPart } from './video';
 import { maxImageBytes, type Post } from './types';
 
-type Stored = Post & { image?: Binary; key?: string; container?: string; polls?: number };
+type Stored = Post & { image?: Binary; key?: string; keyUntil?: number; container?: string; polls?: number };
 const posts = (db: Db) => db.collection<Stored>('social_posts');
-const publicFields = { projection: { image: 0, key: 0, container: 0, polls: 0 } };
+const publicFields = { projection: { image: 0, key: 0, keyUntil: 0, container: 0, polls: 0 } };
 export const scheduler = () => (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production') &&
   (process.env.SOCIAL_CRON_SECRET?.length ?? 0) >= 32;
 
@@ -90,7 +90,7 @@ export async function act(db: Db, form: FormData) {
     if (doc.channel === 'tiktok' && doc.status === 'processing') throw new SocialError('Already submitted to TikTok. Check its status.');
     const result = await posts(db).updateOne({ ...filter, status: { $in: ['scheduled', 'processing', 'failed'] } }, {
       $set: { status: 'draft', updated: now }, $inc: { version: 1 },
-      $unset: { due: 1, account: 1, name: 1, key: 1, container: 1, polls: 1, message: 1 },
+      $unset: { due: 1, account: 1, name: 1, key: 1, keyUntil: 1, container: 1, polls: 1, message: 1 },
     });
     if (!result.matchedCount) throw changed();
     return;
@@ -102,7 +102,7 @@ export async function act(db: Db, form: FormData) {
     return;
   }
   if (action === 'finish') {
-    if (doc.status !== 'processing' || !doc.due || doc.due > now) throw new SocialError('Wait a minute before checking again.');
+    if (doc.status !== 'processing' || !doc.due || doc.due > now) throw new SocialError('Wait until the next status check.');
     return deliver(db, id);
   }
   if (doc.status !== 'draft') throw changed();
@@ -124,10 +124,15 @@ export async function act(db: Db, form: FormData) {
 // even if this process died before recording the receipt.
 export async function deliver(db: Db, id?: string) {
   const now = Date.now();
+  // A TikTok receipt check is read-only. Lease it for two minutes so a
+  // stopped worker cannot strand it. All write attempts stay exclusive.
+  const checking = { $and: [{ $eq: ['$channel', 'tiktok'] }, { $eq: ['$status', 'processing'] }, '$container'] };
   const doc = await posts(db).findOneAndUpdate({
     ...(id && { _id: id }), status: { $in: ['scheduled', 'processing'] }, due: { $lte: now },
-  }, { $set: { status: 'sending', updated: now }, $inc: { version: 1 } },
-  { sort: { due: 1 }, returnDocument: 'after', projection: { image: 0, key: 0 } });
+  }, [{ $set: {
+    status: { $cond: [checking, 'processing', 'sending'] }, due: { $cond: [checking, now + 120_000, '$due'] },
+    updated: now, version: { $add: ['$version', 1] },
+  } }], { sort: { due: 1 }, returnDocument: 'after', projection: { image: 0, key: 0 } });
   if (!doc) return false;
   const filter = { _id: doc._id, version: doc.version };
   let update: Partial<Stored>;
@@ -136,7 +141,7 @@ export async function deliver(db: Db, id?: string) {
     let url: string | undefined;
     if (doc.channel !== 'reddit' && !doc.container) {
       const key = nonce();
-      await posts(db).updateOne(filter, { $set: { key } });
+      await posts(db).updateOne(filter, { $set: { key, ...(doc.video && { keyUntil: Date.now() + 3_600_000 }) } });
       url = site + (doc.video ? '/social-video/' : '/social-image/') + doc._id + '.' + key;
     }
     const result = await publish(auth, { ...doc, url });
@@ -157,17 +162,19 @@ export async function deliver(db: Db, id?: string) {
   }
   await posts(db).updateOne(filter, {
     $set: { ...update, updated: Date.now() }, $inc: { version: 1 },
-    ...(update.status !== 'processing' && { $unset: { key: 1, container: 1, polls: 1 } }),
+    ...(update.status !== 'processing' && { $unset: { key: 1, keyUntil: 1, container: 1, polls: 1 } }),
   });
   return true;
 }
 
 function processing(doc: Stored, container: string): Partial<Stored> {
   const polls = (doc.polls ?? 0) + 1;
-  if (polls > (doc.video ? 10 : 4)) return doc.channel === 'tiktok'
-    ? { status: 'uncertain', message: 'No final receipt. Check TikTok before posting again.' }
-    : { status: 'failed', message: 'Instagram is still preparing the file. Try the draft again later.' };
-  return { status: 'processing', container, polls, due: Date.now() + 60_000 };
+  if (doc.channel === 'instagram' && polls > (doc.video ? 10 : 4)) {
+    return { status: 'failed', message: 'Instagram is still preparing the file. Try the draft again later.' };
+  }
+  // An accepted TikTok can spend hours in review before receiving a public ID.
+  const minutes = doc.channel === 'tiktok' ? Math.min(polls, 30) : 1;
+  return { status: 'processing', container, polls, due: Date.now() + minutes * 60_000 };
 }
 
 function mediaFilter(id: string, admin: boolean) {
@@ -177,7 +184,9 @@ function mediaFilter(id: string, admin: boolean) {
 }
 
 export async function readVideo(db: Db, id: string, admin: boolean, request: Request) {
-  const post = await posts(db).findOne(mediaFilter(id, admin), { projection: { video: 1 } });
+  // Long-running moderation must not renew the provider's download URL.
+  const filter = { ...mediaFilter(id, admin), ...(!admin && { keyUntil: { $gt: Date.now() } }) };
+  const post = await posts(db).findOne(filter, { projection: { video: 1 } });
   if (!post?.video) return new Response(null, { status: 404 });
   return streamClip(db, post.video, request);
 }

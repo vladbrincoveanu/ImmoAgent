@@ -7,7 +7,8 @@ import { loadPriceCuts } from '@/lib/price-cuts';
 import { comparison } from '@/lib/social/stories';
 import { act, readImage, readVideo } from '@/lib/social/queue';
 
-export const maxDuration = 60;
+// Private video previews can stream for longer than a minute.
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const db = getDb();
