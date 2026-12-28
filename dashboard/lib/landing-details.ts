@@ -75,3 +75,14 @@ export async function landingDetails(db: Db): Promise<Details> {
     throw error;
   }
 }
+
+// The home page that visitors share at the edge renews itself every minute, so it reads directly.
+// A failed query must not replace the last good page. A build has no page to keep.
+export async function sharedDetails(db: Db): Promise<Details> {
+  try {
+    return await load(db);
+  } catch (error) {
+    if (error instanceof Incomplete && process.env.NEXT_PHASE === 'phase-production-build') return error.details;
+    throw error;
+  }
+}

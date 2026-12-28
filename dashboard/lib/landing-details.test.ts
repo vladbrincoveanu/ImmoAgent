@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { type Db, type Document, ObjectId } from 'mongodb';
 import { landingPage } from './default-tab-cache';
 import { invalidatePurchasePages } from './first-purchase-page';
-import { landingDetails } from './landing-details';
+import { landingDetails, sharedDetails } from './landing-details';
 
 const mockCache = new Map<string, { json: string; at: number; tags: string[] }>();
 // Like Next: results are stored as JSON, errors are not stored, and an old result is served while it is read again.
@@ -145,4 +145,17 @@ it('is cleared with the purchase pages', async () => {
   invalidatePurchasePages();
   await visit();
   expect(reads).toEqual(full);
+});
+
+it('keeps the last shared home page if a query fails, but does not fail a build', async () => {
+  expect((await sharedDetails(db)).home?.sale.id).toBe(String(homeId));
+  expect(mockCache.size).toBe(0);
+  broken = ['co-ops'];
+  await expect(sharedDetails(db)).rejects.toThrow();
+  process.env.NEXT_PHASE = 'phase-production-build';
+  try {
+    expect(await sharedDetails(db)).toMatchObject({ flats: [], home: { sale: { id: String(homeId) } } });
+  } finally {
+    delete process.env.NEXT_PHASE;
+  }
 });

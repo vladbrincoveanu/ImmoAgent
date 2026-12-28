@@ -1,7 +1,9 @@
-import { Landing, landingMetadata, type LandingProps } from './Landing';
+import { landingMetadata, SharedLanding } from './Landing';
 
 export const metadata = landingMetadata(false);
 
-export default function Home(props: LandingProps) {
-  return <Landing {...props} />;
+export const revalidate = 60;
+
+export default function Home() {
+  return <SharedLanding />;
 }

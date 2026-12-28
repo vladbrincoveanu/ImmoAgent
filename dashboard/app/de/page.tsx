@@ -1,7 +1,9 @@
-import { Landing, landingMetadata, type LandingProps } from '../Landing';
+import { landingMetadata, SharedLanding } from '../Landing';
 
 export const metadata = landingMetadata(true);
 
-export default function Vienna(props: LandingProps) {
-  return <Landing {...props} german />;
+export const revalidate = 60;
+
+export default function Vienna() {
+  return <SharedLanding german />;
 }
