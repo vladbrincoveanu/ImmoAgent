@@ -413,6 +413,7 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('Heizwärmebedarf (HWB): 90,3 kWh/m<sup>2</sup>a, Klasse C, fGEE: 1,45, EEB: 120 kWh/m²a', 90.3),
     ('HWB 90,3. Kaufpreis 450.000 €. HWB: 90,3 kWh/(m²a)', 90.3),
     ('HWB: 90,375 kWh/m²a', 90.375),
+    ('HWB: 90,3 kWh/m² pro Jahr', 90.3),
     # Another figure, a missing unit or a bare class is not a heating demand.
     ('HWB: C, fGEE: 1,45, EEB: 120 kWh/m²a', None),
     ('Energieklasse C. Endenergiebedarf: 90,3 kWh/m²a', None),
@@ -427,6 +428,7 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB: 90,3 kWh/m²a. HWB: 30-50', None),
     ('HWB: 30 kWh/m²a bis max. 50', None),
     ('HWB: 30 kWh/m²a – ca. 50', None),
+    ('HWB: 30 kWh/m²a – bis zu 50', None),
     ('HWB: 30 kWh/(m²a) – 50', None),
     ('HWB: 90,3 kWh/m²a. HWB: −40', None),
     ('HWB: 90,3 kWh/m²a, HWB: ca. 40', None),

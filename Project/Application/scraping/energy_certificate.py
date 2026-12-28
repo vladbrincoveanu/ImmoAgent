@@ -112,11 +112,11 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
 _ENERGY_FIGURE = re.compile(
     r'\b(HWB|\w*(?:bedarf|verbrauch)|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))', re.I)
 # Signs and words that turn a figure into a limit or an estimate.
-_LIMIT = r'(?:[\s:<>≤≥~≈-]|[–—−]|(?:ca|circa|zirka|rund|etwa|max|maximal|höchstens|min|mind|mindestens|unter|über|ab|bis)\b\.?)*'
+_LIMIT = r'(?:[\s:<>≤≥~≈-]|[–—−]|(?:ca|circa|zirka|rund|etwa|max|maximal|höchstens|min|mind|mindestens|unter|über|ab|bis|zu)\b\.?)*'
 # "90.375" could be a thousands separator, so only a comma may carry three decimals.
 _DESCRIBED_HWB = re.compile(
     r'(?:[\s-]*Wert)?\)?\s*:?\s*(?!\d+\.\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,]?\d)'
-    r'(\s*kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*[/.]?\s*(?:a|Jahr)\b\)?)?'
+    r'(\s*kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?)?'
     r'(?!\)?\s*(?:[-–—−/]' + _LIMIT + r'\d|bis\b|bzw\b))', re.I)
 
 
