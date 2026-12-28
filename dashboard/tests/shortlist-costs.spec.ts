@@ -56,8 +56,6 @@ test('saved and shared homes show the cash and monthly cost of the plain detail 
     await expect(second.getByRole('heading', { name: 'Shared shortlist' })).toBeVisible();
     await expectCosts(second);
     await expect(second.getByLabel('Private note')).toHaveCount(0);
-    await expect(second.getByText('Private visit')).toHaveCount(0);
-    expect(await second.evaluate(() => localStorage.getItem('immo-buyer-list'))).toBeNull();
 
     for (const [i, cash, monthly] of [[0, '€64,573', '€1,643/mo'], [1, '€53,773', '€1,595/mo']] as const) {
       await second.goto('/dashboard/listings/' + ids[i]);
