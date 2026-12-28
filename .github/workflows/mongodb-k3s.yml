@@ -2,17 +2,31 @@ name: MongoDB on K3s
 
 on:
   workflow_dispatch:
+    inputs:
+      build_jobs:
+        description: Test and package a main-branch worker image
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - deploy/vps/k3s/**
   pull_request:
     paths:
       - .github/workflows/mongodb-k3s.yml
       - deploy/vps/mongodb/**
+      - deploy/vps/k3s/**
+      - deploy/vps/job.py
+      - deploy/vps/units.py
+      - deploy/vps/stage.sh
+      - tests/test_k3s_schedules.py
 
 permissions:
   contents: read
 
 jobs:
   check-route:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.build_jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -51,7 +65,7 @@ jobs:
           PYTHON
 
   smoke:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.build_jobs))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -65,14 +79,24 @@ jobs:
         run: |
           set -eu
           python -m pip install --only-binary=:all: -r Project/requirements.txt
+          python -m pip install pytest
+          python -m pytest -q tests/test_k3s_schedules.py
           dir=$PWD/deploy/vps/mongodb
           version=v1.37.4%2Bk3s1
           curl -fsSL "https://github.com/k3s-io/k3s/releases/download/$version/k3s" -o "$RUNNER_TEMP/k3s"
           curl -fsSL "https://raw.githubusercontent.com/k3s-io/k3s/$version/install.sh" -o "$RUNNER_TEMP/install-k3s.sh"
-          sudo bash "$dir/k3s/install.sh" "$RUNNER_TEMP"
+          # Reproduce the original cluster, including the unwanted Helm installer.
+          cp -r "$dir" "$RUNNER_TEMP/original"
+          sed -i '/^  - gateway-api-crd$/d' "$RUNNER_TEMP/original/k3s/server.yaml"
+          sudo bash "$RUNNER_TEMP/original/k3s/install.sh" "$RUNNER_TEMP"
           sudo "$(command -v python)" -I -B "$dir/migrate.py" init
           sudo k3s kubectl -n immo-db get pods,pvc
           sudo k3s secrets-encrypt status
+      - name: Retire the unused Gateway installer on the private cluster
+        run: |
+          sudo k3s kubectl -n kube-system get helmchart/gateway-api-crd
+          sudo bash deploy/vps/k3s/gateway.sh
+          sudo bash deploy/vps/k3s/gateway.sh
       - name: Verify that an authenticated write survives pod replacement
         run: |
           set -eu
@@ -98,3 +122,45 @@ jobs:
           PY
           ss -Hltn '( sport = :27018 or sport = :6443 or sport = :10250 )' |
             awk '$4 !~ /^(127\.0\.0\.1|\[::1\]):/ { exit 1 } /:27018 / { mongo=1 } END { if (!mongo) exit 1 }'
+      - name: Build and import the worker from a clean release
+        run: |
+          set -euo pipefail
+          bash deploy/vps/stage.sh "$RUNNER_TEMP/app"
+          docker build -t "immo-worker:$GITHUB_SHA" -f deploy/vps/k3s/Dockerfile "$RUNNER_TEMP/app"
+          docker save "immo-worker:$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/worker.tar.gz"
+          gzip -dc "$RUNNER_TEMP/worker.tar.gz" | sudo k3s ctr images import -
+      - name: Verify the worker and encrypted backup on a disposable node
+        run: |
+          set -euo pipefail
+          curl -fsSL https://archive.ubuntu.com/ubuntu/pool/main/r/restic/restic_0.18.1-3ubuntu1_amd64.deb -o restic.deb
+          echo 'fbf9e06664a13e879e95850cc12c1b3776d7a61f318fbab82e7abbe4df0abd2e  restic.deb' | sha256sum -c -
+          dpkg-deb -x restic.deb "$RUNNER_TEMP/restic"
+          sudo install -m755 "$RUNNER_TEMP/restic/usr/bin/restic" /usr/bin/restic
+          sudo openssl rand -hex -out /etc/immo-mongod/restic.password 32
+          sudo restic -r /var/lib/immo-backup/restic --password-file /etc/immo-mongod/restic.password init
+          sudo bash deploy/vps/k3s/prepare.sh "$GITHUB_SHA" "$(id -u)"
+      - name: Restore the Kubernetes snapshot into an isolated MongoDB
+        run: |
+          set -euo pipefail
+          mongo=$(sudo k3s kubectl -n immo-db get deploy mongodb -o jsonpath='{.spec.template.spec.containers[0].image}')
+          docker run -d --name restore --network none "$mongo" --bind_ip 127.0.0.1
+          timeout 60 bash -c 'until docker exec restore mongosh --quiet --eval "db.runCommand({ping: 1})"; do sleep 2; done'
+          sudo restic --no-cache -r /var/lib/immo-jobs/repository --password-file /etc/immo-mongod/restic.password dump latest /mongo.archive.gz |
+            docker exec -i restore mongorestore --archive --gzip --nsInclude=immo.listings --stopOnError
+          docker exec restore mongosh --quiet --eval 'if (!db.getSiblingDB("immo").listings.findOne({_id:"probe"})) quit(1)'
+      - name: Show disposable cluster diagnostics
+        if: failure()
+        run: |
+          sudo k3s kubectl get pods,jobs -A -o wide
+          sudo k3s kubectl get events -A --field-selector type=Warning | tail -30
+          for job in verify-dbcheck verify-backup; do
+            sudo k3s kubectl -n immo-jobs logs "job/$job" --tail=20 || true
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request'
+        with:
+          name: immo-worker-${{ github.sha }}
+          path: ${{ runner.temp }}/worker.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+[Unit]
+Description=Dispatch the existing Top 5 workflow after a successful deep scan
+
+[Path]
+PathExists=/var/lib/immo-jobs/work/top5.pending
+
+[Install]
+WantedBy=multi-user.target

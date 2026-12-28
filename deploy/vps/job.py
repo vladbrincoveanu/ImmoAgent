@@ -1,4 +1,4 @@
-"""Private systemd entry points. Run from a writable state directory with python -I."""
+"""Worker entry points. Run from a writable state directory with python -I."""
 import fcntl
 import json
 import os
@@ -132,7 +132,7 @@ def check_providers():
             raise SystemExit(f'Telegram bot cannot post to {key}')
 
 
-def check(online):
+def check(online, *, providers=True):
     import subprocess
     import coop_worker
     import run_top5
@@ -155,9 +155,18 @@ def check(online):
             # indexes, save a test listing or send a test notification.
             if db.get_listings_by_urls(['https://example.invalid/preflight']) is None:
                 raise SystemExit('Cannot read immo.listings')
+            if not providers:
+                # The deep scan needs Chrome. Exercise it without loading any ads.
+                from Application.scraping.derstandard_scraper import DerStandardScraper
+                browser = DerStandardScraper(config={}, mongo=db)
+                if not browser.driver:
+                    raise SystemExit('Cannot launch the deep scan browser')
+                browser.driver.quit()
+                browser.driver = None
         finally:
             db.close()
-        check_providers()
+        if providers:
+            check_providers()
     print('Worker checks passed' if online else 'Offline worker checks passed')
 
 
@@ -168,8 +177,16 @@ def main(job):
     credentials(Path(os.environ['CREDENTIALS_DIRECTORY']))
     if job == 'check':
         check(True)
+    elif job == 'dbcheck':
+        import socket
+        # K3s has no CoreDNS. Verify the worker can resolve a real scan source.
+        socket.getaddrinfo('www.willhaben.at', 443)
+        check(True, providers=False)
     elif job in ('quick', 'deep', 'recovery'):
         purchases(job)
+        if job == 'deep' and os.environ.get('IMMO_REPORT_TRIGGER') == '1':
+            # Only the host dispatcher has GitHub access. Never replay a send.
+            Path('top5.pending').touch(exist_ok=False)
     elif job in ('availability', 'availability-recovery'):
         revalidate(job)
     elif job == 'reports':

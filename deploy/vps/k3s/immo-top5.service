@@ -1,0 +1,16 @@
+[Unit]
+Description=Dispatch Top 5 on GitHub without putting a GitHub token in Kubernetes
+
+[Service]
+Type=oneshot
+User=factory
+Environment=GH_PROMPT_DISABLED=1
+WorkingDirectory=/
+ExecStartPre=/usr/bin/rm -- /var/lib/immo-jobs/work/top5.pending
+ExecStart=/usr/local/bin/gh workflow run run_top5.yml --repo vladbrincoveanu/ImmoAgent --ref main
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+ReadWritePaths=/var/lib/immo-jobs/work
+TimeoutStartSec=120
