@@ -27,9 +27,9 @@ jobs:
           OPENROUTER__KEY: ${{ secrets.OPENROUTER_API_KEY }}
 
           # LiteLLM requires the provider prefix for OpenRouter routing.
-          CONFIG.MODEL: "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+          CONFIG.MODEL: "openrouter/nvidia/nemotron-3.5-lightning:free"
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: "32000"
-          CONFIG.FALLBACK_MODELS: '["openrouter/nvidia/nemotron-3.5-lightning:free"]'
+          CONFIG.FALLBACK_MODELS: "[]"
           CONFIG.PROPAGATE_TOOL_ERRORS: "true"
           PR_REVIEWER.EXTRA_INSTRUCTIONS: >-
             CRITICAL REQUIREMENT: Every single issue_header in key_issues_to_review MUST begin with exactly one severity token: [critical], [high], [medium], or [low]. No exceptions.
