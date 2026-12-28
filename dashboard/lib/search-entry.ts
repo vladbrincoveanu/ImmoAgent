@@ -50,6 +50,7 @@ export function entryChannel(url: URL, referrer: string): Channel | null {
 // Apps report a package name instead of a website.
 const networks: [string, RegExp][] = [
   ['reddit', /(^|\.)(reddit\.com|redd\.it)$|^com\.reddit\.frontpage$/],
+  ['instagram', /(^|\.)(instagram\.com|instagr\.am)$|^com\.instagram\.android$/],
   ['linkedin', /(^|\.)(linkedin\.com|lnkd\.in)$|^com\.linkedin\.android$/],
   ['x', /(^|\.)(x\.com|twitter\.com)$|^t\.co$|^com\.twitter\.android$/],
 ];

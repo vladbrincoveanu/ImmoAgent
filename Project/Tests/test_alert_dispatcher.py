@@ -64,7 +64,7 @@ class _Handler:
 
     def claim_delivery(self, alert_id, url_hash, chat_id=None, message=None,
                        email=None, email_subject=None, email_body=None,
-                       delivery_fingerprint=None, legacy_delivery_url_hash=None):
+                       delivery_fingerprint=None, legacy_delivery_url_hash=None, unit=None):
         key = (alert_id, url_hash)
         if key in self.rows:
             return False
@@ -373,7 +373,7 @@ def test_fingerprint_failure_defers_coop_delivery(monkeypatch):
     listing.is_genossenschaft = True
     listing.bautraeger = "Bautraeger"
     monkeypatch.setattr(
-        "Application.alert_dispatcher.compute_xsrc_fingerprint",
+        "Application.alert_dispatcher.compute_unit_key",
         lambda value: (_ for _ in ()).throw(RuntimeError("malformed fields")),
     )
 

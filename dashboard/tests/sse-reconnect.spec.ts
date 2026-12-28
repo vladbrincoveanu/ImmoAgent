@@ -14,29 +14,38 @@ seedListings(purchases);
  * single connection stays open, on a standalone it is closed once and not
  * retried. */
 test.describe('SSE listings stream', () => {
-  test('does not reconnect in a loop on /dashboard/map', async ({ page }) => {
-    // Long by design: the assertion is "no extra connects happened over a real
-    // time window", which cannot be collapsed into a web-first assertion.
-    test.setTimeout(60000);
-
-    const streamRequests: string[] = [];
-    page.on('request', (req) => {
-      if (req.url().includes('/api/listings/stream')) streamRequests.push(req.url());
-    });
-
-    // Not networkidle: an SSE connection is by definition never idle, so
-    // waiting for it is what made this test hang rather than fail.
+  async function openAndCount(page: import('@playwright/test').Page) {
+    await page.clock.install();
+    const connects: string[] = [];
+    page.on('request', req => { if (req.url().includes('/api/listings/stream')) connects.push(req.url()); });
+    // Not networkidle: an open stream is never idle.
     await page.goto('/dashboard/map', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.leaflet-container').first()).toBeVisible();
+    await expect.poll(() => connects.length).toBeGreaterThan(0);
+    return connects;
+  }
 
-    // The old client retried at a fixed 5s, so a 16s window caught ~4 connects.
-    // Anything above 2 means backoff/give-up is not working.
-    await page.waitForTimeout(16000);
+  test('does not reconnect in a loop on /dashboard/map', async ({ page }) => {
+    const connects = await openAndCount(page);
+    // The old client retried at a fixed 5s, so 16s caught about 4 connects.
+    await page.clock.runFor(16_000);
+    expect(connects.length).toBeLessThanOrEqual(2);
+  });
 
-    expect(
-      streamRequests.length,
-      `expected at most 2 SSE connects, saw ${streamRequests.length}`
-    ).toBeLessThanOrEqual(2);
+  test('stops for good when the server cannot serve live updates', async ({ page }) => {
+    await page.route('**/api/listings/stream', route => route.fulfill({
+      contentType: 'text/event-stream', body: 'data: {"type":"unsupported"}\n\n' }));
+    const connects = await openAndCount(page);
+    await page.clock.runFor(120_000);
+    expect(connects).toHaveLength(1);
+  });
+
+  test('backs off and gives up while the stream keeps failing', async ({ page }) => {
+    await page.route('**/api/listings/stream', route => route.fulfill({ status: 503 }));
+    const connects = await openAndCount(page);
+    await expect.poll(async () => { await page.clock.runFor(60_000); return connects.length; }).toBe(6);
+    for (let i = 0; i < 3; i++) await page.clock.runFor(60_000);
+    expect(connects).toHaveLength(6);
   });
 
   test('stream delivers a live event or a terminal unsupported notice', async ({ baseURL }) => {

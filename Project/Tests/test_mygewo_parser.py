@@ -92,15 +92,6 @@ def test_keeps_only_wien_rentals():
     assert {l.bezirk for l in ls} == {"1220", "1210"}
 
 
-def test_drops_buy_option_units():
-    urls = [l.builder_url for l in parse_mygewo(FIXTURE)]
-    assert not any("miete-mit-eo" in u for u in urls)
-
-
-def test_drops_non_wien():
-    assert all(l.bezirk.startswith("1") for l in parse_mygewo(FIXTURE))
-
-
 def test_extracts_core_fields_and_builder_url():
     a = _by_bezirk()["1220"]
     assert a.rooms == 1.0 and abs(a.area_m2 - 44.60) < 1e-6

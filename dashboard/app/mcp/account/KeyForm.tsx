@@ -42,14 +42,15 @@ export function KeyForm({ profile }: { profile?: { form: string; hasKey: boolean
       : <button className="beta-button" disabled={busy} onClick={() => submit('claim')}>Show my keys</button>}
     {!profile && <>
       <h2>Manage an existing subscription</h2>
-      <form className="beta-form" onSubmit={e => {
+      <form className="beta-form" method="post" aria-label="Manage an existing subscription" onSubmit={e => {
         e.preventDefault();
         const action = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value || 'portal';
-        const key = String(new FormData(e.currentTarget).get('key')).trim();
+        // The unnamed input keeps keys out of native submissions before hydration.
+        const key = e.currentTarget.querySelector('input')!.value.trim();
         e.currentTarget.reset();
         void submit(action, key);
       }}>
-        <label>Management key<input name="key" type="password" autoComplete="off" required /></label>
+        <label>Management key<input type="password" autoComplete="off" required /></label>
         <button className="beta-button" value="portal" disabled={busy}>Manage billing</button>
         <button className="beta-link" value="rotate" disabled={busy}>Replace access key</button>
       </form>

@@ -87,7 +87,7 @@ class Amenity:
 
 
 class ImmoKurierScraper(PurchaseScraper):
-    def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json", telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None):
+    def __init__(self, config: Optional[Dict] = None, criteria_path: str = "criteria.json", telegram_config: Optional[Dict] = None, mongo_uri: Optional[str] = None, *, mongo=None):
         self.config = config if config is not None else load_config()
         self.base_url = self.config.get('immo_kurier', {}).get('base_url', DIBEO_BASE_URL)
         self.session = requests.Session()
@@ -97,7 +97,8 @@ class ImmoKurierScraper(PurchaseScraper):
         self.session.headers.update(self.headers)
         
         self.criteria = self.config.get('criteria', {}) if self.config else self.load_criteria(criteria_path)
-        self.mongo = MongoDBHandler(uri=(self.config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
+        self.mongo = mongo if mongo is not None else MongoDBHandler(
+            uri=(self.config or {}).get('mongodb_uri') or mongo_uri or 'mongodb://localhost:27017/', maintain_indexes=False)
 
     def load_criteria(self, criteria_path: str) -> Dict:
         """Load criteria from JSON file"""

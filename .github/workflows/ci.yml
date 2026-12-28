@@ -196,7 +196,12 @@ jobs:
   browser:
     name: Dashboard browser tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+    # Every shard builds the app and starts its own MongoDB, so shards share no state.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: dashboard
@@ -209,6 +214,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # Downloads while the next steps run; "Wait for MongoDB" below checks the result.
+      # The app uses transactions, which need a replica set; a service container cannot pass --replSet.
+      - name: Start MongoDB in the background
+        run: |
+          docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all \
+            >"$RUNNER_TEMP/mongo-start.log" 2>&1 &
+
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -220,13 +232,11 @@ jobs:
         run: npm ci
 
       - name: Install the test browser
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --only-shell chromium
 
-      # The app uses transactions, which need a replica set; a service container cannot pass --replSet.
-      - name: Start an empty MongoDB replica set
+      - name: Wait for MongoDB
         run: |
           set -euo pipefail
-          docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
           for attempt in $(seq 1 30); do
             if docker exec mongo mongosh --quiet --eval \
               'try { rs.status().ok } catch (e) { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] }).ok }' \
@@ -235,17 +245,18 @@ jobs:
             fi
             sleep 2
           done
+          cat "$RUNNER_TEMP/mongo-start.log"
           docker logs mongo
           exit 1
 
       - name: Run browser tests
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Upload browser test diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: browser-test-results-${{ github.run_id }}
+          name: browser-test-results-${{ github.run_id }}-${{ matrix.shard }}
           path: dashboard/test-results
           if-no-files-found: ignore
 
@@ -308,6 +319,7 @@ jobs:
       - name: Run MongoDB integration smoke test
         run: |
           python -m pytest -q tests/test_mongodb_delivery_integration.py tests/test_backfill_idempotent.py \
+            Project/Tests/test_coop_distinct_units.py \
             Project/Tests/test_daily_prices.py \
             Project/Tests/test_purchase_quality.py Project/Tests/test_backfill_hwb.py Project/Tests/test_willhaben_price.py
 

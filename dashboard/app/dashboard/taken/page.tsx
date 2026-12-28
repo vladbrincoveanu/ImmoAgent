@@ -19,7 +19,7 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
       <a className="beta-button" href={retry}>Try again</a>
     </main>;
   }
-  // The page still works as a sign-in screen without the prices.
+  // The page still links to Pro without the prices.
   const prices = allowed || !db ? undefined : await districtMedians(db).catch(error => {
     console.error('[/dashboard/taken] Could not load district prices', error);
     return undefined;

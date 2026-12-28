@@ -26,6 +26,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "coop-poll-window.sh"
 
@@ -36,6 +37,11 @@ class CoopPollWindowTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        # An inherited schedule/dispatch event would force a zero window.
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("GITHUB_EVENT_NAME", None)
 
     def _stub(self, name, body):
         """Write an executable stub and return its path."""

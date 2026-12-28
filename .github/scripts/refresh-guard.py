@@ -26,6 +26,10 @@ def overdue(runs, hours, now):
 
 def check(repository, branch, *, dry_run=False):
     for workflow, hours in WORKFLOWS.items():
+        # A schedule handed off to the VPS still has old runs on GitHub.
+        state = ['gh', 'api', f'repos/{repository}/actions/workflows/{workflow}', '--jq', '.state']
+        if subprocess.check_output(state, timeout=30).strip() == b'disabled_manually':
+            continue
         listing = ['gh', 'run', 'list', '--repo', repository, '--branch', branch,
                    '--workflow', workflow, '--limit', '30', '--json', 'status,conclusion,createdAt']
         runs = json.loads(subprocess.check_output(listing, timeout=30))
