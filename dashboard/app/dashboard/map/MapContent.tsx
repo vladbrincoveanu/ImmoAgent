@@ -140,6 +140,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         setFailed(false);
         setLoading(true);
       }
+      let query = '';
       try {
         const params = new URLSearchParams();
         if (focus) params.set('focus', focus);
@@ -157,7 +158,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
 
         // Prioritize a clicked pin before the result limit without making
         // the map treat a background update as a change of search.
-        const query = params.toString();
+        query = params.toString();
         if (viewport) params.set('bounds', viewport);
         const selected = selection.current;
         if (background && selected) params.set('focus', selected);
@@ -179,7 +180,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         setFailed(false);
       } catch {
         if (controller.signal.aborted || background) return;
-        setResults({ rows: [], query: '', locked: false });
+        // The homes already loaded still match this search. Only the new area is missing.
+        setResults(last => viewport && last.query === query ? last : { rows: [], query: '', locked: false });
         setFailed(true);
       } finally {
         fetching = false;
