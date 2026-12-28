@@ -18,14 +18,12 @@ class FakeListings:
     def __init__(self, rows):
         self.rows = rows
 
-    def find(self, query, projection=None):
+    def find(self, query, projection=None, **options):
         if 'sent_to_telegram' in query:
             cutoff = query['sent_to_telegram_at']['$gte']
             return [row for row in self.rows
                     if row.get('sent_to_telegram') and row.get('sent_to_telegram_at', 0) >= cutoff]
-        cursor = MagicMock()
-        cursor.sort.return_value = [dict(row) for row in self.rows]
-        return cursor
+        return [dict(row) for row in self.rows]
 
     def _update(self, urls, update):
         matched = [row for row in self.rows if row['url'] in urls]
