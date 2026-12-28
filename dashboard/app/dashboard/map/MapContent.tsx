@@ -237,7 +237,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       ) return false;
       if (belowAvgPct) {
         const threshold = Number(belowAvgPct);
-        if (Number.isFinite(threshold) && l.price_vs_avg_pct != null && l.price_vs_avg_pct > -threshold) return false;
+        // The server drops homes without a comparison. Hide them at once instead of until its answer arrives.
+        const pct = l.price_vs_avg_pct ?? (threshold > 0 && !l.is_genossenschaft ? Infinity : null);
+        if (Number.isFinite(threshold) && pct != null && pct > -threshold) return false;
       }
       return !walk || walk.matches(l);
     });

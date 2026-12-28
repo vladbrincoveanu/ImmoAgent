@@ -68,4 +68,29 @@ test.describe('filtered views still render properties', () => {
       timeout: 15000,
     });
   });
+
+  test('a new discount filter hides homes without a comparison before the filtered results arrive', async ({ page }) => {
+    const [below, excluded] = purchases().map((flat, i) => ({ ...flat, _id: String(i + 1).padStart(24, '0'),
+      price_vs_avg_pct: i ? null : -20, price_warning: undefined }));
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let filtered = 0;
+    await page.route('**/api/listings/map?**', async route => {
+      const discount = new URL(route.request().url()).searchParams.has('below_avg_pct');
+      if (discount) { filtered++; await held; }
+      await route.fulfill({ json: { listings: discount ? [below] : [below, excluded] } }).catch(() => {});
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/dashboard/map?sort=price_asc');
+    const cards = page.getByTestId('slim-listing-card');
+    await expect(cards).toHaveCount(2);
+    await page.getByTestId('filters-btn').click();
+    await page.getByTestId('below-avg-filter').locator('input').fill('10');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => filtered).toBeGreaterThan(0);
+    await expect(cards).toHaveCount(1);
+    await expect(page.locator('.map-desktop .leaflet-marker-icon')).toHaveCount(1);
+    release();
+    await expect(cards).toHaveCount(1);
+  });
 });
