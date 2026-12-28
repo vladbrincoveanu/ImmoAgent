@@ -19,7 +19,8 @@ export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
   const perMeter = average(listings.map(l => l.price_total && l.area_m2 ? l.price_total / l.area_m2 : null));
   const score = average(listings.map(l => l.score), 1);
   const districts = new Set(listings.map(l => l.bezirk).filter(Boolean));
-  const belowAverage = listings.filter(l => (l.price_vs_avg_pct ?? 0) < 0).length;
+  const comparisons = listings.map(l => l.price_vs_avg_pct).filter(pct => pct != null);
+  const belowMedian = comparisons.filter(pct => pct < 0).length;
   const reported = listings.filter(l => l.ubahn_walk_minutes != null).length;
   const nearTransit = listings.filter(l => l.ubahn_walk_minutes != null && l.ubahn_walk_minutes <= 5).length;
   const cards: Array<{ label: string; value: string; sub?: string }> = [
@@ -28,7 +29,13 @@ export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
     { label: 'Avg asking €/m²', value: perMeter ? `€${perMeter}` : '—' },
     { label: 'Avg Score', value: String(score ?? '—') },
     { label: 'Districts', value: String(districts.size) },
-    { label: 'Below district median asking price per m²', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
+    {
+      label: 'Below district median asking price per m²',
+      value: comparisons.length ? String(belowMedian) : '—',
+      sub: comparisons.length === listings.length
+        ? `${Math.round(100 * belowMedian / listings.length)}% of total`
+        : `${comparisons.length} of ${listings.length} compared`,
+    },
     { label: 'U-Bahn ≤5 min', value: reported ? String(nearTransit) : '—', sub: reported ? 'Of ' + reported + ' reported' : 'No walks reported' },
   ];
 

@@ -26,7 +26,9 @@ We matched all 46 Vienna rows in the apartment sheet against the [PDF edition](h
 
 The 2025 median for all apartments in Donaustadt was €5,714/m² (district 922). It exceeds every figure above. The period, statistic and mix of homes differ, so that gap cannot establish a bargain.
 
-All 414 Vienna cells are populated, but the footnote for Innere Stadt says sales were too sparse to split by size. The same figures repeat across all three sizes. In the annual table the 2025 value for Rust (district 102) is blank. Treat missing values as unavailable and repeated values as insufficient evidence of independent groups.
+All 414 Vienna cells are populated. In Innere Stadt, footnote 3 explains that sparse sales prevented a size breakdown. Each figure repeats across all three sizes. Footnote 4 flags a substitution from the 1961–1990 group for newer apartments, yet the printed age columns differ. We cannot tell how the substitution was applied, so the newest group cannot support an age-matched comparison.
+
+The annual table leaves the 2025 value for Rust (district 102) blank. Treat it as unavailable.
 
 *Edited excerpts from STATISTIK AUSTRIA, Immobilien-Durchschnittspreise 2025, 28 May 2026.*
 
