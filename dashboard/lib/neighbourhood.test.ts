@@ -39,3 +39,14 @@ test('nearby places use the same origin as transit and keep incomplete locations
   }
   expect(listingWithArea({}).places).toBeNull();
 });
+
+test('night road noise needs a verified entrance and complete nearby bands', () => {
+  const details = (ad: object) => listingWithArea({ bezirk: '1100', ...ad }, { map: true });
+  const door = details({ address: 'Laxenburger Straße 4' });
+  // The door is in 60–64 dB. The bands at two points 11 m apart start 20 dB apart.
+  expect(door.road_noise_night_db).toEqual([45, 69]);
+  expect(details({ coordinate_source: 'publisher', coordinates: door.coordinates }).road_noise_night_db).toBeNull();
+  expect(details({ address: 'Laxenburger Straße' }).road_noise_night_db).toBeNull();
+  // One sample 5 m north of this verified entrance has no published band.
+  expect(details({ address: 'Schottengasse 6–8', bezirk: '1010' }).road_noise_night_db).toBeNull();
+});
