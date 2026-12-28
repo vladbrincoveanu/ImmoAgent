@@ -143,7 +143,7 @@ describe('GET /api/listings/top', () => {
   ])('caches the default purchase page for "%s" with a limit of %i', async (query, limit) => {
     const response = await getTop(request('http://localhost/api/listings/top?' + query));
     expect(response.status).toBe(200);
-    expect(unstable_cache).toHaveBeenCalledWith(expect.any(Function), expect.arrayContaining(['buyer-v4-' + limit + '-all']),
+    expect(unstable_cache).toHaveBeenCalledWith(expect.any(Function), expect.arrayContaining(['buyer-v5-' + limit + '-all']),
       expect.objectContaining({ revalidate: 60 }));
     expect(rank).toHaveBeenCalledTimes(1);
   });
