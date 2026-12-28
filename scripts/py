@@ -1,0 +1,19 @@
+#!/bin/bash
+# Python 3.11 with the project's dependencies, shared by every checkout and worktree on this machine.
+# Changed requirements get a new environment, so a run that is still using the old one is not disturbed.
+set -eo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+reqs=$root/Project/requirements.txt
+cache=$HOME/.cache/immoagent
+venv=$cache/venv-$(cat "$reqs" "$0" | git hash-object --stdin | cut -c1-12)
+if [ ! -d "$venv" ]; then
+  mkdir -p "$cache"
+  new=$(mktemp -d "$cache/new.XXXXXX")
+  trap 'rm -rf "$new"' EXIT
+  uv venv -q --allow-existing --relocatable --python 3.11 "$new"
+  uv pip install -q --python "$new/bin/python" -r "$reqs" pytest pytest-asyncio
+  # Renamed only when complete. When two runs install at once, the second rename fails and the first install is used.
+  "$new/bin/python" -c 'import os, sys; os.rename(*sys.argv[1:])' "$new" "$venv" 2>/dev/null || [ -d "$venv" ]
+  rm -rf "$new"
+fi
+exec "$venv/bin/python" "$@"
