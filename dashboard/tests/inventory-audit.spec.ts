@@ -50,17 +50,18 @@ test('the 5, 7 and 9 day boundaries hold for every stored date format', async ()
     milliseconds: date => date.getTime(),
     seconds: date => date.getTime() / 1000,
   };
-  // One millisecond either side of each boundary.
-  const dates = [5, 7, 9].flatMap(days => [ago(days, -1), ago(days), ago(days, 1)]);
-  const report = await audit(Object.entries(formats).flatMap(([source_enum, format]) =>
-    dates.map(date => ({ source_enum, processed_at: format(date) }))));
-  expect(report.map(row => row.source)).toEqual(['date', 'iso', 'milliseconds', 'seconds']);
-  for (const row of report) {
-    expect(row, row.source).toMatchObject({
-      ads: 9, unknown: 0,
-      stale: 4, // 7 days + 1 ms, and all three around 9 days
-      expiredLast48h: 3, // 7 days + 1 ms, 9 days, 9 days - 1 ms
-      expiring48h: 3, // 5 days + 1 ms, 7 days, 7 days - 1 ms
-    });
-  }
+  // One millisecond either side of each boundary: [observed, stale, expiredLast48h, expiring48h].
+  const cases: [Date, number, number, number][] = [
+    [ago(5, 1), 0, 0, 0], [ago(5), 0, 0, 0], [ago(5, -1), 0, 0, 1],
+    [ago(7, 1), 0, 0, 1], [ago(7), 0, 0, 1], [ago(7, -1), 1, 1, 0],
+    [ago(9, 1), 1, 1, 0], [ago(9), 1, 1, 0], [ago(9, -1), 1, 0, 0],
+  ];
+  // Each case gets its own group, so errors at two boundaries cannot cancel out.
+  const name = (format: string, date: Date) => `${format} ${date.toISOString()}`;
+  const report = await audit(Object.entries(formats).flatMap(([format, store]) =>
+    cases.map(([date]) => ({ source_enum: name(format, date), processed_at: store(date) }))));
+  const counts = Object.fromEntries(report.map((row: Record<string, unknown>) =>
+    [row.source, [row.ads, row.unknown, row.stale, row.expiredLast48h, row.expiring48h]]));
+  expect(counts).toEqual(Object.fromEntries(Object.keys(formats).flatMap(format =>
+    cases.map(([date, ...expected]) => [name(format, date), [1, 0, ...expected]]))));
 });
