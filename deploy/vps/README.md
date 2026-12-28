@@ -1,8 +1,10 @@
 # ImmoAgent workers on one VPS
 
 The systemd target owns the two co-op feeds, queued mail and listing scrapes.
-The dashboard stays on Vercel. All workers use the existing managed MongoDB
-database and delivery ledgers. No listener or inbound port is needed.
+The dashboard stays on Vercel. Workers use the same MongoDB database and
+delivery ledgers as the dashboard. Worker installation opens no inbound port.
+Moving [MongoDB from Atlas to the VPS](mongodb/README.md) is a separate
+operation. Keep the current database URI until that cutover.
 
 ## Timing
 
@@ -67,8 +69,8 @@ Keep the existing production jobs active during installation.
    `COOP_CHANNEL_ALERT_OWNERS`, `WAITLIST_OWNER_EMAIL` and the dashboard's
    current `MCP_MAIL_QUEUE_KEY`. Map `WAITLIST_SMTP_USER` and
    `WAITLIST_SMTP_PASSWORD` to `SMTP_USER` and `SMTP_PASSWORD`. Replacing the
-   queue key can strand existing mail. Allow the VPS outbound address in the
-   managed database if required. Retain access for Vercel and remaining jobs.
+   queue key can strand existing mail. For Atlas, allow the VPS outbound address
+   if required. Retain access for Vercel and remaining jobs.
 
 3. Check connectivity and permissions with the existing GitHub schedules active.
    The check inspects MongoDB grants without writing data, authenticates to Gmail

@@ -1,12 +1,13 @@
 'use client';
 
 interface TimeOnMarketBadgeProps {
-  processedAt: number | string | null | undefined;
+  /** Never the last refresh, which would make an old home look new. */
+  firstSeen: number | string | null | undefined;
 }
 
-export function TimeOnMarketBadge({ processedAt }: TimeOnMarketBadgeProps) {
-  if (!processedAt) return null;
-  const ms = typeof processedAt === 'string' ? Date.parse(processedAt) : processedAt > 1e12 ? processedAt : processedAt * 1000;
+export function TimeOnMarketBadge({ firstSeen }: TimeOnMarketBadgeProps) {
+  if (!firstSeen) return null;
+  const ms = typeof firstSeen === 'string' ? Date.parse(firstSeen) : firstSeen > 1e12 ? firstSeen : firstSeen * 1000;
   if (!Number.isFinite(ms)) return null;
   const ageMs = Date.now() - ms;
   const days = Math.floor(ageMs / (1000 * 60 * 60 * 24));

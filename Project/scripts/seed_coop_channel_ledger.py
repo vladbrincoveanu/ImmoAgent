@@ -18,7 +18,7 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
 from Application.alert_dispatcher import url_hash                    # noqa: E402
-from Application.coop_units import provider_key                      # noqa: E402
+from Application.coop_units import provider_key, unit_key, unit_link  # noqa: E402
 from Application.coop_alert_router import route                      # noqa: E402
 from Application.helpers.listing_validator import (                  # noqa: E402
     compute_xsrc_fingerprint, transfer_fingerprint)
@@ -40,7 +40,7 @@ def seed_dedup_key(doc: dict) -> str:
     stored = (transfer_fingerprint(doc.get("coop_kind"), doc.get("url"))
               or provider_key(doc.get("builder_url"), doc.get("url")) or doc.get("content_fingerprint_xsrc"))
     if stored:
-        return stored
+        return unit_key(stored, unit_link(doc))
     # Named fields, not SimpleNamespace(**doc): Mongo omits absent fields
     # entirely, and compute_xsrc_fingerprint reads area/rooms as attributes —
     # `**doc` would raise AttributeError on exactly the sparse units that most
@@ -48,7 +48,7 @@ def seed_dedup_key(doc: dict) -> str:
     unit = SimpleNamespace(
         bautraeger=doc.get("bautraeger"), address=doc.get("address"),
         area_m2=doc.get("area_m2"), rooms=doc.get("rooms"))
-    return compute_xsrc_fingerprint(unit) or url_hash(doc.get("url") or "")
+    return unit_key(compute_xsrc_fingerprint(unit), unit_link(doc)) or url_hash(doc.get("url") or "")
 
 
 def seed(handler) -> int:

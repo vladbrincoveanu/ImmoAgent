@@ -19,5 +19,6 @@ it('reads a district once for its zone figures', async () => {
   const response = await GET({} as NextRequest, { params: Promise.resolve({ id: String(new ObjectId()) }) });
   expect(await response.json()).toMatchObject({ total_in_district: 2, avg_ubahn_minutes: 6.5 });
   expect(response.headers.get('cache-control')).toBeNull();
-  expect(mockAggregate).toHaveBeenCalledTimes(2);
+  // The ad, then the district's current ads and the withdrawn ads that only date them.
+  expect(mockAggregate).toHaveBeenCalledTimes(3);
 });

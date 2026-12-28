@@ -1,5 +1,6 @@
 import { expect, it } from '@jest/globals';
-import { buyerAd, distinctHomes, mergeCopies } from './purchase-homes';
+import { ObjectId } from 'mongodb';
+import { buyerAd, distinctHomes, earliestSeen, mergeCopies, pastSightings } from './purchase-homes';
 import { moveInStatus, tenureFacts } from './purchase-tenure';
 import { groupBuildings, publicScore } from './ranked-purchases';
 import { purchaseScorer } from './purchase-ranking';
@@ -81,12 +82,25 @@ it('keeps ineligible homes and renovation projects out of ordinary comparisons a
 });
 
 it('distinguishes audience descriptions and VAT on contract costs from the price of an investment unit', () => {
+  const project = 'Singles, Paare, Senioren sowie Anleger. Erstvermietung Ihrer Anlegerwohnung kostenlos! Beziehbar ab: Q4 2028';
+  expect(buyerAd({ ...flat, purchase_description: project })).toMatchObject({
+    price_total: flat.price_total, investor_only: false, completion: 'Q4 2028' });
+  expect(buyerAd({ ...flat, purchase_description: project + ' | Anlegerpreis netto 254200 EUR' }).investor_only).toBe(true);
   for (const purchase_description of ['Ideal für Singles, Paare oder Anleger.', 'Auch für Anleger interessant.',
+    'Ideal für Anleger und Singles.', 'Ideal für Anleger, Singles oder Studenten.',
     'Für Anleger, Eigennutzer oder kreative Köpfe.', 'Vertragserrichtung 1,5 % des Kaufpreises zzgl. 20 % USt.']) {
     expect(buyerAd({ ...flat, purchase_description }).investor_only).toBe(false);
   }
   expect(buyerAd({ ...flat, title: 'Wohninvestment Nähe Reumannplatz' }).investor_only).toBe(true);
   expect(buyerAd({ ...flat, purchase_description: 'Anlegerpreis 254200 EUR, Eigennutzerpreis 274800 EUR' }).price_total).toBe(274800);
+});
+
+it('keeps VAT on monthly costs and contract expenses separate from VAT on the asking price', () => {
+  const costs = 'Vertragserrichtung: 1,5% + Barauslagen + 20 % USt.\nMonatliche Kosten (exkl. MWSt): 376,43 EUR\nSonstige Kosten (exkl. MWSt): 145,57 EUR';
+  const ad = { ...flat, price_total: 319000, purchase_description: costs };
+  expect(buyerAd(ad)).toMatchObject({ price_total: 319000, investor_only: false });
+  expect(buyerAd({ ...ad, purchase_description: 'Kaufpreis 319.000 EUR zzgl. 20 % USt, ' + costs }))
+    .toMatchObject({ price_total: null, investor_only: true });
 });
 
 it('fills explicit floor, lift, heating and a bill including reserve from the ad', () => {
@@ -111,4 +125,72 @@ it('does not present project floors, reserve balances, operating rates or numeri
   expect(ad.betriebskosten).toBeUndefined();
   expect(ad.ruecklage_eur_month).toBeUndefined();
   expect(ad.heating).toBeNull();
+});
+
+it('dates a home by its first sighting or a past price, never by its last refresh alone', () => {
+  const [processed_at, created, change] = [1790000000, 1780000000, 1760000000];
+  const _id = ObjectId.createFromTime(created);
+  expect(earliestSeen({ processed_at })).toBeNull();
+  expect(earliestSeen({ _id, processed_at })).toBe(created);
+  expect(earliestSeen({ _id, processed_at, first_scraped_at: 1785000000, price_history: [{ recorded_at: new Date(change * 1000) }] })).toBe(change);
+  expect(earliestSeen({ first_scraped_at: Date.now() / 1000 + 86400, processed_at })).toBeNull();
+});
+
+it.each([
+  ['the same numbered unit under another title and price', { price_total: 239000, title: 'Altbau', description: 'Top 57' }, {}, true],
+  ['the same ad at another price', { title: 'Helle Wohnung', floor: 2, price_total: 239000 }, { title: 'Helle Wohnung', floor: 2 }, true],
+  ['a sibling flat with only a round size', { title: 'Helle Wohnung', price_total: 239000 }, { title: 'Helle Wohnung' }, false],
+  ['the same unit above a list of facts', { description: 'Top 4\nZimmer: 3', title: 'Altbau' }, { title: 'Wohnung Top 4', description: 'Zimmer: 3' }, true],
+  ['another three-room flat in the building', { title: 'Top 3-Zimmer Wohnung', area_m2: 71 }, { title: 'TOP 3-Zimmer Neubau' }, false],
+  ['another unit in the building', { title: 'Wohnung Top 58' }, {}, false],
+  ['the same headline without a street', { title: 'Helle Wohnung', address: '1100 Wien', price_total: 239000 },
+    { title: 'Helle Wohnung', address: '1100 Wien' }, false],
+])('takes the date of a withdrawn ad for %s: %#', (_, past, now, matches) => {
+  const [old, recent] = [1690000000, 1699000000];
+  const first = pastSightings([{ ...flat, _id: 'old', first_scraped_at: old, ...past }]);
+  const [row] = mergeCopies([buyerAd({ ...flat, first_scraped_at: recent, ...now })], first);
+  expect(row).toMatchObject({ first_scraped_at: matches ? old : recent, price_total: flat.price_total });
+});
+
+it('shares the oldest date with a second publisher at another price, but not between two homes of one publisher', () => {
+  const ad = { ...flat, title: 'Helle Wohnung', area_m2: 60.5 };
+  const dates = (source: string) => mergeCopies([buyerAd({ ...ad, first_scraped_at: 1690000000 }),
+    buyerAd({ ...ad, _id: 'b', source, price_total: 249000, first_scraped_at: 1699000000 })]).map(row => row.first_scraped_at);
+  expect(dates('second')).toEqual([1690000000, 1690000000]);
+  expect(dates('first')).toEqual([1690000000, 1699000000]);
+});
+
+it('links a street-only copy to a unique matching portal ad and retains its entrance and earliest date', () => {
+  const long = { ...flat, title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn', address: 'Beispielstraße 24, 1100 Wien', floor: '1. Stock' };
+  const short = { ...long, address: 'Beispielstraße, 1100 Wien', source: 'other', floor: null, _id: 'copy', first_scraped_at: 1650000000 };
+  for (const pair of [[long, short], [short, long]]) {
+    const rows = mergeCopies(pair.map(buyerAd));
+    expect(rows).toHaveLength(2);
+    expect(distinctHomes(rows)).toHaveLength(1);
+    for (const row of rows) expect(row).toMatchObject({ building: buyerAd(long).building, first_scraped_at: short.first_scraped_at, floor: long.floor });
+  }
+  const first = pastSightings([{ ...short, _id: 'archive', first_scraped_at: 1600000000 }]);
+  expect(mergeCopies([buyerAd(long), buyerAd(short)], first).map(row => row.first_scraped_at)).toEqual([1600000000, 1600000000]);
+  for (const change of [{ address: 'Beispielstraße 25' }, { floor: '3. Stock' }, { price_total: 250000 },
+    { address: 'Andere Straße' }, { source: 'first' }, { rooms: 3 }]) {
+    expect(distinctHomes(mergeCopies([buyerAd(long), buyerAd({ ...short, ...change })]))).toHaveLength(2);
+  }
+  expect(distinctHomes(mergeCopies([buyerAd(long), buyerAd(short),
+    buyerAd({ ...long, address: 'Beispielstraße 25', _id: 'third' })]))).toHaveLength(3);
+  expect(distinctHomes(mergeCopies([
+    buyerAd({ ...long, address: 'Beispielstraße 24, Stiege 1', unit_number: '7' }),
+    buyerAd({ ...short, address: 'Beispielstraße, Stiege 2', unit_number: '7' }),
+  ]))).toHaveLength(2);
+});
+
+it('keeps archive dates for the same staircase and unit on street-only ads', () => {
+  const ad = { ...flat, title: 'Neubauwohnung in ruhiger Lage direkt bei der U-Bahn', area_m2: 60.33,
+    address: 'Beispielstraße, 1100 Wien', purchase_description: 'Stiege 1, Top 7', first_scraped_at: 1700000000 };
+  const full = { ...ad, _id: 'full', source: 'other', address: 'Beispielstraße 24, 1100 Wien' };
+  const seen = (text: string, price_total: number) => mergeCopies([buyerAd(ad), buyerAd(full)], pastSightings([
+    { ...ad, _id: 'old', price_total, purchase_description: text, first_scraped_at: 1600000000 },
+  ])).map(row => row.first_scraped_at);
+  expect(seen('Stiege 1, Top 7', 265000)).toEqual([1600000000, 1600000000]);
+  expect(seen('Stiege 2, Top 7', flat.price_total)).toEqual([1700000000, 1700000000]);
+  expect(seen('Stiege 1, Top 8', 265000)).toEqual([1700000000, 1700000000]);
 });

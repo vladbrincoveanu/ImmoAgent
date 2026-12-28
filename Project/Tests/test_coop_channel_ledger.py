@@ -60,7 +60,7 @@ class FakeLedger:
     def ensure(self):
         return self.index_ready
 
-    def claim(self, chat_id, dedup_key, url):
+    def claim(self, chat_id, dedup_key, url, unit=None):
         if self.write_fails:            # D5: a write error is a refusal, not a send
             return False
         key = (chat_id, dedup_key)

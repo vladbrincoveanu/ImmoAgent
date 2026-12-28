@@ -237,6 +237,8 @@ The same job prepares the market for location scores, one entry per district. Ea
 
 ## Dashboard accounts
 
+Admins can [draft, schedule and review Instagram and Reddit posts](docs/marketing/instagram-reddit.md) from **Admin tools → Social posts**.
+
 Visitors can browse and save searches without registering. The free Google profile at [/account](https://immo-wien.xyz/account) syncs saved searches across devices. A guest must explicitly move local saves into a profile. Pro alerts, Market access and billing use their own keys and sessions.
 
 To enable sign-in, set the server variables in [dashboard/.env.local.example](dashboard/.env.local.example) on the intended deployment. Leave the Google credentials unset to keep sign-in off.

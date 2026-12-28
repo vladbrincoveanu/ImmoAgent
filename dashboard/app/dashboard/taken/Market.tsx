@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { validateDistrict } from '@/lib/validators';
 import { SOURCE_LABELS } from '@/lib/utils';
-import { MemberSignIn, SignOut } from '@/components/AlertAccess';
+import { SignOut } from '@/components/AlertAccess';
 import { buyingSignals, type DistrictPrices, fullMarketMonths, type Group, type Grouping, type MarketReport, type Month, type Withdrawal } from '@/lib/market-history';
 import { DistrictMap, districtName } from './DistrictMap';
 import s from './market.module.css';
@@ -48,7 +48,7 @@ function GuestMap({ district, prices, choose }: { district: string; prices?: Dis
       await effects.mountAll(root);
       return effects;
     }).catch(() => null);
-    // Sign-in can remove the guest map before the module finishes loading.
+    // Leaving the page can remove the guest map before the module finishes loading.
     return () => { void mounted.then(effects => effects?.unmountAll(root)); };
   }, []);
   return <div className={s.guestMap} ref={map}>
@@ -296,7 +296,7 @@ function Timing({ months, place, select }: { months: Month[]; place: string; sel
   const labels = { ask: 'Lowest opening price per m²', added: 'Most new listings', days: 'Longest time online', reducedPct: 'Highest share of price cuts' };
   return <section className={s.section}>
     <h2>When buyers had more choice in {place}</h2>
-    <p>Compare the last 12 full months. Each comparison needs three months with at least five observations each.
+    <p>Compare the last 12 full months. Each comparison needs three months with at least 30 observations each.
       New listings and time online leave out months with incomplete tracking.</p>
     <div className={s.signals}>
       {(Object.keys(labels) as Array<keyof typeof signals>).map(k => {
@@ -438,11 +438,10 @@ export function Market({ locked, initialDistrict, prices }: { locked: boolean; i
             <h1>Vienna property market<span>.</span></h1>
             <p>{prices ? <>Current median asking prices are free. See price cuts, time online and monthly trends with {proName}.</>
               : <>Compare asking prices, price cuts and time online across Vienna’s 23 districts with {proName}.</>}</p>
-            <details><summary className="cursor-pointer">Open the Pro market dashboard</summary>
-            <MemberSignIn market label="Open market dashboard" onAccess={() => setAccess(true)} />
-            <div className={s.keyLinks}>
+            <div className={s.proLinks}>
               <a className="beta-link" href="/mcp#access">Get {proName}</a>
-            </div></details>
+              <a className="beta-link" href={'/mcp/account' + (district && '?district=' + district) + '#market'}>Already have Pro? Sign in</a>
+            </div>
           </div>
           <GuestMap district={district} prices={prices} choose={setDistrict} />
         </div>
