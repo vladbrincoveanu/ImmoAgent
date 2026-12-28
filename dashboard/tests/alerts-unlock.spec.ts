@@ -14,6 +14,8 @@ test('free and forged sessions cannot subscribe, read, test or delete alerts', a
   await page.route('**/api/me', route => route.abort());
   await page.goto('/alerts');
   await expect(page.getByTestId('alerts-locked')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Save a search', exact: true })).toHaveAttribute('href', '/dashboard');
+  await expect(page.getByText(/Get daily email.*new homes for sale/)).toBeVisible();
   await expect(page.getByTestId('alert-form')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Explore Pro' })).toHaveAttribute('href', '/mcp#access');
   const id = '507f1f77bcf86cd799439011';

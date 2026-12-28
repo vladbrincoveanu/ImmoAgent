@@ -82,6 +82,10 @@ it('keeps ineligible homes and renovation projects out of ordinary comparisons a
 });
 
 it('distinguishes audience descriptions and VAT on contract costs from the price of an investment unit', () => {
+  const project = 'Singles, Paare, Senioren sowie Anleger. Erstvermietung Ihrer Anlegerwohnung kostenlos! Beziehbar ab: Q4 2028';
+  expect(buyerAd({ ...flat, purchase_description: project })).toMatchObject({
+    price_total: flat.price_total, investor_only: false, completion: 'Q4 2028' });
+  expect(buyerAd({ ...flat, purchase_description: project + ' | Anlegerpreis netto 254200 EUR' }).investor_only).toBe(true);
   for (const purchase_description of ['Ideal für Singles, Paare oder Anleger.', 'Auch für Anleger interessant.',
     'Für Anleger, Eigennutzer oder kreative Köpfe.', 'Vertragserrichtung 1,5 % des Kaufpreises zzgl. 20 % USt.']) {
     expect(buyerAd({ ...flat, purchase_description }).investor_only).toBe(false);
@@ -145,4 +149,39 @@ it('shares the oldest date with a second publisher at another price, but not bet
     buyerAd({ ...ad, _id: 'b', source, price_total: 249000, first_scraped_at: 1699000000 })]).map(row => row.first_scraped_at);
   expect(dates('second')).toEqual([1690000000, 1690000000]);
   expect(dates('first')).toEqual([1690000000, 1699000000]);
+});
+
+it('links a street-only copy to a unique matching portal ad and retains its entrance and earliest date', () => {
+  const long = { ...flat, title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn', address: 'Beispielstraße 24, 1100 Wien', floor: '1. Stock' };
+  const short = { ...long, address: 'Beispielstraße, 1100 Wien', source: 'other', floor: null, _id: 'copy', first_scraped_at: 1650000000 };
+  for (const pair of [[long, short], [short, long]]) {
+    const rows = mergeCopies(pair.map(buyerAd));
+    expect(rows).toHaveLength(2);
+    expect(distinctHomes(rows)).toHaveLength(1);
+    for (const row of rows) expect(row).toMatchObject({ building: buyerAd(long).building, first_scraped_at: short.first_scraped_at, floor: long.floor });
+  }
+  const first = pastSightings([{ ...short, _id: 'archive', first_scraped_at: 1600000000 }]);
+  expect(mergeCopies([buyerAd(long), buyerAd(short)], first).map(row => row.first_scraped_at)).toEqual([1600000000, 1600000000]);
+  for (const change of [{ address: 'Beispielstraße 25' }, { floor: '3. Stock' }, { price_total: 250000 },
+    { address: 'Andere Straße' }, { source: 'first' }, { rooms: 3 }]) {
+    expect(distinctHomes(mergeCopies([buyerAd(long), buyerAd({ ...short, ...change })]))).toHaveLength(2);
+  }
+  expect(distinctHomes(mergeCopies([buyerAd(long), buyerAd(short),
+    buyerAd({ ...long, address: 'Beispielstraße 25', _id: 'third' })]))).toHaveLength(3);
+  expect(distinctHomes(mergeCopies([
+    buyerAd({ ...long, address: 'Beispielstraße 24, Stiege 1', unit_number: '7' }),
+    buyerAd({ ...short, address: 'Beispielstraße, Stiege 2', unit_number: '7' }),
+  ]))).toHaveLength(2);
+});
+
+it('keeps archive dates for the same staircase and unit on street-only ads', () => {
+  const ad = { ...flat, title: 'Neubauwohnung in ruhiger Lage direkt bei der U-Bahn', area_m2: 60.33,
+    address: 'Beispielstraße, 1100 Wien', purchase_description: 'Stiege 1, Top 7', first_scraped_at: 1700000000 };
+  const full = { ...ad, _id: 'full', source: 'other', address: 'Beispielstraße 24, 1100 Wien' };
+  const seen = (text: string, price_total: number) => mergeCopies([buyerAd(ad), buyerAd(full)], pastSightings([
+    { ...ad, _id: 'old', price_total, purchase_description: text, first_scraped_at: 1600000000 },
+  ])).map(row => row.first_scraped_at);
+  expect(seen('Stiege 1, Top 7', 265000)).toEqual([1600000000, 1600000000]);
+  expect(seen('Stiege 2, Top 7', flat.price_total)).toEqual([1700000000, 1700000000]);
+  expect(seen('Stiege 1, Top 8', 265000)).toEqual([1700000000, 1700000000]);
 });

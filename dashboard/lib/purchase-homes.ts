@@ -66,6 +66,8 @@ function identify(row: Document, ad: Document) {
   // "Top 3-Zimmer-Wohnung" praises a flat with three rooms. It does not number the unit.
   const units = [...new Set([...text.matchAll(/\btop\s*(?:nr\.?\s*)?[:.-]?\s*(\d{1,4}[a-z]?)\b(?![^\S\n]*-?[^\S\n]*zi(?:mmer|\b))/gi)].map(m => m[1]))];
   row.unit_number = ad.unit_number || (units.length === 1 ? units[0] : null);
+  row.staircase = normalize([row.address, row.title, row.purchase_description ?? row.description].join(' ')
+    .match(/\b(?:stiege|stg\.?|trakt|flügel)\s*[:.-]?\s*(\d+[a-z]?|[a-z])\b/i)?.[1]);
   row.building = buildingKey(row);
   row.home = unitKey(row);
   return row;
@@ -89,9 +91,7 @@ export function buildingKey(row: Document) {
 
 function unitKey(row: Document) {
   if (row.building && row.unit_number) {
-    const stair = [row.address, row.title, row.purchase_description ?? row.description].join(' ')
-      .match(/\b(?:stiege|stg\.?|trakt|flügel)\s*[:.-]?\s*(\d+[a-z]?|[a-z])\b/i)?.[1];
-    return row.building + '/top/' + normalize(row.unit_number) + (stair ? '/stiege/' + normalize(stair) : '');
+    return row.building + '/top/' + normalize(row.unit_number) + (row.staircase ? '/stiege/' + row.staircase : '');
   }
   if (row.property_id) return 'property/' + row.property_id;
   // Do not collapse neighbours on a district pin, or identical floor plans
@@ -106,7 +106,8 @@ function unitKey(row: Document) {
 
 function titleKey(row: Document, price?: number) {
   return row.title && row.rooms && row.area_m2 && row.bezirk ? JSON.stringify([normalize(row.title),
-    row.bezirk, normalize(row.address), row.rooms, row.area_m2, row.floor, price]) : null;
+    row.bezirk, normalize(row.address), row.rooms, row.area_m2, row.floor, price,
+    ...(row.staircase || row.unit_number ? [row.staircase, normalize(row.unit_number)] : [])]) : null;
 }
 
 const exactKey = (row: Document) => unitKey({ ...row, property_id: null });
@@ -163,9 +164,43 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
   'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified', 'completion', 'advertised_handover'];
 
+// Some portals redact just the house number. Require a unique pair across
+// publishers and an exact match on the distinctive headline and unit facts.
+function linkStreetCopies(ads: Document[], first: Map<string, number>) {
+  const candidates = new Map<string, Document[]>();
+  for (const ad of ads) {
+    const title = normalize(ad.title);
+    if (title.length < 40 || !ad.bezirk || !ad.rooms || !ad.area_m2 || !ad.price_total) continue;
+    const address = normalize(ad.address).replace(/^1\d{3}\s+wien[, ]+/, '').split(',')[0].trim();
+    const street = address.match(/^([a-zäöü. -]+?)(?:\s+\d{1,3}[a-z]?(?:[-–]\d{1,3})?)?$/i)?.[1];
+    if (!street || street === 'wien') continue;
+    const key = JSON.stringify([ad.bezirk, street, title, ad.rooms, ad.area_m2, ad.price_total]);
+    if (!candidates.has(key)) candidates.set(key, []);
+    candidates.get(key)!.push(ad);
+  }
+  for (const pair of candidates.values()) {
+    if (pair.length !== 2) continue;
+    const [full, short] = pair[0].building ? pair : [pair[1], pair[0]];
+    if (!full.building || short.building || !/\s\d/.test(normalize(full.address).replace(/^1\d{3}\s+wien[, ]+/, '').split(',')[0])) continue;
+    const source = full.source_enum ?? full.source, other = short.source_enum ?? short.source;
+    if (!source || !other || source === other || full.staircase !== short.staircase) continue;
+    const level = (ad: Document) => normalize(ad.floor_level ?? ad.floor).replace(/^(\d+)\..*$/, '$1');
+    if (level(full) && level(short) && level(full) !== level(short)) continue;
+    if (full.unit_number && short.unit_number && normalize(full.unit_number) !== normalize(short.unit_number)) continue;
+    // A withdrawn copy may be indexed only under the original street-only address.
+    const relist = relistKey(short);
+    short.first_scraped_at = earliest(short.first_scraped_at, first.get(exactKey(short)), relist && first.get(relist));
+    short.home = full.home;
+    short.building = full.building;
+    short.entrance = full.entrance;
+    short.address = full.address;
+  }
+}
+
 // Keep one observation per source for source-specific searches. Inherit
 // missing facts only from a linked copy. A newer disclosure wins.
 export function mergeCopies(ads: Document[], first = new Map<string, number>(), detailId?: string) {
+  linkStreetCopies(ads, first);
   const groups = new Map<string, Document[]>();
   const properties = new Map<string, string | null>();
   for (const ad of ads) if (ad.property_id && ad.unit_number && ad.building) {
