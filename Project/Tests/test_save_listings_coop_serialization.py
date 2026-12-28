@@ -62,6 +62,7 @@ def test_cross_source_save_reports_only_successful_migrations(direct_coop, caplo
     listing, collection = direct_coop
     collection.find_one.return_value = {
         "_id": "coop-1", "url": "https://example.org/previous", "coop_source": source,
+        "builder_url": listing.url,
         "first_scraped_at": 1_731_000_000, "sent_to_telegram": True,
     }
     collection.replace_one.return_value.matched_count = matched

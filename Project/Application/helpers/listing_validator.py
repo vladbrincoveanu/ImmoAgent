@@ -12,7 +12,7 @@ import requests
 from typing import Dict, Any, Optional
 from urllib.parse import urlsplit
 from Application.buyer_profiles import GLOBAL_VALIDATION
-from Application.coop_units import provider_key
+from Application.coop_units import provider_key, unit_key, unit_link
 from Application.scraping.purchase_quality import removed_redirect
 from Application.scraping.willhaben_private_coop import transfer_ad_id
 from Domain.constants import PRICE_ON_REQUEST_PATTERNS, RENTAL_KEYWORDS
@@ -154,7 +154,10 @@ def transfer_fingerprint(kind, url) -> Optional[str]:
 
 
 def compute_xsrc_fingerprint(listing) -> "str | None":
-    """Identify a private ad by ID and a builder unit by provider, address, area and rooms."""
+    """Identify a private ad by ID and a builder unit by provider, address, area and rooms.
+
+    Several flats in one building can share the last form. It finds candidates
+    across sources. Use compute_unit_key to tell those flats apart."""
     transfer = transfer_fingerprint(getattr(listing, 'coop_kind', None), getattr(listing, 'url', None))
     if transfer:
         return transfer
@@ -168,6 +171,11 @@ def compute_xsrc_fingerprint(listing) -> "str | None":
     rooms_key = str(listing.rooms) if listing.rooms is not None else ""
     raw = f"{_norm(listing.bautraeger)}|{_norm(listing.address)}|{area_key}|{rooms_key}"
     return hashlib.md5(raw.encode("utf-8")).hexdigest()
+
+
+def compute_unit_key(listing) -> "str | None":
+    """The key alerts are claimed under. It separates flats that share an xsrc fingerprint."""
+    return unit_key(compute_xsrc_fingerprint(listing), unit_link(listing))
 
 
 def compute_unit_fingerprint(listing) -> "str | None":
@@ -230,6 +238,7 @@ def compute_content_fingerprint(listing: Dict[str, Any]) -> str:
         f"{listing.get('rooms', '')}"
         f"{listing.get('bezirk', '')}"
         f"{listing.get('source_enum', listing.get('source', ''))}"
+        f"{unit_link(listing) or ''}"
     )
     return hashlib.md5(key_fields.encode('utf-8')).hexdigest()
 
@@ -253,6 +262,7 @@ def compute_content_fingerprint_v2(listing: Dict[str, Any]) -> str:
     else:
         raw = f"{listing.get('title', '')}{area_key}{rooms_key}{bezirk}{source_key}"
 
+    raw += unit_link(listing) or ''
     return hashlib.md5(raw.encode('utf-8')).hexdigest()
 
 def is_valid_listing(listing: Dict[str, Any], skip_rental_filter: bool = False) -> bool:

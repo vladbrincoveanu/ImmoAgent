@@ -1,4 +1,5 @@
 import hashlib
+import html
 import json
 import logging
 import math
@@ -37,7 +38,7 @@ from Application.scraping.purchase_quality import (
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
-from Application.coop_units import gesiba_url, has_street
+from Application.coop_units import gesiba_url, has_street, same_unit, unit_key, unit_link
 from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
 from Domain.listing import ComparableContribution, ContributionEstimate, OriginalContribution
@@ -286,6 +287,15 @@ def refreshed_listing(existing: Dict, incoming: Dict, *, reactivate=False) -> Di
         replacement.update(purchase_reserved=False, listing_status='active', url_is_valid=True,
                            taken_at=None, offline_reason=None, availability_checked_at=None, availability_result=None)
     return replacement
+
+
+def find_coop_unit(collection, group: str, listing: Dict) -> Optional[Dict]:
+    """Find the saved row of this flat among those that share its xsrc fingerprint."""
+    query = {"content_fingerprint_xsrc": group}
+    first = collection.find_one(query)
+    if not first or same_unit(first, listing):
+        return first
+    return next((row for row in collection.find(query) if same_unit(row, listing)), None)
 
 
 def observation_filter(row: Dict) -> Dict:
@@ -633,7 +643,7 @@ class MongoDBHandler:
             if xfp:
                 listing_data['content_fingerprint_xsrc'] = xfp
                 try:
-                    existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
+                    existing = find_coop_unit(self.collection, xfp, listing_data)
                     if existing:
                         # Prefer Bauträger-direct (canonical apply URL) over Willhaben.
                         if (listing_data.get('coop_source') == 'bautraeger_direct'
@@ -731,7 +741,7 @@ class MongoDBHandler:
                 xfp = compute_xsrc_fingerprint(SimpleNamespace(**listing_data))
                 if xfp:
                     listing_data['content_fingerprint_xsrc'] = xfp
-                    existing = self.collection.find_one({"content_fingerprint_xsrc": xfp})
+                    existing = find_coop_unit(self.collection, xfp, listing_data)
                     if not existing and xfp.startswith("gesiba:"):
                         # The first refresh of a legacy unit must also recognize
                         # its old, address-based fingerprint under either URL.
@@ -1857,17 +1867,26 @@ class MongoDBHandler:
             logger.error(f"Unexpected delivery index setup failure: {e}")
             return False
 
-    def _legacy_delivery_url_hashes(self, fingerprint: str) -> List[str]:
-        """Find URL keys stored before co-op deliveries gained xsrc keys."""
-        if self.collection is None:
-            return []
-        hashes = []
-        for listing in self.collection.find(
-                {"content_fingerprint_xsrc": fingerprint}):
-            url = listing.get("url")
-            if isinstance(url, str) and url:
-                hashes.append(url_hash(url))
-        return hashes
+    def _earlier_claims(self, key: str, unit=None) -> Tuple[Optional[str], List[str], List[str]]:
+        """What this flat may already be claimed under: (shared key, own keys, links).
+
+        Claims once used the xsrc fingerprint, which several flats can share. Such
+        a claim counts only when it also carries one of this flat's links."""
+        group = compute_xsrc_fingerprint(unit) if unit is not None else key
+        links = [getattr(unit, "builder_url", None), getattr(unit, "url", None)]
+        keys = []
+        if self.collection is not None:
+            for row in self.collection.find({"content_fingerprint_xsrc": group}):
+                if unit is not None and not same_unit(row, unit):
+                    continue
+                url = row.get("url")
+                if isinstance(url, str) and url:
+                    keys.append(url_hash(url))
+                links += [url, row.get("builder_url")]
+                if unit_link(row):
+                    keys.append(unit_key(group, unit_link(row)))
+        links = [link for link in dict.fromkeys(links) if isinstance(link, str) and link]
+        return (group if group != key else None), keys, links
 
     def claim_delivery(self, alert_id, url_hash: str,
                        chat_id: Optional[str] = None,
@@ -1876,7 +1895,8 @@ class MongoDBHandler:
                        email_subject: Optional[str] = None,
                        email_body: Optional[str] = None,
                        delivery_fingerprint: Optional[str] = None,
-                       legacy_delivery_url_hash: Optional[str] = None) -> bool:
+                       legacy_delivery_url_hash: Optional[str] = None,
+                       unit=None) -> bool:
         """Take ownership of one (alert, ad) delivery. True if we now own it.
 
         False means another poll already claimed it — including a poll that
@@ -1892,14 +1912,16 @@ class MongoDBHandler:
         configured channel succeeds. When ``delivery_fingerprint`` is present,
         existing URL-keyed rows for the canonical listing are also treated as
         claimed during the key transition. ``legacy_delivery_url_hash`` covers
-        a current URL whose listing row has not been indexed yet."""
+        a current URL whose listing row has not been indexed yet. ``unit`` is the
+        co-op listing, needed to find claims made under an older key."""
         try:
             legacy_hashes = ([legacy_delivery_url_hash]
                              if legacy_delivery_url_hash else [])
+            group, links = None, []
             if delivery_fingerprint:
-                for legacy_hash in self._legacy_delivery_url_hashes(
-                        delivery_fingerprint):
-                    if legacy_hash not in legacy_hashes:
+                group, earlier, links = self._earlier_claims(delivery_fingerprint, unit)
+                for legacy_hash in earlier:
+                    if legacy_hash not in (url_hash, *legacy_hashes):
                         legacy_hashes.append(legacy_hash)
 
             delivery = {
@@ -1921,6 +1943,14 @@ class MongoDBHandler:
                 "url_hash": (claim_keys[0] if len(claim_keys) == 1
                               else {"$in": claim_keys}),
             }
+            if group and links:
+                # The stored message is the only record of which flat an older claim was for.
+                forms = {form.rstrip('/') for link in links for form in (link, html.escape(link, quote=False))}
+                sent = {"$regex": f"(?:{'|'.join(map(re.escape, sorted(forms)))})(?![\\w-])"}
+                claim_filter = {"alert_id": alert_id, "$or": [
+                    {"url_hash": claim_filter["url_hash"]},
+                    {"url_hash": group, "$or": [{"message": sent}, {"email_body": sent}]},
+                ]}
             existing = self.db["alert_deliveries"].find_one_and_update(
                 claim_filter,
                 {"$setOnInsert": delivery},
@@ -2111,7 +2141,7 @@ class MongoDBHandler:
             logger.error(f"Unexpected coop channel send index failure: {e}")
             return False
 
-    def claim_channel_send(self, chat_id: str, dedup_key: str, url: str) -> bool:
+    def claim_channel_send(self, chat_id: str, dedup_key: str, url: str, unit=None) -> bool:
         """Take ownership of one (channel, unit) broadcast. True if we now own it.
 
         Insert BEFORE the send, so a crash mid-send costs one missed unit rather
@@ -2124,6 +2154,13 @@ class MongoDBHandler:
                 if self.db["coop_channel_sends"].find_one({
                     "chat_id": chat_id, "url": {"$regex": rf"\A{TRANSFER_SLUG}{ad_id}/?(?:[?#].*)?\z"},
                 }, {"_id": 1}):
+                    return False
+            if unit is not None:
+                group, keys, links = self._earlier_claims(dedup_key, unit)
+                earlier = [{"dedup_key": {"$in": keys}}]
+                if group:
+                    earlier.append({"dedup_key": group, "url": {"$in": links}})
+                if self.db["coop_channel_sends"].find_one({"chat_id": chat_id, "$or": earlier}, {"_id": 1}):
                     return False
             self.db["coop_channel_sends"].insert_one({
                 "chat_id": chat_id,
@@ -2192,7 +2229,7 @@ class MongoDBHandler:
                     {"coop_kind": {"$exists": True, "$nin": [None, ""]}},
                     {"url": {"$regex": r"mygewo\.at"}},
                 ]},
-                {"url": 1, "coop_kind": 1, "builder_url": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
+                {"url": 1, "coop_kind": 1, "coop_source": 1, "builder_url": 1, "content_fingerprint_xsrc": 1, "bautraeger": 1,
                  "address": 1, "area_m2": 1, "rooms": 1},
             ))
         except Exception as e:

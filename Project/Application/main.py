@@ -30,6 +30,7 @@ from Application.scraping.purchase_quality import (
     retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.listing_validator import compute_content_fingerprint, compute_content_fingerprint_v2, compute_xsrc_fingerprint, validate_url
+from Application.coop_units import distinct_units
 from Application.helpers.geocoding import compute_coordinate_precision_m as compute_coordinate_precision_m, geocode_listing
 from Application.helpers.vienna_addresses import load_address_index
 from Application.profile_scoring import normalize_profile_inputs
@@ -531,7 +532,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         # Keep the save target aligned with cleanup and CI's configured database.
         mongo_uri = mongo_uri or load_config().get('mongodb_uri') or "mongodb://localhost:27017/"
         from Integration.mongodb_handler import (
-            MongoDBHandler, attach_purchase_scores, handle_fingerprint_match, history_fields,
+            MongoDBHandler, attach_purchase_scores, find_coop_unit, handle_fingerprint_match, history_fields,
             normalize_source, observation_filter, refreshed_listing, start_history,
         )
         from types import SimpleNamespace
@@ -570,7 +571,7 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
                 xfp = compute_xsrc_fingerprint(SimpleNamespace(**listing_dict))
                 if xfp:
                     listing_dict['content_fingerprint_xsrc'] = xfp
-                    existing_xsrc = collection.find_one({"content_fingerprint_xsrc": xfp})
+                    existing_xsrc = find_coop_unit(collection, xfp, listing_dict)
                     if existing_xsrc and existing_xsrc.get('url') != listing_dict.get('url'):
                         if (listing_dict.get('coop_source') == 'bautraeger_direct'
                                 and existing_xsrc.get('coop_source') == 'willhaben'):
@@ -1031,13 +1032,7 @@ def main(args=None):
             # for the same physical unit) before broadcasting — the xsrc dedup inside
             # save_listings_to_mongodb() only prevents duplicate DB rows, it doesn't
             # stop this loop from sending two Telegram messages for one unit.
-            deduped = {}
-            for listing in coop_broadcast_candidates:
-                key = compute_xsrc_fingerprint(listing) or listing.url
-                current = deduped.get(key)
-                if current is None or (listing.coop_source == 'bautraeger_direct' and current.coop_source == 'willhaben'):
-                    deduped[key] = listing
-            coop_broadcast_candidates = list(deduped.values())
+            coop_broadcast_candidates = distinct_units(coop_broadcast_candidates, compute_xsrc_fingerprint)
 
             coop_sent_count = 0
             for listing in coop_broadcast_candidates:
