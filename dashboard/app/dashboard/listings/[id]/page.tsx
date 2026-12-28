@@ -138,7 +138,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const moveIn = coop && moveInCosts(listing)
   const checked = coop && lastChecked(listing)
   const unknown = 'Unknown. ' + (transfer ? 'Check the ad.' : 'Ask the provider.')
-  const pin = listingWithArea(listing, { map: true })
+  const pin = listingWithArea(listing, { original: raw })
   const facts = assessment ? { ...buyerFacts(listing), ...assessment.check } : purchaseFacts(listing)
   const estimate = !coop && facts.package_eur && facts.package_eur > 0
     ? buyerFinancing(facts.package_eur, financingParams(search), listing.estimated_down_pct, listing) : undefined

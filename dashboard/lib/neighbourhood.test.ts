@@ -41,7 +41,10 @@ test('nearby places use the same origin as transit and keep incomplete locations
 });
 
 test('night road noise needs a verified entrance and complete nearby bands', () => {
-  const details = (ad: object) => listingWithArea({ bezirk: '1100', ...ad }, { map: true });
+  const details = (ad: object) => {
+    const original = { bezirk: '1100', ...ad };
+    return listingWithArea(original, { original });
+  };
   const door = details({ address: 'Laxenburger Straße 4' });
   // The door is in 60–64 dB. The bands at two points 11 m apart start 20 dB apart.
   expect(door.road_noise_night_db).toEqual([45, 69]);
