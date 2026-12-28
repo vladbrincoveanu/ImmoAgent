@@ -317,8 +317,7 @@ class TestChannelFilter(unittest.TestCase):
     def test_listing_no_alert_asks_for_is_not_broadcast(self):
         ledger = FakeLedger()
         handler = _handler(ledger, alerts=[
-            {"_id": "a", "kind": "keyword", "keywords": ["Dachterrasse"],
-             "telegram_chat_id": "-100"}])
+            {**OPEN_ALERT, "keywords": ["Dachterrasse"]}])
         bots = _bot_factory()
         listing = _l(title="Wohnung ohne Freifläche")
 

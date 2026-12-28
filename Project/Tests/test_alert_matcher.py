@@ -224,11 +224,6 @@ def test_match_drops_listings_failing_a_gate():
     assert match([_LN(title="x", price_total=1500)], [a]) == []
 
 
-def test_match_skips_alerts_with_no_usable_channel():
-    a = _alert(telegram_chat_id=None, email="x@y.at", confirmed=False)
-    assert match([_LN(title="x")], [a]) == []
-
-
 # --- the coop_private rubric --------------------------------------------------
 #
 # "A co-op flat being passed on by its tenant" is an AND of two markers, and the

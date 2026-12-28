@@ -86,6 +86,22 @@ def test_checkout_config_overrides_defaults_from_any_cwd(checkout, monkeypatch, 
     assert config["mongodb_uri"] == "mongodb://localhost:27017/override-test"
 
 
+@pytest.mark.parametrize("file_config", [{}, {
+    "telegram": {"telegram_main": {"bot_token": "from-file", "chat_id": "from-file"}},
+    "minio": {"endpoint": "from-file:9000"},
+}])
+def test_environment_overrides_or_creates_telegram_and_minio_settings(checkout, monkeypatch, file_config):
+    (checkout / "config.json").write_text(json.dumps(file_config))
+    monkeypatch.setenv("TELEGRAM_MAIN_BOT_TOKEN", "from-env")
+    monkeypatch.setenv("TELEGRAM_MAIN_CHAT_ID", "42")
+    monkeypatch.setenv("MINIO_ENDPOINT", "from-env:9000")
+
+    config = utils.load_config()
+
+    assert config["telegram"]["telegram_main"] == {"bot_token": "from-env", "chat_id": "42"}
+    assert config["minio"]["endpoint"] == "from-env:9000"
+
+
 def test_repo_root_config_precedes_project_config(checkout, monkeypatch):
     (checkout / "config.json").write_text('{"source": "root-config"}')
     (checkout / "Project/config.json").write_text('{"source": "project-config"}')

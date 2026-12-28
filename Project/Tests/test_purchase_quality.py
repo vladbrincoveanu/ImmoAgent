@@ -1896,7 +1896,8 @@ def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
     rows.find_one.return_value = initial
     rows.replace_one.return_value.matched_count = 0
     assert handler.upsert_coop_listing(dict(url='https://fixture.invalid/1', is_genossenschaft=True,
-                                           coop_source='bautraeger_direct', processed_at=now)) != 'updated'
+                                           coop_source='bautraeger_direct', processed_at=now)) == 'duplicate'
+    rows.replace_one.assert_called_once()
 
 
 def test_willhaben_pause_preserves_partial_batch_and_continues_with_next_host():

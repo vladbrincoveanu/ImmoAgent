@@ -6,11 +6,11 @@ Tests real crawling, data validation, MongoDB integration, and Telegram messagin
 
 import sys
 import os
-import time
-import json
 import unittest
-from unittest.mock import Mock, patch
-from datetime import datetime
+from unittest.mock import MagicMock, Mock, patch
+from uuid import uuid4
+
+import pytest
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -25,7 +25,7 @@ class TestDerStandardIntegration(unittest.TestCase):
     
     def setUp(self):
         """Set up test environment"""
-        self.scraper = DerStandardScraper(use_selenium=False)  # Use requests for testing
+        self.scraper = DerStandardScraper(use_selenium=False, mongo=MagicMock())  # Use requests for testing
         
         self.sample_listing_data = {
             'url': 'https://immobilien.derstandard.at/immobilien/test-listing',
@@ -66,7 +66,6 @@ class TestDerStandardIntegration(unittest.TestCase):
         
         for price_text, expected in test_cases:
             result = self.scraper.extract_price(price_text)
-            print(f"DEBUG: '{price_text}' -> {result} (expected: {expected})")
             if expected is None:
                 assert result is None, f"Expected None for '{price_text}', got {result}"
             else:
@@ -224,24 +223,18 @@ class TestDerStandardIntegration(unittest.TestCase):
         # Check infrastructure_distances is a dict
         assert isinstance(normalized['infrastructure_distances'], dict)
     
-    @patch('Project.Integration.mongodb_handler.MongoDBHandler')
-    def test_mongodb_integration(self, mock_handler_class):
-        """Test MongoDB integration"""
-        # Create a mock handler instance
-        mock_handler = Mock()
-        mock_handler_class.return_value = mock_handler
-        mock_handler.insert_listing.return_value = True
-        
-        # Test saving to MongoDB
-        listings = [self.sample_listing_data]
-        
-        # Create a handler and test insertion
-        handler = MongoDBHandler()
-        result = handler.insert_listing(self.sample_listing_data)
-        
-        assert result == True
-        mock_handler.insert_listing.assert_called_once()
-    
+    def test_mongodb_integration(self):
+        """A valid listing is stored, in a throwaway local database only."""
+        uri = os.environ.get('MONGODB_URI', '')
+        if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+            self.skipTest('Requires local MongoDB')
+        handler = MongoDBHandler(uri=uri, db_name='immo_ci_derstandard_' + uuid4().hex, maintain_indexes=False)
+        try:
+            self.assertTrue(handler.insert_listing(self.sample_listing_data))
+        finally:
+            handler.client.drop_database(handler.db.name)
+            handler.close()
+
     @patch('Project.Integration.telegram_bot.requests.post')
     def test_telegram_integration(self, mock_post):
         """Test Telegram integration"""
@@ -265,53 +258,32 @@ class TestDerStandardIntegration(unittest.TestCase):
         assert 'DERSTANDARD' in str(data['text'])  # Should mention the source
         assert self.sample_listing_data['url'] in str(data['text'])
     
+    @pytest.mark.smoke
     def test_real_crawling_limited(self):
         """Test real crawling with limited scope (1 page, 1 listing)"""
         # This test should be skipped in CI/CD environments
         if os.getenv('CI') or os.getenv('GITHUB_ACTIONS'):
             self.skipTest("Skipping real crawling in CI environment")
-        
-        try:
-            # Test URL extraction (limited to 1 page)
-            urls = self.scraper.extract_listing_urls(self.scraper.search_url, max_pages=1)
-            
-            # Should find some URLs
-            assert len(urls) > 0
-            
-            # Test single listing scraping (first URL)
-            if urls:
-                test_url = urls[0]
-                listing_data = self.scraper.scrape_single_listing(test_url)
-                
-                if listing_data:
-                    # Validate the scraped data
-                    assert 'url' in listing_data
-                    assert 'source_enum' in listing_data
-                    assert listing_data['source_enum'] == 'DERSTANDARD'
-                    
-                    # Check for essential fields
-                    essential_fields = ['price_total', 'area_m2', 'rooms', 'bezirk', 'address']
-                    found_fields = [field for field in essential_fields if listing_data.get(field)]
-                    
-                    # Should have at least some essential fields
-                    assert len(found_fields) >= 2
-                    
-                    # Validate data types
-                    if listing_data.get('price_total'):
-                        assert isinstance(listing_data['price_total'], (int, float))
-                    if listing_data.get('area_m2'):
-                        assert isinstance(listing_data['area_m2'], (int, float))
-                    if listing_data.get('rooms'):
-                        assert isinstance(listing_data['rooms'], (int, float))
-                    if listing_data.get('bezirk'):
-                        assert isinstance(listing_data['bezirk'], str)
-                        assert len(listing_data['bezirk']) == 4
-                
-        except Exception as e:
-            # Log the error but don't fail the test
-            print(f"Real crawling test encountered an error: {e}")
-            self.skipTest(f"Real crawling test failed: {e}")
-    
+
+        urls = self.scraper.extract_listing_urls(self.scraper.search_url, max_pages=1)
+        if not self.scraper.source_available:
+            self.skipTest(f"derStandard unreachable: {self.scraper.source_unavailable_reason}")
+        self.assertTrue(urls)
+
+        listing = self.scraper.scrape_single_listing(urls[0])
+
+        self.assertIsNotNone(listing)
+        self.assertTrue(listing.url)
+        self.assertEqual(listing.source.name, 'DERSTANDARD')
+        found = [field for field in ('price_total', 'area_m2', 'rooms', 'bezirk', 'address')
+                 if getattr(listing, field)]
+        self.assertGreaterEqual(len(found), 2)
+        for field in ('price_total', 'area_m2', 'rooms'):
+            if getattr(listing, field):
+                self.assertIsInstance(getattr(listing, field), (int, float))
+        if listing.bezirk:
+            self.assertEqual(len(listing.bezirk), 4)
+
     def test_error_handling(self):
         """Test error handling in scraper"""
         # Test with invalid URL
@@ -330,7 +302,6 @@ class TestDerStandardIntegration(unittest.TestCase):
         # Check that normalize_listing_schema preserves existing values
         # It doesn't calculate price_per_m2, it just copies the existing value
         if self.sample_listing_data.get('price_total') and self.sample_listing_data.get('area_m2'):
-            expected_price_per_m2 = self.sample_listing_data['price_total'] / self.sample_listing_data['area_m2']
             # The normalized data should have the same price_per_m2 as the original (if it exists)
             if self.sample_listing_data.get('price_per_m2') is not None:
                 assert normalized['price_per_m2'] == self.sample_listing_data['price_per_m2']
@@ -353,30 +324,5 @@ class TestDerStandardIntegration(unittest.TestCase):
         # Check that source_enum is set correctly
         assert normalized['source_enum'] == 'DERSTANDARD'
     
-    def test_telegram_message_format(self):
-        """Test Telegram message formatting"""
-        # Mock the telegram sending function to capture the message
-        with patch('Project.Integration.telegram_bot.TelegramBot.send_message') as mock_send:
-            mock_send.return_value = True
-            
-            # Send the message
-            bot = TelegramBot('test_token', 'test_chat_id')
-            result = bot.send_message(self.sample_listing_data)
-            
-            # Verify the message was sent
-            assert result == True
-            mock_send.assert_called_once()
-            
-            # Get the message that was sent (it's a dict, not a string)
-            message_data = mock_send.call_args[0][0]
-            
-            # Verify message contains essential information
-            assert self.sample_listing_data['url'] in str(message_data)
-            assert str(self.sample_listing_data['price_total']) in str(message_data)
-            assert str(self.sample_listing_data['area_m2']) in str(message_data)
-            assert str(self.sample_listing_data['rooms']) in str(message_data)
-            assert self.sample_listing_data['bezirk'] in str(message_data)
-            assert 'DERSTANDARD' in str(message_data)  # Source indicator
-
 if __name__ == "__main__":
     unittest.main() 

@@ -1,12 +1,22 @@
 import pytest
+import requests
 import sys
 import os
+from unittest.mock import MagicMock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'Project'))
 from bs4 import BeautifulSoup
 from Application.scraping.willhaben_scraper import WillhabenScraper
 
+
+def make_scraper():
+    """A scraper with a fake database: no configured one may be touched."""
+    mongo = MagicMock()
+    mongo.source_meta_collection.find_one_and_update.return_value = {'wait_ms': 0}
+    return WillhabenScraper(config={'criteria': {}}, mongo=mongo)
+
+
 def test_extract_price_formats():
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     test_cases = [
         ("€450.000", 450000.0),
         ("450.000 €", 450000.0),
@@ -20,11 +30,10 @@ def test_extract_price_formats():
     ]
     for price_text, expected in test_cases:
         result = scraper.extract_price(price_text)
-        print(f"DEBUG: '{price_text}' -> {result} (expected: {expected})")
         assert result == expected, f"Expected {expected} for '{price_text}', got {result}"
 
 def test_is_project_url():
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     assert scraper.is_project_url(
         "https://www.willhaben.at/iad/immobilien/d/neubauprojekt/wien/wien-1220/am-bienefeld-1475846939/"
     ) is True
@@ -37,7 +46,7 @@ def test_is_project_url():
 
 
 def test_extract_attributes_dict():
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     mock_html = """<html><head></head><body>
     <script id="__NEXT_DATA__" type="application/json">
     {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
@@ -58,7 +67,7 @@ def test_extract_attributes_dict():
 
 
 def test_extract_attributes_dict_empty_on_bad_html():
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     soup = BeautifulSoup("<html><body>no next data here</body></html>", 'html.parser')
     attrs = scraper.extract_attributes_dict(soup)
     assert attrs == {}
@@ -67,7 +76,7 @@ def test_extract_attributes_dict_empty_on_bad_html():
 def test_extract_coordinates_from_next_data():
     """Willhaben publishes exact lat/lon in the COORDINATES attribute of __NEXT_DATA__.
     We must capture it instead of geocoding the coarse address text."""
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     html = """<html><body>
     <script id="__NEXT_DATA__" type="application/json">
     {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
@@ -83,13 +92,13 @@ def test_extract_coordinates_from_next_data():
 
 
 def test_extract_coordinates_missing_returns_none():
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     soup = BeautifulSoup("<html><body>no next data</body></html>", 'html.parser')
     assert scraper.extract_coordinates(soup) is None
 
 
 def test_extract_coordinates_malformed_returns_none():
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     html = """<html><body>
     <script id="__NEXT_DATA__" type="application/json">
     {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
@@ -102,7 +111,7 @@ def test_extract_coordinates_malformed_returns_none():
 
 def test_extract_coordinates_out_of_range_returns_none():
     """Reject clearly invalid coordinates (e.g. swapped/garbage) rather than storing them."""
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     html = """<html><body>
     <script id="__NEXT_DATA__" type="application/json">
     {"props":{"pageProps":{"advertDetails":{"attributes":{"attribute":[
@@ -116,7 +125,7 @@ def test_extract_coordinates_out_of_range_returns_none():
 def test_extract_street_from_description_recovers_house_number():
     """Neubauprojekt listings carry the house number only in the free-text title,
     e.g. 'Aichholzgasse 35 - Neubauprojekt ... 1120 Wien'."""
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     html = """<html><body>
     <script id="__NEXT_DATA__" type="application/json">
     {"props":{"pageProps":{"advertDetails":{
@@ -132,7 +141,7 @@ def test_extract_street_from_description_recovers_house_number():
 def test_extract_street_from_description_ignores_agent_address():
     """The broker office address (CONTACT/ADDRESS_STREET) must not leak into the
     listing address — only the description/Lage text is scanned."""
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     html = """<html><body>
     <script id="__NEXT_DATA__" type="application/json">
     {"props":{"pageProps":{"advertDetails":{
@@ -148,20 +157,23 @@ def test_extract_street_from_description_ignores_agent_address():
 def test_street_houseno_guard_distinguishes_district_from_real_address():
     """The address-upgrade guard must treat a district string (which still contains
     digits like the postcode/Bezirk number) as NOT having a real house number."""
-    scraper = WillhabenScraper()
+    scraper = make_scraper()
     assert scraper._STREET_HOUSENO_RE.search("1120 Wien, 12. Bezirk, Meidling") is None
     assert scraper._STREET_HOUSENO_RE.search("Aichholzgasse") is None
     assert scraper._STREET_HOUSENO_RE.search("Aichholzgasse 35, 1120 Wien") is not None
     assert scraper._STREET_HOUSENO_RE.search("Mariahilfer Straße 120, 1070 Wien") is not None
 
 
+@pytest.mark.smoke
 def test_real_willhaben_listing_extraction():
-    scraper = WillhabenScraper()
     test_url = "https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1190-doebling/perfekt-aufgeteilte-altbauwohnung-naehe-hohe-warte-1076664583/"
-    listing = scraper.scrape_single_listing(test_url)
-    print(f"DEBUG: Extracted listing: {listing}")
+    try:
+        requests.get(test_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=15).raise_for_status()
+    except requests.RequestException as e:
+        pytest.skip(f"Willhaben unreachable: {e}")
+
+    listing = make_scraper().scrape_single_listing(test_url)
+
     assert listing is not None, "Failed to extract listing"
-    assert listing.get('price_total') is not None, f"Missing price_total: {listing}"
-    assert listing.get('area_m2') is not None, f"Missing area_m2: {listing}"
-    assert listing.get('rooms') is not None, f"Missing rooms: {listing}"
-    assert listing.get('address') is not None, f"Missing address: {listing}" 
+    for field in ('price_total', 'area_m2', 'rooms', 'address'):
+        assert getattr(listing, field) is not None, f"Missing {field}: {listing}"
