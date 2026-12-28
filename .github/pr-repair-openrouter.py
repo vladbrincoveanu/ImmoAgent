@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 DEFAULT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free"
 
 
 def command(*args):

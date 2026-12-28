@@ -17,7 +17,7 @@ def test_request_body_targets_openrouter_nemotron_without_unsupported_json_mode(
         diff="diff --git a/example.py b/example.py",
     )
 
-    assert body["model"] == "nvidia/nemotron-3-ultra-550b-a55b:free"
+    assert body["model"] == "nvidia/nemotron-3.5-lightning:free"
     assert "response_format" not in body
 
 
