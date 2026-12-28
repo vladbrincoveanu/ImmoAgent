@@ -2,9 +2,35 @@ import type { Document } from 'mongodb';
 import { existingTenant, fixedTerm, indefinitelyRented, leasedLand, restrictedUse, tenureFacts } from './tenure-patterns';
 export { indefinitelyRented, leasedLand, tenureFacts };
 
+const adText = ['title', 'description', 'purchase_description', 'special_features'];
 // Regex queries also match individual entries in the special_features array.
 function adFields(pattern: RegExp) {
-  return [{ title: pattern }, { description: pattern }, { purchase_description: pattern }, { special_features: pattern }];
+  return adText.map(field => ({ [field]: pattern }));
+}
+
+// Every match of these patterns contains one of its words, in lower case and without umlauts. Mongo finds a word
+// far faster than it runs the pattern, so only ads with a word need the pattern. Update both together.
+// Keep these conditions out of an indexed first $match. There Mongo reorders them and runs the patterns first.
+export const tenureWords: [RegExp, string[]][] = [
+  [restrictedUse, ['wohnsitz', 'ganzj', 'dauerwohn', 'dauerhaft', 'residence']],
+  [indefinitelyRented, ['befristet', 'unbestimmte', 'indefinite', 'open-ended']],
+  [fixedTerm, ['befristet', 'fixed']],
+  [existingTenant, ['miete', 'mietvertr', 'mietverh', 'mietzins', 'bestandsverh', 'tenan', 'rented', 'currently let', 'let until']],
+  [leasedLand, ['baurecht', 'pacht', 'difikat', 'fremd', 'nicht mitverkauft', 'nicht im eigentum', 'eigengrund', 'grundanteil',
+    'lease', 'rented land']],
+];
+
+const tenancies = [indefinitelyRented, fixedTerm, existingTenant];
+const text = (value: string) => ({ $cond: [{ $eq: [{ $type: value }, 'string'] }, value, ''] });
+const adWords = { $toLower: { $concat: [...adText, 'available_from'].flatMap(field => [{ $cond: [{ $isArray: '$' + field },
+  { $reduce: { input: '$' + field, initialValue: '', in: { $concat: ['$$value', '\n', text('$$this')] } } }, text('$' + field)] }, '\n']) } };
+const mentions = (words: string[]) => ({ $expr: { $let: { vars: { words: adWords },
+  in: { $or: [...new Set(words)].map(word => ({ $gte: [{ $indexOfBytes: ['$$words', word] }, 0] })) } } } });
+
+function disclosed(patterns: RegExp[]) {
+  const rules = tenureWords.filter(([pattern]) => patterns.includes(pattern));
+  return { $and: [mentions(rules.flatMap(([, words]) => words)), { $or: rules.map(([pattern, words]) => ({ $and: [mentions(words),
+    { $or: [...(tenancies.includes(pattern) ? [{ available_from: pattern }] : []), ...adFields(pattern)] }] })) }] };
 }
 
 export function purchaseTenureConditions(params: URLSearchParams) {
@@ -15,12 +41,17 @@ export function purchaseTenureConditions(params: URLSearchParams) {
 }
 
 export function tenureExclusions(options: { include_indefinitely_rented?: boolean; include_leasehold?: boolean }) {
-  const exclude: object[] = adFields(restrictedUse);
+  const exclude: object[] = [];
+  const patterns = [restrictedUse];
   if (!options.include_indefinitely_rented) {
-    exclude.push({ availability_status: { $in: ['rented_unbefristet', 'rented_befristet', 'rented'] } },
-      ...[indefinitelyRented, fixedTerm, existingTenant].flatMap(pattern => [{ available_from: pattern }, ...adFields(pattern)]));
+    exclude.push({ availability_status: { $in: ['rented_unbefristet', 'rented_befristet', 'rented'] } });
+    patterns.push(...tenancies);
   }
-  if (!options.include_leasehold) exclude.push({ leasehold: true }, { ownership: 'leasehold' }, ...adFields(leasedLand));
+  if (!options.include_leasehold) {
+    exclude.push({ leasehold: true }, { ownership: 'leasehold' });
+    patterns.push(leasedLand);
+  }
+  exclude.push(disclosed(patterns));
   return [{ $nor: exclude }];
 }
 

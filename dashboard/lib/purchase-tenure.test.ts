@@ -1,4 +1,4 @@
-import { indefinitelyRented, leasedLand, moveInStatus, tenureFacts } from './purchase-tenure';
+import { indefinitelyRented, leasedLand, moveInStatus, tenureFacts, tenureWords } from './purchase-tenure';
 
 describe('indefinite tenancy disclosures', () => {
   it.each([
@@ -132,4 +132,22 @@ describe('move-in status', () => {
     expect(status({ available_from: '2028-12-01' })).toBe('Available from 2028-12-01');
     expect(status({ available_from: 'befristet' })).toBe('Let · end date not stated');
   });
+});
+
+// Mongo skips a pattern when an ad has none of its words, so a match without a word would show a home it must hide.
+it.each([
+  'Kein Hauptwohnsitz möglich', 'Dauerwohnen nicht gestattet', 'Dauerhaftes Wohnen untersagt', 'Nicht ganzjährig bewohnbar',
+  'No permanent residence', 'NUR ALS FERIENWOHNSITZ',
+  'Unbefristet vermietet', 'Auf unbestimmte Zeit vermietet', 'Rented indefinitely', 'Open-ended tenancy',
+  'Befristet vermietet', 'Mietvertrag: befristet', 'Fixed-term lease',
+  'VERMIETET', 'Sitzender Mieter', 'Aufrechter Mietvertrag', 'Laufendes Mietverhältnis', 'Bestehendes Bestandsverhältnis',
+  'Hauptmietzins: € 500', 'Mieteinnahmen: € 500', 'Miete beträgt € 500', 'Bewohnt von einem Mieter', 'Tenanted', 'Sold with a tenant',
+  'Currently rented', 'Currently let', 'Let until 2030',
+  'Baurechtswohnung', 'Erbpacht', 'Superädifikat', 'Superaedifikat', 'Fremdgrund', 'Auf fremdem Grund', 'Grund ist gepachtet',
+  'Grundstück wird nicht mitverkauft', 'Grund ist nicht im Eigentum', 'Kein Eigengrund', 'Ohne Grundanteil', 'Leasehold',
+  'Leased land', 'Rented land', 'Ground lease',
+])('finds a word for every pattern that matches %s', phrase => {
+  const matching = tenureWords.filter(([pattern]) => pattern.test(phrase));
+  expect(matching).not.toHaveLength(0);
+  for (const [, words] of matching) expect(words.some(word => phrase.toLowerCase().includes(word))).toBe(true);
 });
