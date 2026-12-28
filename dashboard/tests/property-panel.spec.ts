@@ -160,7 +160,7 @@ test('narrow screens keep the price, room count and original link in view with s
     ).map(node => node.tagName))).toEqual([]);
   }
   const comparison = panel.getByRole('region', { name: 'Market' }).getByTestId('price-comparison');
-  await expect(comparison).toContainText('25% below district median per m²');
+  await expect(comparison).toContainText('25% below district median asking price per m²');
   await panel.getByText('Monthly prices').click();
   const march = panel.getByRole('row', { name: /2026-03/ });
   await expect(march).toContainText('35');

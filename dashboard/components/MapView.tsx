@@ -365,7 +365,7 @@ function DistrictHeatmapLayer({ visible }: { visible: boolean }) {
     const stat = bezirk ? stats[bezirk] : undefined;
     if (bezirk && stat) {
       layer.bindTooltip(
-        `${bezirk} · Ø €${stat.avg_price_per_m2.toLocaleString('de-AT')}/m² · ${stat.count} listings`,
+        `${bezirk} · average asking price €${stat.avg_price_per_m2.toLocaleString('de-AT')}/m² · ${stat.count} listings`,
         { sticky: true, direction: 'top' },
       );
     }
@@ -431,7 +431,7 @@ export const MapView = memo(function MapView({
           data-testid="heatmap-legend"
           className="absolute bottom-4 left-3 z-[1000] bg-[var(--p-card)] rounded-lg shadow px-3 py-2 text-[11px]"
         >
-          <div className="font-semibold mb-1">Ø €/m²</div>
+          <div className="font-semibold mb-1">Average asking price per m²</div>
           <div
             className="h-2 w-32 rounded"
             style={{ background: 'linear-gradient(to right, rgb(26,152,80), rgb(255,221,100), rgb(215,48,39))' }}

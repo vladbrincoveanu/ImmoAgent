@@ -337,6 +337,10 @@ test('a paid buyer compares current asking prices while catch-up days stay out o
       .toHaveText(['5', '€300,000', '50 m²', '€6,000', '€5,000 to €7,000', '—']);
     await expect(page.getByRole('rowheader', { name: '4 rooms' })).toBeVisible();
 
+    await page.getByText('How we check availability and calculate the figures').click();
+    await expect(page.getByText('Every price here is an asking price.').getByRole('link', { name: /Statistics Austria/ }))
+      .toHaveAttribute('href', /statistik\.at/);
+
     await page.getByLabel('Compare by').selectOption('district');
     await page.setViewportSize({ width: 320, height: 660 });
     await expect(page.getByRole('rowheader', { name: 'Rudolfsheim-Fünfhaus' })).toBeHidden();

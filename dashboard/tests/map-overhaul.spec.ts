@@ -64,7 +64,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
     const comparison = page.getByTestId('price-comparison').first();
-    await expect(comparison).toHaveText(/^3 homes · middle half €.+–€.+\/m²$/);
+    await expect(comparison).toHaveText(/^3 homes · middle half of asking prices €.+–€.+\/m²$/);
     await expect(comparison).not.toContainText('%');
   });
 

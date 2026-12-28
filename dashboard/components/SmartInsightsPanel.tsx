@@ -24,11 +24,11 @@ export function SmartInsightsPanel({ listings }: { listings: ListingBase[] }) {
   const nearTransit = listings.filter(l => l.ubahn_walk_minutes != null && l.ubahn_walk_minutes <= 5).length;
   const cards: Array<{ label: string; value: string; sub?: string }> = [
     { label: 'Listings', value: String(listings.length) },
-    { label: 'Avg Price', value: formatK(price) },
-    { label: 'Avg €/m²', value: perMeter ? `€${perMeter}` : '—' },
+    { label: 'Avg asking price', value: formatK(price) },
+    { label: 'Avg asking €/m²', value: perMeter ? `€${perMeter}` : '—' },
     { label: 'Avg Score', value: String(score ?? '—') },
     { label: 'Districts', value: String(districts.size) },
-    { label: 'Below district median per m²', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
+    { label: 'Below district median asking price per m²', value: String(belowAverage), sub: `${Math.round(100 * belowAverage / listings.length)}% of total` },
     { label: 'U-Bahn ≤5 min', value: reported ? String(nearTransit) : '—', sub: reported ? 'Of ' + reported + ' reported' : 'No walks reported' },
   ];
 

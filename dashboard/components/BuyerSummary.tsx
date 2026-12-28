@@ -16,7 +16,7 @@ export function purchaseWarning(facts: PurchaseFacts, price: number | null) {
   if (facts.investor_only) warnings.push('Investor pricing only. Confirm the owner-occupier price before budgeting.');
   if (facts.restricted_use) warnings.push('Full-time residence is prohibited.');
   if (facts.price_warning === 'project') warnings.push('Possible project price. Check the price for this flat.');
-  if (facts.price_warning === 'low') warnings.push('Price per m² is below half the district median. Check with the seller.');
+  if (facts.price_warning === 'low') warnings.push('Price per m² is below half the district median asking price. Check with the seller.');
   if (facts.possession?.endsWith('tenancy')) warnings.push(possession[facts.possession]);
   if (facts.leasehold_disclosed) warnings.push('Check the land lease and ground rent.');
   if (price && facts.package_eur === null) warnings.push('Full price unclear. Ask for an itemised total.');
@@ -53,7 +53,7 @@ export function PriceComparison({ facts }: { facts: PurchaseFacts }) {
   const pct = facts.price_vs_avg_pct;
   if (!sample) return null;
   return <span data-testid="price-comparison" className="block text-xs text-neutral-600">
-    {sample.n >= 10 && pct != null && <>{pct === 0 ? 'At' : Math.abs(pct) + '% ' + (pct < 0 ? 'below' : 'above')} district median per m² · </>}
-    {sample.n} {sample.n === 1 ? 'home' : 'homes'}{sample.n >= 2 && sample.lower && sample.upper ? ' · middle half ' + eur(sample.lower) + '–' + eur(sample.upper) + '/m²' : ''}
+    {sample.n >= 10 && pct != null && <>{pct === 0 ? 'At' : Math.abs(pct) + '% ' + (pct < 0 ? 'below' : 'above')} district median asking price per m² · </>}
+    {sample.n} {sample.n === 1 ? 'home' : 'homes'}{sample.n >= 2 && sample.lower && sample.upper ? ' · middle half of asking prices ' + eur(sample.lower) + '–' + eur(sample.upper) + '/m²' : ''}
   </span>;
 }
