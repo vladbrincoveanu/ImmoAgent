@@ -4,6 +4,7 @@ import { mapListings } from '@/lib/map-listings';
 import { freeSearch, needsPro } from '@/lib/free-listings';
 import { error, privateHeaders, sameOrigin } from '@/lib/mcp/access';
 import { rankingPreferences } from '@/lib/ranking-preferences';
+import { pendingResponse, RankingPending } from '@/lib/ranking-pending';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
 
 async function search(request: NextRequest, preferences?: RankingPreferences) {
@@ -16,6 +17,7 @@ async function search(request: NextRequest, preferences?: RankingPreferences) {
     const { listings, locked } = free ? free.pick(rows, more) : { listings: rows, locked: false };
     return NextResponse.json({ listings, total: listings.length, locked }, { headers: privateHeaders });
   } catch (err) {
+    if (err instanceof RankingPending) return pendingResponse();
     console.error('[/api/listings/map]', err);
     return error(500, 'Database error');
   }

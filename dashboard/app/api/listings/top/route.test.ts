@@ -6,6 +6,7 @@ import { coopBaseQuery } from '@/lib/coop-query';
 import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { PHOTO_QUERY } from '@/lib/listing-photo';
 import { rankedPurchases } from '@/lib/ranked-purchases';
+import { RankingPending } from '@/lib/ranking-pending';
 import { freeListings } from '@/lib/site';
 
 // The ranking and Mongo integration have separate fixture tests. Isolate
@@ -76,6 +77,17 @@ describe('GET /api/listings/top', () => {
       expect(response.status).toBe(500);
       expect(mockAggregate).not.toHaveBeenCalled();
     } finally { log.mockRestore(); }
+  });
+
+  it('says at once that rankings are being prepared, on the list and the map', async () => {
+    rank.mockRejectedValue(new RankingPending());
+    for (const [handler, path] of [[getTop, 'top'], [getMap, 'map']] as const) {
+      const response = await handler(request(`http://localhost/api/listings/${path}?district=1020`));
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+      expect(await response.json()).toMatchObject({ code: 'ranking_pending' });
+    }
+    expect(rank).toHaveBeenCalledTimes(2);
   });
 
   it('waits for fresh listings after more than five minutes without a refresh', async () => {

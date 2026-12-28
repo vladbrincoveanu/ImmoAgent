@@ -1,5 +1,6 @@
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { compareCharges, comparisonInput, documentRequest, screenInput, screenPurchase } from '../buyer-check';
+import { RankingPending } from '../ranking-pending';
 import { site } from '../site';
 import { insightFilters, marketInsights } from './market-insights';
 import {
@@ -22,8 +23,8 @@ export async function report(result: Promise<object>): Promise<CallToolResult> {
     if (!found) return unavailable('This is taking too long. Try again, or choose one or two districts.');
     const data = { basis: 'Vienna advertised prices. Estimates are indicative. Check sample sizes.', ...found };
     return { structuredContent: data, content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
-  } catch {
-    return unavailable();
+  } catch (error) {
+    return unavailable(error instanceof RankingPending ? error.message : undefined);
   } finally { clearTimeout(timer); }
 }
 

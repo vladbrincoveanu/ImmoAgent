@@ -8,6 +8,11 @@ export type PurchasePage = {
 export type DashboardSnapshot<T = PurchasePage> = { page: T; loadedAt: number };
 // Bump when changes to ranking data invalidate prepared rankings and cached pages.
 export const BUYER_VERSION = 'buyer-v3';
+// Older rankings that may stand in until one exists for BUYER_VERSION, newest first. Reset to [] with every bump.
+// List a version only if today's code would show the same homes, linked ads, tenancies, prices and dates from it.
+// buyer-v2 stays out. It dates homes too late, and by misreading "Top 3-Zimmer" as a door number it can merge
+// two flats or miss the linked ad that discloses a tenancy.
+export const READABLE_VERSIONS: string[] = [];
 export const DEFAULT_MAP_QUERY = 'sort=score_desc';
 export const MAX_PURCHASE_AGE_MS = 5 * 60_000;
 

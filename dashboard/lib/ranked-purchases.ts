@@ -11,6 +11,7 @@ import { priceCheck, type PriceContext } from './price-check';
 import { distribution, type DistrictPrices } from './market-history';
 import { buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, pastSightings, rankingInput } from './purchase-homes';
 import { listingPhoto } from './listing-photo';
+import { RankingPending } from './ranking-pending';
 import { filtersFromParams } from './filters';
 import { selectedSources } from './utils';
 import { energyGrade, ENERGY_GRADES, energyGradeParam } from './energy-grade';
@@ -154,6 +155,20 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   return { row, market, ranking: personalRanking(row, market, preferences), check: priceCheck(market.prices)(row) };
 }
 
+/** Without a ranking, fall back to what this one ad says. Callers must say that its linked ads are unchecked. */
+export async function assessmentOrAd(db: Db, ad: Document, preferences?: RankingPreferences) {
+  try {
+    return { pending: false as const, ...await listingAssessment(db, ad, preferences) };
+  } catch (error) {
+    if (!(error instanceof RankingPending)) throw error;
+    const row = buyerAd(ad);
+    // A linked ad can disclose a tenancy or an earlier sighting, so claim neither a vacant flat nor a date.
+    if (!row.possession.endsWith('tenancy')) Object.assign(row, { possession: 'unknown', advertised_handover: null });
+    Object.assign(row, { first_scraped_at: null, first_seen_at: null });
+    return { pending: true as const, row, ranking: undefined, check: {} };
+  }
+}
+
 export async function listingRanking(db: Db, ad: Document, preferences: RankingPreferences = {}) {
   return (await listingAssessment(db, ad, preferences)).ranking;
 }
@@ -212,7 +227,8 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const f = filtersFromParams(params);
   const selected = [...new Set(f.district.split(',').map(validateDistrict).filter((d): d is string => !!d))];
   const names = selected.length ? selected : districts;
-  const markets = await preparedMarkets(db, names, loadMarket);
+  // An alert mails homes first seen after a date. Never decide that from an older version's ranking.
+  const markets = await preparedMarkets(db, names, loadMarket, since > 0);
   const sources = selectedSources(f.sources);
   const minimum = validateMinScore(f.minScore);
   const grade = energyGradeParam(f.minEnergyClass);

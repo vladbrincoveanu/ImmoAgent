@@ -73,6 +73,45 @@ test('listing API failure shows retry state instead of empty inventory state', a
   await expect(page.getByTestId('dashboard-empty')).toHaveCount(0);
 });
 
+test('says that rankings are being prepared on the list, the map and an opened home', async ({ page }) => {
+  let requests = 0;
+  const pending = { status: 503, json: { error: 'Rankings are being prepared.', code: 'ranking_pending' } };
+  await page.route('**/api/listings/top**', route => {
+    requests++;
+    return route.fulfill(pending);
+  });
+  await page.route('**/api/listings/map?*', route => route.fulfill(pending));
+  await page.goto('/dashboard?sort=price_asc');
+  await expect(page.getByTestId('dashboard-error')).toContainText('Rankings are being prepared');
+  await expect(page.getByTestId('dashboard-empty')).toHaveCount(0);
+  // Asking again at once cannot help.
+  expect(requests).toBe(1);
+  await page.goto('/dashboard/map?sort=price_asc');
+  await expect(page.getByText('Rankings are being prepared.')).toBeVisible();
+  await expect(page.getByText('No listings match your filters.')).toHaveCount(0);
+
+  const id = 'a'.repeat(24);
+  const ad = { _id: id, title: 'Flat by the park', url: 'https://www.willhaben.at/iad/1', bezirk: '1020', price_total: 375000,
+    area_m2: 65, rooms: 2, image_url: '/vienna-small.webp', possession: 'unknown' };
+  await page.route('**/api/listings/top**', route => route.fulfill({ json: { listings: [ad], nextOffset: null, inventoryTotal: 1 } }));
+  await page.route('**/api/listings/' + id, route => route.fulfill({ json: { ...ad, ranking_pending: true } }));
+  await page.goto('/dashboard?sort=price_asc');
+  await page.locator('.listing-card').getByText('Flat by the park').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('ranking-pending')).toContainText('may disclose a tenancy or a different price');
+  await expect(dialog).toContainText('€375,000');
+
+  await page.goto('/dashboard/shortlist#' + id);
+  await expect(page.getByRole('article')).toContainText('Another ad for this home may disclose a tenancy');
+  // A tenancy known from a linked ad must not look as if it had ended.
+  await page.evaluate(id => sessionStorage.setItem('immo-wien.buyer-watch',
+    JSON.stringify([{ id, label: 'Watched flat', terms: '€375,000 · Open-ended tenancy' }])), id);
+  await page.goto('/buyer-check');
+  const watched = page.getByRole('region', { name: 'Watched apartments' });
+  await expect(watched).toContainText('Check failed');
+  await expect(watched).not.toContainText('Handover unclear');
+});
+
 test('a failed search keeps the previous homes on screen and says they may not match', async ({ page }) => {
   let fail = false;
   await page.route('**/api/listings/top**', route => fail

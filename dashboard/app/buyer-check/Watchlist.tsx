@@ -41,7 +41,10 @@ export function Watchlist({ current }: { current: (PurchaseFacts & { id: string;
           const res = await fetch('/api/listings/' + id, { signal: controller.signal, cache: 'no-store' });
           if (res.status === 404) return [id, 'Listing unavailable'];
           if (!res.ok) throw new Error();
-          return [id, watchTerms(await res.json())];
+          const ad = await res.json();
+          // Without a ranking, a linked ad's tenancy or price is missing. That is no change of terms.
+          if (ad.ranking_pending) throw new Error();
+          return [id, watchTerms(ad)];
         } catch { return [id, 'Check failed']; }
       }));
       if (!controller.signal.aborted) setLatest(Object.fromEntries(result));

@@ -1,4 +1,5 @@
-import { listingAssessment, routedMinutes } from '@/lib/ranked-purchases';
+import { assessmentOrAd, routedMinutes } from '@/lib/ranked-purchases';
+import { pendingResponse } from '@/lib/ranking-pending';
 import { distinctHomes } from '@/lib/purchase-homes';
 import { currentListingById, walkMinutes } from '@/lib/purchase-quality';
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,7 +21,9 @@ export async function GET(
   if (!raw || raw.is_genossenschaft || raw.coop_kind === 'private_transfer') {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
-  const { row, market, check } = await listingAssessment(db, raw);
+  const assessment = await assessmentOrAd(db, raw);
+  if (assessment.pending) return pendingResponse();
+  const { row, market, check } = assessment;
   const district = row.bezirk;
   if (!district) return NextResponse.json({ error: 'No district' }, { status: 422 });
   // Use the very same district snapshot and population as the card comparison.

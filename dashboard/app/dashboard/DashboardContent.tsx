@@ -25,6 +25,7 @@ import { paramsFromFilters, setFinancingParams, setHomeRequirements, setWalkPara
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { mixHomes } from '@/lib/mix-homes';
+import { isPending, PENDING_CODE } from '@/lib/ranking-pending';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { validateDistrict } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
@@ -46,8 +47,9 @@ async function loadPurchasePage(url: string, signal: AbortSignal, preferences?: 
       });
       await observePurchaseInvalidation(response);
       if (!response.ok) {
-        retryable = [408, 500, 502, 503, 504].includes(response.status);
-        throw new Error(`Listings request failed: ${response.status}`);
+        const pending = await isPending(response);
+        retryable = !pending && [408, 500, 502, 503, 504].includes(response.status);
+        throw new Error(pending ? PENDING_CODE : `Listings request failed: ${response.status}`);
       }
       const data = await response.json();
       if (data?.error || !Array.isArray(data?.listings)) throw new Error('Invalid listings response');
@@ -111,7 +113,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const [moreError, setMoreError] = useState(false);
   const [loading, setLoading] = useState(!initial);
   const [updating, setUpdating] = useState(false);
-  const [fetchError, setFetchError] = useState(false);
+  const [fetchError, setFetchError] = useState<'error' | 'pending' | null>(null);
   const { id: selectedId, open: openListing, close: closeListing } = useOpenListing();
   const [statsOpen, setStatsOpen] = useState(false);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
@@ -132,7 +134,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
     setUpdating(quiet);
     setLoadingMore(!!offset);
     setMoreError(false);
-    if (!quiet) setFetchError(false);
+    if (!quiet) setFetchError(null);
     try {
       const params = new URLSearchParams();
       if (minScore !== '0') params.set('min_score', minScore);
@@ -160,7 +162,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
         return;
       }
       revision.current = data.revision;
-      setFetchError(false);
+      setFetchError(null);
       setNextOffset(data.nextOffset ?? null);
       setLocked(!!data.locked);
       setInventoryTotal(data.inventoryTotal ?? null);
@@ -180,7 +182,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
           }).catch(() => { /* Keep the original search and its recovery controls. */ });
         }
       }
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted) return;
       if (offset) {
         setMoreError(true);
@@ -188,7 +190,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
       }
       setNextOffset(null);
       setAlternatives(null);
-      setFetchError(true);
+      setFetchError(error instanceof Error && error.message === PENDING_CODE ? 'pending' : 'error');
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -342,8 +344,10 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
           </div>
         ) : failed ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-6" data-testid="dashboard-error">
-            <h2 className="text-base font-semibold text-red-900">Unable to load purchase listings</h2>
-            <p className="mt-1 text-sm text-red-800">The listing service is temporarily unavailable. Try again in a moment.</p>
+            <h2 className="text-base font-semibold text-red-900">{fetchError === 'pending' ? 'Rankings are being prepared' : 'Unable to load purchase listings'}</h2>
+            <p className="mt-1 text-sm text-red-800">{fetchError === 'pending'
+              ? 'Apartment search returns once they are ready. This can take a few hours. Your filters stay as they are.'
+              : 'The listing service is temporarily unavailable. Try again in a moment.'}</p>
             <button
               type="button"
               onClick={() => fetchListings()}

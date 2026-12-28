@@ -1,7 +1,8 @@
 import { ObjectId, getDb } from '@/lib/mongodb';
 import { currentListingById } from '@/lib/purchase-quality';
 import { buyerFacts } from '@/lib/top-listings';
-import { listingAssessment } from '@/lib/ranked-purchases';
+import { assessmentOrAd } from '@/lib/ranked-purchases';
+import { RankingNotice } from '@/components/RankingNotice';
 import { financingParams } from '@/lib/financing';
 import { documentRequest, reviewPrice } from '@/lib/buyer-check';
 import { freeMcpQueries, pageInfo, site } from '@/lib/site';
@@ -20,7 +21,8 @@ export default async function BuyerCheck({ searchParams }: {
   const id = typeof params.listing === 'string' && /^[a-f0-9]{24}$/.test(params.listing) ? params.listing : null;
   const db = getDb();
   const raw = id && db ? await currentListingById(db, new ObjectId(id)) : null;
-  const ad = db && raw && !raw.is_genossenschaft && raw.coop_kind !== 'private_transfer' ? (await listingAssessment(db, raw)).row : null;
+  const assessment = db && raw && !raw.is_genossenschaft && raw.coop_kind !== 'private_transfer' ? await assessmentOrAd(db, raw) : null;
+  const ad = assessment?.row;
   const listing = ad && !ad.is_genossenschaft && ad.coop_kind !== 'private_transfer'
     ? { id: String(ad._id), label: [ad.bezirk, ad.area_m2 && ad.area_m2 + ' m²', 'Ad ' + String(ad._id).slice(-6)].filter(Boolean).join(' · '), price: ad.price_total as number | null, area_m2: ad.area_m2, ...buyerFacts(ad) } : null;
   return <main className={'wrap ' + styles.page} id="top" tabIndex={-1}>
@@ -30,8 +32,9 @@ export default async function BuyerCheck({ searchParams }: {
       <p>Check what you’ll pay, when you could move in and which building costs still need an answer.</p>
     </header>
     {params.listing && !listing && <p role="alert">This sale listing is unavailable. Use figures from your own copy of the ad.</p>}
+    {assessment?.pending && <RankingNotice />}
     <Calculator key={listing?.id} listing={listing} scenario={scenario} />
-    <Watchlist current={listing} />
+    <Watchlist current={assessment?.pending ? null : listing} />
     <Comparison />
     <section className={styles.row}>
       <div>

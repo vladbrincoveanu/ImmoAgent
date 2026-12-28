@@ -1,5 +1,5 @@
 import { buyerFacts } from '@/lib/top-listings';
-import { listingAssessment, publicScore, routedMinutes } from '@/lib/ranked-purchases';
+import { assessmentOrAd, publicScore, routedMinutes } from '@/lib/ranked-purchases';
 import { purchaseFacts } from '@/lib/purchase-listing-query';
 import { propertyPrices } from '@/lib/property-prices';
 import { currentListingById, walkMinutes } from '@/lib/purchase-quality';
@@ -32,7 +32,7 @@ export async function GET(
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    const assessment = raw.is_genossenschaft || raw.coop_kind === 'private_transfer' ? null : await listingAssessment(db, raw);
+    const assessment = raw.is_genossenschaft || raw.coop_kind === 'private_transfer' ? null : await assessmentOrAd(db, raw);
     const listing = assessment?.row ?? raw;
     // Per-profile score override (?profile=...)
     const { searchParams } = new URL(req.url);
@@ -69,7 +69,8 @@ export async function GET(
 
     if (assessment) {
       Object.assign(result, buyerFacts(listing), assessment.check, {
-        ranking: assessment.ranking, score: publicScore(assessment.ranking), scores: null,
+        ranking: assessment.ranking, ranking_pending: assessment.pending || undefined,
+        score: assessment.ranking ? publicScore(assessment.ranking) : null, scores: null,
         ubahn_walk_minutes: routedMinutes(assessment.ranking), score_breakdown: null,
       });
       for (const key of ['description', 'purchase_description', 'image_urls', 'headline_price', 'home', 'building', 'entrance']) delete result[key];

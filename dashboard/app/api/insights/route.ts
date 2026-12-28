@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
 import { rankedPurchases } from '@/lib/ranked-purchases';
+import { pendingResponse, RankingPending } from '@/lib/ranking-pending';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,7 @@ export async function GET(request: NextRequest) {
       best_deal_pct: total ? Math.round(below * 100 / total) : 0,
     });
   } catch (err) {
+    if (err instanceof RankingPending) return pendingResponse();
     console.error('[/api/insights]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
   }

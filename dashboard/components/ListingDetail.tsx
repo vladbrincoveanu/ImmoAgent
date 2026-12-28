@@ -10,6 +10,7 @@ import { validateCoordinates, validateDistrict } from '@/lib/validators';
 import type { ListingDetail as Property, PurchaseFacts } from '@/lib/types';
 import type { Ranking } from '@/lib/purchase-ranking';
 import { PurchaseScore } from './PurchaseScore';
+import { RankingNotice } from './RankingNotice';
 import { PrivateAddress, type RankingSettingsState } from './RankingSettings';
 import { ListingVisit, WatchListing } from './AccountStatus';
 import { AddressBlock } from './AddressBlock';
@@ -134,7 +135,10 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
         {listing && <ListingVisit id={id} />}
 
         {listing ? (
-          <Sections summary={openArea => <ListingSummary openArea={openArea} listing={ranking ? { ...listing, score: null } : listing} rental={rental} plan={plan} />}
+          <Sections summary={openArea => <>
+            {listing.ranking_pending && <RankingNotice />}
+            <ListingSummary openArea={openArea} listing={ranking ? { ...listing, score: null } : listing} rental={rental} plan={plan} />
+          </>}
             sections={{
               Details: <>
                 {available !== false && <WatchListing id={id} rental={rental} />}

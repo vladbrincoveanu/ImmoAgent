@@ -1,4 +1,5 @@
-import { listingAssessment, publicScore, rankedPurchases } from '@/lib/ranked-purchases';
+import { assessmentOrAd, publicScore, rankedPurchases } from '@/lib/ranked-purchases';
+import { pendingResponse } from '@/lib/ranking-pending';
 import { currentListingById } from '@/lib/purchase-quality';
 import { listingWithTransit } from '@/lib/transit';
 import { listingPhoto } from '@/lib/listing-photo';
@@ -22,7 +23,9 @@ export async function GET(
   const raw = await currentListingById(db, oid);
   if (!raw) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (raw.is_genossenschaft || raw.coop_kind === 'private_transfer') return NextResponse.json({ comparables: [] });
-  const { row: listing, ranking } = await listingAssessment(db, raw);
+  const assessment = await assessmentOrAd(db, raw);
+  if (assessment.pending) return pendingResponse();
+  const { row: listing, ranking } = assessment;
   const score = publicScore(ranking);
   const { price_total, area_m2, bezirk, rooms } = listing as {
     price_total?: number; area_m2?: number; bezirk?: string; rooms?: number;

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { invalidatePurchasePages, isDefaultPurchasePage } from '@/lib/first-purchase-page';
 import { freeSearch, needsPro } from '@/lib/free-listings';
 import { getDb } from '@/lib/mongodb';
+import { pendingResponse, RankingPending } from '@/lib/ranking-pending';
 import { topListings } from '@/lib/top-listings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
 import type { Db } from 'mongodb';
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
       ? invalidatePurchasePages() : undefined;
     return NextResponse.json(page, { headers: { ...privateHeaders, ...headers } });
   } catch (err) {
+    if (err instanceof RankingPending) return pendingResponse();
     console.error('[/api/listings/top]', err);
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
   }
@@ -42,7 +44,8 @@ export async function POST(request: NextRequest) {
   searchParams.set('ranking', 'location');
   try {
     return NextResponse.json(await search(db, request, searchParams, input.data), { headers: privateHeaders });
-  } catch {
+  } catch (err) {
+    if (err instanceof RankingPending) return pendingResponse();
     return error(500, 'Could not rank these listings.');
   }
 }

@@ -2,7 +2,9 @@ import { ChoiceButtons } from '@/components/Shortlist'
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
 import { buyerFacts } from '@/lib/top-listings'
-import { listingAssessment, rankedPurchases } from '@/lib/ranked-purchases'
+import { assessmentOrAd, rankedPurchases } from '@/lib/ranked-purchases'
+import { RankingPending } from '@/lib/ranking-pending'
+import { RankingNotice } from '@/components/RankingNotice'
 import { PurchaseScore } from '@/components/PurchaseScore'
 import { buyerProfile, DEFAULT_PROFILE, profileScore } from '@/lib/profile'
 import { ListingVisit, WatchListing } from '@/components/AccountStatus'
@@ -99,7 +101,10 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     const search = new URLSearchParams({ type: 'apartment', district: String(old.bezirk) })
     if (old.rooms > 0) search.set('min_rooms', String(old.rooms))
     if (old.area_m2 > 0) search.set('min_area', String(Math.floor(.8 * old.area_m2)))
-    const { rows } = await rankedPurchases(db, search)
+    const rows = await rankedPurchases(db, search).then(found => found.rows, error => {
+      if (error instanceof RankingPending) return []
+      throw error
+    })
     return <main className="wrap py-16">
       <h1>Ad taken down or no longer available</h1>
       <p>We can no longer verify this ad.</p>
@@ -111,7 +116,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     </main>
   }
   const assessment = raw.is_genossenschaft || raw.coop_kind === 'private_transfer' ? null :
-    await listingAssessment(db, raw, { addresses: (await currentAccount(db, await cookies()))?.ranking?.addresses })
+    await assessmentOrAd(db, raw, { addresses: (await currentAccount(db, await cookies()))?.ranking?.addresses })
   const listing = assessment?.row ?? raw
   const ranking = assessment?.ranking
   const transfer = listing.coop_kind === 'private_transfer'
@@ -175,7 +180,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const floor = listing.floor ?? listing.floor_level
   const profile = buyerProfile(coop ? null : query.profile)
   const gallery = coop ? await photoGallery(db, listing.url) : []
-  const score = ranking ? null : profileScore(listing, profile.key)
+  const score = assessment ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
     ['Listing title', !generated && !useHeadline && headline],
@@ -200,7 +205,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ['Heating demand (HWB)', conflictingHwb(listing) ? 'Conflicting figures in the ad. Check the energy certificate.' :
       listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
   ].filter(([, value]) => typeof value === 'number' || (typeof value === 'string' && value.trim()))
-  const breakdown = !ranking && profile.key === DEFAULT_PROFILE && listing.score_breakdown
+  const breakdown = !assessment && profile.key === DEFAULT_PROFILE && listing.score_breakdown
   const scores = breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
     ? Object.entries(breakdown).flatMap(([name, data]) => {
         if (!data || typeof data !== 'object' || !('normalized_score' in data) ||
@@ -211,6 +216,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   return (
     <main id="top" tabIndex={-1} className={styles.page} data-listing-kind={transfer ? 'transfer' : builder ? 'rental' : 'sale'}>
       <ListingVisit id={String(listing._id)} />
+      {assessment?.pending && <RankingNotice />}
       <section className={styles.top} aria-label="Listing overview">
         <div className={styles.tools}>
           <Link href={'/dashboard' + (!coop && mapSearch.size ? '?' + mapSearch : '')} aria-label="Back to Dashboard">

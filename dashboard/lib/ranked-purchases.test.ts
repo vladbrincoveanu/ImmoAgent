@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { listingLocation } from './listing-location';
-import { publishRankings, districtMedians, listingAssessment } from './ranked-purchases';
+import { publishRankings, assessmentOrAd, districtMedians, listingAssessment } from './ranked-purchases';
+import { BUYER_VERSION, READABLE_VERSIONS } from './dashboard-snapshot';
+import { RankingPending } from './ranking-pending';
+import { queueDigest } from './sale-digest';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
@@ -24,7 +27,9 @@ jest.mock('next/cache', () => ({ revalidateTag: jest.fn(), unstable_cache: (load
 // purchase search, including comparison, preference, minimum and paging.
 const stored = new Map<string, Document>();
 const snapshots = {
-  async findOne({ _id }: Document) { return stored.get(_id); },
+  async findOne({ _id }: Document) {
+    return _id instanceof RegExp ? [...stored].find(([id]) => _id.test(id))?.[1] : stored.get(_id);
+  },
   async insertOne(doc: Document) { stored.set(doc._id, doc); },
   async replaceOne({ _id }: Document, doc: Document) { stored.set(_id, doc); },
   async createIndex() {}, async updateMany() {},
@@ -218,14 +223,14 @@ describe('location-led purchase search', () => {
     expect(row.estimated_down_pct).toBe(32);
   });
 
-  it('ignores a previous schema and computes the market with current terms', async () => {
+  it('ignores a previous schema and says that rankings are being prepared', async () => {
     process.env.VERCEL = '1';
     try {
       stored.clear();
       stored.set('buyer-v2', { generation: 'incompatible' });
       const read = jest.spyOn(snapshots, 'findOne');
       try {
-        expect((await search([home(9)], [], {}, 'district=1020')).listings).toHaveLength(1);
+        await expect(search([home(9)], [], {}, 'district=1020')).rejects.toThrow(RankingPending);
         expect(read).not.toHaveBeenCalledWith({ _id: 'buyer-v2' }, expect.anything());
       } finally { read.mockRestore(); }
     } finally { delete process.env.VERCEL; }
@@ -366,5 +371,134 @@ describe('location-led purchase search', () => {
     expect((await work(10000)).value).toMatchObject({ adjustment: 0, rate: 5000, median: 5000 });
     const neutral = await check({ hwb_value: 500, energy_class: 'G', renovation_needed_rating: 100, street_view: 1 });
     expect(neutral).toEqual(await check({}));
+  });
+
+  describe('when a release has no ranking of its own yet', () => {
+    const old = 'buyer-old';
+    const flat = { ...home(9), title: 'Top 7', source_enum: 'willhaben', processed_at: 1700000000 };
+    const copy = { ...flat, _id: oid(10), source_enum: 'immo_kurier' };
+    const query = new URLSearchParams('sort=price_asc&max_price=400000');
+    const find = async (db: Db) => (await topListings(db, query)).page.listings.map(row => row._id);
+    const asRead = (ad: Document) => ({ ...ad, terms_revision: JSON.stringify([ad.price_total, ad.purchase_description]) });
+
+    // The ranking of an earlier release. Live reads fail, so nothing can be calculated for a visitor.
+    async function released(ads: Document[] = [flat]) {
+      await publishRankings(database([], ads));
+      stored.set(old, stored.get(BUYER_VERSION)!);
+      stored.delete(BUYER_VERSION);
+    }
+
+    beforeEach(() => {
+      stored.clear();
+      process.env.VERCEL = '1';
+      jest.spyOn(console, 'info').mockImplementation(() => {});
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      delete process.env.VERCEL;
+      READABLE_VERSIONS.length = 0;
+      jest.restoreAllMocks();
+    });
+
+    it('never lists buyer-v2, which can miss a tenancy on a linked ad', () => {
+      expect(READABLE_VERSIONS).not.toContain('buyer-v2');
+    });
+
+    it('never calculates or reads an unsafe older ranking for a visitor', async () => {
+      await released();
+      const db = database([flat], [flat]);
+      const read = jest.spyOn(snapshots, 'findOne');
+      const listings = jest.spyOn(db.collection('listings'), 'aggregate');
+      await expect(find(db)).rejects.toThrow(RankingPending);
+      await expect(districtMedians(db)).rejects.toThrow(RankingPending);
+      expect(listings).not.toHaveBeenCalled();
+      expect(read.mock.calls.map(([filter]) => filter._id)).not.toContain(stored.get(old)!.generation + '/1020');
+    });
+
+    it('shows what one ad says without claiming a vacant flat, a date or a score', async () => {
+      await released();
+      const ad = { ...flat, first_scraped_at: 1690000000, first_seen_at: 1690000000,
+        available_from: 'ab sofort', purchase_description: 'Die Wohnung ist leerstehend.' };
+      const vacant = await assessmentOrAd(database([ad], [ad]), ad);
+      expect((await assessmentOrAd(database([ad], [ad]), { ...ad, purchase_description: 'Unbefristet vermietet.' })).row)
+        .toMatchObject({ possession: 'open_ended_tenancy' });
+      expect(vacant).toMatchObject({ pending: true, ranking: undefined, check: {},
+        row: { price_total: 400000, area_m2: 80, possession: 'unknown', first_scraped_at: null, first_seen_at: null } });
+      stored.clear();
+      // The same ad does claim both once it can be compared.
+      expect(await assessmentOrAd(database([ad], [ad]), ad)).toMatchObject({ pending: false,
+        row: { possession: 'advertised_available', first_scraped_at: 1690000000 } });
+    });
+
+    it('serves a readable older ranking, then switches without a deployment', async () => {
+      await released();
+      READABLE_VERSIONS.push(old);
+      const live = [flat, home(11)];
+      const db = database(live, []);
+      expect(await find(db)).toEqual([flat._id]);
+      await publishRankings(database([], live));
+      expect(await find(db)).toEqual([flat._id, oid(11)]);
+    });
+
+    it('tries a readable older ranking if the new one cannot be read, but keeps a newer one in memory', async () => {
+      await released();
+      const running = database([flat, home(11)], []);
+      await publishRankings(database([], [flat, home(11)]));
+      expect(await find(running)).toHaveLength(2);
+      stored.get(BUYER_VERSION)!.generation = 'damaged';
+      await expect(find(database([flat], [flat]))).rejects.toThrow(RankingPending);
+      READABLE_VERSIONS.push(old);
+      expect(await find(database([flat, home(11)], []))).toEqual([flat._id]);
+      expect(await find(running)).toHaveLength(2);
+    });
+
+    it.each([
+      ['a tenancy', { ...copy, purchase_description: 'Unbefristet vermietet.' }],
+      ['another price', { ...copy, price_total: 390000 }],
+      ['a withdrawal', null],
+    ])('withholds a home of an older ranking after %s on its linked ad', async (_, changed) => {
+      await released([flat, copy]);
+      READABLE_VERSIONS.push(old);
+      expect(await find(database([flat, copy], []))).toEqual([flat._id]);
+      expect(await find(database(changed ? [flat, changed] : [flat], []))).toEqual([]);
+    });
+
+    it('shows a tenancy disclosed since by a linked ad on a listing page from an older ranking', async () => {
+      await released([flat, copy]);
+      READABLE_VERSIONS.push(old);
+      const ads = [flat, { ...copy, purchase_description: 'Unbefristet vermietet.' }];
+      expect(await assessmentOrAd(database(ads, ads), asRead(flat)))
+        .toMatchObject({ pending: false, row: { possession: 'open_ended_tenancy' } });
+    });
+
+    it('never queues an alert from an older ranking, even one already in memory', async () => {
+      const seen = { ...flat, first_scraped_at: 1700000000 };
+      await released([seen]);
+      READABLE_VERSIONS.push(old);
+      const db = database([seen], []);
+      const updateOne = jest.fn(async (..._: unknown[]) => ({ modifiedCount: 1 }));
+      Object.assign(db.collection('saved_searches'), { updateOne });
+      const alert = { params: 'type=apartment&max_price=400000', name: 'Flats',
+        sale: { start: new Date(1600000000000), sent: [], email: 'buyer@example.com' } };
+      expect(await find(db)).toEqual([flat._id]);
+      await expect(queueDigest(db, alert, new Date())).rejects.toThrow(RankingPending);
+      expect(updateOne).not.toHaveBeenCalled();
+      await publishRankings(database([], [seen]));
+      expect(await queueDigest(db, alert, new Date())).toBe(true);
+      expect(updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('calculates live on a first installation and in local development', async () => {
+      expect(await find(database([flat], [flat]))).toEqual([flat._id]);
+      await released();
+      delete process.env.VERCEL;
+      expect(await find(database([flat], [flat]))).toEqual([flat._id]);
+    });
+
+    it('says that rankings are being prepared if a first installation cannot calculate them', async () => {
+      const db = database([flat], [flat]);
+      jest.spyOn(db.collection('listings'), 'aggregate').mockImplementation(() => { throw new Error('Too slow'); });
+      await expect(find(db)).rejects.toThrow(RankingPending);
+    });
   });
 });

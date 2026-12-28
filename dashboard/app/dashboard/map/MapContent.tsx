@@ -18,6 +18,7 @@ import { useShortlist } from '@/components/Shortlist';
 import { usePro } from '@/components/AccountStatus';
 import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
+import { isPending, PENDING_CODE } from '@/lib/ranking-pending';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { buyerFinancing, defaultLtv, financingParams } from '@/lib/financing';
@@ -64,7 +65,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const initialExpiry = useRef(query && snapshot ? snapshot.loadedAt + MAX_PURCHASE_AGE_MS : 0);
   const { listings, onPhotoError } = useListingPhotos(rows);
   const [loading, setLoading] = useState(!query);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'error' | 'pending' | null>(null);
   const [selectedListingId, setSelectedListingId] = useState(focus);
   useEffect(() => { setSelectedListingId(focus); }, [focus]);
   const selection = useRef(selectedListingId);
@@ -132,7 +133,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       // Another search may be a shared copy from before the new home.
       if (background) updatesPending.current = false;
       if (!background) {
-        setFailed(false);
+        setFailed(null);
         setLoading(true);
       }
       try {
@@ -161,7 +162,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         const res = await fetch(`/api/listings/map?${params}`, { signal: controller.signal,
           ...(preferences && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(preferences) }),
         });
-        if (!res.ok) throw new Error('Map unavailable');
+        if (!res.ok) throw new Error(await isPending(res) ? PENDING_CODE : 'Map unavailable');
         const data = await res.json();
         if (controller.signal.aborted) return;
         attemptsLeft = 0;
@@ -171,11 +172,11 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         }
         expiresAt = background ? 0 : Date.now() + MAX_PURCHASE_AGE_MS;
         setResults({ rows: data.listings ?? [], query, locked: !!data.locked });
-        setFailed(false);
-      } catch {
+        setFailed(null);
+      } catch (error) {
         if (controller.signal.aborted || background) return;
         setResults({ rows: [], query: '', locked: false });
-        setFailed(true);
+        setFailed(error instanceof Error && error.message === PENDING_CODE ? 'pending' : 'error');
       } finally {
         fetching = false;
         if (!controller.signal.aborted) setLoading(false);
@@ -348,7 +349,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           {/* Open the map on the full list, not on the free homes it replaces. */}
           {loading && !viewport && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed ? (
             <div className="grid h-full place-content-center gap-3 text-center" role="alert">
-              <p>Couldn’t load listings.</p>
+              <p>{failed === 'pending' ? 'Rankings are being prepared. Please try again later.' : 'Couldn’t load listings.'}</p>
               <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
             </div>
           ) : !viewport && filteredListings.length === 0 ? (

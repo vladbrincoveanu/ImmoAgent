@@ -145,6 +145,7 @@ export interface InvestmentProfile {
 }
 
 export interface ListingDetail extends PurchaseFacts {
+  ranking_pending?: boolean;
   ranking?: import('./purchase-ranking').Ranking;
   photos?: string[];
   price_sources?: import('./property-prices').PriceSource[];

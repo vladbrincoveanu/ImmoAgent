@@ -22,6 +22,7 @@ function Home({ id, shared }: { id: string; shared: boolean }) {
       <p className="mt-3 text-lg">{row.price_total ? eur(row.price_total) : 'Price unconfirmed'} · {row.bezirk}</p>
       <p>{row.area_m2} m² · {row.rooms ?? 'Unknown'} rooms</p>
       <p>{moveInStatus(row)}</p>
+      {row.ranking_pending && <p>Rankings are being prepared. Another ad for this home may disclose a tenancy or a different price.</p>}
       <p>{row.ubahn_walk_minutes == null ? 'U-Bahn walk unknown' : row.ubahn_walk_minutes + ' min to U-Bahn'}</p>
     </> : <p>{row === undefined ? 'Checking availability…' : 'Ad no longer available'}</p>}
     <ChoiceButtons id={id} hide={false} />
