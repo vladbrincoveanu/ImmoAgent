@@ -12,11 +12,13 @@ export const coerceDateExpr = (fieldRef: Record<string, unknown>): Record<string
   const isString = { $eq: [{ $type: fieldRef }, 'string'] };
   const isDate = { $eq: [{ $type: fieldRef }, 'date'] };
 
+  const toDate = (input: unknown) => ({ $convert: { input, to: 'date', onError: null } });
+
   return {
     $switch: {
       branches: [
         { case: isDate, then: fieldRef },
-        { case: isString, then: { $convert: { input: fieldRef, to: 'date', onError: null } } },
+        { case: isString, then: toDate(fieldRef) },
         {
           case: {
             $and: [
@@ -24,11 +26,11 @@ export const coerceDateExpr = (fieldRef: Record<string, unknown>): Record<string
               { $lt: [fieldRef, 1_000_000_000_000] },
             ],
           },
-          then: { $toDate: { $multiply: [fieldRef, 1000] } },
+          then: toDate({ $multiply: [fieldRef, 1000] }),
         },
         {
           case: isNumeric,
-          then: { $toDate: fieldRef },
+          then: toDate(fieldRef),
         },
       ],
       default: null,
