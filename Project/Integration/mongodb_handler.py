@@ -1628,38 +1628,34 @@ class MongoDBHandler:
             )
             return False
 
-    def mark_listings_sent(self, listings: List[Dict]):
-        """Mark multiple listings as sent to Telegram"""
-        try:
-            from datetime import datetime
-            sent_timestamp = datetime.now().timestamp()
+    def mark_listings_sent(self, listings: List[Dict]) -> None:
+        """Mark listings as sent to Telegram. Call this before sending.
 
-            urls = [listing.get('url') for listing in listings if listing.get('url')]
-            if not urls:
-                return
+        Raises:
+            PyMongoError: The marker was not saved, so a later report could repeat these homes.
+        """
+        urls = [listing['url'] for listing in listings if listing.get('url')]
+        if not urls:
+            return
+        marked = self.collection.update_many(
+            {"url": {"$in": urls}},
+            {"$set": {"sent_to_telegram": True, "sent_to_telegram_at": time.time()}},
+        ).matched_count
+        logging.info(f"✅ Marked {marked} listings as sent to Telegram")
+        if marked < len(urls):
+            logging.warning(f"⚠️ Only {marked}/{len(urls)} listings marked as sent (some may not exist)")
 
-            # Update all listings at once
-            result = self.collection.update_many(
-                {"url": {"$in": urls}},
-                {"$set": {
-                    "sent_to_telegram": True,
-                    "sent_to_telegram_at": sent_timestamp
-                }}
-            )
-
-            logging.info(f"✅ Marked {result.modified_count} listings as sent to Telegram")
-            
-            expected_count = len(urls)
-            if result.modified_count < expected_count:
-                logging.warning(f"⚠️ Only {result.modified_count}/{expected_count} listings marked as sent (some may not exist)")
-
-        except pymongo.errors.OperationFailure as e:
-            if "authentication" in str(e).lower() or "unauthorized" in str(e).lower():
-                logging.warning(f"⚠️  MongoDB authentication required, skipping update: {e}")
-            else:
-                logging.error(f"MongoDB update error: {e}")
-        except Exception as e:
-            logging.error(f"MongoDB update error: {e}")
+    def restore_sent_markers(self, listings: List[Dict]) -> None:
+        """Put back the markers these listings were read with, after a report that was not sent."""
+        fields = ('sent_to_telegram', 'sent_to_telegram_at')
+        writes = []
+        for listing in listings:
+            kept = {field: listing[field] for field in fields if field in listing}
+            gone = {field: '' for field in fields if field not in listing}
+            writes.append(pymongo.UpdateOne({'url': listing.get('url')}, {
+                **({'$set': kept} if kept else {}), **({'$unset': gone} if gone else {})}))
+        if writes:
+            self.collection.bulk_write(writes, ordered=False)
 
     def mark_url_invalid(self, url: str) -> None:
         """Mark a listing URL as invalid/broken so future runs skip it."""
