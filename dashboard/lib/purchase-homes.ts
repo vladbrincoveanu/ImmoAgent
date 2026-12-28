@@ -224,7 +224,7 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
   return linked;
 }
 
-const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
+const fill = ['floor', 'floor_level', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
   'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
 // FindMyHome adds its own ad number to the broker's headline, and portals print dashes and quotes differently.
@@ -320,6 +320,11 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
     b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id));
   dateReposts(groups, first, stated);
   const matches = shareSightings(groups, first, relistKey, publisherOf, ad => ad.home);
+  // Read every copy's own claim before filling gaps. Yes against no stays unknown, whichever copy comes first.
+  const lifts = new Map([...matches].map(([home, related]) => {
+    const claims = new Set(related.map(ad => ad.lift_present).filter(claim => claim != null));
+    return [home, claims.size === 1 ? [...claims][0] : null];
+  }));
   const rows: Document[] = [];
   for (const [home, copies] of groups) {
     copies.sort(preferred);
@@ -337,6 +342,7 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
       if (dates.length) row.first_scraped_at = Math.min(...dates);
       const loan = buildingLoan(row, copies);
       if (loan != null) row.building_loan_eur_month = loan;
+      row.lift_present = lifts.get(home);
       for (const copy of copies) {
         if (copy.commission_free && !row.commission_conflict) row.commission_free = true;
         for (const key of fill) if (row[key] == null && copy[key] != null) row[key] = copy[key];
