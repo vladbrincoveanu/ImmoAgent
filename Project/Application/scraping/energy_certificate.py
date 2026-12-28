@@ -114,7 +114,7 @@ _ENERGY_FIGURE = re.compile(
 _DESCRIBED_HWB = re.compile(
     r'(?:[\s-]*Wert)?\)?\s*:?\s*(\d+(?:[.,]\d{1,2})?)(?![.,]?\d)'
     r'(\s*kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*[/.]?\s*(?:a|Jahr)\b\)?)?'
-    r'(?!\s*(?:[-–—/]|bis)\s*\d)', re.I)
+    r'(?!\s*(?:[-–—/]\s*\d|bis\b|bzw\b))', re.I)
 
 
 def described_hwb(description: str) -> Optional[float]:
@@ -132,6 +132,6 @@ def described_hwb(description: str) -> Optional[float]:
         if reading:
             readings.append(reading[1])
             has_unit |= with_unit
-        elif re.match(r'[\s:]*\d', rest):
+        elif re.match(r'[\s:<>~]*(?:(?:ca|max)\b\.?)?\s*\d', rest):
             return None
     return _number(readings, 1000) if has_unit else None

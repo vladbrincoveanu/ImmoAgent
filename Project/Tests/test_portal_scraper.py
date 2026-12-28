@@ -424,6 +424,8 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB: 90,3 kWh/m²a, nach Sanierung 40 kWh/m²a', None),
     ('HWB: 90,3 kWh/m²a. Heizwärmebedarf: 40 kWh/m²/Jahr', None),
     ('HWB: 90,3 kWh/m²a. HWB: 30-50', None),
+    ('HWB: 30 kWh/m²a bis max. 50', None),
+    ('HWB: 90,3 kWh/m²a, HWB: ca. 40', None),
     # Invalid values.
     ('HWB: 0 kWh/m²a', None),
     ('HWB: -90,3 kWh/m²a', None),
