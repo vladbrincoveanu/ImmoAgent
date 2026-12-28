@@ -73,7 +73,7 @@ function identify(row: Document, ad: Document) {
   return row;
 }
 
-const normalize = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
+export const normalize = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
 
 function streetKey(row: Document) {
   if (row.entrance) return 'door/' + row.entrance;
@@ -115,7 +115,7 @@ const exactKey = (row: Document) => unitKey({ ...row, property_id: null });
 // A relisted ad can ask a different price. Without a unit number, matching it needs a precise size, and a street or
 // a long headline, as in purchase_identity.py. A street with a known floor also will do. Projects reuse one headline
 // for many flats, so an ad with only a round size keeps its own date.
-function relistKey(row: Document) {
+export function relistKey(row: Document) {
   if (row.building && row.unit_number) return null;
   const floor = normalize(row.floor ?? row.floor_level);
   const precise = !Number.isInteger(row.area_m2);
