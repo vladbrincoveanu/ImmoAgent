@@ -7,10 +7,11 @@ const patterns = [
   new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
 ];
 // "274.800 – 350.000" is a project range. The dash in "€ 274.800,–" only stands for the cents.
+// A lower second amount is a separate price, such as parking.
 const range = new RegExp(String.raw`(?<![\d.,])${amount}(?:\s*(?<![-–—])[-–—]\s*|[.,][-–—]+(?=\d))${amount}`, 'gi');
-// Two amounts that carry their own labels are separate prices, not a range.
-const investorLabel = /anleger(?:innen)?(?:kauf)?(?:preis)?(?:\s+netto)?\s*:?\s*$/i;
-const otherLabel = /^\s*\(?(?:(?:für|pro|je)\s+(?:den |die |einen |eine )?)?(?:anleger|\w*(?:garage|stellplatz|parkplatz))/i;
+// "Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer" is a pair, unless the owner label has its own amount.
+const investorSide = /anleger(?:innen)?(?:kauf)?(?:preis)?(?:\s+netto)?\s*:?\s*$/i;
+const ownerSide = new RegExp(String.raw`^\s*\(?(?:für\s+(?:den |die )?)?${owner}\b(?![^\d.,;|(]{0,20}\d)`, 'i');
 const investorAd = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren)\b/i;
 const netPrice = /\b(?:netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
@@ -52,12 +53,13 @@ function ownerTerms(ad) {
     if ((investorAd.test(priced) || netPrice.test(priced)) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
         || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
     if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;
-    const ranges = [...part.matchAll(range)].map(found => ({ start: found.index, end: found.index + found[0].length }))
-      .filter(({ start, end }) => !investorLabel.test(part.slice(0, start)) && !otherLabel.test(part.slice(end)));
+    const ranges = [...part.matchAll(range)].filter(({ 0: said, 1: low, 3: high, index }) =>
+      Number(low.replace(/\D/g, '')) < Number(high.replace(/\D/g, ''))
+        && !(investorSide.test(part.slice(0, index)) && ownerSide.test(part.slice(index + said.length))));
     for (const pattern of patterns) {
       for (const found of part.matchAll(pattern)) {
         const before = part.slice(0, found.index);
-        if (ranges.some(({ start, end }) => start < found.index + found[0].length && found.index < end)) continue;
+        if (ranges.some(r => r.index < found.index + found[0].length && found.index < r.index + r[0].length)) continue;
         if (/(?:garage|stellplatz|parkplatz|\bab\b|\bbis\b)[^.;]{0,40}$/i.test(before)
             || (/anleger(?:kauf)?preis\s*:?\s*$/i.test(before) && !/^\s*(?:kaufpreis|end|eigen|selbst)/i.test(found[0]))
             || /^(?:\s*bis\b|\s*\/m²)/i.test(part.slice(found.index + found[0].length))) continue;

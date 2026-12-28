@@ -19,14 +19,16 @@ it.each(['Endnutzerpreis: € 274.800,-', '€ 274.800,00 für den Eigennutzer',
 
 it.each(['Eigennutzerpreis: € 274.800 – € 350.000', 'Eigennutzerpreis: 274.800-350.000 EUR',
   'Eigennutzer: EUR 274.800,00 – EUR 350.000,00', '€ 274.800 – € 350.000 für Eigennutzer',
-  'Eigennutzerpreis: € 274.800,– – € 350.000,–', 'Für Anleger und Eigennutzer: € 274.800 – € 350.000'])(
+  'Eigennutzerpreis: € 274.800,– – € 350.000,–', 'Für Anleger und Eigennutzer: € 274.800 – € 350.000',
+  'Eigennutzerpreis: € 274.800 – € 350.000 (Garage optional)',
+  'Anlegerpreis: € 254.200 – € 300.000 Eigennutzerpreis: € 274.800 – € 350.000'])(
   'does not use an end of the project range in %s as the price of one flat', purchase_description => {
     expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({ owner_price: null,
       price_total: null, package_eur: null, headline_price: 254200, investor_only: true, price_excluded: true });
   });
 
 it.each(['Eigennutzerpreis: € 274.800,–', 'Eigennutzerpreis: € 274.800,-', '€ 274.800,– für Eigennutzer',
-  'Eigennutzerpreis: € 274.800,– – Stellplatz: € 25.000,–', 'Eigennutzerpreis: € 274.800 – € 25.000 für Stellplatz',
+  'Eigennutzerpreis: € 274.800,– – Stellplatz: € 25.000,–', 'Eigennutzerpreis: € 274.800 – € 25.000 KFZ-Stellplatz',
   'Eigennutzerpreis: € 274.800,-- € 25.000 Tiefgaragenplatz',
   'Anlegerpreis: € 254.200 – Eigennutzerpreis: € 274.800', 'Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer',
   'Eigennutzerpreis: € 274.800 – € 254.200 für Anleger'])(
