@@ -52,6 +52,7 @@ function search(homes: Document[], sample: Document[] = [], prefs: RankingPrefer
   return topListings(database(homes, market), new URLSearchParams('ranking=location&sort=score_desc&' + extra), prefs ?? undefined).then(x => x.page);
 }
 
+const longTitle = 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn';
 const oid = (id: number) => String(id).padStart(24, '0');
 const home = (id: number, number = id) => ({ _id: oid(id), title: 'Flat ' + id, address: 'Taborstraße ' + number,
   image_url: '/photo.jpg', bezirk: '1020', price_total: 400000, rooms: 3, area_m2: 80, work_required: false, parking_included: true });
@@ -354,6 +355,7 @@ describe('location-led purchase search', () => {
     ['another staircase', { description: 'Stiege 1, Top 4' }, { purchase_description: 'Stiege 2, Top 4' }, false],
     ['the ground floor', { description: 'Die Wohnung liegt im Erdgeschoß.' }, { description: 'Die Wohnung liegt im Erdgeschoß.' }, true],
     ['two storeys', { description: 'Maisonette, EG + 1. OG' }, { description: 'Maisonette, EG + 1. OG' }, true],
+    ['a floor in words', { title: longTitle, description: 'Im dritten Stock.', area_m2: 71.5, source: 's' }, { title: longTitle, floor: 2, area_m2: 71.5, source: 's' }, false],
     ['three rooms', { description: 'Top 3-Zimmer Wohnung', area_m2: 71 }, { description: 'Top 3-Zimmer Neubau' }, false],
   ])('reads %s from the text of a withdrawn ad', async (_, past, now, matches) => {
     const ad = { ...home(50), title: 'Helle Wohnung', first_scraped_at: 1780000000, processed_at: 1790000000 };
@@ -363,7 +365,7 @@ describe('location-led purchase search', () => {
   });
 
   it.each([['adds', undefined, 2], ['omits', 2, undefined]])('does not call a repost that %s the floor a new home', async (_, before, after) => {
-    const ad = { ...home(50), title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn', rooms: 2, area_m2: 60.75, source_enum: 'willhaben',
+    const ad = { ...home(50), title: longTitle, rooms: 2, area_m2: 60.75, source_enum: 'willhaben',
       floor: after, price_total: 254200, first_scraped_at: 1699000000, processed_at: 1700000000 };
     const old = { ...ad, _id: oid(51), floor: before, price_total: 285000, first_scraped_at: 1690000000 };
     const find = async (withdrawn: Document[], since: number) => (await rankedPurchases(database([ad], [ad], withdrawn),

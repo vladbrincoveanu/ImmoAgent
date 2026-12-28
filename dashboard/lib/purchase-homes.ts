@@ -134,18 +134,21 @@ const level = (row: Document) => normalize(row.floor_level ?? row.floor).replace
 const areaNames = new Set(['wien', 'vienna', 'bez', ...districts.flatMap(name => normalize(name).split(/[ -]/)).filter(word => word !== 'innere')]);
 const namesArea = (street: string) => street.split(/[\s./-]+/).some(word => areaNames.has(word) || word.endsWith('bezirk'));
 
-// A repost can change the price and add or drop the floor. That needs a long headline, a street number and a precise size.
+// A repost can change the price and add or drop the floor. That needs a long headline and a precise size.
 function repostKey(row: Document) {
-  const title = normalize(row.title), street = numberedStreet(row);
-  return title.length >= 40 && street && !namesArea(street) && row.rooms && row.area_m2 && !Number.isInteger(row.area_m2)
-    ? JSON.stringify([title, street, row.rooms, row.area_m2]) : null;
+  const title = normalize(row.title);
+  return title.length >= 40 && row.bezirk && row.rooms && row.area_m2 && !Number.isInteger(row.area_m2)
+    ? JSON.stringify([title, row.bezirk, row.rooms, row.area_m2]) : null;
 }
 
-// "Beispielstraße 24/1/5, 1100 Wien" and "Beispielstraße 24, Top 5" name a door after the street number.
-const addressDoor = (row: Document) => streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b/, '').replace(/[\s,]/g, '');
-
-const candidate = (row: Document, date = row.first_scraped_at) => ({ key: repostKey(row), publisher: publisherOf(row), date,
-  floor: level(row), unclear: !!row.floors_unclear, staircase: row.staircase, unit: normalize(row.unit_number), door: addressDoor(row) });
+function candidate(row: Document, date = row.first_scraped_at) {
+  const numbered = numberedStreet(row);
+  const street = numbered && !namesArea(numbered) ? numbered : null;
+  // "Beispielstraße 24/1/5, 1100 Wien" and "Beispielstraße 24, Top 5" name a door after the street number.
+  const door = street && streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b/, '').replace(/[\s,]/g, '');
+  return { key: repostKey(row), publisher: publisherOf(row), date, street, door, floor: level(row), unclear: !!row.floors_unclear,
+    staircase: row.staircase, unit: normalize(row.unit_number) };
+}
 type Candidate = ReturnType<typeof candidate>;
 
 type Sightings = Map<string, number> & { reposts?: Map<string, Candidate[]> };
@@ -177,13 +180,13 @@ function dateReposts(groups: Map<string, Document[]>, { reposts }: Sightings, st
     // Copies linked under another headline can contradict the floor or the door.
     const all = [...past, ...ads.flatMap(ad => groups.get(ad.home)!.map(copy => stated.get(copy)!))];
     const known = (field: 'floor' | 'staircase' | 'unit' | 'door') => new Set(all.map(ad => ad[field]).filter(Boolean)).size;
-    if (all.some(ad => ad.unclear) || known('floor') !== 1 || known('staircase') > 1 || known('unit') > 1 || known('door') > 1 ||
-      new Set(same.map(ad => JSON.stringify([ad.staircase, ad.unit, ad.door]))).size > 1) continue;
+    if (all.some(ad => ad.unclear) || known('floor') !== 1 || known('staircase') > 1 || known('unit') > 1 || known('door') > 1) continue;
     for (const ad of ads) {
       const now = stated.get(ad)!;
       const [old, ...others] = same.filter(other => other !== now && other.publisher === now.publisher);
-      // Any other ad from this publisher can be a second flat.
+      // Any other ad from this publisher can be a second flat, however it writes the address.
       if (!now.publisher || !old || others.length || !past.includes(old) || !old.floor === !now.floor) continue;
+      if (!now.street || (['street', 'staircase', 'unit', 'door'] as const).some(field => old[field] !== now[field])) continue;
       ad.first_scraped_at = earliest(ad.first_scraped_at, old.date);
     }
   }
