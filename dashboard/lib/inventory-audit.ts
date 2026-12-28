@@ -8,7 +8,7 @@ export async function auditInventory(db: Db, now = Date.now()) {
   const count = (test: Document) => ({ $sum: { $cond: [test, 1, 0] } });
   const missing = (field: string) => count({ $in: [{ $ifNull: ['$' + field, null] }, [null, '', 'unknown']] });
   const term = (...statuses: string[]) => ({ $in: ['$availability_status', statuses] });
-  // A known end is a stored date after 1970, or one whole calendar date as the tenancy reader writes it.
+  // A known end is a stored date later than the 1970 zero value, or one whole calendar date as the tenancy reader writes it.
   const ends = await db.collection('listings').distinct('advertised_lease_end', { availability_status: 'rented_befristet' });
   const known = ends.filter(end => end instanceof Date ? end.getTime() > 0 : typeof end === 'string' && isDate(end.trim()));
   const ago = (days: number) => new Date(now - days * 86400000);

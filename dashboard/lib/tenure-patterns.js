@@ -117,7 +117,7 @@ function isDate(text) {
   if (!new RegExp(`^${date}$`, 'i').test(text)) return false;
   const iso = text.match(/^(\d{4})-(\d\d)(?:-(\d\d))?$/);
   const [day, name, year] = iso ? [iso[3], iso[2], iso[1]]
-    : text.match(/^(?:(\d{1,2})(?:\.\s?|\s+))?(\d{1,2}|[a-zäöü]+)[./\s]+((?:20)?\d\d)$/i)?.slice(1) ?? [];
+    : text.match(/^(?:(\d{1,2})(?:\.\s*|\s+))?(\d{1,2}|[a-zäöü]+)[./\s]+((?:20)?\d\d)$/i)?.slice(1) ?? [];
   if (!name) return true;
   const index = /^\d/.test(name) ? Number(name) - 1 : months.findIndex(m => m.includes(name.slice(0, 3).toLowerCase()));
   if (index < 0) return !/^\d/.test(name);
