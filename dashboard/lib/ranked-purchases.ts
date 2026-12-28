@@ -360,6 +360,29 @@ export function groupBuildings(rows: Document[]) {
   return [...buildings.values()];
 }
 
+// A prepared ad has about 60 fields. Copying them for every match in the city took most of a search's time.
+// These are the ones that filter, link, order and count homes. Only the homes a caller reads get the rest.
+function light(ad: Document, price: Document, ranking: Ranking, score: number | null, metro: number | null): Document {
+  return { ad, price, _id: ad._id, home: ad.home, building: ad.building, investor_only: ad.investor_only,
+    linked_terms: ad.linked_terms, terms_revision: ad.terms_revision, price_total: ad.price_total, package_eur: ad.package_eur,
+    area_m2: ad.area_m2, first_scraped_at: ad.first_scraped_at, ranking, score, ubahn_walk_minutes: metro };
+}
+
+// Matching an address is slow, and a prepared ad never changes. Moving the map asks for every pin again.
+const pins = new WeakMap<Document, ReturnType<typeof listingLocation>>();
+function pinOf(ad: Document) {
+  let pin = pins.get(ad);
+  if (!pin) pins.set(ad, pin = listingLocation(ad));
+  return pin;
+}
+
+function complete({ ad, price, ...row }: Document): Document {
+  return { ...ad, ...price, ...row };
+}
+
+type SearchResult = { revision: string; readonly rows: Document[]; readonly homes: Document[];
+  page?: { rows: Document[]; total: number; next: number | null } };
+
 export async function rankedPurchases(db: Db, params: URLSearchParams, preferences: RankingPreferences = {},
   { since = 0, focus = '', bounds, page }: { since?: number; focus?: string; bounds?: number[];
     page?: { offset: number; limit: number } } = {}) {
@@ -414,7 +437,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       const price = check(ad);
       if (+f.belowAvgPct > 0 && (price.price_vs_avg_pct ?? Infinity) > -Number(f.belowAvgPct)) continue;
       if (walk || bounds) {
-        const pin = listingLocation(ad);
+        const pin = pinOf(ad);
         if (walk && !walk.matches(pin)) continue;
         const p = pin.coordinates;
         if (bounds && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) {
@@ -422,7 +445,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
           elsewhere.add(ad._id);
         }
       }
-      matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
+      matches.push(light(ad, price, ranking, score, metro));
     }
   }
   // Facts can come from a linked copy. Withhold the unit until the next complete
@@ -454,7 +477,12 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   }
   const revision = createHash('sha256').update(JSON.stringify(groups.map(r =>
     [r._id, r.score, r.ranking?.preference, r.ranking?.graetzlId, r.ubahn_walk_minutes, r.price_total, r.first_scraped_at, r.unit_count, r.lowest_owner_price]))).digest('hex');
-  if (!shared) return { rows: groups, revision, homes: rows };
+  const result: SearchResult = {
+    revision,
+    get rows() { return groups.map(complete); },
+    get homes() { return rows.map(complete); },
+  };
+  if (!shared) return result;
 
   // Fill the page with homes that are still current. Offsets count the shared order, so no home is skipped or repeated.
   const units = new Map<string, Document[]>();
@@ -484,5 +512,6 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       }
     }
   }
-  return { rows: groups, revision, homes: rows, page: { rows: shown, total, next: next < groups.length ? next : null } };
+  result.page = { rows: shown.map(complete), total, next: next < groups.length ? next : null };
+  return result;
 }
