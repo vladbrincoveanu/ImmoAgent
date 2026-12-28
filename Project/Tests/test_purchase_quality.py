@@ -62,7 +62,7 @@ def test_top5_filters_agree_on_price_disclosure(details, eligible):
     handler = object.__new__(MongoDBHandler)
     handler.client = MagicMock()
     handler.db = MagicMock()
-    handler.db.listings.find.return_value.sort.return_value = [row]
+    handler.db.listings.find.return_value = [row]
 
     assert bool(handler.get_top_listings(exclude_recently_sent=False)) == eligible
     assert bool(filter_valid_listings([row])) == eligible
@@ -372,13 +372,27 @@ def test_missed_schedule_guard():
     assert guard['overdue']([run(3, conclusion='failure'), run(13)], 12, now)
     assert not guard['overdue']([run(3, conclusion='failure'), run(6)], 12, now)
     assert not guard['overdue']([run(1, conclusion='failure')], 12, now)
-    with patch('subprocess.check_output', return_value=b'[]'), patch('subprocess.run') as dispatch:
+    with patch('subprocess.check_output', side_effect=[b'active', b'[]'] * 4), patch('subprocess.run') as dispatch:
         guard['check']('example/repo', 'main', dry_run=True)
         dispatch.assert_not_called()
         guard['check']('example/repo', 'main')
         assert dispatch.call_count == 2
         assert 'recovery=true' in dispatch.call_args_list[0].args[0]
         assert 'daily-revalidation.yml' in dispatch.call_args_list[1].args[0]
+
+
+def test_recovery_respects_manually_disabled_workflow():
+    guard = runpy.run_path(str(ROOT / '.github/scripts/refresh-guard.py'))
+
+    def output(command, **kwargs):
+        if command[1] == 'api':
+            return b'disabled_manually\n' if command[2].endswith('/scrapeJob.yml') else b'active\n'
+        return b'[]'  # Both schedules would otherwise be overdue.
+
+    with patch('subprocess.check_output', side_effect=output), patch('subprocess.run') as dispatch:
+        guard['check']('example/repo', 'main')
+        dispatch.assert_called_once()
+        assert 'daily-revalidation.yml' in dispatch.call_args.args[0]
 
 
 def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
@@ -391,7 +405,7 @@ def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
     def runs(age):
         return json.dumps([run(age, 'queued'), run(27, 'in_progress')]).encode()
 
-    with patch('subprocess.check_output', side_effect=[runs(1), runs(1), runs(3), runs(3)]), \
+    with patch('subprocess.check_output', side_effect=[b'active', runs(1)] * 2 + [b'active', runs(3)] * 2), \
          patch('subprocess.run') as dispatch:
         guard['check']('example/repo', 'main')
         assert capsys.readouterr().out.count('::warning::') == 2
@@ -1882,7 +1896,8 @@ def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
     rows.find_one.return_value = initial
     rows.replace_one.return_value.matched_count = 0
     assert handler.upsert_coop_listing(dict(url='https://fixture.invalid/1', is_genossenschaft=True,
-                                           coop_source='bautraeger_direct', processed_at=now)) != 'updated'
+                                           coop_source='bautraeger_direct', processed_at=now)) == 'duplicate'
+    rows.replace_one.assert_called_once()
 
 
 def test_willhaben_pause_preserves_partial_batch_and_continues_with_next_host():
@@ -1997,7 +2012,7 @@ def test_report_uses_active_profile_and_only_explicit_limits_before_sampling():
     handler.db = MagicMock()
     row = dict(bezirk='1220', title='Donaustadt Altbau', area_m2=80, score=39,
                scores={'bank_loan_ready': 75}, scores_version=SCORES_VERSION, price_total=400001, processed_at=time.time())
-    handler.db.listings.find.return_value.sort.return_value = [row]
+    handler.db.listings.find.return_value = [row]
     options = dict(profile='bank_loan_ready', exclude_recently_sent=False, min_score=40)
     for price in (400000, 400001):
         row['price_total'] = price
@@ -2011,6 +2026,126 @@ def test_report_uses_active_profile_and_only_explicit_limits_before_sampling():
     assert 'score' not in str(handler.db.listings.find.call_args.args[0])
     row.update(score=80, scores={'bank_loan_ready': 39})
     assert not handler.get_top_listings(**options)
+
+
+def _local_mongo():
+    from pymongo import MongoClient
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    return MongoClient(uri)
+
+
+@pytest.mark.integration
+def test_report_reads_more_ads_than_the_server_may_sort():
+    from pymongo.errors import OperationFailure
+    from uuid import uuid4
+
+    # Production sorts at most 32 MB and never on disk. Use a lower limit here to keep the data small.
+    production = {'internalQueryMaxBlockingSortMemoryUsageBytes': 1_000_000, 'allowDiskUseByDefault': False}
+    with _local_mongo() as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.client, handler.db = client, client['immo_ci_' + uuid4().hex]
+        handler.db.listings.insert_many([
+            dict(url=f'https://example.test/{n}', property_id=f'home:{n}', title='Wohnung', bezirk='1220',
+                 area_m2=80, rooms=3, price_total=360000, processed_at=time.time(), source_enum='willhaben',
+                 score=75, scores={'bank_loan_ready': 75}, scores_version=SCORES_VERSION, raw='x' * 10_000)
+            for n in range(150)])
+        original = {name: client.admin.command('getParameter', 1, **{name: 1})[name] for name in production}
+        try:
+            for name, value in production.items():
+                client.admin.command('setParameter', 1, **{name: value})
+            with pytest.raises(OperationFailure, match='memory limit'):
+                list(handler.db.listings.find().sort('source_enum', 1))
+            for profile in ('default', 'bank_loan_ready'):
+                assert len(handler.get_top_listings(limit=200, profile=profile, exclude_recently_sent=False)) == 150
+        finally:
+            for name, value in original.items():
+                client.admin.command('setParameter', 1, **{name: value})
+            client.drop_database(handler.db.name)
+
+
+@pytest.mark.integration
+def test_report_reads_ads_in_the_order_the_server_sorted_them():
+    from bson import Decimal128, Int64, ObjectId
+    from uuid import uuid4
+
+    now = time.time()
+    day = datetime(2026, 12, 20, 5)
+    missing = object()
+    checks = [missing, None, float('nan'), float('-inf'), -1, 0, 5, 5.0, 5.5, Int64(2**53 + 1), float(2**53),
+              Decimal128('5.25'), Decimal128('NaN'), '', '2026-12-20', 'Z', 'ä', '\U0001f3e0', False, True, ObjectId(),
+              day, day + timedelta(milliseconds=1), datetime(1969, 1, 1)]
+    rows = []
+    for source in (missing, None, 'willhaben', 'derstandard', 'Willhaben', 7, True):
+        for checked in checks:
+            for key in (ObjectId(), f'id-{len(rows)}', len(rows)):  # Same source and check time: _id decides.
+                row = dict(_id=key, processed_at=now, area_m2=80, price_total=360000, source_enum=source,
+                           price_checked_at=checked)
+                rows.append({field: value for field, value in row.items() if value is not missing})
+    with _local_mongo() as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.client, handler.db = client, client['immo_ci_' + uuid4().hex]
+        try:
+            handler.db.listings.insert_many(rows[::2] + rows[1::2])
+            expected = [row['_id'] for row in handler.db.listings.find().sort(
+                [('source_enum', 1), ('price_checked_at', -1), ('_id', -1)])]
+            with patch('Integration.mongodb_handler.distinct_purchases', return_value=[]) as distinct:
+                handler.get_top_listings(exclude_recently_sent=False)
+            assert [row['_id'] for row in distinct.call_args.args[0]] == expected
+        finally:
+            client.drop_database(handler.db.name)
+
+
+@pytest.mark.parametrize('failed, code', [(True, 1), (False, 0)])
+def test_top5_fails_when_the_query_fails_but_not_when_nothing_matches(monkeypatch, tmp_path, failed, code):
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = handler.collection = MagicMock()
+    find = handler.db.listings.find
+    find.return_value = MagicMock()
+    find.return_value.__iter__.side_effect = OperationFailure('Sort exceeded memory limit') if failed else lambda: iter([])
+    # The previous server-side sort fails or finds nothing in the same way.
+    find.return_value.sort.return_value = find.return_value
+    config = {'telegram': {'telegram_main': {'bot_token': 'test', 'chat_id': 'test'}}}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['run_top5.py', '--weekly'])
+    with (patch('Application.helpers.utils.load_config', return_value=config),
+          patch('Application.scoring.set_buyer_profile'),
+          patch('Integration.mongodb_handler.MongoDBHandler', return_value=handler),
+          patch('Integration.telegram_bot.TelegramBot') as bot,
+          pytest.raises(SystemExit) as stopped):
+        runpy.run_path(str(ROOT / 'Project/run_top5.py'), run_name='__main__')
+    assert stopped.value.code == code
+    find.assert_called_once()
+    assert [call[0] for call in bot.return_value.method_calls] == ['test_connection']
+
+
+def test_report_stops_when_it_cannot_tell_what_was_already_sent():
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    handler.collection = MagicMock()
+    handler.collection.find.side_effect = OperationFailure('unavailable')
+    with pytest.raises(OperationFailure):
+        handler.get_top_listings(exclude_recently_sent=True)
+    handler.db.listings.find.assert_not_called()
+
+
+def test_outreach_query_failure_is_not_an_empty_result():
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    query = handler.db.listings.find.return_value.sort.return_value.limit
+    query.return_value = []
+    assert handler.get_top_listings(profile=None, exclude_recently_sent=False) == []
+    query.side_effect = OperationFailure('unavailable')
+    with pytest.raises(OperationFailure):
+        handler.get_top_listings(profile=None, exclude_recently_sent=False)
 
 
 def test_top5_routes_past_the_underground_tram_to_the_u1():
@@ -2029,16 +2164,16 @@ def test_top5_uses_the_verified_living_area_only_for_the_matching_weighted_measu
     ad = dict(property_id='derstandard:15279310', area_m2=140.34, price_total=1235700, bezirk='1190',
               title='Maisonette', score=70, rooms=4, price_per_m2=8805, processed_at=time.time())
     other = dict(ad, property_id='another-flat')
-    cursor = handler.db.listings.find.return_value.sort
-    cursor.return_value = [ad, other]
+    find = handler.db.listings.find
+    find.return_value = [ad, other]
     home, neighbour = handler.get_top_listings(exclude_recently_sent=False)
     assert home['area_m2'] == 124.71
     assert home['price_per_m2'] == pytest.approx(1235700 / 124.71)
     assert neighbour['area_m2'] == ad['area_m2'] == 140.34
-    cursor.return_value = [dict(ad, area_m2=126)]
+    find.return_value = [dict(ad, area_m2=126)]
     assert handler.get_top_listings(exclude_recently_sent=False)[0]['area_m2'] == 126
-    cursor.return_value = MagicMock()
-    cursor.return_value.limit.return_value = [ad]
+    find.return_value = MagicMock()
+    find.return_value.sort.return_value.limit.return_value = [ad]
     assert handler.get_top_listings(profile=None, exclude_recently_sent=False)[0]['area_m2'] == 140.34
 
 
@@ -2088,7 +2223,7 @@ def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     handler = object.__new__(MongoDBHandler)
     handler.client = MagicMock()
     handler.db = MagicMock()
-    handler.db.listings.find.return_value.sort.return_value = rows
+    handler.db.listings.find.return_value = rows
     options = dict(limit=30, min_score=0, exclude_recently_sent=False)
     for profile in ('default', 'bank_loan_ready'):
         results = handler.get_top_listings(**options, profile=profile)

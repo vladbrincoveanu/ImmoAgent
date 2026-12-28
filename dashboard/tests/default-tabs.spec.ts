@@ -19,6 +19,9 @@ test('Map opens with cached pins, catches up on its own and follows Listings ref
     await page.clock.install();
     const calls: string[] = [];
     await page.route('**/api/listings/map?*', route => {
+      // Once drawn, the map searches its visible area. Leave that search waiting until the unroute below:
+      // failing it would replace the cached pins with an error.
+      if (new URL(route.request().url()).searchParams.has('bounds')) return;
       calls.push(route.request().url());
       return route.abort();
     });

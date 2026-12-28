@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 from Application.alert_matcher import channels_for
 from Application.coop_format import contribution_note
-from Application.helpers.listing_validator import compute_xsrc_fingerprint, validate_url
+from Application.helpers.listing_validator import compute_unit_key, validate_url
 from Application.helpers.url_hash import url_hash
 
 logger = logging.getLogger(__name__)
@@ -65,16 +65,16 @@ def _validate_url_once(url: str, validation_cache: Dict[str, bool]) -> bool:
 
 
 def _coop_delivery_fingerprint(alert, listing) -> Optional[str]:
-    """Return an xsrc key only for classified co-op alert deliveries."""
+    """Return a unit key only for classified co-op alert deliveries."""
     if ((alert or {}).get("kind") not in COOP_ALERT_KINDS
             or not getattr(listing, "is_genossenschaft", False)):
         return None
     # Let dispatch catch computation failures and defer this delivery. Falling
     # back to a URL key after an exception can duplicate a unit that was claimed
-    # earlier under its stable xsrc fingerprint. A deliberate None from the
+    # earlier under its stable unit key. A deliberate None from the
     # helper still means the record lacks a safe cross-source key and may use
     # the legacy URL key for compatibility.
-    return compute_xsrc_fingerprint(listing)
+    return compute_unit_key(listing)
 
 
 def _num(value, suffix: str = "") -> str:
@@ -267,6 +267,7 @@ def dispatch(
             alert_id, key, chat_id, message, email, email_subject, email_body,
             delivery_fingerprint=fingerprint,
             legacy_delivery_url_hash=url_hash(listing.url) if fingerprint else None,
+            unit=listing if fingerprint else None,
         )
     except Exception as e:
         logger.error(f"❌ alert {alert_id} claim failed: {e}")

@@ -84,7 +84,6 @@ class TestPollSource(unittest.TestCase):
         handler.set_source_meta.assert_not_called()
 
     def test_to_doc_stringifies_source_enum(self):
-        from Domain.sources import Source
         d = run_coop._to_doc(_l(area_m2=70.0, price_total=350.0))
         self.assertEqual(d["source"], "genossenschaft")       # not the Enum
         self.assertEqual(d["source_enum"], "genossenschaft")
@@ -551,6 +550,7 @@ class TestRun(unittest.TestCase):
         MH.return_value = _mongo_mock(
             get_listing_ret=None,
             alerts=[{"_id": "a", "kind": "keyword", "keywords": ["Dachterrasse"],
+                     "email": CHANNEL_OWNER, "confirmed": True,
                      "telegram_chat_id": "-100"}])
         poll.return_value = [_l(url="https://x.at/other",
                                 title="Wohnung ohne Freifläche")]
@@ -712,24 +712,28 @@ class TestWillhabenPrivateCoopWiring(unittest.TestCase):
         self.assertEqual((saved["url"], saved["coop_kind"]), (fresh, "private_transfer"))
 
     @patch("run_coop.validate_url", return_value=True)
-    @patch("run_coop.crawl_newest")
     @patch("run_coop.WillhabenScraper")
-    @patch("run_coop.poll_source")
+    @patch("run_coop.poll_source", return_value=[])
     @patch("run_coop.MongoDBHandler")
     def test_an_ordinary_rental_is_never_tagged_as_a_transfer(self, MH, poll, WS,
-                                                              crawl, vurl):
+                                                              vurl):
         """The feed is now the whole newest-first rental list. Blanket-tagging it
         would route ordinary rentals into the private-Ablöse channel and corrupt
         /coop/private."""
-        MH.return_value = _mongo_mock(get_listing_ret=None)
-        poll.return_value = []
+        handler = MH.return_value = _mongo_mock(get_listing_ret=None)
         rental = _l(url="https://www.willhaben.at/iad/immobilien/d/y-2/")
-        crawl.return_value = [rental]
+        scraper = WS.return_value
+        scraper._fetch_with_retry.return_value = _resp()
+        scraper.extract_listing_urls.return_value = [rental.url]
+        scraper.scrape_single_listing.return_value = rental
         with patch.dict(run_coop.coop.SOURCES, {"T": {"url": "u", "parser": "p"}},
                         clear=True):
             rc = run_coop.run(no_send=True)
         self.assertEqual(rc, 0)
-        self.assertIsNone(rental.coop_kind)
+        handler.upsert_coop_listing.assert_called_once()
+        saved = handler.upsert_coop_listing.call_args.args[0]
+        self.assertEqual(saved["url"], rental.url)
+        self.assertIsNone(saved["coop_kind"])
 
     @patch("run_coop.validate_url", return_value=True)
     @patch("run_coop.crawl_newest")
@@ -798,6 +802,10 @@ class TestDeliverUserAlerts(unittest.TestCase):
             "Application.alert_dispatcher.validate_url", return_value=True)
         self._url_validation.start()
         self.addCleanup(self._url_validation.stop)
+        # The tests below set the bot token; put the environment back afterwards.
+        environ = patch.dict(os.environ)
+        environ.start()
+        self.addCleanup(environ.stop)
 
     def _handler(self, alerts):
         """A handler whose ledger is empty and whose claims always succeed —

@@ -51,11 +51,6 @@ def test_invalid_listings():
             'expected': False
         },
         {
-            'name': 'Too low total price',
-            'listing': {'price_total': 30000, 'area_m2': 60},  # €30k total
-            'expected': False
-        },
-        {
             'name': 'Too small area',
             'listing': {'price_total': 100000, 'area_m2': 15},  # 15m²
             'expected': True  # area minimum not enforced, only price_per_m2

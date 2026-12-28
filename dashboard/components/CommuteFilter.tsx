@@ -55,7 +55,7 @@ export function CommuteFilter({
           <input type="number" min="5" max="120" step="any" placeholder="45"
             value={maxCommute} onChange={e => onMaxChange?.(e.target.value)}
             data-testid="commute-max" title="Estimated walking time in minutes" />
-          <span className="text-xs text-neutral-600">Walk times require a verified entrance.</span>
+          <span className="field-note">Walk times require a verified entrance.</span>
         </label>
       )}
     </div>

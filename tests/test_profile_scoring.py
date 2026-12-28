@@ -21,6 +21,11 @@ SAMPLE_LISTING = {
 }
 
 
+@pytest.mark.parametrize('name', BUYER_PROFILES)
+def test_profile_weights_sum_to_one(name):
+    assert sum(BUYER_PROFILES[name]['weights'].values()) == pytest.approx(1.0, abs=0.001)
+
+
 def test_returns_dict_with_all_profiles():
     scores = score_all_profiles(SAMPLE_LISTING)
     assert isinstance(scores, dict)

@@ -19,6 +19,7 @@ import certifi
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pymongo import MongoClient, ReturnDocument
+from pymongo.uri_parser import parse_uri
 
 from Application.helpers.listing_validator import validate_url
 from Domain.brand import BRAND, SITE
@@ -357,10 +358,19 @@ def deliver_watches(queue):
         queue.settle(account, watch, row, event)
 
 
+def mail_client(uri):
+    # Supplying a CA file forces TLS even for the VPS loopback listener.
+    ca = certifi.where()
+    if uri.startswith("mongodb://"):
+        parsed = parse_uri(uri)
+        if parsed["options"].get("tls") is False and all(host == "127.0.0.1" for host, _ in parsed["nodelist"]):
+            ca = None
+    return MongoClient(uri, serverSelectionTimeoutMS=8000, tlsCAFile=ca)
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    with MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=8000,
-                     tlsCAFile=certifi.where()) as client:
+    with mail_client(os.environ["MONGODB_URI"]) as client:
         drain_buyer_mail(client["immo"])
         drain(client["immo"]["upgrade_requests"], client["immo"]["alert_subscriptions"])
         deliver_watches(WatchQueue(client["immo"]))

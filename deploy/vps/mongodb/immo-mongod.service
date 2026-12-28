@@ -1,0 +1,25 @@
+[Unit]
+Description=ImmoAgent MongoDB replica set
+After=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=immo-mongod
+StateDirectoryMode=0700
+LoadCredential=replica.key:/etc/immo-mongod/replica.key
+ExecStart=/usr/local/bin/mongod --dbpath ${STATE_DIRECTORY} --bind_ip 127.0.0.1 --port 27018 --nounixsocket \
+    --replSet immo --keyFile ${CREDENTIALS_DIRECTORY}/replica.key --auth --oplogSize 1024 --wiredTigerCacheSizeGB 0.75
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=180
+LimitNOFILE=64000
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
