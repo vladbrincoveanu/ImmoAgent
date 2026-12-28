@@ -107,7 +107,7 @@ bash Project/run_full_pipeline.sh --max-pages 1 --willhaben-only
 
 ### Testing
 ```bash
-# From the repo root. Always through pytest: conftest.py then blocks the live database and Telegram.
+# From the repo root. Always through pytest: conftest.py then blocks Telegram and every database.
 scripts/py -m pytest -q --tb=short tests/test_buyer_profiles.py
 ```
 

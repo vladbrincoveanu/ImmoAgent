@@ -60,6 +60,7 @@ jobs:
             tests/test_token_benchmark.py \
             tests/test_apollo_partners.py \
             tests/test_workflow_dependencies.py \
+            tests/test_connection_guard.py \
             tests/test_vps_workers.py \
             tests/tests/test_coop_poll_window.py \
             Project/Tests/test_config_discovery.py \
@@ -286,7 +287,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      MONGODB_URI: mongodb://127.0.0.1:27017/immo_ci
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/immo_ci
       PYTHONPATH: .
     services:
       mongo:
