@@ -20,8 +20,10 @@ function ownerTerms(ad) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
     // A marketing audience or VAT on legal fees does not identify a net ask.
     const priced = part.replace(/\b(?:auch für (?:den |die )?anleger|für (?:anleger|eigennutzer)\s*(?:,|und|als auch|oder)\s*(?:für )?(?:anleger|eigennutzer)|(?:singles|paare|familien|senioren|eigennutzer)\s*(?:,|und|oder|sowie)\s*(?:für )?anleger)\b/gi, '')
+      .replace(/\bideal für anleger\s*(?:,|und|oder)\s*(?:singles|paare|familien|studenten)\b/gi, '')
       .replace(/\berstvermietung ihrer anlegerwohnung kostenlos\b/gi, '')
-      .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:des (?:kauf)?preises\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
+      .replace(/\b(?:monatliche|sonstige) kosten\s*\(\s*exkl\.?\s*(?:mwst|ust)\.?\s*\)/gi, '')
+      .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:des (?:kauf)?preises\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
     if (investment.test(priced) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
         || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
     if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;

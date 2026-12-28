@@ -2181,6 +2181,33 @@ def test_batch_preserves_balcony_disclosures_and_leaves_silent_sales_unknown(fac
     assert calculate_all_ratings(facts)['balcony_terrace'] is expected
 
 
+def test_house_refresh_keeps_the_oldest_recorded_sighting_for_legacy_and_new_homes():
+    from bson import ObjectId
+    from pymongo import MongoClient
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        rows = client.immo_ci['houses_' + str(ObjectId())]
+        handler = object.__new__(MongoDBHandler)
+        handler.db = {'vienna_houses': rows}
+        now = time.time()
+        homes = [dict(url=f'https://www.findmyhome.at/{n}', title='$Haus', price_total=390000,
+                      area_m2=95, processed_at=now) for n in (100001, 100002)]
+        try:
+            rows.insert_one({'_id': homes[0]['url'], 'processed_at': now - 86400})
+            for when in (now, now + 60):
+                assert handler.save_homes('vienna_houses', [dict(h, processed_at=when) for h in homes]) == 2
+            old, new = rows.find().sort('_id')
+            assert old['first_scraped_at'] == now - 86400 and old['first_seen_estimated']
+            assert new['first_scraped_at'] == now and not new.get('first_seen_estimated')
+            assert old['processed_at'] == new['processed_at'] == now + 60
+            assert old['title'] == new['title'] == '$Haus'
+        finally:
+            rows.drop()
+
+
 def test_targeted_refresh_accepts_only_a_bounded_set_of_ids():
     from bson import ObjectId
     from refresh_purchase_details import listing_ids

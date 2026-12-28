@@ -87,11 +87,20 @@ it('distinguishes audience descriptions and VAT on contract costs from the price
     price_total: flat.price_total, investor_only: false, completion: 'Q4 2028' });
   expect(buyerAd({ ...flat, purchase_description: project + ' | Anlegerpreis netto 254200 EUR' }).investor_only).toBe(true);
   for (const purchase_description of ['Ideal für Singles, Paare oder Anleger.', 'Auch für Anleger interessant.',
+    'Ideal für Anleger und Singles.', 'Ideal für Anleger, Singles oder Studenten.',
     'Für Anleger, Eigennutzer oder kreative Köpfe.', 'Vertragserrichtung 1,5 % des Kaufpreises zzgl. 20 % USt.']) {
     expect(buyerAd({ ...flat, purchase_description }).investor_only).toBe(false);
   }
   expect(buyerAd({ ...flat, title: 'Wohninvestment Nähe Reumannplatz' }).investor_only).toBe(true);
   expect(buyerAd({ ...flat, purchase_description: 'Anlegerpreis 254200 EUR, Eigennutzerpreis 274800 EUR' }).price_total).toBe(274800);
+});
+
+it('keeps VAT on monthly costs and contract expenses separate from VAT on the asking price', () => {
+  const costs = 'Vertragserrichtung: 1,5% + Barauslagen + 20 % USt.\nMonatliche Kosten (exkl. MWSt): 376,43 EUR\nSonstige Kosten (exkl. MWSt): 145,57 EUR';
+  const ad = { ...flat, price_total: 319000, purchase_description: costs };
+  expect(buyerAd(ad)).toMatchObject({ price_total: 319000, investor_only: false });
+  expect(buyerAd({ ...ad, purchase_description: 'Kaufpreis 319.000 EUR zzgl. 20 % USt, ' + costs }))
+    .toMatchObject({ price_total: null, investor_only: true });
 });
 
 it('fills explicit floor, lift, heating and a bill including reserve from the ad', () => {
