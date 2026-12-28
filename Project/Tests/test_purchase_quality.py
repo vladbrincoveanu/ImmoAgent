@@ -2179,3 +2179,88 @@ def test_dibeo_unit_facts_do_not_infer_an_attic_level_or_heat_source_from_hwb():
 def test_batch_preserves_balcony_disclosures_and_leaves_silent_sales_unknown(facts, expected):
     from Application.rating_calculator import calculate_all_ratings
     assert calculate_all_ratings(facts)['balcony_terrace'] is expected
+
+
+def test_targeted_refresh_accepts_only_a_bounded_set_of_ids():
+    from bson import ObjectId
+    from refresh_purchase_details import listing_ids
+
+    a, b = ObjectId(), ObjectId()
+    assert listing_ids(f'{a}, {b} {a}') == [a, b]
+    for value in (' ', 'https://www.dibeo.at/expose/123', ' '.join(str(ObjectId()) for _ in range(61))):
+        with pytest.raises(ValueError):
+            listing_ids(value)
+
+
+def test_targeted_refresh_requires_an_exact_fresh_sale_with_unchanged_price_and_area():
+    from copy import copy
+
+    url = 'https://www.dibeo.at/expose/1234567'
+    row = dict(url=url, source_enum='immo_kurier', processed_at=time.time() - 300, rooms=2,
+               price_total=230000, area_m2=70)
+    ad = Listing(url, Source.IMMO_KURIER, title='Wohnung', processed_at=time.time(),
+                 price_total=230000, area_m2=70, rooms=2, purchase_description='Unbefristet vermietet')
+    ad.validated_url = url
+    handler = object.__new__(MongoDBHandler)
+    collection = handler.collection = MagicMock()
+    for change in (dict(validated_url=None), dict(url=url + '1'), dict(source='willhaben'), dict(rooms=3),
+                   dict(title='*** RESERVIERT *** Wohnung'), dict(price_total=None, price_on_request=True),
+                   dict(price_total=240000), dict(area_m2=45), dict(is_genossenschaft=True),
+                   dict(processed_at=row['processed_at']), dict(purchase_description=None, description='Wohnung')):
+        invalid = copy(ad)
+        vars(invalid).update(change)
+        assert not handler.refresh_purchase_details(row, invalid)
+    collection.update_one.assert_not_called()
+    assert handler.refresh_purchase_details(row, ad)
+    match, update = collection.update_one.call_args.args
+    assert match['price_total'] == 230000 and match['url'] == url
+    assert update['$set']['first_scraped_at'] == row['processed_at']
+    assert update['$set']['purchase_description'] == 'Unbefristet vermietet'
+    assert not {'price_history', 'property_id', 'price_total', 'listing_status'} & update['$set'].keys()
+    unpriced = dict(row, price_total=None, price_on_request=True)
+    assert not handler.refresh_purchase_details(unpriced, ad)
+    ad.price_total, ad.price_on_request = None, True
+    assert handler.refresh_purchase_details(unpriced, ad)
+
+
+def test_targeted_refresh_skips_withdrawals_unsupported_sources_and_concurrent_changes():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from refresh_purchase_details import refresh
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['selected_' + str(ObjectId())]
+        url = 'https://www.dibeo.at/expose/1234567'
+        base = dict(url=url, source_enum='immo_kurier', processed_at=time.time() - 1200, price_total=200000, area_m2=50,
+                    price_history=[{'price_total': 220000}], first_scraped_at=time.time() - 86400)
+        try:
+            ids = rows.insert_many([base, dict(base, listing_status='taken'), dict(base, is_genossenschaft=True),
+                                    dict(base, url='https://invalid.example/1'), dict(base, url=url + '8'),
+                                    dict(base, url='https://immobilien.derstandard.at/detail/123', source_enum='derstandard'),
+                                    dict(base, url=url + '9')]).inserted_ids
+
+            def read(link):
+                if link == url + '8':
+                    rows.update_one({'url': link}, {'$set': {'listing_status': 'taken'}})
+                ad = Listing(link, 'immo_kurier', price_total=200000, area_m2=50,
+                             processed_at=time.time(), purchase_description='Fertigstellung Q4 2028',
+                             available_from='Q4 2028', monthly_charges_eur=145)
+                ad.validated_url = link
+                return ad
+
+            with patch('refresh_purchase_details.time.sleep'), patch('refresh_purchase_details.reader') as reader:
+                reader.return_value.blocked = False
+                reader.return_value.scrape_single_listing.side_effect = read
+                stats = refresh(handler, ids[:-1])
+            assert stats['attempted'] == 2 and stats['updated'] == 1
+            assert rows.count_documents({'purchase_description': {'$exists': True}}) == 1
+            updated = rows.find_one({'_id': ids[0]})
+            assert updated['available_from'] == 'Q4 2028' and updated['monthly_charges_eur'] == 145
+            for key in ('price_total', 'price_history', 'first_scraped_at'):
+                assert updated[key] == base[key]
+        finally:
+            rows.drop()

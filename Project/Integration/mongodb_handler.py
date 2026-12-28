@@ -30,7 +30,7 @@ from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
 from Application.scraping.purchase_identity import property_groups
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
-    PURCHASE_SOURCES, distinct_purchases, observation_seconds, retry_detail_url, timestamp_seconds, verified_return,
+    PURCHASE_SOURCES, distinct_purchases, observation_seconds, purchase_tenure_fields, retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
@@ -1247,6 +1247,43 @@ class MongoDBHandler:
         # shortcut: records are never pruned (about 40 a day), add a TTL index if the collection grows
         with pymongo.timeout(5):  # the scan is over; do not hold the job for the client's 30 seconds
             self.db["scan_runs"].insert_one(doc)
+
+    def selected_purchase_snapshots(self, ids: List[ObjectId]) -> List[Dict]:
+        return list(self.collection.find({
+            '_id': {'$in': ids}, 'source_enum': {'$in': ['willhaben', 'immo_kurier', *PORTALS]},
+            'url_is_valid': {'$ne': False}, 'listing_status': {'$ne': 'taken'},
+            'is_genossenschaft': {'$ne': True}, 'coop_kind': {'$ne': 'private_transfer'},
+            'coop_source': {'$ne': 'bautraeger_direct'},
+        }))
+
+    def refresh_purchase_details(self, row: Dict, ad) -> bool:
+        """Leave repricing, withdrawals and relists to their normal workers."""
+        if (not ad or not is_purchase(vars(ad)) or getattr(ad.source, 'value', ad.source) != row['source_enum']
+                or ad.url != row['url'] or ad.validated_url != ad.url
+                or re.match(r'^\W*(?:reserviert|verkauft)\b', ad.title or '', re.I)
+                or not is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]):
+            return False
+        checked = observation_seconds(ad.processed_at)
+        if (not checked or checked <= max(timestamp_seconds(row.get(k)) or 0 for k in ('processed_at', 'price_checked_at'))
+                or (ad.price_on_request is True) != (row.get('price_on_request') is True)
+                or ad.price_total != row.get('price_total') or ad.area_m2 != row.get('area_m2')
+                or any(row.get(k) and getattr(ad, k) and row[k] != getattr(ad, k) for k in ('bezirk', 'rooms', 'unit_number'))):
+            return False
+        body = (ad.purchase_description or ad.description or '').strip()
+        if not body or body == ad.title:
+            return False
+        fields = purchase_tenure_fields(row, vars(ad))
+        fields.update(purchase_description=body, processed_at=checked)
+        if not row.get('first_scraped_at'):
+            fields['first_scraped_at'] = row.get('processed_at') or checked
+            fields['first_seen_estimated'] = True
+        for key in ('monthly_charges_eur', 'ruecklage_eur_month'):
+            if getattr(ad, key) is not None:
+                fields[key] = getattr(ad, key)
+        match = observation_filter(row)
+        match.update({k: row.get(k) for k in ('url', 'source_enum', 'price_total', 'price_on_request', 'area_m2',
+                                             'is_genossenschaft', 'coop_kind', 'coop_source')})
+        return bool(self.collection.update_one(match, {'$set': fields}).matched_count)
 
     def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
         """Revisit older ads before the seven-day cutoff. Attempts never renew a price."""

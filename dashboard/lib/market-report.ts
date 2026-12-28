@@ -14,22 +14,46 @@ export const areas = {
 const refreshSeconds = 60;
 const maxAgeSeconds = 4 * 3600;
 
+// The city scan routinely exceeds the interactive deadline. Only publish a
+// completed aggregate, never raw ads or a report scoped to an MCP user's sources.
+const reports = (db: Db) => db.collection<{ _id: string; asOf: number; page: string }>('purchase_market_reports');
+const city = 'city-v1';
+const compress = (report: unknown) => gzipSync(JSON.stringify(report), { level: 1 }).toString('base64');
+
+export async function publishMarketReport(db: Db) {
+  const report = await readMarketReport(db, null, 'all', AbortSignal.timeout(240_000), undefined, 210_000);
+  if (!report.tracked) throw new Error('Empty Market report. Keeping the last complete report.');
+  await reports(db).replaceOne({ _id: city }, { asOf: report.asOf, page: compress(report) }, { upsert: true });
+  return report.tracked;
+}
+
+async function publishedCity(db: Db) {
+  const now = Date.now();
+  const saved = await reports(db).findOne({ _id: city, asOf: { $gte: now - maxAgeSeconds * 1000, $lte: now } });
+  if (saved && dayOf(saved.asOf) === dayOf(now)) return gunzipSync(Buffer.from(saved.page, 'base64')).toString();
+}
+
 function marketSnapshot(db: Db, district: string | null, size: keyof typeof areas, seconds: number) {
   const key = `market:${dayOf(Date.now())}:${district ?? 'city'}:${size}`;
   return purchaseTabs.read(key, async () => {
     const report = await loadMarketReport(db, district, size);
     // Agency-month rows can exceed Next's 2 MB per-entry limit. Compress only
     // the server-side value, keeping the full JSON response for paid readers.
-    return gzipSync(JSON.stringify(report), { level: 1 }).toString('base64');
+    return compress(report);
   }, { revalidate: seconds, maxAgeMs: seconds * 1000 });
 }
 
 // The scheduled job should wait for a refresh so it can retry a failed rebuild.
 export async function warmMarketReport(db: Db) {
+  if (await publishedCity(db)) return;
   await marketSnapshot(db, null, 'all', refreshSeconds);
 }
 
 export async function dashboardMarketJson(db: Db, district: string | null, size: keyof typeof areas) {
+  if (!district && size === 'all') {
+    const report = await publishedCity(db);
+    if (report) return report;
+  }
   // The city report is warmed every two hours. Readers can use today's
   // snapshot for one availability-check cycle while Next refreshes it.
   const { page, loadedAt } = await marketSnapshot(db, district, size, maxAgeSeconds);
@@ -51,10 +75,11 @@ export async function loadMarketReport(db: Db, district: string | null, size: ke
   return Promise.race([readMarketReport(db, district, size, signal, summary?.sourceFilter), expired]);
 }
 
-async function readMarketReport(db: Db, district: string | null, size: keyof typeof areas, signal: AbortSignal, sourceFilter?: Document) {
+async function readMarketReport(db: Db, district: string | null, size: keyof typeof areas, signal: AbortSignal, sourceFilter?: Document,
+  maxTimeMS = 12000) {
   // Catch-up days are judged on a portal's ads across Vienna, so a district report reads all 23 districts too.
   const bezirk = { $in: Object.keys(DISTRICT_CENTROIDS) };
-  const options = { maxTimeMS: 12000, signal };
+  const options = { maxTimeMS, signal };
   const scans = await db.collection('scan_runs').find({}, { ...options, projection: { _id: 0, started_at: 1 } }).toArray();
   const rows = db.collection('listings').aggregate([
     { $match: { ...marketSaleAd, bezirk,

@@ -3,6 +3,7 @@ import { queueDigests } from '../lib/sale-digest';
 import { MongoClient } from 'mongodb';
 import { publishRankings } from '../lib/ranked-purchases';
 import { auditInventory } from '../lib/inventory-audit';
+import { publishMarketReport } from '../lib/market-report';
 
 async function main() {
   const client = new MongoClient(process.env.MONGODB_URI!, { maxConnecting: 24 });
@@ -16,8 +17,15 @@ async function main() {
     console.log('Published', await publishRankings(db), 'purchase observations');
     if (process.argv.includes('--alerts')) {
       process.env.PREPARED_PURCHASES = '1';
-      console.log('Queued', await queueDigests(db), 'sale alerts');
+      try {
+        console.log('Queued', await queueDigests(db), 'sale alerts');
+      } catch (error) {
+        // A digest failure must fail the job without suppressing the city report.
+        console.error(error);
+        process.exitCode = 1;
+      }
     }
+    console.log('Published Market report covering', await publishMarketReport(db), 'ads');
   } finally { await client.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
