@@ -241,6 +241,8 @@ it.each<[string, object[], object[]]>([
   ['two withdrawn floors', [{ floor: 2 }, { floor: 3 }], [{}]],
   ['a withdrawn ad for a third floor', [{}, { floor: 3 }], [{ floor: 2 }]],
   ['two withdrawn prices without a floor', [{}, { price_total: 290000 }], [{ floor: 2 }]],
+  ['two withdrawn ads at one price', [{}, {}], [{ floor: 2 }]],
+  ['another door after a slash', [{ address: 'Beispielstraße 24/1/5' }], [{ address: 'Beispielstraße 24/2/6', floor: 2 }]],
   ['two current floors', [{}], [{ floor: 2 }, { floor: 3 }]],
   ['a linked copy on another floor', [{ floor: 2 }], [{ property_id: 'p' }, { property_id: 'p', source: 'other', title: 'Altbau', floor: 3 }]],
   ['another publisher', [{ source: 'other' }], [{ floor: 2 }]],

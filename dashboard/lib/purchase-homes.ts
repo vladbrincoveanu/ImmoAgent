@@ -134,8 +134,11 @@ function repostKey(row: Document) {
     ? JSON.stringify([title, street, row.rooms, row.area_m2]) : null;
 }
 
+// "Beispielstraße 24/1/5" names a staircase and a unit that the street number leaves out.
+const slashDoor = (row: Document) => normalize(row.address).match(/\d[a-z]?((?:\s*\/\s*\w+)+)/)?.[1].replace(/\s/g, '');
+
 const candidate = (row: Document, date?: number | null) => ({ publisher: publisherOf(row), floor: level(row), date,
-  door: JSON.stringify([row.staircase, normalize(row.unit_number)]), price: row.price_total });
+  door: JSON.stringify([row.staircase, normalize(row.unit_number), slashDoor(row)]) });
 
 type Sightings = Map<string, number> & { reposts?: Map<string, ReturnType<typeof candidate>[]> };
 
@@ -172,9 +175,9 @@ function dateReposts(groups: Map<string, Document[]>, { reposts }: Sightings) {
     if (floors.size !== 1 || new Set(all.map(ad => ad.door)).size > 1) continue;
     for (const publisher of new Set(ads.map(publisherOf))) {
       const own = ads.filter(ad => publisherOf(ad) === publisher);
-      // Without a floor, two prices can be two flats. So can two current homes.
-      const unknown = new Set(all.filter(ad => ad.publisher === publisher && !ad.floor).map(ad => ad.price));
-      if (!publisher || unknown.size !== 1 || new Set(own.map(ad => ad.home)).size > 1) continue;
+      // Two ads without a floor can be two flats. So can two current homes.
+      const unknown = all.filter(ad => ad.publisher === publisher && !ad.floor);
+      if (!publisher || unknown.length !== 1 || new Set(own.map(ad => ad.home)).size > 1) continue;
       const date = earliest(...past.filter(ad => ad.publisher === publisher).map(ad => ad.date));
       for (const ad of own) ad.first_scraped_at = earliest(ad.first_scraped_at, date);
     }
