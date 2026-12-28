@@ -16,7 +16,7 @@ import { NearbyMap } from '@/components/NearbyMap'
 import { TransitCredit } from '@/components/TransitDistances'
 import { ShareSearch } from '@/components/ShareSearch'
 import { ListingMedia } from './ListingMedia'
-import { listingSearch } from '@/lib/filters'
+import { filtersFromParams, listingSearch, paramsFromFilters } from '@/lib/filters'
 import { detailPhotos, photoGallery } from '@/lib/listing-photo'
 import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
@@ -89,6 +89,9 @@ function Icon({ path }: { path: string }) {
 
 export default async function ListingDetailPage({ params, searchParams }: Props) {
   const { id } = await params
+  const query = await searchParams
+  const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
+  const highestShare = percent(search.get('max_ltv'))
   const raw = await getListing(id)
   const db = getDb()
   if (!db) throw new Error('Database unavailable')
@@ -97,18 +100,29 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     const old = await db.collection('listings').findOne({ _id: new ObjectId(id), ...ordinarySale },
       { projection: { bezirk: 1, rooms: 1, area_m2: 1 } })
     if (!old?.bezirk) notFound()
-    const search = new URLSearchParams({ type: 'apartment', district: String(old.bezirk) })
-    if (old.rooms > 0) search.set('min_rooms', String(old.rooms))
-    if (old.area_m2 > 0) search.set('min_area', String(Math.floor(.8 * old.area_m2)))
-    const { rows } = await rankedPurchases(db, search)
+    const similar = new URLSearchParams({ type: 'apartment', district: String(old.bezirk) })
+    if (old.rooms > 0) similar.set('min_rooms', String(old.rooms))
+    if (old.area_m2 > 0) similar.set('min_area', String(Math.floor(.8 * old.area_m2)))
+    // The ad is gone even if the suggestions fail to load.
+    const { rows } = await rankedPurchases(db, similar).catch(error => {
+      console.error('Could not load similar homes', error)
+      return { rows: [] }
+    })
+    const back = paramsFromFilters(filtersFromParams(search))
+    if (highestShare != null) back.set('ltv', String(highestShare))
     return <main className="wrap py-16">
       <h1>Ad taken down or no longer available</h1>
       <p>We can no longer verify this ad.</p>
-      <h2 className="mt-6">Similar homes in {old.bezirk} Wien</h2>
-      <ul className="my-4 space-y-3">{rows.slice(0, 3).map(home =>
-        <li key={home._id}><Link className="underline" href={'/dashboard/listings/' + home._id + '?' + search}>
-          {home.title} · {home.area_m2} m² · {money(home.price_total)}</Link></li>)}</ul>
-      <Link className="underline" href={'/dashboard?' + search}>Browse current homes</Link>
+      {rows.length > 0 && <>
+        <h2 className="mt-6">Similar homes in {old.bezirk} Wien</h2>
+        <ul className="my-4 space-y-3">{rows.slice(0, 3).map(home =>
+          <li key={home._id}><Link className="underline" href={'/dashboard/listings/' + home._id + '?' + similar}>
+            {home.title} · {home.area_m2} m² · {money(home.price_total)}</Link></li>)}</ul>
+      </>}
+      <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
+        {back.size > 0 && <Link className="underline" href={'/dashboard?' + back}>Back to your search</Link>}
+        <Link className="underline" href={'/dashboard?' + similar}>Browse current homes</Link>
+      </p>
     </main>
   }
   const assessment = raw.is_genossenschaft || raw.coop_kind === 'private_transfer' ? null :
@@ -126,8 +140,6 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const unknown = 'Unknown. ' + (transfer ? 'Check the ad.' : 'Ask the provider.')
   const pin = listingWithArea(listing, { map: true })
   const facts = assessment ? { ...buyerFacts(listing), ...assessment.check } : purchaseFacts(listing)
-  const query = await searchParams
-  const search = { get: (key: string) => typeof query[key] === 'string' ? query[key] : null }
   const estimate = !coop && facts.package_eur && facts.package_eur > 0
     ? buyerFinancing(facts.package_eur, financingParams(search), listing.estimated_down_pct, listing) : undefined
   const exact = pin.coordinate_source === 'exact' ? pin.coordinates : null
@@ -152,7 +164,6 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const provider = builder && company
   const available = coop && typeof listing.available_from === 'string' && listing.available_from.trim()
   const seen = shortDate(listing.first_scraped_at ?? listing.first_seen_at)
-  const highestShare = percent(search.get('max_ltv'))
   const searchPlan = estimate && highestShare != null ? { ...estimate, ltv_pct: highestShare } : estimate
   const mapSearch = listingSearch(search, searchPlan)
   mapSearch.delete('max_ltv')

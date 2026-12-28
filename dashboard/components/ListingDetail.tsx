@@ -165,7 +165,11 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
             }} />
         ) : failure ? (
           <div className={styles.message} role="alert">
-            {failure === 'missing' ? <p>This listing is no longer available.</p> : <>
+            {failure === 'missing' ? <>
+              <p>This listing is no longer available.</p>
+              {params.get('genossenschaft') !== 'true' && <a href={'/dashboard/listings/' + id + (fullSearch.size ? '?' + fullSearch : '')}>
+                See similar homes</a>}
+            </> : <>
               <p>Couldn’t load the property details.</p>
               <button type="button" onClick={() => { setFailure(undefined); setAttempt(n => n + 1); }}>Try again</button>
             </>}

@@ -319,6 +319,7 @@ test('removed properties and failed availability checks have distinct messages',
   await card.click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByRole('alert')).toContainText('no longer available');
+  await expect(panel.getByRole('link', { name: 'See similar homes' })).toHaveAttribute('href', '/dashboard/listings/' + home._id);
   await page.keyboard.press('Escape');
   await card.click();
   await panel.getByRole('button', { name: 'Check availability' }).click();
