@@ -6,12 +6,39 @@ const patterns = [
   new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|beträgt|beläuft sich auf|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
   new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
 ];
-// "274.800 – 350.000" is a project range. The dash in "€ 274.800,–" only stands for the cents.
-// A lower second amount is a separate price, such as parking.
-const range = new RegExp(String.raw`(?<![\d.,])${amount}(?:\s*(?<![-–—])[-–—]\s*|[.,][-–—]+(?=\d))${amount}`, 'gi');
-// "Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer" is a pair, unless the owner label has its own amount.
-const investorSide = /anleger(?:innen)?(?:kauf)?(?:preis)?(?:\s+netto)?\s*:?\s*$/i;
-const ownerSide = new RegExp(String.raw`^\s*\(?(?:für\s+(?:den |die )?)?${owner}\b(?!(?:(?!stellplatz|garage|parkplatz)[^;|]){0,40}?${amount})`, 'i');
+// "274.800 – 350.000" is a project range in either order. The dash in "€ 274.800,–" only stands for the cents.
+const net = String.raw`(?:netto|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:\d+\s*%\s*)?(?:ust|mwst)\.?)`;
+const taxNote = String.raw`(?:\s*\(?(${net}|brutto|inkl(?:\.|usive)?\s*(?:\d+\s*%\s*)?(?:ust|mwst)\.?)\)?)?`;
+const dash = String.raw`(?:\s*(?:(?<![-–—])[-–—]|(?<=[.,]-)–|(?<=[.,]–)-)\s*|[.,][-–—]+(?=€|eur|\d|$))`;
+const nextAmount = new RegExp('^' + amount + taxNote + dash + amount, 'i');
+const previousAmount = new RegExp(String.raw`(?<![\d.,])${amount}${taxNote}${dash}(?:€|eur(?:o)?)?\s*$`, 'i');
+const brokenRange = new RegExp(String.raw`(?<![\d.,])(?=[€e\d])${amount}${taxNote}[^\S\n]*(?<![.,])[-–—][^\S\n]*\n\s*(?=${amount})`, 'gi');
+// A label may start its own price: "€ 300.000 Eigennutzerpreis: € 274.800".
+const ownAmount = new RegExp(String.raw`^(?:(?!stellplatz|garage|parkplatz)[^,;|]){0,40}?${amount}`, 'i');
+const investorBefore = new RegExp(String.raw`(?:\b(?:anleger|investor)(?:innen|en|in)?(?:kauf)?(?:preis)?|\bnetto[- ]?(?:kauf)?preis|preis\s*\(?netto\)?)(?:\s*\(?(?:${net}|(?:kauf)?preis|beträgt|ist|von)\)?)*\s*[:=–-]?\s*$`, 'i');
+const investorAfter = new RegExp(String.raw`^\s*\(?(?:(?:für\s+(?:den |die )?|als )?(?:anleger|investor)[a-z]*|${net})`, 'i');
+const withParking = /^\s*\(?(?:inkl\.?|inklusive|mit|samt)\s+(?:[^\s,;]+\s+){0,2}?[^\s,;]*(?:garage|stellplatz|parkplatz)/i;
+const euros = digits => Number(digits.replace(/\D/g, ''));
+
+// True if a dash joins the owner amount to another flat price. A price that names
+// its own investor, parking or tax terms is separate. So is a sum too small for a flat.
+function inRange(part, found, ownerFirst) {
+  const start = found.index + found[0].indexOf(found[1]);
+  const price = euros(found[1]);
+  if (ownerFirst) {
+    const pair = part.slice(start).match(nextAmount);
+    if (!pair) return false;
+    const other = euros(pair[4]), after = part.slice(start + pair[0].length);
+    const label = after.match(investorAfter);
+    const investor = label && other < price && !ownAmount.test(after.slice(label[0].length));
+    return other >= 60000 && !investor && !(other > price && other - price <= 40000 && withParking.test(after));
+  }
+  const before = part.slice(Math.max(0, start - 200), start);
+  const pair = before.match(previousAmount);
+  if (!pair) return false;
+  const investor = investorBefore.test(before.slice(0, pair.index)) || new RegExp(net, 'i').test(pair[3] ?? '');
+  return euros(pair[1]) >= 60000 && !(investor && !ownAmount.test(part.slice(found.index + found[0].length)));
+}
 const investorAd = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren)\b/i;
 const netPrice = /\b(?:netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
@@ -46,20 +73,18 @@ function ownerTerms(ad) {
     .replace(/(?:stellplatz|garage)\w*\s*(?:für|:)\s*(?:die |den )?(?:anleger|kaufpreis netto)\w*/gi, '') : '';
   let investor = investorAd.test(headline) || /\bkaufpreis\s+netto\b/i.test(headline);
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
-    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ');
+    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ')
+    .replace(brokenRange, start => start.trimEnd() + ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
     const priced = withoutMarketing(part);
     if ((investorAd.test(priced) || netPrice.test(priced)) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
         || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
     if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;
-    const ranges = [...part.matchAll(range)].filter(({ 0: said, 1: low, 3: high, index }) =>
-      Number(low.replace(/\D/g, '')) < Number(high.replace(/\D/g, ''))
-        && !(investorSide.test(part.slice(0, index)) && ownerSide.test(part.slice(index + said.length))));
     for (const pattern of patterns) {
       for (const found of part.matchAll(pattern)) {
         const before = part.slice(0, found.index);
-        if (ranges.some(r => r.index < found.index + found[0].length && found.index < r.index + r[0].length)) continue;
+        if (inRange(part, found, pattern === patterns[0])) continue;
         if (/(?:garage|stellplatz|parkplatz|\bab\b|\bbis\b)[^.;]{0,40}$/i.test(before)
             || (/anleger(?:kauf)?preis\s*:?\s*$/i.test(before) && !/^\s*(?:kaufpreis|end|eigen|selbst)/i.test(found[0]))
             || /^(?:\s*bis\b|\s*\/m²)/i.test(part.slice(found.index + found[0].length))) continue;
