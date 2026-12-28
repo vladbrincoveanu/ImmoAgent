@@ -33,16 +33,18 @@ async function minutes(page: Page, n: number) {
   }
 }
 
-test('gives up on a stream that only opens to report an error, until the tab is shown again', async ({ page }) => {
+test('retries a stream that only opens to report an error every five minutes, or when the tab is shown again', async ({ page }) => {
   const count = await openMap(page, 'error');
   await expect.poll(async () => { await minutes(page, 1); return count.connects; }).toBe(6);
-  await minutes(page, 5);
+  await minutes(page, 3);
   expect(count.connects).toBe(6);
+  await minutes(page, 3);
+  expect(count.connects).toBe(7);
   await show(page, true);
-  await minutes(page, 2);
-  expect(count.connects).toBe(6);
+  await minutes(page, 1);
+  expect(count.connects).toBe(7);
   await show(page, false);
-  await expect.poll(() => count.connects).toBe(7);
+  await expect.poll(() => count.connects).toBe(8);
 });
 
 test('keeps reconnecting to a stream that works between interruptions', async ({ page }) => {
