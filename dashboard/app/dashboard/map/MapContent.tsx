@@ -58,12 +58,14 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const preferences = !genossenschaft && profile === DEFAULT_PROFILE ? settings.preferences : undefined;
 
   const [{ rows, query, locked }, setResults] = useState(() => {
-    const initial = searchParams.size ? null : initialPurchasePage(snapshot);
+    // Show a stale shared page at once, like the list does. The first search replaces it.
+    const initial = searchParams.size ? null : initialPurchasePage(snapshot, Infinity);
     return { rows: initial?.listings ?? [], query: initial ? DEFAULT_MAP_QUERY : '', locked: !!initial?.locked };
   });
-  const initialExpiry = useRef(query && snapshot ? snapshot.loadedAt + MAX_PURCHASE_AGE_MS : 0);
+  const [fresh] = useState(() => !!query && !!initialPurchasePage(snapshot));
+  const initialExpiry = useRef(fresh && snapshot ? snapshot.loadedAt + MAX_PURCHASE_AGE_MS : 0);
   const { listings, onPhotoError } = useListingPhotos(rows);
-  const [loading, setLoading] = useState(!query);
+  const [loading, setLoading] = useState(!fresh);
   const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState(focus);
   // A linked home opens among all results. Once the buyer uses the map, load the area they look at.

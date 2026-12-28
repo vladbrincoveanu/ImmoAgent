@@ -56,6 +56,42 @@ test('Map opens with cached pins, catches up on its own and follows Listings ref
   }
 });
 
+test('Map opens with an expired shared page while the current homes load', async ({ page, request, baseURL }) => {
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+  test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri), 'local only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const refresh = () => request.get('/api/listings/top?refresh=1');
+  const { insertedId } = await homes.insertOne({
+    title: randomUUID(), url: 'https://fixture.invalid/' + randomUUID(), score: 100,
+    address: 'Schottengasse 1, 1010 Wien', bezirk: '1010', price_total: 360000,
+    area_m2: 75, rooms: 3, processed_at: new Date(), image_url: '/vienna-small.webp',
+  });
+  const price = page.locator('[data-id="' + insertedId + '"]').getByTestId('price');
+  try {
+    expect((await refresh()).ok()).toBe(true);
+    // Nobody opened the map for two hours.
+    await page.clock.install({ time: Date.now() + 2 * 3600_000 });
+    let release = () => {};
+    const released = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/listings/map?*', async route => {
+      await released;
+      await route.continue().catch(() => { /* The map replaced this search. */ });
+    });
+    await page.goto('/dashboard/map');
+    await expect(price).toContainText('360,000');
+    await expect(page.getByText('Loading homes in this area…')).toBeVisible();
+    await homes.updateOne({ _id: insertedId }, { $set: { price_total: 390000 } });
+    release();
+    await expect(price).toContainText('390,000');
+    await expect(page.getByText('Loading homes in this area…')).toBeHidden();
+  } finally {
+    await homes.deleteOne({ _id: insertedId });
+    await db.close();
+    await refresh();
+  }
+});
+
 for (const [kind, query, extra] of [
   ['Filtered', 'district=1010&min_rooms=3', {}],
   // Nothing else asks for this area, so the shared copy cannot reach another spec.
