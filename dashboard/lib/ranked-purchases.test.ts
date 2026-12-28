@@ -265,6 +265,46 @@ describe('location-led purchase search', () => {
     }
   });
 
+  it('shares the citywide check between searches, but checks every home on the page', async () => {
+    const market = Array.from({ length: 520 }, (_, i) => ({ ...home(1000 + i), address: 'Testgasse ' + (i + 1), price_total: 300000 + i * 1000 }));
+    const ids = (rows: { _id: string }[]) => rows.map(row => row._id);
+    const page = async (homes: Document[], offset: number) => {
+      const db = database(homes, []);
+      const checked: number[] = [];
+      const { aggregate } = db.collection('listings') as unknown as { aggregate: (stages: Document[]) => unknown };
+      jest.spyOn(db.collection('listings'), 'aggregate').mockImplementation(((stages: Document[]) => {
+        checked.push(stages[0].$match?._id?.$in?.length ?? 0);
+        return aggregate(stages);
+      }) as never);
+      const result = await topListings(db, new URLSearchParams('sort=price_asc&limit=3&offset=' + offset));
+      return { ...result.page, checked: checked.reduce((a, b) => a + b, 0) };
+    };
+    process.env.VERCEL = '1';
+    try {
+      stored.clear();
+      mockCache.clear();
+      const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+      await publishRankings(database([], market));
+      info.mockRestore();
+      const first = await page(market, 0);
+      expect(first.checked).toBeGreaterThanOrEqual(520);
+      const all = ids((await topListings(database(market, []), new URLSearchParams('sort=price_asc&limit=100'))).page.listings);
+      expect(ids(first.listings)).toEqual(all.slice(0, 3));
+
+      // Two homes on the second page were sold since the shared check. The page fills up from the next ones.
+      const sold = [all[3], all[5]];
+      const left = market.filter(ad => !sold.includes(ad._id));
+      const second = await page(left, 3);
+      expect(second.checked).toBeLessThan(20);
+      expect(ids(second.listings)).toEqual([all[4], all[6], all[7]]);
+      expect(second).toMatchObject({ inventoryTotal: first.inventoryTotal! - 2, nextOffset: 8, revision: first.revision });
+      expect(ids((await page(left, second.nextOffset!)).listings)).toEqual(all.slice(8, 11));
+    } finally {
+      delete process.env.VERCEL;
+      mockCache.clear();
+    }
+  });
+
   it('compares months on the homes and median of the cards', async () => {
     const month = (ago: number) => {
       const date = new Date();
