@@ -11,7 +11,7 @@ const patterns = [
 const range = new RegExp(String.raw`(?<![\d.,])${amount}(?:\s*(?<![-–—])[-–—]\s*|[.,][-–—]+(?=\d))${amount}`, 'gi');
 // "Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer" is a pair, unless the owner label has its own amount.
 const investorSide = /anleger(?:innen)?(?:kauf)?(?:preis)?(?:\s+netto)?\s*:?\s*$/i;
-const ownerSide = new RegExp(String.raw`^\s*\(?(?:für\s+(?:den |die )?)?${owner}\b(?![^\d.,;|(]{0,20}\d)`, 'i');
+const ownerSide = new RegExp(String.raw`^\s*\(?(?:für\s+(?:den |die )?)?${owner}\b(?!(?:(?!stellplatz|garage|parkplatz)[^;|]){0,40}?${amount})`, 'i');
 const investorAd = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren)\b/i;
 const netPrice = /\b(?:netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
