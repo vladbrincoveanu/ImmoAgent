@@ -707,9 +707,23 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
         return 0
     finally:
         # Writes made before a failure still count in the scan record.
-        scan_run.update(new=saved_count, updated=updated_count, saved=written)
+        # A run can save each publisher separately, so add to its earlier counts.
+        scan_run.update(new=scan_run.get('new', 0) + saved_count, updated=scan_run.get('updated', 0) + updated_count,
+                        saved=scan_run.get('saved', Counter()) + written)
         if mongodb_handler is not None:
             mongodb_handler.close()
+
+
+def rate_listings(listings: List[Listing]) -> None:
+    """Fill in the ratings that scoring reads."""
+    from Application.rating_calculator import calculate_all_ratings
+
+    for listing in listings:
+        ratings = calculate_all_ratings(listing.__dict__)
+        listing.potential_growth_rating = ratings['potential_growth_rating']
+        listing.renovation_needed_rating = ratings['renovation_needed_rating']
+        listing.balcony_terrace = ratings['balcony_terrace']
+        listing.floor_level = ratings['floor_level']
 
 
 def check_purchase_coverage(mongo, results, started, deferred_urls=()):
@@ -913,6 +927,12 @@ def main(args=None):
     logging.info("Publishers: %s, max pages: %d", ', '.join(selected), max_pages)
 
     all_listings: List[Listing] = []
+    unsaved: List[Listing] = []
+    deferred_urls = set()
+    saved_count = 0
+    # Request spacing can keep one publisher busy for half an hour. Without messages to
+    # send, nothing compares publishers, so save each one's ads as soon as it finishes.
+    save_early = (recovery or require_inventory) and not send_to_telegram
     scraping_results = {}
     # From here the run is recorded, whatever its outcome.
     scan_run.update(results=scraping_results, started=refresh_started,
@@ -935,6 +955,21 @@ def main(args=None):
                     'source_available': source_available,
                     'reported_available': bool(result[2]) if len(result) > 2 else None,
                 }
+                if save_early:
+                    try:
+                        listings = [ad for ad in listings if ready_for_inventory(ad, mongo)]
+                        rate_listings(listings)
+                        for listing in listings:
+                            listing.score = calculate_listing_score(listing, None)
+                        if listings:
+                            saved_count += save_listings_to_mongodb(
+                                listings, raise_on_error=True, deferred_urls=deferred_urls)
+                    except Exception as exc:
+                        logging.warning("Could not save %s yet (%s). Trying again after the scan.",
+                                        source, type(exc).__name__)
+                        unsaved.extend(listings)
+                else:
+                    unsaved.extend(listings)
                 all_listings.extend(listings)
                 if source_available:
                     logging.info(f"✅ {scraper_name} completed: {len(listings)} listings")
@@ -986,26 +1021,16 @@ def main(args=None):
     else:
         logging.info("📱 Telegram notifications disabled (use --send-to-telegram to enable)")
 
-    deferred_urls = set()
-    all_listings = [ad for ad in all_listings if ready_for_inventory(ad, mongo)]
+    unsaved = [ad for ad in unsaved if ready_for_inventory(ad, mongo)]
+    if not save_early:
+        all_listings = unsaved
     if all_listings:
-        # Calculate scores for all listings and save to MongoDB
-        logging.info(f"💾 Saving {len(all_listings)} listings to MongoDB...")
-        
-        # Calculate additional ratings for all listings before scoring
-        from Application.rating_calculator import calculate_all_ratings
-        
-        for listing in all_listings:
-            # Calculate missing ratings
-            ratings = calculate_all_ratings(listing.__dict__)
-            listing.potential_growth_rating = ratings['potential_growth_rating']
-            listing.renovation_needed_rating = ratings['renovation_needed_rating']
-            listing.balcony_terrace = ratings['balcony_terrace']
-            listing.floor_level = ratings['floor_level']
-            
-        
+        # Calculate scores and save what the scan has not saved yet
+        if unsaved:
+            logging.info(f"💾 Saving {len(unsaved)} listings to MongoDB...")
+        rate_listings(unsaved)
+
         # Process each listing: save to MongoDB and collect listings scoring above the threshold.
-        saved_count = 0
         telegram_sent_count = 0
         high_score_listings = []
         coop_broadcast_candidates = (
@@ -1014,7 +1039,7 @@ def main(args=None):
             else []
         )
 
-        for listing in all_listings:
+        for listing in unsaved:
             # Calculate score for the listing (always needed for MongoDB storage)
             score = calculate_listing_score(listing, telegram_bot)
             listing.score = score
@@ -1030,8 +1055,9 @@ def main(args=None):
                 else:
                     logging.info(f"⏭️  Low score listing ({score:.1f}): {listing.title} - skipping Telegram (threshold: {telegram_bot.min_score_threshold})")
         
-        # Save all listings to MongoDB (regardless of score)
-        saved_count = save_listings_to_mongodb(all_listings, raise_on_error=True, deferred_urls=deferred_urls)
+        # Save the remaining listings to MongoDB (regardless of score)
+        if unsaved:
+            saved_count += save_listings_to_mongodb(unsaved, raise_on_error=True, deferred_urls=deferred_urls)
         high_score_listings = [ad for ad in high_score_listings if ad.url not in deferred_urls]
 
         # Broadcast new co-op units to the dedicated Genossenschaft channel,
