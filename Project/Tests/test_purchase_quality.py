@@ -372,13 +372,27 @@ def test_missed_schedule_guard():
     assert guard['overdue']([run(3, conclusion='failure'), run(13)], 12, now)
     assert not guard['overdue']([run(3, conclusion='failure'), run(6)], 12, now)
     assert not guard['overdue']([run(1, conclusion='failure')], 12, now)
-    with patch('subprocess.check_output', return_value=b'[]'), patch('subprocess.run') as dispatch:
+    with patch('subprocess.check_output', side_effect=[b'active', b'[]'] * 4), patch('subprocess.run') as dispatch:
         guard['check']('example/repo', 'main', dry_run=True)
         dispatch.assert_not_called()
         guard['check']('example/repo', 'main')
         assert dispatch.call_count == 2
         assert 'recovery=true' in dispatch.call_args_list[0].args[0]
         assert 'daily-revalidation.yml' in dispatch.call_args_list[1].args[0]
+
+
+def test_recovery_respects_manually_disabled_workflow():
+    guard = runpy.run_path(str(ROOT / '.github/scripts/refresh-guard.py'))
+
+    def output(command, **kwargs):
+        if command[1] == 'api':
+            return b'disabled_manually\n' if command[2].endswith('/scrapeJob.yml') else b'active\n'
+        return b'[]'  # Both schedules would otherwise be overdue.
+
+    with patch('subprocess.check_output', side_effect=output), patch('subprocess.run') as dispatch:
+        guard['check']('example/repo', 'main')
+        dispatch.assert_called_once()
+        assert 'daily-revalidation.yml' in dispatch.call_args.args[0]
 
 
 def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
@@ -391,7 +405,7 @@ def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
     def runs(age):
         return json.dumps([run(age, 'queued'), run(27, 'in_progress')]).encode()
 
-    with patch('subprocess.check_output', side_effect=[runs(1), runs(1), runs(3), runs(3)]), \
+    with patch('subprocess.check_output', side_effect=[b'active', runs(1)] * 2 + [b'active', runs(3)] * 2), \
          patch('subprocess.run') as dispatch:
         guard['check']('example/repo', 'main')
         assert capsys.readouterr().out.count('::warning::') == 2
