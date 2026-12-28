@@ -137,7 +137,7 @@ function repostKey(row: Document) {
 }
 
 // "Beispielstraße 24/1/5, 1100 Wien" and "Beispielstraße 24, Top 5" name a door after the street number.
-const addressDoor = (row: Document) => streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b.*$/, '').replace(/[\s,]/g, '');
+const addressDoor = (row: Document) => streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b/, '').replace(/[\s,]/g, '');
 
 const candidate = (row: Document, date?: number | null) => ({ publisher: publisherOf(row), floor: level(row), date,
   door: JSON.stringify([row.staircase, normalize(row.unit_number), addressDoor(row)]) });
