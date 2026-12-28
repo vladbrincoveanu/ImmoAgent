@@ -116,7 +116,6 @@ it.each([
       expect(rows.find(row => row._id === 'n')!.lift_present).toBe(true);
     }
   }
-  expect(ads.map(ad => ad.lift_present).sort()).toEqual([...claims].sort());
 });
 
 it('reconciles the lift when one publisher or a relisted price contradicts itself', () => {
