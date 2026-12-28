@@ -4,7 +4,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 import requests
@@ -467,6 +467,7 @@ def test_successful_hourly_scan_stores_one_record(monkeypatch):
     scan(monkeypatch, fake, '--purchase-refresh', '--quick-scan')
     (record,), _ = fake.record_scan_run.call_args
     fake.record_scan_run.assert_called_once()
+    fake.assert_has_calls([call.record_scan_run(ANY), call.close()])
     assert timezone.utc == record['started_at'].tzinfo and record.pop('started_at') <= record.pop('finished_at')
     assert record == {
         'kind': 'hourly', 'ok': True, 'error': None, 'new': 1, 'updated': 1,
@@ -524,6 +525,7 @@ def test_failed_record_write_does_not_fail_the_scan(monkeypatch, caplog):
     fake.record_scan_run.side_effect = RuntimeError('database down')
     scan(monkeypatch, fake, '--purchase-refresh', '--quick-scan')
     assert 'Could not record the scan run' in caplog.text
+    fake.assert_has_calls([call.record_scan_run(ANY), call.close()])
 
 
 @pytest.fixture
@@ -621,14 +623,15 @@ def test_failed_profile_queues_retry_without_overwriting_or_blocking_other_homes
     monkeypatch.setattr(profile_scoring, 'score_apartment_simple', fail_one)
     bot = MagicMock(min_score_threshold=40)
     bot.calculate_listing_score.return_value = 80
+    scan_client = MongoDBHandler(uri=purchase_writer.uri, db_name=purchase_writer.db.name, maintain_indexes=False)
     with patch.dict(os.environ, {}, clear=True), patch.object(main, 'load_config', return_value={'cleanup': {'enabled': False}}), \
-            patch.object(main, 'MongoDBHandler', return_value=purchase_writer), \
+            patch.object(main, 'MongoDBHandler', return_value=scan_client), \
             patch.object(main, 'scrape_willhaben', return_value=([other], 'willhaben')), \
             patch.object(main, 'scrape_immo_kurier', return_value=([ad], 'immo_kurier')), \
             patch.object(main, 'resolve_vienna_telegram_bot', return_value=bot), \
             patch.object(main, 'send_vienna_listings') as send:
         main.main(main.parse_args(['--require-fresh-purchases', '--skip-images', '--sources', 'willhaben,immo_kurier', '--send-to-telegram']))
-    send.assert_called_once_with([other], bot, purchase_writer)
+    send.assert_called_once_with([other], bot, scan_client)
     assert purchase_writer.collection.find_one({'url': ad.url}) == original
     assert len(purchase_writer.collection.find_one({'url': other.url})['scores']) == 10
     retry = purchase_writer.db.partial_purchases.find_one({'url': ad.url})
