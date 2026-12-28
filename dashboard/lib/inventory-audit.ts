@@ -6,6 +6,12 @@ import { coerceDateExpr } from './mongo-date';
 export async function auditInventory(db: Db, now = Date.now()) {
   const count = (test: Document) => ({ $sum: { $cond: [test, 1, 0] } });
   const missing = (field: string) => count({ $in: [{ $ifNull: ['$' + field, null] }, [null, '', 'unknown']] });
+  const term = (...statuses: string[]) => ({ $in: ['$availability_status', statuses] });
+  // A known end names a year, as every date from the tenancy reader does. Placeholders do not.
+  const knownEnd = { $regexMatch: {
+    input: { $convert: { input: '$advertised_lease_end', to: 'string', onError: '', onNull: '' } },
+    regex: /\b20\d\d|\.\s?(?:0?[1-9]|1[0-2])\.\s?\d\d$/,
+  } };
   const ago = (days: number) => new Date(now - days * 86400000);
   return db.collection('listings').aggregate([
     { $match: { is_genossenschaft: { $ne: true }, coop_kind: { $ne: 'private_transfer' } } },
@@ -16,7 +22,12 @@ export async function auditInventory(db: Db, now = Date.now()) {
       ads: { $sum: 1 }, stale: count({ $lt: ['$observed', ago(7)] }),
       expiredLast48h: count({ $and: [{ $gte: ['$observed', ago(9)] }, { $lt: ['$observed', ago(7)] }] }),
       expiring48h: count({ $and: [{ $gte: ['$observed', ago(7)] }, { $lt: ['$observed', ago(5)] }] }),
-      missingTenancy: missing('availability_status'), missingEnd: missing('advertised_lease_end'),
+      missingTenancy: missing('availability_status'),
+      // Stored-field coverage: fixedTerm + endInapplicable + termUnknown = ads. See docs/buyer-rollout.md.
+      fixedTerm: count(term('rented_befristet')),
+      fixedTermMissingEnd: count({ $and: [term('rented_befristet'), { $not: [knownEnd] }] }),
+      endInapplicable: count(term('vacant', 'rented_unbefristet')),
+      termUnknown: count({ $not: [term('rented_befristet', 'vacant', 'rented_unbefristet')] }),
       missingHandover: missing('available_from'), missingLand: missing('leasehold'),
       headlineOnly: count({ $and: [{ $eq: ['$description', '$title'] }, { $not: ['$purchase_description'] }] }),
     } }, { $sort: { '_id.source': 1, '_id.inactive': 1 } },
