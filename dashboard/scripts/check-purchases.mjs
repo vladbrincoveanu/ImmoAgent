@@ -7,6 +7,8 @@ const searches = [
   { name: '€400,000 search', max_price: 400000 },
   { name: 'Family search', max_price: 500000, min_rooms: 3, min_area: 65 },
 ];
+// The API sends null for an unknown value, so a missing field is a fault.
+const compared = ['_id', 'price_total', 'package_eur', 'lowest_owner_price', 'price_history', 'score', 'unit_count', 'ubahn_walk_minutes'];
 
 class CheckError extends Error {}
 function check(ok, message) {
@@ -22,6 +24,7 @@ async function page({ name, ...limits }, load, extra = {}) {
     const { listings, rankingUnavailable } = await response.json();
     check(!rankingUnavailable && listings.length, 'expected a ranked page of current listings');
     for (const row of listings) {
+      check(compared.every(field => row[field] !== undefined), 'listing without a compared field');
       check(row.ranking && !row.investor_only && !row.is_auction && !row.restricted_use &&
         !row.possession.endsWith('tenancy') && !row.leasehold_disclosed, 'unranked or excluded listing');
       check(row.package_eur > 0 && row.package_eur <= limits.max_price, 'listing outside the budget');
@@ -37,17 +40,15 @@ async function page({ name, ...limits }, load, extra = {}) {
 
 async function run() {
   for (const search of searches) {
-    let first;
+    let first, knownWalks;
     for (let i = 1; i <= 50; i++) {
       const rows = await page(search, `load ${i}`, i % 2 ? {} : { ranking: 'location' });
-      const current = rows.map(r => [r._id, r.price_total, r.score, r.ubahn_walk_minutes, r.unit_count,
-        r.package_eur, r.lowest_owner_price, r.price_history]);
+      const current = rows.map(row => compared.map(field => row[field]));
       first ??= current;
+      knownWalks = rows.filter(row => row.ubahn_walk_minutes != null).length;
       check(isDeepStrictEqual(current, first), `${search.name}, load ${i}: order, prices, scores, groups or walks changed`);
     }
-    console.log(`${search.name}: 50 consistent responses.`, {
-      cards: first.length, knownWalks: first.filter(row => row[3] != null).length,
-    });
+    console.log(`${search.name}: 50 consistent responses.`, { cards: first.length, knownWalks });
   }
   const [search] = searches;
   const newest = await page(search, 'newest-first load', { sort: 'date_desc' });

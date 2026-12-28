@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 const flat = { _id: 'private-id', price_total: 390000, package_eur: 390000, rooms: 2, area_m2: 50, score: 70,
-  unit_count: 2, lowest_owner_price: 380000, ubahn_walk_minutes: 5, first_scraped_at: 1, possession: 'unknown', ranking: {} };
+  unit_count: 2, lowest_owner_price: 380000, ubahn_walk_minutes: 5, first_scraped_at: 1, possession: 'unknown', ranking: {},
+  price_history: null };
 const familyFlat = { ...flat, price_total: 450000, package_eur: 450000, lowest_owner_price: 440000, rooms: 3, area_m2: 65 };
 
 /** Runs the command against synthetic pages. `family` answers the nth family request. */
@@ -29,7 +30,7 @@ async function run(family: (load: number) => object) {
 }
 
 test('checks both searches 50 times on plain and legacy ranking URLs', async () => {
-  const { code, output, queries } = await run(() => familyFlat);
+  const { code, output, queries } = await run(() => ({ ...familyFlat, score: null, ubahn_walk_minutes: null }));
   expect({ code, output }).toMatchObject({ code: 0 });
   const family = queries.filter(q => q.get('max_price') === '500000');
   const budget = queries.filter(q => q.get('max_price') === '400000' && !q.has('sort') && !q.has('max_ubahn_walk'));
@@ -44,6 +45,7 @@ test('checks both searches 50 times on plain and legacy ranking URLs', async () 
 test.each([
   ['a two-room flat', () => ({ ...familyFlat, rooms: 2 }), 'load 1: listing below the room minimum'],
   ['an undersized flat', () => ({ ...familyFlat, area_m2: 64 }), 'load 1: listing below the area minimum'],
+  ['a missing compared field', () => ({ ...familyFlat, unit_count: undefined }), 'load 1: listing without a compared field'],
   ['a package price change on one load', (load: number) => ({ ...familyFlat, package_eur: load === 7 ? 475000 : 450000 }),
     'load 7: order, prices, scores, groups or walks changed'],
   ['a building price change on one load', (load: number) => ({ ...familyFlat, lowest_owner_price: load === 7 ? 430000 : 440000 }),
