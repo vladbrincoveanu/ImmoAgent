@@ -341,8 +341,8 @@ async function sharedChanges(db: Db) {
   const { page } = await purchaseChecks.read(BUYER_VERSION + '-' + generation, async () => [...await changedIds(db, rows)]);
   return new Set(page);
 }
-// Below this, checking a search's own homes costs little more than its page.
-const sharedFrom = 500;
+// Below this, which covers any one district, a search's own homes take less work than the whole city.
+const sharedFrom = 1000;
 
 export function groupBuildings(rows: Document[]) {
   const buildings = new Map<string, Document>();

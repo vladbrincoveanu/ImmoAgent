@@ -268,7 +268,7 @@ describe('location-led purchase search', () => {
   describe('citywide search', () => {
     const flat = (id: number, address: string, price_total: number, unit_number?: string) =>
       ({ ...home(id), address: address + ', 1020 Wien', price_total, unit_number });
-    const market = Array.from({ length: 520 }, (_, i) => flat(1000 + i, 'Testgasse ' + (i + 1), 300000 + i * 1000));
+    const market = Array.from({ length: 1020 }, (_, i) => flat(1000 + i, 'Testgasse ' + (i + 1), 300000 + i * 500));
     const ids = (rows: { _id: string }[]) => rows.map(row => row._id);
     const params = (offset = 0, limit = 3) => new URLSearchParams(`sort=price_asc&limit=${limit}&offset=${offset}`);
     const publish = async (ads: Document[]) => {
@@ -302,7 +302,7 @@ describe('location-led purchase search', () => {
     it('shares one check between searches, but checks every home on the page', async () => {
       await publish(market);
       const first = await page(market);
-      expect(first.checked).toBeGreaterThanOrEqual(520);
+      expect(first.checked).toBeGreaterThanOrEqual(1020);
       const all = ids((await page(market, 0, 100)).listings);
       expect(ids(first.listings)).toEqual(all.slice(0, 3));
 
@@ -316,7 +316,7 @@ describe('location-led purchase search', () => {
 
       // Callers without a page, such as alerts, never use the shared check.
       const { homes } = await rankedPurchases(database(left, []), params());
-      expect(homes).toHaveLength(518);
+      expect(homes).toHaveLength(1018);
       // A long run of sold homes takes a few queries, not one each.
       const late = await page(market.slice(60), 0, 1);
       expect(ids(late.listings)).toEqual([all[60]]);
