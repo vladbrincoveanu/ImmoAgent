@@ -6,6 +6,8 @@ export type PurchasePage = {
   locked?: boolean;
 };
 export type DashboardSnapshot<T = PurchasePage> = { page: T; loadedAt: number };
+// Bump when changes to ranking data invalidate prepared rankings and cached pages.
+export const BUYER_VERSION = 'buyer-v3';
 export const DEFAULT_MAP_QUERY = 'sort=score_desc';
 export const MAX_PURCHASE_AGE_MS = 5 * 60_000;
 

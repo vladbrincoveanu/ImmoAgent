@@ -7,8 +7,9 @@ import '../../mcp/mcp.css';
 export const metadata = { title: 'Pro demand', robots: { index: false, follow: false } };
 
 export default async function ReportPage() {
+  const session = await cookies();
   const db = getDb();
-  const marker = db && await adminMarker(db, await cookies());
+  const marker = db && await adminMarker(db, session);
   return <main className="wrap beta manage" id="top">
     {marker && <a className="beta-link" href="/admin">Admin tools</a>}
     <h1>Pro demand</h1>

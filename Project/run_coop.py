@@ -35,7 +35,7 @@ from Application.scraping.willhaben_private_coop import (
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Application.coop_format import format_coop_message
 from Application.helpers.listing_validator import (
-    compute_xsrc_fingerprint, validate_url)
+    compute_unit_key, validate_url)
 from Application.helpers.url_hash import url_hash
 from Integration.mongodb_handler import MongoDBHandler
 from Integration.telegram_bot import TelegramBot
@@ -288,12 +288,12 @@ def channel_match_any(listing, alerts: List[Dict]) -> bool:
 def channel_dedup_key(listing) -> str:
     """The ledger key for one unit.
 
-    The xsrc fingerprint is what collapses the same unit under its mygewo URL and
+    The unit key is what collapses the same unit under its mygewo URL and
     its Bauträger-direct URL into a single send. It is COMPUTED here and never
     read off the Listing: `content_fingerprint_xsrc` is a declared field that no
     code path ever populates on the object (only into Mongo dicts), so reading it
     would yield None for every unit and silently degrade every key to url_hash."""
-    return compute_xsrc_fingerprint(listing) or url_hash(listing.url or "")
+    return compute_unit_key(listing) or url_hash(listing.url or "")
 
 
 _UA = {"User-Agent": f"Mozilla/5.0 (compatible; {AGENT}; +alerts)"}
@@ -673,7 +673,7 @@ def process_offers(handler, seen, new_from_willhaben, *, no_send=False):
         # every poll. Cost of claiming first: a crash between here and the send
         # drops this unit permanently. Deliberate — silence over spam.
         key = channel_dedup_key(listing)
-        if not handler.claim_channel_send(chat_id, key, listing.url):
+        if not handler.claim_channel_send(chat_id, key, listing.url, unit=listing):
             continue
         if bot.send_message(format_coop_message(listing)):
             handler.mark_channel_send_sent(chat_id, key)

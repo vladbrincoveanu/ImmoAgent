@@ -62,7 +62,7 @@ def test_top5_filters_agree_on_price_disclosure(details, eligible):
     handler = object.__new__(MongoDBHandler)
     handler.client = MagicMock()
     handler.db = MagicMock()
-    handler.db.listings.find.return_value.sort.return_value = [row]
+    handler.db.listings.find.return_value = [row]
 
     assert bool(handler.get_top_listings(exclude_recently_sent=False)) == eligible
     assert bool(filter_valid_listings([row])) == eligible
@@ -372,13 +372,27 @@ def test_missed_schedule_guard():
     assert guard['overdue']([run(3, conclusion='failure'), run(13)], 12, now)
     assert not guard['overdue']([run(3, conclusion='failure'), run(6)], 12, now)
     assert not guard['overdue']([run(1, conclusion='failure')], 12, now)
-    with patch('subprocess.check_output', return_value=b'[]'), patch('subprocess.run') as dispatch:
+    with patch('subprocess.check_output', side_effect=[b'active', b'[]'] * 4), patch('subprocess.run') as dispatch:
         guard['check']('example/repo', 'main', dry_run=True)
         dispatch.assert_not_called()
         guard['check']('example/repo', 'main')
         assert dispatch.call_count == 2
         assert 'recovery=true' in dispatch.call_args_list[0].args[0]
         assert 'daily-revalidation.yml' in dispatch.call_args_list[1].args[0]
+
+
+def test_recovery_respects_manually_disabled_workflow():
+    guard = runpy.run_path(str(ROOT / '.github/scripts/refresh-guard.py'))
+
+    def output(command, **kwargs):
+        if command[1] == 'api':
+            return b'disabled_manually\n' if command[2].endswith('/scrapeJob.yml') else b'active\n'
+        return b'[]'  # Both schedules would otherwise be overdue.
+
+    with patch('subprocess.check_output', side_effect=output), patch('subprocess.run') as dispatch:
+        guard['check']('example/repo', 'main')
+        dispatch.assert_called_once()
+        assert 'daily-revalidation.yml' in dispatch.call_args.args[0]
 
 
 def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
@@ -391,7 +405,7 @@ def test_stalled_workflow_with_queued_replacement_reports_and_retries(capsys):
     def runs(age):
         return json.dumps([run(age, 'queued'), run(27, 'in_progress')]).encode()
 
-    with patch('subprocess.check_output', side_effect=[runs(1), runs(1), runs(3), runs(3)]), \
+    with patch('subprocess.check_output', side_effect=[b'active', runs(1)] * 2 + [b'active', runs(3)] * 2), \
          patch('subprocess.run') as dispatch:
         guard['check']('example/repo', 'main')
         assert capsys.readouterr().out.count('::warning::') == 2
@@ -1882,7 +1896,8 @@ def test_stale_replacement_cannot_erase_a_newer_observation_or_reservation():
     rows.find_one.return_value = initial
     rows.replace_one.return_value.matched_count = 0
     assert handler.upsert_coop_listing(dict(url='https://fixture.invalid/1', is_genossenschaft=True,
-                                           coop_source='bautraeger_direct', processed_at=now)) != 'updated'
+                                           coop_source='bautraeger_direct', processed_at=now)) == 'duplicate'
+    rows.replace_one.assert_called_once()
 
 
 def test_willhaben_pause_preserves_partial_batch_and_continues_with_next_host():
@@ -1997,7 +2012,7 @@ def test_report_uses_active_profile_and_only_explicit_limits_before_sampling():
     handler.db = MagicMock()
     row = dict(bezirk='1220', title='Donaustadt Altbau', area_m2=80, score=39,
                scores={'bank_loan_ready': 75}, scores_version=SCORES_VERSION, price_total=400001, processed_at=time.time())
-    handler.db.listings.find.return_value.sort.return_value = [row]
+    handler.db.listings.find.return_value = [row]
     options = dict(profile='bank_loan_ready', exclude_recently_sent=False, min_score=40)
     for price in (400000, 400001):
         row['price_total'] = price
@@ -2011,6 +2026,126 @@ def test_report_uses_active_profile_and_only_explicit_limits_before_sampling():
     assert 'score' not in str(handler.db.listings.find.call_args.args[0])
     row.update(score=80, scores={'bank_loan_ready': 39})
     assert not handler.get_top_listings(**options)
+
+
+def _local_mongo():
+    from pymongo import MongoClient
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    return MongoClient(uri)
+
+
+@pytest.mark.integration
+def test_report_reads_more_ads_than_the_server_may_sort():
+    from pymongo.errors import OperationFailure
+    from uuid import uuid4
+
+    # Production sorts at most 32 MB and never on disk. Use a lower limit here to keep the data small.
+    production = {'internalQueryMaxBlockingSortMemoryUsageBytes': 1_000_000, 'allowDiskUseByDefault': False}
+    with _local_mongo() as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.client, handler.db = client, client['immo_ci_' + uuid4().hex]
+        handler.db.listings.insert_many([
+            dict(url=f'https://example.test/{n}', property_id=f'home:{n}', title='Wohnung', bezirk='1220',
+                 area_m2=80, rooms=3, price_total=360000, processed_at=time.time(), source_enum='willhaben',
+                 score=75, scores={'bank_loan_ready': 75}, scores_version=SCORES_VERSION, raw='x' * 10_000)
+            for n in range(150)])
+        original = {name: client.admin.command('getParameter', 1, **{name: 1})[name] for name in production}
+        try:
+            for name, value in production.items():
+                client.admin.command('setParameter', 1, **{name: value})
+            with pytest.raises(OperationFailure, match='memory limit'):
+                list(handler.db.listings.find().sort('source_enum', 1))
+            for profile in ('default', 'bank_loan_ready'):
+                assert len(handler.get_top_listings(limit=200, profile=profile, exclude_recently_sent=False)) == 150
+        finally:
+            for name, value in original.items():
+                client.admin.command('setParameter', 1, **{name: value})
+            client.drop_database(handler.db.name)
+
+
+@pytest.mark.integration
+def test_report_reads_ads_in_the_order_the_server_sorted_them():
+    from bson import Decimal128, Int64, ObjectId
+    from uuid import uuid4
+
+    now = time.time()
+    day = datetime(2026, 12, 20, 5)
+    missing = object()
+    checks = [missing, None, float('nan'), float('-inf'), -1, 0, 5, 5.0, 5.5, Int64(2**53 + 1), float(2**53),
+              Decimal128('5.25'), Decimal128('NaN'), '', '2026-12-20', 'Z', 'ä', '\U0001f3e0', False, True, ObjectId(),
+              day, day + timedelta(milliseconds=1), datetime(1969, 1, 1)]
+    rows = []
+    for source in (missing, None, 'willhaben', 'derstandard', 'Willhaben', 7, True):
+        for checked in checks:
+            for key in (ObjectId(), f'id-{len(rows)}', len(rows)):  # Same source and check time: _id decides.
+                row = dict(_id=key, processed_at=now, area_m2=80, price_total=360000, source_enum=source,
+                           price_checked_at=checked)
+                rows.append({field: value for field, value in row.items() if value is not missing})
+    with _local_mongo() as client:
+        handler = object.__new__(MongoDBHandler)
+        handler.client, handler.db = client, client['immo_ci_' + uuid4().hex]
+        try:
+            handler.db.listings.insert_many(rows[::2] + rows[1::2])
+            expected = [row['_id'] for row in handler.db.listings.find().sort(
+                [('source_enum', 1), ('price_checked_at', -1), ('_id', -1)])]
+            with patch('Integration.mongodb_handler.distinct_purchases', return_value=[]) as distinct:
+                handler.get_top_listings(exclude_recently_sent=False)
+            assert [row['_id'] for row in distinct.call_args.args[0]] == expected
+        finally:
+            client.drop_database(handler.db.name)
+
+
+@pytest.mark.parametrize('failed, code', [(True, 1), (False, 0)])
+def test_top5_fails_when_the_query_fails_but_not_when_nothing_matches(monkeypatch, tmp_path, failed, code):
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = handler.collection = MagicMock()
+    find = handler.db.listings.find
+    find.return_value = MagicMock()
+    find.return_value.__iter__.side_effect = OperationFailure('Sort exceeded memory limit') if failed else lambda: iter([])
+    # The previous server-side sort fails or finds nothing in the same way.
+    find.return_value.sort.return_value = find.return_value
+    config = {'telegram': {'telegram_main': {'bot_token': 'test', 'chat_id': 'test'}}}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['run_top5.py', '--weekly'])
+    with (patch('Application.helpers.utils.load_config', return_value=config),
+          patch('Application.scoring.set_buyer_profile'),
+          patch('Integration.mongodb_handler.MongoDBHandler', return_value=handler),
+          patch('Integration.telegram_bot.TelegramBot') as bot,
+          pytest.raises(SystemExit) as stopped):
+        runpy.run_path(str(ROOT / 'Project/run_top5.py'), run_name='__main__')
+    assert stopped.value.code == code
+    find.assert_called_once()
+    assert [call[0] for call in bot.return_value.method_calls] == ['test_connection']
+
+
+def test_report_stops_when_it_cannot_tell_what_was_already_sent():
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    handler.collection = MagicMock()
+    handler.collection.find.side_effect = OperationFailure('unavailable')
+    with pytest.raises(OperationFailure):
+        handler.get_top_listings(exclude_recently_sent=True)
+    handler.db.listings.find.assert_not_called()
+
+
+def test_outreach_query_failure_is_not_an_empty_result():
+    from pymongo.errors import OperationFailure
+
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    query = handler.db.listings.find.return_value.sort.return_value.limit
+    query.return_value = []
+    assert handler.get_top_listings(profile=None, exclude_recently_sent=False) == []
+    query.side_effect = OperationFailure('unavailable')
+    with pytest.raises(OperationFailure):
+        handler.get_top_listings(profile=None, exclude_recently_sent=False)
 
 
 def test_top5_routes_past_the_underground_tram_to_the_u1():
@@ -2029,16 +2164,16 @@ def test_top5_uses_the_verified_living_area_only_for_the_matching_weighted_measu
     ad = dict(property_id='derstandard:15279310', area_m2=140.34, price_total=1235700, bezirk='1190',
               title='Maisonette', score=70, rooms=4, price_per_m2=8805, processed_at=time.time())
     other = dict(ad, property_id='another-flat')
-    cursor = handler.db.listings.find.return_value.sort
-    cursor.return_value = [ad, other]
+    find = handler.db.listings.find
+    find.return_value = [ad, other]
     home, neighbour = handler.get_top_listings(exclude_recently_sent=False)
     assert home['area_m2'] == 124.71
     assert home['price_per_m2'] == pytest.approx(1235700 / 124.71)
     assert neighbour['area_m2'] == ad['area_m2'] == 140.34
-    cursor.return_value = [dict(ad, area_m2=126)]
+    find.return_value = [dict(ad, area_m2=126)]
     assert handler.get_top_listings(exclude_recently_sent=False)[0]['area_m2'] == 126
-    cursor.return_value = MagicMock()
-    cursor.return_value.limit.return_value = [ad]
+    find.return_value = MagicMock()
+    find.return_value.sort.return_value.limit.return_value = [ad]
     assert handler.get_top_listings(profile=None, exclude_recently_sent=False)[0]['area_m2'] == 140.34
 
 
@@ -2088,7 +2223,7 @@ def test_top5_all_districts_private_preferences_and_warnings_without_delivery():
     handler = object.__new__(MongoDBHandler)
     handler.client = MagicMock()
     handler.db = MagicMock()
-    handler.db.listings.find.return_value.sort.return_value = rows
+    handler.db.listings.find.return_value = rows
     options = dict(limit=30, min_score=0, exclude_recently_sent=False)
     for profile in ('default', 'bank_loan_ready'):
         results = handler.get_top_listings(**options, profile=profile)
@@ -2179,3 +2314,247 @@ def test_dibeo_unit_facts_do_not_infer_an_attic_level_or_heat_source_from_hwb():
 def test_batch_preserves_balcony_disclosures_and_leaves_silent_sales_unknown(facts, expected):
     from Application.rating_calculator import calculate_all_ratings
     assert calculate_all_ratings(facts)['balcony_terrace'] is expected
+
+
+def test_house_refresh_keeps_the_oldest_recorded_sighting_for_legacy_and_new_homes():
+    from bson import ObjectId
+    from pymongo import MongoClient
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        rows = client.immo_ci['houses_' + str(ObjectId())]
+        handler = object.__new__(MongoDBHandler)
+        handler.db = {'vienna_houses': rows}
+        now = time.time()
+        homes = [dict(url=f'https://www.findmyhome.at/{n}', title='$Haus', price_total=390000,
+                      area_m2=95, processed_at=now) for n in (100001, 100002)]
+        try:
+            rows.insert_one({'_id': homes[0]['url'], 'processed_at': now - 86400})
+            for when in (now, now + 60):
+                assert handler.save_homes('vienna_houses', [dict(h, processed_at=when) for h in homes]) == 2
+            old, new = rows.find().sort('_id')
+            assert old['first_scraped_at'] == now - 86400 and old['first_seen_estimated']
+            assert new['first_scraped_at'] == now and not new.get('first_seen_estimated')
+            assert old['processed_at'] == new['processed_at'] == now + 60
+            assert old['title'] == new['title'] == '$Haus'
+        finally:
+            rows.drop()
+
+
+def test_targeted_refresh_accepts_only_a_bounded_set_of_ids():
+    from bson import ObjectId
+    from refresh_purchase_details import listing_ids
+
+    a, b = ObjectId(), ObjectId()
+    assert listing_ids(f'{a}, {b} {a}') == [a, b]
+    for value in (' ', 'https://www.dibeo.at/expose/123', ' '.join(str(ObjectId()) for _ in range(61))):
+        with pytest.raises(ValueError):
+            listing_ids(value)
+
+
+def test_targeted_refresh_requires_an_exact_fresh_sale_with_unchanged_price_and_area():
+    from copy import copy
+
+    url = 'https://www.dibeo.at/expose/1234567'
+    row = dict(url=url, source_enum='immo_kurier', processed_at=time.time() - 300, rooms=2,
+               price_total=230000, area_m2=70)
+    ad = Listing(url, Source.IMMO_KURIER, title='Wohnung', processed_at=time.time(),
+                 price_total=230000, area_m2=70, rooms=2, purchase_description='Unbefristet vermietet')
+    ad.validated_url = url
+    handler = object.__new__(MongoDBHandler)
+    collection = handler.collection = MagicMock()
+    for change in (dict(validated_url=None), dict(url=url + '1'), dict(source='willhaben'), dict(rooms=3),
+                   dict(title='*** RESERVIERT *** Wohnung'), dict(price_total=None, price_on_request=True),
+                   dict(price_total=240000), dict(area_m2=45), dict(is_genossenschaft=True),
+                   dict(processed_at=row['processed_at']), dict(purchase_description=None, description='Wohnung')):
+        invalid = copy(ad)
+        vars(invalid).update(change)
+        assert not handler.refresh_purchase_details(row, invalid)
+    collection.update_one.assert_not_called()
+    assert handler.refresh_purchase_details(row, ad)
+    match, update = collection.update_one.call_args.args
+    assert match['price_total'] == 230000 and match['url'] == url
+    assert update['$set']['first_scraped_at'] == row['processed_at']
+    assert update['$set']['purchase_description'] == 'Unbefristet vermietet'
+    assert not {'price_history', 'property_id', 'price_total', 'listing_status'} & update['$set'].keys()
+    unpriced = dict(row, price_total=None, price_on_request=True)
+    assert not handler.refresh_purchase_details(unpriced, ad)
+    ad.price_total, ad.price_on_request = None, True
+    assert handler.refresh_purchase_details(unpriced, ad)
+
+
+def test_targeted_refresh_skips_withdrawals_unsupported_sources_and_concurrent_changes():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from refresh_purchase_details import refresh
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['selected_' + str(ObjectId())]
+        url = 'https://www.dibeo.at/expose/1234567'
+        base = dict(url=url, source_enum='immo_kurier', processed_at=time.time() - 1200, price_total=200000, area_m2=50,
+                    price_history=[{'price_total': 220000}], first_scraped_at=time.time() - 86400)
+        try:
+            ids = rows.insert_many([base, dict(base, listing_status='taken'), dict(base, is_genossenschaft=True),
+                                    dict(base, url='https://invalid.example/1'), dict(base, url=url + '8'),
+                                    dict(base, url='https://immobilien.derstandard.at/detail/123', source_enum='derstandard'),
+                                    dict(base, url=url + '9')]).inserted_ids
+
+            def read(link):
+                if link == url + '8':
+                    rows.update_one({'url': link}, {'$set': {'listing_status': 'taken'}})
+                ad = Listing(link, 'immo_kurier', price_total=200000, area_m2=50,
+                             processed_at=time.time(), purchase_description='Fertigstellung Q4 2028',
+                             available_from='Q4 2028', monthly_charges_eur=145)
+                ad.validated_url = link
+                return ad
+
+            with patch('refresh_purchase_details.time.sleep'), patch('refresh_purchase_details.reader') as reader:
+                reader.return_value.blocked = False
+                reader.return_value.scrape_single_listing.side_effect = read
+                stats = refresh(handler, ids[:-1])
+            assert stats['attempted'] == 2 and stats['updated'] == 1
+            assert rows.count_documents({'purchase_description': {'$exists': True}}) == 1
+            updated = rows.find_one({'_id': ids[0]})
+            assert updated['available_from'] == 'Q4 2028' and updated['monthly_charges_eur'] == 145
+            for key in ('price_total', 'price_history', 'first_scraped_at'):
+                assert updated[key] == base[key]
+        finally:
+            rows.drop()
+
+
+def test_targeted_refresh_requires_findmyhome_removal_notice_at_the_exact_url():
+    from refresh_purchase_details import refresh
+
+    url = 'https://www.findmyhome.at/5483303'
+    row = dict(_id='chosen', source_enum='findmyhome', url=url)
+    notice = '<h1>404 – Die gesuchte Immobilie ist leider weg.</h1>'.encode()
+    for status, body, final, building, extra, removed in [
+        (404, notice, url, False, {}, True),
+        (410, notice, url, False, {}, False),
+        (404, notice, url + '1', False, {}, False),
+        (404, b'<h1>Page not found</h1>', url, False, {}, False),
+        (200, notice, url, False, {}, False),
+        (403, notice, url, False, {}, False),
+        (429, notice, url, False, {}, False),
+        (503, notice, url, False, {}, False),
+        (404, notice, url, True, {}, False),
+        (404, notice, url, False, {'builder_url': url + '2'}, False),
+        (404, notice, url, False, {'purchase_reserved': True}, False),
+    ]:
+        handler = MagicMock()
+        handler.selected_purchase_snapshots.return_value = [dict(row, **extra)]
+        handler.record_availability.return_value = 1
+        response = requests.Response()
+        response.status_code, response._content, response.url = status, body, final
+        with patch('refresh_purchase_details.time.sleep'), patch('requests.Session.get', return_value=response):
+            stats = refresh(handler, [row['_id']], include_building=building)
+        assert stats['withdrawn'] == handler.record_availability.call_count == int(removed)
+        assert stats['unreadable'] == int(not removed)
+        if removed:
+            handler.record_availability.assert_called_once_with([(row, 'removed', ANY)])
+
+
+def test_targeted_findmyhome_withdrawal_preserves_history_and_respects_new_observations():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from refresh_purchase_details import refresh
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['removed_' + str(ObjectId())]
+        base = dict(source_enum='findmyhome', processed_at=time.time() - 300, price_total=345500,
+                    price_history=[{'price_total': 365500}], first_scraped_at=time.time() - 86400)
+        url = 'https://www.findmyhome.at/548330'
+
+        def fetch(link, **kwargs):
+            if link == url + '2':
+                rows.update_one({'url': link}, {'$set': {'processed_at': time.time()}})
+            if link == url + '3':
+                raise requests.Timeout()
+            return MagicMock(status_code=404, url=link, content=b'<h1>404 - Die gesuchte Immobilie ist leider weg.</h1>')
+
+        try:
+            ids = rows.insert_many([dict(base, url=url + i) for i in '123']).inserted_ids
+            with patch('refresh_purchase_details.time.sleep'), patch('requests.Session.get', side_effect=fetch):
+                stats = refresh(handler, ids)
+            assert stats['withdrawn'] == stats['unreadable'] == 1
+            assert rows.count_documents({'listing_status': 'taken'}) == 1
+            gone = rows.find_one({'url': url + '1'})
+            assert gone['offline_reason'] == 'removed' and gone['url_is_valid'] is False
+            assert all(gone[key] == value for key, value in base.items())
+        finally:
+            rows.drop()
+
+
+def test_building_refresh_stops_after_two_consecutive_network_failures():
+    from refresh_purchase_details import refresh
+
+    handler = MagicMock()
+    handler.selected_purchase_snapshots.return_value = [
+        dict(source_enum='immo_kurier', url=f'https://www.dibeo.at/expose/{1234500 + i}') for i in range(6)
+    ]
+    with patch('refresh_purchase_details.time.sleep'), patch('requests.Session.get', side_effect=requests.Timeout()) as get:
+        stats = refresh(handler, ['seed'], include_building=True)
+    assert get.call_count == stats['attempted'] == 2 and not stats['updated']
+
+
+def test_building_refresh_checks_each_current_unit_separately_and_keeps_the_limit():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from refresh_purchase_details import refresh
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['building_' + str(ObjectId())]
+        now = time.time()
+        base = dict(source_enum='immo_kurier', address='Traisengasse 20-22, 1200 Wien', bezirk='1200',
+                    price_total=302100, area_m2=47, processed_at=now - 100)
+        url = 'https://www.dibeo.at/expose/'
+        try:
+            homes = [base, dict(base, address='Traisengasse 20-22 Top 7, 1200 Wien', price_total=331200, bezirk='20'),
+                     dict(base, address='Traisengasse 20-220, 1200 Wien'), dict(base, bezirk='1210'),
+                     dict(base, source_enum='wohnnet'), dict(base, listing_status='taken'),
+                     dict(base, processed_at=now - 9 * 86400), dict(base, address='Traisengasse, 1200 Wien')]
+            ids = rows.insert_many([dict(h, url=url + str(1234500 + i)) for i, h in enumerate(homes)]).inserted_ids
+            invalid = rows.insert_one(dict(base, url='https://www.dibeo.at/search')).inserted_id
+            assert handler.selected_purchase_snapshots([invalid], include_building=True) == []
+            reserved = rows.insert_one(dict(base, url=url + '4567889', purchase_reserved=True)).inserted_id
+            assert handler.selected_purchase_snapshots([reserved], include_building=True) == []
+            rows.insert_one(dict(base, address='Traisengasse 20-22, 1210 Wien', url=url + '4567890'))
+            assert len(handler.selected_purchase_snapshots(ids[:1])) == 1
+            assert len(handler.selected_purchase_snapshots(ids[-1:], include_building=True)) == 1
+            with pytest.raises(ValueError):
+                handler.selected_purchase_snapshots(ids[:2], include_building=True)
+            assert handler.selected_purchase_snapshots(ids[5:6], include_building=True) == []
+
+            def read(link):
+                price, year = {url + '1234500': (302100, '2028'), url + '1234501': (331200, '2029')}[link]
+                ad = Listing(link, 'immo_kurier', price_total=price, area_m2=47, bezirk='1200', processed_at=time.time(),
+                             purchase_description='Fertigstellung ' + year, available_from=year)
+                ad.validated_url = link
+                return ad
+
+            with patch('refresh_purchase_details.time.sleep'), patch('refresh_purchase_details.reader') as reader:
+                reader.return_value.blocked = False
+                reader.return_value.scrape_single_listing.side_effect = read
+                stats = refresh(handler, ids[:1], include_building=True)
+            assert stats['attempted'] == stats['updated'] == 2
+            assert [r['available_from'] for r in rows.find({'available_from': {'$exists': True}}).sort('_id')] == ['2028', '2029']
+            rows.insert_many([dict(base, bezirk=1200, url=url + str(2345600 + i), processed_at=now - 600) for i in range(65)])
+            selected = handler.selected_purchase_snapshots(ids[:1], include_building=True)
+            assert len(selected) == 60 and selected[0]['_id'] == ids[0]
+            assert all(row['processed_at'] == now - 600 for row in selected[1:])
+        finally:
+            rows.drop()

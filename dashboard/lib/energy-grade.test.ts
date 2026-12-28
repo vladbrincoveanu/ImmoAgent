@@ -25,3 +25,11 @@ test('compares numeric HWB even when the certificate edition or letter is missin
     expect(energyGrade({ energy_class: 'B', hwb_value })).toBeNull();
   }
 });
+
+it('withholds an exceptional HWB band when the verified HWB letter contradicts both scales', () => {
+  const ad = { hwb_value: 2.95, energy_class: 'B', hwb_class_verified: true };
+  expect(energyGrade(ad)).toBeNull();
+  expect(energyGrade({ ...ad, hwb_class_verified: false })).toBe('A++');
+  expect(energyGrade({ ...ad, energy_class: 'A' })).toBe('A++');
+  expect(energyGrade({ ...ad, hwb_value: 29.5 })).toBe('A');
+});

@@ -84,7 +84,7 @@ export function Demand({ marker }: { marker: string | null }) {
     <h2>All-time campaign totals</h2>
     <p>{report.views} offer views · {report.requests} unique waitlist emails · {report.paid} of {report.capacity} spots paid · {report.used} paying members have connected</p>
     <p>Signups per 100 views count unique waitlist emails against all offer views, including repeat visits. Checkout starts include abandoned sessions. Paid spots count current subscribers only.</p>
-    <p>Visits show which post or link started a visit. They have only been counted since December 2026. Untagged links from Reddit, LinkedIn and X appear under the network’s name when the browser reports it. The other columns only know the link’s tag.</p>
+    <p>Visits show which post or link started a visit. They have only been counted since December 2026. Untagged links from Instagram, Reddit, LinkedIn and X appear under the network’s name when the browser reports it. The other columns only know the link’s tag.</p>
     <div className="report-table"><table>
       <thead><tr>{['Source', 'Visits', 'Offer views', 'Waitlist', 'Signups / 100 views', 'Checkout starts', 'Paid spots'].map(h => <th key={h}>{h}</th>)}</tr></thead>
       <tbody>{report.sources.map(s => <tr key={s.source}><td>{s.source}</td><td>{s.visits}</td><td>{s.views}</td><td>{s.requests}</td>

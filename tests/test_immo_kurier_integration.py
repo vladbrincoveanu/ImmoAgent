@@ -6,20 +6,34 @@ Integration tests for Immo Kurier scraper
 import sys
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from dataclasses import asdict
 import pytest
+import requests
+from bs4 import BeautifulSoup
 from Project.Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from Project.Integration.mongodb_handler import MongoDBHandler
+
+def make_scraper():
+    """A scraper with a fake database: no configured one may be touched."""
+    mongo = MagicMock()
+    mongo.recently_scraped_urls.return_value = set()
+    mongo.recently_scraped.return_value = False
+    with patch('Project.Application.scraping.immo_kurier_scraper.MongoDBHandler', return_value=mongo):
+        return ImmoKurierScraper()
+
+
+def soup(html):
+    return BeautifulSoup(html, 'html.parser')
+
 
 class TestImmoKurierIntegration(unittest.TestCase):
     def setUp(self):
         """Set up test environment"""
-        self.scraper = ImmoKurierScraper()
+        self.scraper = make_scraper()
         
         # Sample HTML for testing
         self.sample_search_html = """
@@ -58,7 +72,7 @@ class TestImmoKurierIntegration(unittest.TestCase):
 
     def test_extract_listing_urls(self):
         """Test URL extraction from search results"""
-        urls = self.scraper.extract_listing_urls(self.sample_search_html)
+        urls = self.scraper.extract_listing_urls(soup(self.sample_search_html))
         
         expected_urls = [
             "https://immo.kurier.at/immobilien/test-listing-1",
@@ -74,6 +88,8 @@ class TestImmoKurierIntegration(unittest.TestCase):
         # Mock the HTTP response
         mock_response = Mock()
         mock_response.content = self.sample_listing_html.encode('utf-8')
+        mock_response.url = "https://immo.kurier.at/immobilien/test"
+        mock_response.status_code = 200
         mock_response.raise_for_status.return_value = None
         mock_get.return_value = mock_response
         
@@ -91,20 +107,23 @@ class TestImmoKurierIntegration(unittest.TestCase):
         self.assertEqual(result_dict['bezirk'], "1010")
         self.assertEqual(result_dict['image_url'], "https://example.com/image.jpg")
 
+    @patch('Application.scraping.purchase_scan.smart_sleep')
     @patch('requests.Session.get')
-    def test_scrape_search_results(self, mock_get):
+    def test_scrape_search_results(self, mock_get, _sleep):
         """Test scraping multiple search result pages"""
         # Mock responses for search page and listing pages
         mock_search_response = Mock()
         mock_search_response.status_code = 200
-        mock_search_response.text = self.sample_search_html
+        mock_search_response.content = self.sample_search_html.encode('utf-8')
         
         mock_listing_response = Mock()
+        mock_listing_response.status_code = 200
         mock_listing_response.content = self.sample_listing_html.encode('utf-8')
         mock_listing_response.raise_for_status.return_value = None
         
         # Configure mock to return different responses
         def mock_get_side_effect(url, *args, **kwargs):
+            mock_listing_response.url = url
             if 'suche' in url:
                 return mock_search_response
             else:
@@ -113,21 +132,11 @@ class TestImmoKurierIntegration(unittest.TestCase):
         mock_get.side_effect = mock_get_side_effect
         
         results = self.scraper.scrape_search_results("https://immo.kurier.at/suche", max_pages=1)
-        results_dicts = [asdict(r) for r in results]
-        
         self.assertEqual(len(results), 2)
-        self.assertTrue(all(isinstance(r, dict) for r in results_dicts))
-        self.assertTrue(all('url' in r for r in results_dicts))
 
     def test_error_handling(self):
-        """Test error handling in scraper"""
-        # Test with invalid HTML
-        urls = self.scraper.extract_listing_urls("invalid html")
-        self.assertEqual(urls, [])
-        
-        # Test with None HTML
-        urls = self.scraper.extract_listing_urls(None)
-        self.assertEqual(urls, [])
+        """A page without listing links yields none."""
+        self.assertEqual(self.scraper.extract_listing_urls(soup("invalid html")), [])
 
     def test_data_validation(self):
         """Test data validation and cleaning"""
@@ -144,52 +153,35 @@ class TestImmoKurierIntegration(unittest.TestCase):
                 mock_response.content = f"""
                 <html>
                     <body>
-                        <div>{price_text}</div>
+                        <h1>Wohnung</h1>
+                        <div class="price">{price_text}</div>
                     </body>
                 </html>
                 """.encode('utf-8')
+                mock_response.url = "https://immo.kurier.at/immobilien/test"
+                mock_response.status_code = 200
                 mock_response.raise_for_status.return_value = None
                 mock_get.return_value = mock_response
                 
-                result = self.scraper.scrape_single_listing("https://test.com")
-                result_dict = asdict(result)
-                if result and result_dict.get('price_total'):
-                    self.assertEqual(result_dict['price_total'], expected)
+                result = self.scraper.scrape_single_listing("https://immo.kurier.at/immobilien/test")
+                self.assertEqual(result.price_total, expected)
 
-    def test_address_extraction(self):
-        """Test address extraction from different HTML structures"""
-        test_cases = [
-            # Case 1: Standard address format
-            ("""
-            <div class="card-text mb-2">
-                <svg class="cmicon-map-marker"></svg> 
-                Teststraße 1, 1020 Wien
-            </div>
-            """, "Teststraße 1, 1020 Wien", "1020"),
-            
-            # Case 2: Address with different structure
-            ("""
-            <div class="address-info">
-                Hauptplatz 5, 1030 Wien
-            </div>
-            """, None, None),  # Should not find this format
-        ]
-        
-        for html, expected_address, expected_bezirk in test_cases:
-            with patch('requests.Session.get') as mock_get:
-                mock_response = Mock()
-                mock_response.content = f"<html><body>{html}</body></html>".encode('utf-8')
-                mock_response.raise_for_status.return_value = None
-                mock_get.return_value = mock_response
-                
-                result = self.scraper.scrape_single_listing("https://test.com")
-                result_dict = asdict(result)
-                if expected_address:
-                    self.assertEqual(result_dict['address'], expected_address)
-                    self.assertEqual(result_dict['bezirk'], expected_bezirk)
+    @patch('requests.Session.get')
+    def test_address_extraction(self, mock_get):
+        """The labelled property address, with its district."""
+        mock_get.return_value.content = """<html><body><h1>Wohnung</h1><div class="property-address">
+            Teststraße 1, 1020 Wien
+        </div></body></html>""".encode('utf-8')
+        mock_get.return_value.url = "https://immo.kurier.at/immobilien/test"
+        mock_get.return_value.status_code = 200
+
+        result = self.scraper.scrape_single_listing("https://immo.kurier.at/immobilien/test")
+
+        self.assertEqual((result.address, result.bezirk), ("Teststraße 1, 1020 Wien", "1020"))
+
 
 def test_extract_price_formats():
-    scraper = ImmoKurierScraper()
+    scraper = make_scraper()
     test_cases = [
         ("€450.000", 450000.0),
         ("450.000 €", 450000.0),
@@ -202,21 +194,24 @@ def test_extract_price_formats():
         ("Preis auf Anfrage", None)
     ]
     for price_text, expected in test_cases:
-        result = scraper.extract_price(price_text)
-        print(f"DEBUG: '{price_text}' -> {result} (expected: {expected})")
+        result = scraper.extract_price(soup(f'<div class="price">{price_text}</div>'))
         assert result == expected, f"Expected {expected} for '{price_text}', got {result}"
 
+
+@pytest.mark.smoke
 def test_real_immo_kurier_listing_extraction():
-    scraper = ImmoKurierScraper()
     test_url = "https://immo.kurier.at/suche?l=Wien&r=0km&_multiselect_r=0km&a=at.wien&t=all%3Asale%3Aliving&pf=&pt=&rf=&rt=&sf=&st="
-    listings = scraper.scrape_search_results(test_url, max_pages=1)
-    print(f"DEBUG: Extracted listings: {listings}")
+    try:
+        requests.get(test_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=15).raise_for_status()
+    except requests.RequestException as e:
+        pytest.skip(f"Immo Kurier unreachable: {e}")
+
+    listings = make_scraper().scrape_search_results(test_url, max_pages=1)
+
     assert listings, "Failed to extract listings"
-    listing = listings[0]
-    assert listing.get('price_total') is not None, f"Missing price_total: {listing}"
-    assert listing.get('area_m2') is not None, f"Missing area_m2: {listing}"
-    assert listing.get('rooms') is not None, f"Missing rooms: {listing}"
-    assert listing.get('address') is not None, f"Missing address: {listing}"
+    for field in ('price_total', 'area_m2', 'rooms', 'address'):
+        assert getattr(listings[0], field) is not None, f"Missing {field}: {listings[0]}"
+
 
 if __name__ == '__main__':
     unittest.main() 

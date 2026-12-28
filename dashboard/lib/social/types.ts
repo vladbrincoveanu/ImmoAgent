@@ -1,0 +1,21 @@
+export const channels = ['instagram', 'reddit'] as const;
+export type Channel = typeof channels[number];
+export type Connection = { enabled: boolean; user?: string; name?: string };
+export type Post = {
+  _id: string;
+  channel: Channel;
+  text: string;
+  title?: string;
+  alt?: string;
+  version: number;
+  status: 'draft' | 'scheduled' | 'sending' | 'processing' | 'published' | 'failed' | 'uncertain';
+  account?: string;
+  name?: string;
+  due?: number;
+  updated: number;
+  message?: string;
+  remoteId?: string;
+  stats?: { comments: number | null; score?: number | null; likes?: number | null; url: string | null };
+};
+export const labels = { instagram: 'Instagram', reddit: 'Reddit · r/ImmoWien' };
+export const maxImageBytes = 4_000_000;

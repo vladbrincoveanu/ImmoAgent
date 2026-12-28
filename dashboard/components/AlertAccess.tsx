@@ -26,7 +26,7 @@ export function AlertAccess({ onAccess, filters, transfers, offer }: {
       <h1>Vienna co-op alerts</h1>
       <a className="beta-link" href={editSearch(filters, transfers)}>Edit search</a>
     </header>
-    <p className="!mb-7">Hear about new co-op flats and private transfers in Vienna. Email is free for one search, and Pro adds Telegram.</p>
+    <p className="mb-4 text-base">One co-op alert is free. Pro adds Telegram. <SaleAlertLink /></p>
     <div className="alert-columns">
       <section data-testid="alert-summary" aria-labelledby="alert-about">
         <h2 id="alert-about">Alert me about</h2>
@@ -127,4 +127,8 @@ export function SignOut() {
     <button type="button" className="underline underline-offset-4" onClick={signOut}>Sign out</button>
     {failed && <span role="alert"> Could not sign out. Please try again.</span>}
   </span>;
+}
+
+export function SaleAlertLink() {
+  return <><a className="underline" href="/dashboard">Save a search</a> and choose “Get daily email” for free alerts on new homes for sale.</>;
 }

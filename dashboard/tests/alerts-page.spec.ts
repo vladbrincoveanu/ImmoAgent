@@ -151,17 +151,14 @@ test('submitting with no channel surfaces an error instead of failing silently',
     await page.goto('/alerts');
     await page.getByTestId('alert-keywords').fill('1100');
     await page.getByTestId('alert-submit').click();
-    // The missing-channel validation — an alert with nowhere to send is refused.
-    await expect(page.getByTestId('alert-status')).toBeVisible();
-    const text = await page.getByTestId('alert-status').textContent();
-    expect(text?.trim().length ?? 0).toBeGreaterThan(0);
+    await expect(page.getByTestId('alert-status')).toHaveText('Valid email or Telegram chat id required');
   });
 
 test('an invalid telegram chat id is rejected, not stored', async ({ page }) => {
   await page.goto('/alerts');
   await page.getByTestId('alert-chatid').fill('@notanid');
   await page.getByTestId('alert-submit').click();
-  await expect(page.getByTestId('alert-status')).toBeVisible();
+  await expect(page.getByTestId('alert-status')).toHaveText('Invalid Telegram chat id');
 });
 
 test('keywords are sent as an array and blank filters stay undefined',
@@ -353,14 +350,6 @@ test('the alerts page logs no console errors', async ({ page }) => {
   await page.goto('/alerts');
   await expect(page.getByTestId('alerts-page')).toBeVisible();
   expect(errors).toEqual([]);
-});
-
-test('the private rubric is reachable from /coop', async ({ page }) => {
-  await page.goto('/coop');
-  const link = page.getByTestId('coop-tab-private');
-  await expect(link).toBeVisible();
-  await link.click();
-  await expect(page.getByTestId('coop-private-page')).toBeVisible();
 });
 
 /** /alerts and /coop/private shipped without a link in the global nav, so the

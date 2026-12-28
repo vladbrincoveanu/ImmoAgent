@@ -14,8 +14,8 @@ from Integration.mongodb_handler import MongoDBHandler
 def test_delivery_claim_is_atomic_against_mongodb():
     """A unique delivery index must allow exactly one concurrent claimant."""
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
 
     database = f"immo_ci_delivery_{uuid4().hex}"
     handlers = [
@@ -56,8 +56,8 @@ def test_delivery_claim_is_atomic_against_mongodb():
 def test_delivery_claim_handles_legacy_alias_upsert_against_mongodb():
     """The migration alias filter must both suppress and insert safely."""
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
 
     database = f"immo_ci_delivery_alias_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
@@ -102,8 +102,8 @@ def test_pro_alerts_and_retries_require_the_same_live_reservation():
     from datetime import datetime, timedelta, timezone
 
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
     database = f"immo_ci_pro_alerts_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
     now = datetime.now(timezone.utc)
@@ -139,8 +139,8 @@ def test_queued_alert_mail_obeys_confirmation_and_paid_status():
     from Application import waitlist_mail
 
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
     database = f"immo_ci_pro_mail_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
     now = datetime.now(timezone.utc)
@@ -193,8 +193,8 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
     from Integration.mongodb_handler import WatchQueue, handle_fingerprint_match
 
     uri = os.environ.get("MONGODB_URI")
-    if not uri:
-        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
     database = f"immo_ci_watch_{uuid4().hex}"
     handler = MongoDBHandler(uri=uri, db_name=database)
     try:
@@ -257,3 +257,30 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
     finally:
         handler.client.drop_database(database)
         handler.close()
+
+
+@pytest.mark.integration
+def test_migration_checks_ledger_contents_and_indexes_even_with_equal_counts():
+    from pymongo import MongoClient
+    from deploy.vps.mongodb.migrate import verify
+
+    uri = os.environ.get("MONGODB_URI")
+    if not uri:
+        pytest.skip("MONGODB_URI is required for the MongoDB integration test")
+    with MongoClient(uri) as client:
+        source, target = (client[f"immo_ci_copy_{uuid4().hex}"] for _ in range(2))
+        try:
+            for db in (source, target):
+                db.listings.insert_one({"_id": 1})
+                db.coop_channel_sends.insert_one({"_id": 2, "key": "sent"})
+            source.coop_channel_sends.create_index("key", unique=True)
+            with pytest.raises(SystemExit, match="coop_channel_sends"):
+                verify(source, target)
+            target.coop_channel_sends.create_index("key", unique=True)
+            verify(source, target)
+            target.coop_channel_sends.update_one({"_id": 2}, {"$set": {"key": "different"}})
+            with pytest.raises(SystemExit, match="coop_channel_sends"):
+                verify(source, target)
+        finally:
+            client.drop_database(source.name)
+            client.drop_database(target.name)

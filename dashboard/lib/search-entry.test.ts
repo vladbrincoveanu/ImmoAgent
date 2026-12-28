@@ -28,6 +28,9 @@ test('names the post or network behind a visit', () => {
     return entrySource(url, ref, entryChannel(url, ref)!);
   };
   expect(source('https://www.reddit.com/', '?utm_source=reddit_1221_EN1')).toBe('reddit_1221_en1');
+  for (const ref of ['https://l.instagram.com/', 'https://www.instagram.com/', 'android-app://com.instagram.android/']) {
+    expect(source(ref)).toBe('instagram');
+  }
   for (const ref of ['https://www.reddit.com/', 'https://out.reddit.com', 'android-app://com.reddit.frontpage/']) {
     expect(source(ref)).toBe('reddit');
   }

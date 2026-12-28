@@ -1,6 +1,6 @@
 # Vienna market history
 
-Open **Market** in the listings navigation. A district selected on Listings or Map carries over. Sign in with your Pro management key or a valid Immo-Wien MCP key. A management key uses the same device session as alerts. A subscriber or operator MCP key opens only the Market dashboard and report for up to seven days on each of the last five signed-in devices. Access ends when the key is replaced or revoked or the subscription expires. Report requests with an MCP session share the key’s rate limit. Signing out of Market or Alerts ends both sessions on this device. Other history routes still require a paid Pro session.
+Open **Market** in the listings navigation. A district selected on Listings or Map carries over. To sign in, follow **Already have Pro? Sign in** to [Your Pro access](https://immo-wien.xyz/mcp/account#market) and enter your Pro management key or a valid Immo-Wien MCP key. A management key uses the same device session as alerts. A subscriber or operator MCP key opens only the Market dashboard and report for up to seven days on each of the last five signed-in devices. Access ends when the key is replaced or revoked or the subscription expires. Report requests with an MCP session share the key’s rate limit. Signing out of Market or Alerts ends both sessions on this device. Other history routes still require a paid Pro session.
 
 In a connected assistant, ask for `market_insights` to see the same monthly measures and timing signals. [MCP setup and filters](mcp-launch.md#connect-a-client)
 
@@ -8,7 +8,7 @@ The dashboard shows when each report was calculated in Vienna time. Each distric
 
 ## Temporary Market access
 
-If the operator gave you a seven-day Market key, paste it into the same field on [Market](https://immo-wien.xyz/dashboard/taken). It opens the dashboard and its report only. The other history endpoints, alerts, billing and MCP remain separate. The key expires seven days after issue, including on devices already signed in.
+If the operator gave you a seven-day Market key, paste it into the same field on [Your Pro access](https://immo-wien.xyz/mcp/account#market). It opens the dashboard and its report only. The other history endpoints, alerts, billing and MCP remain separate. The key expires seven days after issue, including on devices already signed in.
 
 Operators can run `node dashboard/scripts/market-pass.mjs --stdout` with `MONGODB_URI` set for the intended installation. Pipe the output directly to a private secret store. Each run creates a new key. Keep it out of logs, URLs and version control.
 
@@ -30,7 +30,7 @@ Select a month in the chart or month menu. Full months have a previous-month and
 - **Time to sold** includes only intervals with dates and an explicit publisher sold status. A sale, an expiry and a withdrawal can all make a listing disappear. A portal’s sold status does not establish a registered closing date or price.
 - **Price cuts** measures the share of ended intervals with a final ask below their opening ask, among intervals with both prices. A temporary discount reversed before removal does not qualify.
 - **Portals and agencies** compare ads by source or by explicitly disclosed business name. One home can have several ads. Unknown businesses stay out of the agency table. A new URL with no named agency cannot inherit a different URL’s named seller. Company names on older ads may be unavailable.
-- **Buyer timing** shows the months with the most new listings, the lowest median opening ask, the longest median time online and the highest price-cut share. Each signal needs at least three eligible full months with five observations apiece and some variation. These are historical comparisons. They do not predict a best future purchase date.
+- **Buyer timing** shows the months with the most new listings, the lowest median opening ask, the longest median time online and the highest price-cut share. Each signal needs at least three eligible full months with 30 observations apiece and some variation. These are historical comparisons. They do not predict a best future purchase date.
 
 Counts describe recorded observations. A gap in coverage can look like zero activity. The details show up to ten recent removals per selectable month. The database retains the other records. The dashboard covers ordinary Vienna apartment sales with plausible prices and floor areas. Co-op rentals, private transfers and auctions have different pricing and stay outside this comparison.
 

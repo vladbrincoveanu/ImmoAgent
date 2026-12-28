@@ -1,0 +1,59 @@
+name: MongoDB on K3s
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mongodb-k3s.yml
+      - deploy/vps/mongodb/**
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Install a fresh local replica on the disposable runner
+        run: |
+          set -eu
+          python -m pip install --only-binary=:all: -r Project/requirements.txt
+          dir=$PWD/deploy/vps/mongodb
+          version=v1.37.4%2Bk3s1
+          curl -fsSL "https://github.com/k3s-io/k3s/releases/download/$version/k3s" -o "$RUNNER_TEMP/k3s"
+          curl -fsSL "https://raw.githubusercontent.com/k3s-io/k3s/$version/install.sh" -o "$RUNNER_TEMP/install-k3s.sh"
+          sudo bash "$dir/k3s/install.sh" "$RUNNER_TEMP"
+          sudo "$(command -v python)" -I -B "$dir/migrate.py" init
+          sudo k3s kubectl -n immo-db get pods,pvc
+          sudo k3s secrets-encrypt status
+      - name: Verify that an authenticated write survives pod replacement
+        run: |
+          set -eu
+          sudo "$(command -v python)" -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import time
+          from pymongo import MongoClient
+
+          uri = Path('/etc/immo-mongod/MONGODB_URI').read_text()
+          with MongoClient(uri) as client:
+              client.immo.listings.insert_one({'_id': 'probe'})
+          kubectl = ['k3s', 'kubectl', '-n', 'immo-db']
+          subprocess.run([*kubectl, 'rollout', 'restart', 'deployment/mongodb'], check=True)
+          subprocess.run([*kubectl, 'rollout', 'status', 'deployment/mongodb', '--timeout=5m'], check=True)
+          with MongoClient(uri) as client:
+              deadline = time.monotonic() + 60
+              while not client.admin.command('hello')['isWritablePrimary']:
+                  if time.monotonic() >= deadline:
+                      raise SystemExit('Primary did not recover')
+                  time.sleep(1)
+              assert client.immo.listings.find_one({'_id': 'probe'})
+          PY
+          ss -Hltn '( sport = :27018 or sport = :6443 or sport = :10250 )' |
+            awk '$4 !~ /^(127\.0\.0\.1|\[::1\]):/ { exit 1 } /:27018 / { mongo=1 } END { if (!mongo) exit 1 }'

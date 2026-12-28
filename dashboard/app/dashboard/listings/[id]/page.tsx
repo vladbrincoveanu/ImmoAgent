@@ -10,6 +10,7 @@ import { BuyerSummary } from '@/components/BuyerSummary'
 import { PriceHistory } from '@/components/PriceHistory'
 import { propertyPrices } from '@/lib/property-prices'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
+import { conflictingHwb } from '@/lib/energy-grade'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
 import { NearbyMap } from '@/components/NearbyMap'
 import { TransitCredit } from '@/components/TransitDistances'
@@ -196,7 +197,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ['Operating costs', listing.betriebskosten > 0 && !(listing.monthly_charges_eur && listing.betriebskosten_estimated) &&
       (listing.betriebskosten_estimated ? 'Est. ' : '') + money(listing.betriebskosten) + ' / month'],
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
-    ['Heating demand (HWB)', listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
+    ['Heating demand (HWB)', conflictingHwb(listing) ? 'Conflicting figures in the ad. Check the energy certificate.' :
+      listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
   ].filter(([, value]) => typeof value === 'number' || (typeof value === 'string' && value.trim()))
   const breakdown = !ranking && profile.key === DEFAULT_PROFILE && listing.score_breakdown
   const scores = breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
@@ -268,7 +270,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
               </div>}
               {score != null && <div><dt>{scoreLabel}</dt><dd>{score}/100</dd></div>}
               {(available || checked || seen) && <div>
-                <dt>{available ? 'Available from' : checked ? 'Last checked' : 'First seen'}</dt>
+                <dt>{available ? 'Available from' : checked ? 'Last checked' : 'Seen here since'}</dt>
                 <dd>{available || (checked ? checked.date : seen)}</dd>
               </div>}
             </dl>}
