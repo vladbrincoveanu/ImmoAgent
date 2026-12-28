@@ -122,7 +122,8 @@ it('reads an investor headline that also lists a garage, without hiding homes ov
   expect(buyerAd({ ...flat, title, purchase_description: 'Kaufpreis für Eigennutzer: € 274.800.-' }))
     .toMatchObject({ price_total: 274800, investor_only: false });
   for (const ad of [{ title: title.replace('INVESTMENT', 'WOHNEN') }, { title: 'Ideal für Anleger und Singles, mit Garage' },
-    { title: 'Wohnung, Stellplatz € 25.000 zzgl. USt.' }, { purchase_description: 'Stellplatz für Anleger: € 25.000' }]) {
+    { title: 'Wohnung, Stellplatz € 25.000 zzgl. USt.' },
+    { purchase_description: 'Vertragserrichtungshonorar: 1,5% netto des Kaufpreises zzgl. 20% USt. und Barauslagen' }, { purchase_description: 'Stellplatz für Anleger: € 25.000' }]) {
     expect(buyerAd({ ...flat, ...ad })).toMatchObject({ price_total: flat.price_total, investor_only: false });
   }
 });

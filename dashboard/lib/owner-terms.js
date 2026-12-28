@@ -28,7 +28,7 @@ function withoutMarketing(text) {
     .replace(/\bideal für anleger\s*(?:,|und|oder)\s*(?:singles|paare|familien|studenten)\b/gi, '')
     .replace(/\berstvermietung ihrer anlegerwohnung kostenlos\b/gi, '')
     .replace(/\b(?:monatliche|sonstige) kosten\s*\(\s*exkl\.?\s*(?:mwst|ust)\.?\s*\)/gi, '')
-    .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:des (?:kauf)?preises\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
+    .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:des (?:kauf)?preises\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
 }
 
 function ownerTerms(ad) {
