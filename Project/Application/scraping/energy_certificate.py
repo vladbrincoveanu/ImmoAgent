@@ -107,3 +107,31 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
     if not re.fullmatch(r'A\+{0,2}|[B-G]', grade) or (hwb_values and hwb is None):
         return Certificate(None, hwb, fgee)
     return Certificate(grade, hwb, fgee)
+
+
+_ENERGY_FIGURE = re.compile(
+    r'\b(HWB|\w*(?:bedarf|verbrauch)|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))', re.I)
+_DESCRIBED_HWB = re.compile(
+    r'(?:[\s-]*Wert)?\)?\s*:?\s*(\d+(?:[.,]\d{1,2})?)(?![.,]?\d)'
+    r'(\s*kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*[/.]?\s*(?:a|Jahr)\b\)?)?'
+    r'(?!\s*(?:[-–—/]|bis)\s*\d)', re.I)
+
+
+def described_hwb(description: str) -> Optional[float]:
+    """Read one labelled annual HWB from ad text. Ranges and differing readings stay unknown."""
+    parts = _ENERGY_FIGURE.split(description)
+    readings, has_unit = [], False
+    for label, rest in zip(parts[1::2], parts[2::2]):  # Each text ends at the next energy label.
+        if label.lower() not in ('hwb', 'heizwärmebedarf'):
+            continue
+        reading = _DESCRIBED_HWB.match(rest)
+        with_unit = bool(reading and reading[2])
+        # A further or unread figure per m² belongs to a range or to another home.
+        if len(re.findall(r'kWh\s*/\s*\(?(?:m|qm)', rest, re.I)) != with_unit:
+            return None
+        if reading:
+            readings.append(reading[1])
+            has_unit |= with_unit
+        elif re.match(r'[\s:]*\d', rest):
+            return None
+    return _number(readings, 1000) if has_unit else None

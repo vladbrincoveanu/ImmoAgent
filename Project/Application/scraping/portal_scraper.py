@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
 from Application.scraping.ad_photos import ad_photos, secure
-from Application.scraping.energy_certificate import verified_certificate
+from Application.scraping.energy_certificate import described_hwb, verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
 from Application.scraping.purchase_quality import (
     NEWSPAPERS, PORTALS, advertised_agency, auction_ad, detail_link, set_advertised_walk,
@@ -100,12 +100,17 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
             fields['HWB'] = hwb[1]
     fee = fields.get('Provision', fields.get('Provision für Käufer', ''))
     year = fields.get('Baujahr', '')
+    hwb_values = [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
+                  for key in ('Heizwärmebedarf', 'HWB') if key in fields]
     certificate = verified_certificate(
         [fields[key] for key in ('Klasse Heizwärmebedarf', 'HWB-Energieeffizienzklasse') if key in fields],
-        [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
-         for key in ('Heizwärmebedarf', 'HWB') if key in fields],
+        hwb_values,
         [fields[key] for key in ('Gesamtenergieeffizienz-Faktor', 'fGEE') if key in fields],
     )
+    # Conflicting structured readings stay unknown. The description must not pick one of them.
+    if source in ('findmyhome', 'immo_sn') and not any(
+            verified_certificate([], [value], []).hwb_value for value in hwb_values):
+        certificate = certificate._replace(hwb_value=described_hwb(description))
     listing = Listing(
         url=url, source=Source(source), title=title, bezirk=district[1], address=location,
         agency_name=advertised_agency(soup),

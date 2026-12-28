@@ -382,3 +382,71 @@ def test_findmyhome_keeps_numeric_energy_and_late_disclosures():
     ad = parse_ad('findmyhome', detail_link('findmyhome', '/1234567'), BeautifulSoup(html, 'html.parser'))
     assert ad.hwb_value == 90.3
     assert ad.description.endswith('Unbefristet vermietet.')
+
+
+def _ad_with_description(source, description, structured=None, grade='C'):
+    """Both publishers' own markup, with an optional structured HWB reading."""
+    if source == 'findmyhome':
+        html = FMH.replace('</table>', f'<tr><td>HWB-Energieeffizienzklasse:</td><td>{grade}</td></tr>'
+                           '<tr><td>fGEE:</td><td>1,45</td></tr></table>')
+        html += f'<div id="show_1_desc">{description}</div>'
+        if structured is not None:
+            html += f'<div id="energieausweis2">Heizwärmebedarf in kWh/m²/Jahr: {structured}</div>'
+        path, facts = '/1234567', (450000, 75.5, 3)
+    else:
+        html = NEWS.replace('0,87', '1,45').replace('col-value">B<', f'col-value">{grade}<')
+        row = '<div class="col-label">Heizwärmebedarf</div><div class="col-value">30.5 kWh/m<sup>2</sup>a</div>'
+        assert row in html
+        html = html.replace(row, '' if structured is None else row.replace('30.5', structured))
+        html += f'<div id="eac-data-descriptions">{description}</div>'
+        path, facts = AD, (349500, 62.5, 2.5)
+    ad = parse_ad(source, detail_link(source, path), BeautifulSoup(html, 'html.parser'))
+    assert (ad.price_total, ad.area_m2, ad.rooms) == facts
+    assert ad.fgee_value == 1.45
+    return ad
+
+
+@pytest.mark.parametrize('source', ['findmyhome', 'immo_sn'])
+@pytest.mark.parametrize('description,expected', [
+    ('Ruhige Lage. HWB: 90,3 kWh/m²a', 90.3),
+    ('Heizwärmebedarf: 90.3 kWh/m²/Jahr', 90.3),
+    ('Heizwärmebedarf (HWB): 90,3 kWh/m<sup>2</sup>a, Klasse C, fGEE: 1,45, EEB: 120 kWh/m²a', 90.3),
+    ('HWB 90,3. Kaufpreis 450.000 €. HWB: 90,3 kWh/(m²a)', 90.3),
+    # Another figure, a missing unit or a bare class is not a heating demand.
+    ('HWB: C, fGEE: 1,45, EEB: 120 kWh/m²a', None),
+    ('Energieklasse C. Endenergiebedarf: 90,3 kWh/m²a', None),
+    ('HWB: 90,3', None),
+    ('HWB: 90,3 kWh/m²', None),
+    ('HWB: 90 €', None),
+    # Ranges and differing readings.
+    ('HWB: 30 - 50 kWh/m²a', None),
+    ('HWB: 30 kWh/m²a bis 50 kWh/m²a', None),
+    ('HWB: 90,3 kWh/m²a, nach Sanierung 40 kWh/m²a', None),
+    ('HWB: 90,3 kWh/m²a. Heizwärmebedarf: 40 kWh/m²/Jahr', None),
+    ('HWB: 90,3 kWh/m²a. HWB: 30-50', None),
+    # Invalid values.
+    ('HWB: 0 kWh/m²a', None),
+    ('HWB: -90,3 kWh/m²a', None),
+    ('HWB: 1.200 kWh/m²a', None),
+    ('HWB: 1200 kWh/m²a', None),
+])
+def test_description_supplies_one_labelled_annual_hwb(source, description, expected):
+    ad = _ad_with_description(source, description)
+    assert ad.hwb_value == expected
+    assert ad.energy_class == 'C' and ad.hwb_class_verified
+
+
+@pytest.mark.parametrize('source', ['findmyhome', 'immo_sn'])
+def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
+    text = 'HWB: 90,3 kWh/m²a'
+    assert _ad_with_description(source, text, '45,2').hwb_value == 45.2
+    assert _ad_with_description(source, text, '0').hwb_value == 90.3
+    assert _ad_with_description(source, text, grade='H').energy_class is None
+
+
+def test_description_does_not_settle_conflicting_structured_hwb():
+    html = NEWS.replace('<div class="col-label">Provision', '<div class="col-label">HWB</div>'
+                        '<div class="col-value">90,3</div><div class="col-label">Provision')
+    html += '<div id="eac-data-descriptions">HWB: 90,3 kWh/m²a</div>'
+    ad = parse_ad('immo_sn', detail_link('immo_sn', AD), BeautifulSoup(html, 'html.parser'))
+    assert ad.hwb_value is None and ad.energy_class is None
