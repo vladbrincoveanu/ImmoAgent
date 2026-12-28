@@ -60,7 +60,8 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
             <div className="purchase-filters">
               {purchase ? <DistrictPicker value={draft.district} change={district => change({ district })} />
                 : <label className="col-span-full">District
-                  <DistrictSelect value={draft.district} onChange={event => change({ district: event.target.value })} />
+                  {/* The co-op map filters by one district and ignores a longer choice. */}
+                  <DistrictSelect value={draft.district.includes(',') ? '' : draft.district} onChange={event => change({ district: event.target.value })} />
                 </label>}
               {purchase && <UbahnField {...fields} />}
               <CommuteFilter destName={draft.destName} maxCommute={draft.maxCommute}

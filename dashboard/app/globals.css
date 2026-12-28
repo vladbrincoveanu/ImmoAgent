@@ -376,8 +376,8 @@ body:has(.search-sheet[open]) { overflow: hidden; }
 .purchase-filters > .field-note { margin-top: -8px; }
 .field-note summary { width: fit-content; padding-block: 6px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 /* A tile is one choice beside other fields. A row is one of a longer list. */
-.option-tile, .option-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; line-height: 1.3; cursor: pointer; }
-.sheet-section :is(.option-tile, .option-row) { color: var(--p-ink); }
+.option-tile, .option-row { display: flex; align-items: center; gap: 10px; min-height: 44px; line-height: 1.3; cursor: pointer; }
+.sheet-section :is(.option-tile, .option-row) { font-size: 15px; color: var(--p-ink); }
 .sheet-section input[type=checkbox] { flex: none; width: 18px; height: 18px; }
 .sheet-section small { font-size: 13px; color: var(--p-muted); white-space: nowrap; }
 .option-tile {
@@ -387,6 +387,8 @@ body:has(.search-sheet[open]) { overflow: hidden; }
 /* Red marks a choice that narrows the search, not the default one. */
 .sheet-section .option-tile:has(:checked) { border-color: #91918e; background: var(--p-surface); }
 .sheet-section .option-tile:not([data-any=true]):has(:checked) { border-color: var(--p-action); background: color-mix(in srgb, var(--p-action) 8%, var(--p-card)); }
+/* High-contrast modes drop both colours. */
+@media (forced-colors: active) { .option-tile:has(:checked) { outline: 2px solid Highlight; outline-offset: -4px; } }
 .option-tile:has(:focus-visible) { outline: 2px solid var(--p-action); outline-offset: 2px; }
 .option-tile :focus-visible { outline: 0; }
 .choice-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 5px; }
