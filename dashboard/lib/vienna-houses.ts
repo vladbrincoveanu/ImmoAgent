@@ -47,13 +47,14 @@ export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = [], o
     copies.get(key)!.push({ url, source, title, postcode, price_total, area_m2, rooms, image_url,
       first_scraped_at: earliest(row.first_scraped_at, past.get(key)) ?? undefined });
   }
+  const matches = shareSightings(copies, past, relistKey, house => house.source, houseKey);
   for (const [key, group] of copies) {
     const facts = disclosures.get(key)!;
+    for (const ad of matches.get(key)!) mergeTenure(facts, disclosures.get(houseKey(ad))!);
     if (facts.restricted_use || (facts.leasehold_disclosed && !options.includeLeasehold) ||
         (facts.possession.endsWith('tenancy') && !options.includeIndefinitelyRented)) copies.delete(key);
     else group.at(-1)!.status = moveInStatus(facts);
   }
-  shareSightings(copies, past, relistKey, house => house.source, houseKey);
   const houses = [...copies.values()].map(group => {
     const house = group.at(-1)!;
     house.first_scraped_at = earliest(...group.map(ad => ad.first_scraped_at)) ?? undefined;

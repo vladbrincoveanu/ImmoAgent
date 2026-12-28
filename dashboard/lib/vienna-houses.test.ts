@@ -55,3 +55,14 @@ test.each([false, true])('a blank copy cannot bring back a let or leased-land ho
     .toMatchObject([{ status: 'Leased land · Let until 30.06.2028' }]);
   expect(rankHouses([house('new', { purchase_description: 'Übergabe Q4/2098' })])).toMatchObject([{ status: 'Planned handover · Q4 2098' }]);
 });
+
+test('a blank repriced copy keeps the tenancy and date without merging the asking prices', () => {
+  const title = 'Einfamilienhaus am Bach mit Garten und Garage';
+  const letHome = house('a', { title, first_scraped_at: 100, purchase_description: 'Vermietet bis 30.06.2028.' });
+  const repost = house('b', { title, source: 'willhaben', price_total: 650000, first_scraped_at: 900 });
+  expect(rankHouses([letHome, repost])).toEqual([]);
+  expect(rankHouses([letHome, repost], [], { includeIndefinitelyRented: true }))
+    .toMatchObject([650000, 700000].map(price_total => ({ price_total, first_scraped_at: 100, status: 'Let until 30.06.2028' })));
+  // The same publisher offering two prices could be selling two different houses.
+  expect(rankHouses([letHome, { ...repost, source: letHome.source }])).toMatchObject([{ url: 'b', first_scraped_at: 900 }]);
+});

@@ -147,7 +147,7 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
     if (!matches.has(match)) matches.set(match, []);
     matches.get(match)!.push(ad);
   }
-  // One group may carry two different headlines. Link their dates without combining prices or offers.
+  // One group may carry two headlines. Share dates and disclosures while keeping each offer's price.
   const linked = new Map(groups);
   for (const [match, copies] of matches) {
     const homes = new Map(copies.map(ad => [publisher(ad), home(ad)]));
@@ -159,6 +159,7 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
       if (date) ad.first_scraped_at = date;
     }
   }
+  return linked;
 }
 
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
@@ -219,12 +220,17 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
     if (!groups.has(ad.home)) groups.set(ad.home, []);
     groups.get(ad.home)!.push(ad);
   }
-  shareSightings(groups, first, relistKey, ad => ad.source_enum ?? ad.source, ad => ad.home);
+  const preferred = (a: Document, b: Document) => Number(a.investor_only) - Number(b.investor_only) ||
+    b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id));
+  const matches = shareSightings(groups, first, relistKey, ad => ad.source_enum ?? ad.source, ad => ad.home);
   const rows: Document[] = [];
-  for (const copies of groups.values()) {
-    copies.sort((a, b) => Number(a.investor_only) - Number(b.investor_only) || b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id)));
+  for (const [home, copies] of groups) {
+    copies.sort(preferred);
     const dates = copies.map(x => x.first_scraped_at).filter(Number.isFinite);
-    const linked = copies.map(({ _id, terms_revision }) => ({ _id, terms_revision }));
+    // Recheck every active ad that can change this offer's move-in status.
+    const related = matches.get(home)!;
+    if (related !== copies) related.sort(preferred);
+    const linked = related.map(({ _id, terms_revision }) => ({ _id, terms_revision }));
     const sources = new Set<string>();
     for (const row of copies) {
       const source = row.source_enum ?? row.source;
@@ -239,8 +245,8 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
           row.betriebskosten = copy.betriebskosten;
           row.betriebskosten_estimated = false;
         }
-        mergeTenure(row, copy);
       }
+      for (const copy of related) mergeTenure(row, copy);
       row.price_excluded ||= row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
       rows.push(row);
     }
