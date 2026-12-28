@@ -97,6 +97,9 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
   const address = listing?.entrance_label ?? listing?.street_label ?? listing?.address;
   const fullSearch = listingSearch(params, plan);
   if (ranking) fullSearch.set('ranking', 'location');
+  // This stays in the buyer's own tab, so keep the private limits that shared links leave out.
+  const search = paramsFromFilters(filtersFromParams(params));
+  const similar = <a className="underline" href={'/dashboard/listings/' + id + (search.size ? '?' + search : '')}>See similar homes</a>;
   const mapHref = !fromMap && listing?.coordinates && available !== false
     ? listingMapUrl(id, paramsFromFilters(filtersFromParams(params, '/dashboard'))) : undefined;
   const point = validateCoordinates(params.get('dest_lat'), params.get('dest_lon'));
@@ -142,6 +145,7 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
                 {!rental && <BuyerSummary facts={{ ...listing, price_warning: priceWarning ?? listing.price_warning }} id={id} price={listing.price_total} plan={plan} />}
                 {!rental && <PriceHistory sources={listing.price_sources} />}
                 {source && <Availability listing={listing} source={source} available={available} onCheck={setAvailable} />}
+                {!rental && available === false && similar}
                 {builder && !source && <p>Provider link unavailable</p>}
                 {ranking && <PurchaseScore result={ranking} />}
               </>,
@@ -165,7 +169,10 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
             }} />
         ) : failure ? (
           <div className={styles.message} role="alert">
-            {failure === 'missing' ? <p>This listing is no longer available.</p> : <>
+            {failure === 'missing' ? <>
+              <p>This listing is no longer available.</p>
+              {params.get('genossenschaft') !== 'true' && similar}
+            </> : <>
               <p>Couldn’t load the property details.</p>
               <button type="button" onClick={() => { setFailure(undefined); setAttempt(n => n + 1); }}>Try again</button>
             </>}

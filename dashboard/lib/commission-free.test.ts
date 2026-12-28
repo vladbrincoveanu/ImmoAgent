@@ -22,6 +22,12 @@ test.each([
   { description: 'Käuferprovision: keine' },
   { description: 'Käufercourtage entfällt.' },
   { title: 'Courtagefrei für den Käufer' },
+  { description: 'Die Wohnung ist für Käufer provisionsfrei!' },
+  { description: 'Es fällt keine Maklerprovision an.' },
+  { description: 'Provisionsfrei für den Käufer\nBei Fragen rufen Sie an.' },
+  { description: 'Für den Käufer fällt keine Provision an.' },
+  { purchase_description: 'Provision: Provision bezahlt der Abgeber' },
+  { description: 'Die Provision übernimmt der Verkäufer.' },
 ])('accepts explicit evidence of no buyer commission %j', row => {
   expect(isCommissionFree(row)).toBe(true);
 });
@@ -39,6 +45,12 @@ test.each([
   { title: 'Käuferprovision: keine Angabe' },
   { description: 'Käuferprovision entfällt bei Vertragsabschluss bis Freitag.' },
   { title: 'Courtagepflichtig', maklerprovision_pct: 0 },
+  { description: 'Es fällt keine Provision an, wenn Sie bis Freitag kaufen.' },
+  { description: 'Die Wohnung ist für Verkäufer provisionsfrei.' },
+  { description: 'Die Wohnung ist provisionsfrei für den Käufer, wenn Sie bis Freitag zusagen.' },
+  { description: 'Für den Verkäufer fällt keine Provision an.' },
+  { description: 'Die Wohnung ist für Käufer provisionsfrei, wenn Sie bis Freitag zusagen.' },
+  { description: 'Provision bezahlt der Abgeber. Käuferprovision: 3 % zzgl. USt.' },
   { title: 'Nicht 0 % Provision' },
   { title: 'Provisionsfrei?' },
   { title: 'Provisionsfrei', description: 'Provision für den Käufer: 3 %' },

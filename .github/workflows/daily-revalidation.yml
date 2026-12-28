@@ -31,6 +31,7 @@ jobs:
       - name: Check due listings
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
         run: |
           cd Project
           python -u - <<'PYTHON'

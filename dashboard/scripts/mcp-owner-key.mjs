@@ -1,6 +1,7 @@
 // Operator-only provisioning. The raw read key is emitted once to a pipe.
 import { createHash, randomBytes } from 'node:crypto';
 import { MongoClient } from 'mongodb';
+import { mongoTls } from '../lib/mongo-tls.cjs';
 
 class UsageError extends Error {}
 
@@ -13,7 +14,7 @@ async function main() {
   }
   if (!process.env.MONGODB_URI) throw new UsageError('Set MONGODB_URI for the target installation.');
 
-  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000, ...mongoTls() });
   try {
     const keys = client.db('immo').collection('mcp_owner_keys');
     const id = { _id: 'owner' };

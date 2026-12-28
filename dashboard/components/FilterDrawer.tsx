@@ -84,7 +84,7 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
                 <label>Interest rate (%)
                   <input type="number" min="0" step="any" value={draft.rate} onChange={e => change({ rate: e.target.value })} />
                 </label>
-                <label data-testid="below-avg-filter" className="col-span-full">Below district median per m² (%)
+                <label data-testid="below-avg-filter" className="col-span-full">Below district median asking price per m² (%)
                   <input type="number" min="0" max="100" step="any" placeholder="Any" value={draft.belowAvgPct}
                     onChange={e => change({ belowAvgPct: e.target.value })} />
                 </label>

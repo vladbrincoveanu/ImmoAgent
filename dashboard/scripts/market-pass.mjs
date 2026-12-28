@@ -1,6 +1,7 @@
 // Operator only. Pipe the key to a private file or secret store.
 import { createHash, randomBytes } from 'node:crypto';
 import { MongoClient } from 'mongodb';
+import { mongoTls } from '../lib/mongo-tls.cjs';
 
 async function issue() {
   if (!process.env.MONGODB_URI || process.argv.length !== 3 ||
@@ -9,7 +10,7 @@ async function issue() {
     process.exitCode = 1;
     return;
   }
-  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000, ...mongoTls() });
   try {
     const passes = client.db('immo').collection('market_passes');
     await passes.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });

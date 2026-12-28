@@ -64,7 +64,7 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await expect(page.locator('h1')).toContainText('Vienna apartments');
     await page.waitForLoadState('networkidle');
     const comparison = page.getByTestId('price-comparison').first();
-    await expect(comparison).toHaveText(/^3 homes · middle half €.+–€.+\/m²$/);
+    await expect(comparison).toHaveText(/^3 homes · middle half of asking prices €.+–€.+\/m²$/);
     await expect(comparison).not.toContainText('%');
   });
 
@@ -75,6 +75,21 @@ test.describe('Map overhaul — MacBook fit + profile + insights + comparables',
     await expect(page.locator('[data-testid="smart-insights"]')).toBeVisible();
     const cards = page.locator('[data-testid="smart-insights"] > div');
     expect(await cards.count()).toBe(7);
+    const median = cards.filter({ hasText: 'Below district median asking price' });
+    await expect(median.locator('strong')).toHaveText('—');
+    await expect(median).not.toContainText('%');
+  });
+
+  test('Market overview counts only homes with a district comparison', async ({ page }) => {
+    const listings = purchases().slice(0, 3).map((flat, i) => ({
+      ...flat, _id: String(i), price_vs_avg_pct: [-12, 0, null][i],
+    }));
+    await page.route('**/api/listings/top**', route => route.fulfill({ json: { listings } }));
+    await page.goto('/dashboard?sort=score_desc');
+    await page.getByRole('button', { name: 'Market overview' }).click();
+    const median = page.getByTestId('smart-insights').locator('div').filter({ hasText: 'Below district median' });
+    await expect(median.locator('strong')).toHaveText('1');
+    await expect(median.locator('span')).toHaveText('2 of 3 compared');
   });
 
   test('Clicking a listing card opens detail with comparables', async ({ page }) => {

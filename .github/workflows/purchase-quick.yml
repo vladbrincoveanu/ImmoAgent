@@ -30,3 +30,4 @@ jobs:
       sources: ${{ inputs.sources }}
     secrets:
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      MONGODB_TLS: ${{ secrets.MONGODB_TLS }}

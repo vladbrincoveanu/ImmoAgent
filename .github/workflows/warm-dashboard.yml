@@ -46,6 +46,7 @@ jobs:
         if: inputs.listing_ids
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           LISTING_IDS: ${{ inputs.listing_ids }}
           INCLUDE_BUILDING: ${{ inputs.include_building }}
         run: python Project/refresh_purchase_details.py
@@ -60,6 +61,7 @@ jobs:
         working-directory: dashboard
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
         run: |
           args=(--publish)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then args+=(--alerts); fi

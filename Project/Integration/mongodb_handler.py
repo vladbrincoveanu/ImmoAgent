@@ -22,6 +22,7 @@ from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
 
 from Application.helpers.utils import load_config
+from Integration.mongo_tls import mongo_tls
 from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import (
     is_valid_listing,
@@ -520,8 +521,9 @@ class MongoDBHandler:
         self.uri = uri or config.get("mongodb_uri") or os.environ.get("MONGODB_URI", "mongodb://localhost:27017/")
 
         try:
-            self.client = MongoClient(self.uri, serverSelectionTimeoutMS=30000,
-                                      connectTimeoutMS=30000, socketTimeoutMS=30000)
+            with mongo_tls() as tls:
+                self.client = MongoClient(self.uri, serverSelectionTimeoutMS=30000,
+                                          connectTimeoutMS=30000, socketTimeoutMS=30000, **tls)
             self.db = self.client[db_name]
             self.collection = self.db[collection_name]
             self.metrics_collection = self.db["validation_metrics"]

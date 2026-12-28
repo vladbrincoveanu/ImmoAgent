@@ -32,6 +32,7 @@ jobs:
         working-directory: Project
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           APPLY: ${{ inputs.apply }}
         run: |
           : "${MONGODB_URI:?MONGODB_URI is required}"
