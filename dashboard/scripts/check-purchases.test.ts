@@ -48,7 +48,7 @@ test.each([
     'load 7: order, prices, scores, groups or walks changed'],
   ['a building price change on one load', (load: number) => ({ ...familyFlat, lowest_owner_price: load === 7 ? 430000 : 440000 }),
     'load 7: order, prices, scores, groups or walks changed'],
-  ['a lost original price on one load', (load: number) => ({ ...familyFlat, price_history: load === 7 ? null : [{ price: 470000 }] }),
+  ['a lost original price on one load', (load: number) => ({ ...familyFlat, price_history: load === 7 ? null : [{ price_total: 470000 }] }),
     'load 7: order, prices, scores, groups or walks changed'],
 ])('fails the family search on %s without printing listing data', async (_, family, reason) => {
   const { code, output } = await run(family);
