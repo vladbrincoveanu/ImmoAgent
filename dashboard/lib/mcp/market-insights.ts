@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { buyingSignals, fullMarketMonths } from '@/lib/market-history';
-import { loadMarketReport } from '@/lib/market-report';
+import { buyingSignals, fullMarketMonths, type MarketReport } from '@/lib/market-history';
+import { dashboardMarketJson } from '@/lib/market-report';
 import { district, type MarketScope } from './market';
 
 export const insightFilters = z.strictObject({
@@ -9,13 +9,15 @@ export const insightFilters = z.strictObject({
     .describe('Floor area in m². Small is under 50, medium is 50 to under 80, large is 80 or more.'),
 });
 
-export async function marketInsights({ db, sourceFilter }: MarketScope, { district, size }: z.infer<typeof insightFilters>) {
-  const report = await loadMarketReport(db, district ?? null, size, { sourceFilter });
+export async function marketInsights({ db }: MarketScope, { district, size }: z.infer<typeof insightFilters>) {
+  // Sale ads already leave out the sources that tools may not use, so share the dashboard's report
+  // instead of reading every ad again.
+  const report: MarketReport = JSON.parse(await dashboardMarketJson(db, district ?? null, size));
   const months = report.months.slice(-13);
   const signals = buyingSignals(fullMarketMonths(report.months));
   // Keep the tool bounded and free of ad text, seller names and individual records.
   return {
-    district: district ?? null, size, tracked: report.tracked, active: report.active,
+    district: district ?? null, size, as_of: new Date(report.asOf).toISOString(), tracked: report.tracked, active: report.active,
     median_asking_eur_per_m2: report.liveAsk, active_below_opening: report.lower,
     active_with_opening_price: report.knownOpening, checked_last_24h: report.checked,
     months: months.map(m => ({
