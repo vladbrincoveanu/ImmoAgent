@@ -79,6 +79,11 @@ def xy(lat, lon):
     return (lon - 16.37) * 74300, (lat - 48.21) * 111200
 
 
+def station_key(name):
+    """Match a station by its full name, with or without the city prefix."""
+    return name.casefold().removeprefix('wien ')
+
+
 def subway_stations(metro):
     """Join entrances to a scheduled U-Bahn line via its stop or platform."""
     # Vienna's underground tram stops also have railway=subway_entrance.
@@ -209,10 +214,10 @@ def network(metro_only=False):
     centres = defaultdict(set)
     for lat, lon, name, lines in transit['metro']:
         centres[name].add((lat, lon, lines))
-    known = {part.split(' ', 1)[-1].casefold() for _, label in sites['metro']
+    known = {station_key(part.split(' ', 1)[-1]) for _, label in sites['metro']
              for part in label.split(' · ')[0].split(' / ')}
     for name, points in sorted(centres.items()):
-        if name.casefold() in known:
+        if station_key(name) in known:
             continue
         lines = sorted({line for _, _, refs in points for line in refs.split(', ')})
         centre = xy(*(sum(p[i] for p in points) / len(points) for i in (0, 1)))
