@@ -14,11 +14,11 @@ export const MAX_PURCHASE_AGE_MS = 5 * 60_000;
 // Server invalidation cannot evict prefetched pages from other tabs.
 // Share only the invalidation time, with an in-memory fallback for blocked storage.
 export const INVALIDATION_HEADER = 'X-Purchase-Invalidated-At';
-const key = 'dashboard-invalidated-at';
+export const INVALIDATED_KEY = 'dashboard-invalidated-at';
 let invalidatedAt = 0;
 
 function latestInvalidation() {
-  try { return Math.max(invalidatedAt, Number(localStorage.getItem(key)) || 0); }
+  try { return Math.max(invalidatedAt, Number(localStorage.getItem(INVALIDATED_KEY)) || 0); }
   catch { return invalidatedAt; }
 }
 
@@ -28,9 +28,9 @@ export async function observePurchaseInvalidation(response: Response) {
   if (!cutoff) return;
   invalidatedAt = Math.max(invalidatedAt, cutoff);
   // Serialize only writes. A delayed Refresh must not undo a newer withdrawal.
-  const save = () => localStorage.setItem(key, String(latestInvalidation()));
+  const save = () => localStorage.setItem(INVALIDATED_KEY, String(latestInvalidation()));
   try {
-    if (navigator.locks) await navigator.locks.request(key, save);
+    if (navigator.locks) await navigator.locks.request(INVALIDATED_KEY, save);
     else save();
   } catch { /* This tab still has the timestamp. */ }
 }

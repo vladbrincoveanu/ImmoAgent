@@ -155,3 +155,61 @@ test('a shared search still catches up with new homes', async ({ page }) => {
   await expect.poll(() => calls.at(-1)?.get('sort')).toBe('score_desc');
   await expect.poll(async () => { await page.clock.fastForward(6 * 60_000); return live(); }).toBe(2);
 });
+
+test.describe('before any script loads', () => {
+  for (const [screen, width, list] of [['a phone', 390, 'compact-listings-strip'], ['a desktop', 1280, 'listing-rail']] as const) {
+    test(`the map page already holds its homes on ${screen}`, async ({ page, request, baseURL }) => {
+      const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo';
+      test.skip(!baseURL?.includes('localhost') || !/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri), 'local only');
+      const db = await MongoClient.connect(uri);
+      const homes = db.db('immo').collection('listings');
+      const refresh = () => request.get('/api/listings/top?refresh=1');
+      const { insertedId } = await homes.insertOne({
+        title: randomUUID(), url: 'https://fixture.invalid/' + randomUUID(), score: 100,
+        address: 'Schottengasse 1, 1010 Wien', bezirk: '1010', price_total: 360000,
+        area_m2: 75, rooms: 3, processed_at: new Date(), image_url: '/vienna-small.webp',
+      });
+      const price = page.locator('[data-id="' + insertedId + '"]').getByTestId('price');
+      const cards = page.locator('[data-id]');
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('console', message => { if (/hydrat|did not match/i.test(message.text())) errors.push(message.text()); });
+      try {
+        expect((await refresh()).ok()).toBe(true);
+        await page.setViewportSize({ width, height: 844 });
+        await page.route('**/_next/static/chunks/**', route => route.abort());
+        await page.goto('/dashboard/map');
+        await expect(page.getByTestId(list)).toBeVisible();
+        await expect(price).toContainText('360,000');
+        await expect(page.getByTestId('filters-btn')).toBeDisabled();
+
+        // The HTML is the same for every link and visitor. Homes that may be wrong for this one stay out.
+        await page.goto('/dashboard/map?district=1020');
+        await expect(page.getByText('Loading map...')).toBeVisible();
+        await expect(cards).toHaveCount(0);
+        for (const [key, value] of [
+          ['immo-buyer-list', { saved: [], hidden: [String(insertedId)] }],
+          ['dashboard-invalidated-at', Date.now() + 60_000],
+        ] as const) {
+          await page.evaluate(([key, value]) => { localStorage.clear(); localStorage.setItem(key, value); }, [key, JSON.stringify(value)]);
+          await page.goto('/dashboard/map');
+          await expect(page.getByText('Loading map...')).toBeVisible();
+          await expect(cards).toHaveCount(0);
+        }
+
+        // Once the scripts run, the same list works.
+        await page.evaluate(() => localStorage.clear());
+        await page.unroute('**/_next/static/chunks/**');
+        await page.goto('/dashboard/map');
+        await expect(page.getByTestId('filters-btn')).toBeEnabled();
+        await price.click();
+        await expect(page.locator('[data-id="' + insertedId + '"]')).toHaveAttribute('aria-pressed', 'true');
+        expect(errors).toEqual([]);
+      } finally {
+        await homes.deleteOne({ _id: insertedId });
+        await db.close();
+        await refresh();
+      }
+    });
+  }
+});

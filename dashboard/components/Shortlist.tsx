@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-const storage = 'immo-buyer-list';
+export const SHORTLIST_KEY = 'immo-buyer-list';
 const changed = 'immo-buyer-list-changed';
 type Choices = { saved: string[]; hidden: string[]; notes: Record<string, string> };
 const blank: Choices = { saved: [], hidden: [], notes: {} };
@@ -11,7 +11,7 @@ let snapshot = blank;
 
 function read() {
   try {
-    const raw = localStorage.getItem(storage);
+    const raw = localStorage.getItem(SHORTLIST_KEY);
     if (raw !== last) {
       const value = raw && JSON.parse(raw);
       snapshot = Array.isArray(value?.saved) && Array.isArray(value?.hidden) ? { ...blank, ...value } : blank;
@@ -27,7 +27,7 @@ function subscribe(update: () => void) {
 }
 function save(patch: Partial<Choices>) {
   snapshot = { ...read(), ...patch };
-  try { localStorage.setItem(storage, JSON.stringify(snapshot)); }
+  try { localStorage.setItem(SHORTLIST_KEY, JSON.stringify(snapshot)); }
   catch { /* Retain the in-memory copy until navigation. */ }
   window.dispatchEvent(new Event(changed));
 }
