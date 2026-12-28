@@ -209,6 +209,7 @@ def test_both_purchase_write_paths_store_high_precision_as_seconds(scale):
     assert handler.collection.insert_one.call_args.args[0]['processed_at'] == 1767225600.5
     with patch('Integration.mongodb_handler.MongoDBHandler') as writer, \
             patch.object(main, 'geocode_listing', return_value={'coordinate_source': 'none'}):
+        writer.return_value.get_listings_by_urls.return_value = {}
         target = writer.return_value.collection
         target.find_one.return_value = None
         assert main.save_listings_to_mongodb([ad], 'mongodb://fake/') == 1
@@ -435,6 +436,7 @@ def scan(monkeypatch, fake, *flags, available=True, sources='willhaben,immo_kuri
     ads = [Listing(f'https://www.dibeo.at/expose/{n}', Source.IMMO_KURIER, price_total=230000, area_m2=59)
            for n in (1, 2, 3)]
     stored = {ads[1].url: {'_id': 2, 'url': ads[1].url}, ads[2].url: {'_id': 3, 'listing_status': 'taken'}}
+    fake.get_listings_by_urls.return_value = {}
     fake.collection.find_one.side_effect = lambda query, *_: stored.get(query.get('url'))
     monkeypatch.setattr(sys, 'argv', ['run.py', '--sources', sources, *flags])
     monkeypatch.delenv('TELEGRAM_DEV_BOT_TOKEN', raising=False)

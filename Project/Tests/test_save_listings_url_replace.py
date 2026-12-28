@@ -15,6 +15,7 @@ class TestSaveListingsUrlReplace(unittest.TestCase):
 
         mock_collection = MagicMock()
         mock_handler_cls.return_value.collection = mock_collection
+        mock_handler_cls.return_value.get_listings_by_urls.return_value = {}
         mock_collection.find_one.return_value = {
             "_id": "xyz", "url": "https://www.willhaben.at/same-url",
             "listing_status": "taken", "taken_at": "2026-08-01T00:00:00",

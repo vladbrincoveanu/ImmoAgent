@@ -16,6 +16,7 @@ from Domain.sources import Source
 def test_save_listings_uses_configured_mongodb_uri_by_default():
     target_uri = "mongodb://atlas.example/immo"
     handler = MagicMock()
+    handler.get_listings_by_urls.return_value = {}
     collection = handler.collection
     collection.find_one.return_value = None
 
@@ -47,6 +48,7 @@ def test_atlas_uses_driver_certificate_validation():
 
 def test_database_failure_returns_zero_for_direct_callers_but_stops_delivery(caplog):
     handler = MagicMock()
+    handler.get_listings_by_urls.return_value = {}
     handler.collection.find_one.side_effect = ConnectionFailure('private connection details')
     ad = Listing('https://example.test/flat', Source.WILLHABEN, price_total=250000, area_m2=65)
     with patch.object(mongodb_handler_module, 'MongoDBHandler', return_value=handler), \
@@ -61,6 +63,7 @@ def test_database_failure_returns_zero_for_direct_callers_but_stops_delivery(cap
 @pytest.mark.parametrize('same_url', [True, False])
 def test_concurrent_insert_continues_only_for_the_same_url(same_url):
     handler = MagicMock()
+    handler.get_listings_by_urls.return_value = {}
     handler.collection.find_one.side_effect = [None, None, {'_id': 123} if same_url else None, None, None]
     handler.collection.insert_one.side_effect = [DuplicateKeyError('race'), MagicMock(inserted_id=456)]
     ads = [Listing(f'https://example.test/{n}', Source.WILLHABEN, price_total=250000, area_m2=65) for n in (1, 2)]

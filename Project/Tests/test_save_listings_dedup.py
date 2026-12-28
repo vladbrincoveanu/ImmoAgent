@@ -16,6 +16,7 @@ class TestSaveListingsDedup(unittest.TestCase):
 
         mock_collection = MagicMock()
         mock_handler_cls.return_value.collection = mock_collection
+        mock_handler_cls.return_value.get_listings_by_urls.return_value = {}
         # url match -> None (not a re-scrape of the same URL)
         # fingerprint match -> a previously-taken doc
         mock_collection.find_one.side_effect = [
@@ -66,6 +67,7 @@ class TestSaveListingsDedup(unittest.TestCase):
     @patch('Integration.mongodb_handler.MongoDBHandler')
     def test_partial_refresh_keeps_purchase_evidence_on_same_url_and_repost(self, mock_handler_cls):
         collection = mock_handler_cls.return_value.collection
+        mock_handler_cls.return_value.get_listings_by_urls.return_value = {}
         facts = dict(title="Test flat", bezirk="1100", rooms=3, area_m2=70, price_total=210000)
         evidence = dict(purchase_description="Pachtgrund", special_features=["Baurecht"],
                         available_from="Unbefristet vermietet", availability_status="rented_unbefristet")

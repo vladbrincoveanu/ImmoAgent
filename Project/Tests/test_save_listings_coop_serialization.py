@@ -16,6 +16,7 @@ from Domain.sources import Source
 @pytest.fixture
 def direct_coop():
     handler = MagicMock()
+    handler.get_listings_by_urls.return_value = {}
     collection = handler.collection
     collection.find_one.return_value = None
     collection.insert_one.return_value.inserted_id = "coop-1"

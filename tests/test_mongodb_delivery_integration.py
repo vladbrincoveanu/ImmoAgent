@@ -1,13 +1,22 @@
 """Integration coverage for the MongoDB-backed delivery claim."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import os
 import time
+from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from pymongo.errors import PyMongoError
 
-from Integration.mongodb_handler import MongoDBHandler
+from Application import main
+from Application.scraping.energy_certificate import Certificate
+from Domain.listing import Listing
+from Domain.location import Coordinates
+from Domain.sources import Source
+from Integration.mongodb_handler import MongoDBHandler, availability_fields
 
 
 @pytest.mark.integration
@@ -257,3 +266,232 @@ def test_watched_homes_report_real_price_drops_and_removals_once():
     finally:
         handler.client.drop_database(database)
         handler.close()
+
+
+@pytest.fixture
+def scan(monkeypatch):
+    """Save through the real scan step, letting another job write between its lookup and its replace."""
+    uri = os.environ.get("MONGODB_URI", "")
+    if not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("Requires local MongoDB")
+    database = f"immo_ci_scan_{uuid4().hex}"
+    handler = MongoDBHandler(uri=uri, db_name=database, maintain_indexes=False)
+    handler.collection.create_index("url", unique=True)
+    close, lookup, read = handler.close, handler.get_listings_by_urls, handler.collection.find_one
+    monkeypatch.setattr(handler, "close", lambda: None)
+    monkeypatch.setattr("Integration.mongodb_handler.MongoDBHandler", lambda **_: handler)
+
+    def save(ads, during=None):
+        """Return (new rows, live reads by URL)."""
+        def looked_up(urls):
+            rows = lookup(urls)
+            if during:
+                during()
+            return rows
+
+        with patch.object(handler, "get_listings_by_urls", side_effect=looked_up), \
+                patch.object(handler.collection, "find_one", side_effect=read) as live:
+            new = main.save_listings_to_mongodb(ads, raise_on_error=True)
+            return new, sum(list(call.args[0]) == ["url"] for call in live.call_args_list)
+
+    try:
+        yield SimpleNamespace(db=handler, save=save)
+    finally:
+        handler.client.drop_database(database)
+        close()
+
+
+def scanned_home(url="https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1100-favoriten/home-123456789/", **fields):
+    return Listing(url, Source.WILLHABEN, **{**dict(
+        title="Home", bezirk="1100", price_total=400000, area_m2=80, rooms=3, energy_class="C",
+        coordinates=Coordinates(48.17, 16.38), coordinate_source="publisher", processed_at=time.time()), **fields})
+
+
+def scanned_rental():
+    return scanned_home("https://fixture.invalid/coop", source_enum=Source.GENOSSENSCHAFT, is_genossenschaft=True,
+                        coop_source="bautraeger_direct", builder_url="https://builder.invalid/1", price_total=720)
+
+
+def saved_row(db, url):
+    return next(db.collection.find({"url": url}))
+
+
+def change_price(db, url, **fields):
+    row = saved_row(db, url)
+    history = [{"price_total": row["price_total"], "recorded_at": datetime(2026, 1, 1)}]
+    assert db.correct_purchase_price(row, dict(price_total=390000, price_history=history, **fields))
+
+
+def check_hwb(db, url):
+    row = saved_row(db, url)
+    assert db.record_hwb_check("willhaben", row, "verified", Certificate("B", 40.0, None))
+
+
+def refresh_details(db, url):
+    ad = scanned_home(url, purchase_description="Unbefristet vermietet")
+    ad.validated_url = url
+    assert db.refresh_purchase_details(saved_row(db, url), ad)
+
+
+def without_times(value):
+    if isinstance(value, dict):
+        return {key: without_times(item) for key, item in value.items() if key != "_id"}
+    if isinstance(value, list):
+        return [without_times(item) for item in value]
+    return type(value) if isinstance(value, datetime) or isinstance(value, float) and value > 1e9 else value
+
+
+RACES = {
+    "delivery claim": (scanned_home, lambda db, url: db.claim_listing_delivery(url, "print", claim_token="token"),
+                       lambda row: row["telegram_delivery"]["vienna"]["claim_token"] == "token"),
+    "sent marker": (scanned_home, lambda db, url: db.mark_sent(url),
+                    lambda row: row["sent_to_telegram"] is True and row["sent_to_telegram_at"]),
+    "daily price": (scanned_home, lambda db, url: change_price(db, url, price_checked_at=datetime.now(timezone.utc)),
+                    lambda row: row["price_total"] == 390000 and row["price_checked_at"]),
+    "price repair": (scanned_home, lambda db, url: change_price(db, url),
+                     lambda row: [step["price_total"] for step in row["price_history"]] == [400000, 390000]),
+    "withdrawal": (scanned_home, lambda db, url: db.record_availability(
+                       [(saved_row(db, url), "removed", datetime.now(timezone.utc))]),
+                   lambda row: row["listing_status"] == "taken" and row["url_is_valid"] is False),
+    "detail refresh": (scanned_home, refresh_details,
+                       lambda row: row["purchase_description"] == "Unbefristet vermietet"),
+    "provider costs": (scanned_rental, lambda db, url: db.record_provider_costs(saved_row(db, url), {"deposit_eur": 900}),
+                       lambda row: row["deposit_eur"] == 900 and row["provider_checked_at"]),
+    # A scan replaces these with what the ad says now, whether the check ran long before it or during it.
+    "hwb check": (scanned_home, check_hwb, lambda row: row["energy_class"] == "C"),
+    "coordinates": (scanned_home, lambda db, url: db.update_listing_coordinates(url, {"coordinates": {"lat": 48.2, "lon": 16.4}}),
+                    lambda row: row["coordinates"] == {"lat": 48.17, "lon": 16.38}),
+}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("race", RACES)
+def test_write_during_a_scan_ends_like_one_made_before_it(scan, race):
+    make, write, kept = RACES[race]
+    ad = make()
+    assert scan.save([ad])[0] == 1
+    original = saved_row(scan.db, ad.url)
+    if race == "hwb check":
+        original.pop("hwb_class_verified")  # Only rows from before that field are checked.
+
+    ends = []
+    for during in (False, True):
+        scan.db.collection.replace_one({"_id": original["_id"]}, original)
+        if not during:
+            write(scan.db, ad.url)
+        ad.processed_at = time.time() - 1
+        new, live_reads = scan.save([ad], during=(lambda: write(scan.db, ad.url)) if during else None)
+        assert (new, live_reads) == (0, int(during))
+        ends.append(scan.db.collection.find_one())
+        assert kept(ends[-1])
+    assert without_times(ends[0]) == without_times(ends[1])
+
+
+@pytest.mark.integration
+def test_scan_leaves_a_row_alone_when_it_changes_again_during_the_second_read(scan):
+    ad = scanned_home()
+    scan.save([ad])
+    ad.title = "Renamed"
+
+    def write():
+        scan.db.collection.update_one({}, {"$set": {"hwb_checked_at": datetime(2026, 1, 1)}})
+        find = scan.db.collection.find_one.side_effect
+
+        def then_sent(*args, **kwargs):
+            row = find(*args, **kwargs)
+            scan.db.mark_sent(ad.url)
+            return row
+        scan.db.collection.find_one.side_effect = then_sent
+
+    assert scan.save([ad], during=write) == (0, 1)
+    assert main.scan_run["updated"] == 0
+    row = saved_row(scan.db, ad.url)
+    assert row["sent_to_telegram"] is True and row["title"] == "Home"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("saved_before", [False, True])
+def test_repeated_url_in_one_scan_updates_the_row_it_just_wrote(scan, saved_before):
+    if saved_before:
+        scan.save([scanned_home(price_total=410000)])
+    first, second = scanned_home(), scanned_home(price_total=390000)
+    new, live_reads = scan.save([first, second])
+    assert new == (0 if saved_before else 1)
+    assert live_reads == (1 if saved_before else 2)
+    row, = scan.db.collection.find()
+    assert row["price_total"] == 390000
+    assert [step["price_total"] for step in row["price_history"]] == ([410000] if saved_before else []) + [400000]
+
+
+@pytest.mark.integration
+def test_home_inserted_by_another_job_during_the_lookup_is_refreshed_not_duplicated(scan):
+    ad = scanned_home()
+
+    def insert():
+        assert scan.db.insert_listing(dict(vars(scanned_home(price_total=410000))))
+        scan.db.mark_sent(ad.url)
+
+    assert scan.save([ad], during=insert) == (0, 1)
+    row, = scan.db.collection.find()
+    assert row["price_total"] == 400000 and row["sent_to_telegram"] is True
+    assert row["price_history"][0]["price_total"] == 410000
+
+
+@pytest.mark.integration
+def test_failed_lookup_reads_each_home_live_and_adds_none_twice(scan):
+    ads = [scanned_home(f"https://fixture.invalid/{n}", unit_number=str(n)) for n in range(3)]
+    scan.save(ads[:2])
+    scan.db.collection.update_many({}, {"$set": {"sent_to_telegram": True}})
+    find = scan.db.collection.find
+
+    def fail_lookup(query, *args, **kwargs):
+        if isinstance(query.get("url"), dict):
+            raise PyMongoError("down")
+        return find(query, *args, **kwargs)
+
+    with patch.object(scan.db.collection, "find", side_effect=fail_lookup):
+        assert scan.save(ads) == (1, 3)
+    assert main.scan_run["updated"] == 2
+    assert scan.db.collection.count_documents({}) == 3
+    assert scan.db.collection.count_documents({"sent_to_telegram": True}) == 2
+
+
+@pytest.mark.integration
+def test_saved_homes_are_looked_up_25_at_a_time_and_only_new_ones_read_singly(scan):
+    ads = [scanned_home(f"https://fixture.invalid/{n}", unit_number=str(n)) for n in range(31)]
+    scan.save(ads[:30])
+    with patch.object(scan.db.collection, "find", wraps=scan.db.collection.find) as find:
+        assert scan.save(ads) == (1, 1)
+    looked_up = [call.args[0].get("url") for call in find.call_args_list]
+    assert [len(urls["$in"]) for urls in looked_up if isinstance(urls, dict)] == [25, 6]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("hours_since_withdrawal,verified,status,relisted", [
+    (-1, False, "taken", None),    # read before the withdrawal: skipped
+    (-1, True, "taken", None),
+    (1, False, "taken", None),     # seen in search only: refreshed, still withdrawn
+    (1, True, "active", 1),
+])
+def test_withdrawn_home_reopens_only_after_a_later_verified_visit(scan, hours_since_withdrawal, verified, status, relisted):
+    ad = scanned_home()
+    scan.save([ad])
+    withdrawn = datetime.now(timezone.utc) - timedelta(hours=2)
+    scan.db.collection.update_one({}, {"$set": availability_fields("removed", withdrawn)})
+    ad.title = "Seen again"
+    ad.processed_at = (withdrawn + timedelta(hours=hours_since_withdrawal)).timestamp()
+    ad.validated_url = ad.url if verified else None
+    assert scan.save([ad]) == (0, 0)
+    row = scan.db.collection.find_one()
+    assert (row["listing_status"], row.get("times_relisted")) == (status, relisted)
+    assert row["title"] == ("Seen again" if hours_since_withdrawal > 0 else "Home")
+
+
+@pytest.mark.integration
+def test_scan_older_than_the_verified_price_changes_nothing(scan):
+    ad = scanned_home()
+    scan.save([ad])
+    change_price(scan.db, ad.url, price_checked_at=datetime.now(timezone.utc) + timedelta(seconds=5))
+    before = scan.db.collection.find_one()
+    assert scan.save([scanned_home(title="Queued scrape")]) == (0, 0)
+    assert scan.db.collection.find_one() == before

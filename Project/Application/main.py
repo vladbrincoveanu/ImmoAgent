@@ -37,6 +37,8 @@ from Application.coop_format import format_coop_message
 from Application.cleanup import deep_cleanup_database, comprehensive_cleanup_all_listings, clean_stale_or_broken_listings, check_and_alert_rejection_rate, mark_taken_listings
 from Application.telegram_delivery import (
     COOP_CHANNEL,
+    COOP_RESOLVED_FIELDS,
+    DELIVERY_STATE_FIELDS,
     send_coop_listing,
     send_vienna_listings,
 )
@@ -514,6 +516,35 @@ def ready_for_inventory(listing: Listing, mongo: MongoDBHandler) -> bool:
 # What main() and the save step learn about the current run, for its scan record.
 scan_run = {}
 
+SAVE_LOOKUP_SIZE = 25  # Saved rows read at once. More would let them age longer before the replace.
+# Other jobs write these without changing anything observation_filter() compares.
+RACED_FIELDS = (*DELIVERY_STATE_FIELDS, *COOP_RESOLVED_FIELDS, 'url', 'hwb_checked_at', 'provider_checked_at',
+                'coordinates', 'price_total', 'price_on_request', 'price_history')
+
+
+def replace_saved_listing(collection, existing: Dict, listing: Listing, listing_dict: Dict) -> Optional[bool]:
+    """Refresh one saved row. None means the saved row wins, False that it changed after it was read."""
+    from Integration.mongodb_handler import observation_filter, refreshed_listing
+
+    if (not listing_dict.get('is_genossenschaft')
+            and (timestamp_seconds(existing.get('price_checked_at')) or 0) > listing_dict['processed_at']):
+        # A queued scrape can predate today's already verified price.
+        return None
+    fresh = {**listing_dict, '_id': existing['_id']}
+    withdrawn = existing.get('listing_status') == 'taken' or existing.get('url_is_valid') is False
+    reactivate = (withdrawn and fresh.get('coop_kind') != 'private_transfer'
+                  and can_reactivate(existing, listing))
+    if existing.get('listing_status') == 'taken' and not reactivate:
+        taken = timestamp_seconds(existing.get('taken_at'))
+        observed = observation_seconds(fresh.get('processed_at'))
+        if not observed or not taken or observed <= taken:
+            return None
+    if not fresh.get('is_genossenschaft'):
+        fresh.update(purchase_tenure_fields(existing, vars(listing)))
+    unchanged = {**observation_filter(existing), **{field: existing.get(field) for field in RACED_FIELDS}}
+    replacement = refreshed_listing(existing, fresh, reactivate=reactivate)
+    return bool(collection.replace_one(unchanged, replacement).matched_count)
+
 
 def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] = None,
                             db_name: str = "immo", collection_name: str = "listings", *,
@@ -539,7 +570,12 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
 
         collection = mongodb_handler.collection
 
-        for listing in listings:
+        saved_rows: Dict[str, Dict] = {}
+        for index, listing in enumerate(listings):
+            if index % SAVE_LOOKUP_SIZE == 0:
+                # Only hits are used. A miss, a repeated URL or a failed lookup (None) is read live below.
+                saved_rows = mongodb_handler.get_listings_by_urls(
+                    [ad.url for ad in listings[index:index + SAVE_LOOKUP_SIZE]]) or {}
             # Direct save callers can bypass the pre-scoring check in main().
             if not ready_for_inventory(listing, mongodb_handler):
                 continue
@@ -595,28 +631,17 @@ def save_listings_to_mongodb(listings: List[Listing], mongo_uri: Optional[str] =
             listing_dict['content_fingerprint'] = fingerprint
             source_enum = listing_dict.get('source_enum', listing_dict.get('source', ''))
 
-            existing_by_url = collection.find_one({"url": listing.url})
+            existing_by_url = saved_rows.pop(listing.url, None)
+            replaced = existing_by_url and replace_saved_listing(collection, existing_by_url, listing, listing_dict)
+            if not existing_by_url or replaced is False:
+                # Never seen, or changed since the lookup: decide again from the current row.
+                existing_by_url = collection.find_one({"url": listing.url})
+                replaced = existing_by_url and replace_saved_listing(collection, existing_by_url, listing, listing_dict)
 
             if existing_by_url:
-                if (not listing_dict.get('is_genossenschaft')
-                        and (timestamp_seconds(existing_by_url.get('price_checked_at')) or 0) > listing_dict['processed_at']):
-                    # A queued scrape can predate today's already verified price.
-                    continue
-                listing_dict['_id'] = existing_by_url['_id']
-                withdrawn = (existing_by_url.get('listing_status') == 'taken'
-                             or existing_by_url.get('url_is_valid') is False)
-                reactivate = (withdrawn and listing_dict.get('coop_kind') != 'private_transfer'
-                              and can_reactivate(existing_by_url, listing))
-                if existing_by_url.get('listing_status') == 'taken' and not reactivate:
-                    taken = timestamp_seconds(existing_by_url.get('taken_at'))
-                    observed = observation_seconds(listing_dict.get('processed_at'))
-                    if not observed or not taken or observed <= taken:
-                        continue
-                if not listing_dict.get('is_genossenschaft'):
-                    listing_dict.update(purchase_tenure_fields(existing_by_url, vars(listing)))
-                listing_dict = refreshed_listing(existing_by_url, listing_dict, reactivate=reactivate)
-                if not collection.replace_one(observation_filter(existing_by_url), listing_dict).matched_count:
+                if replaced is False:
                     logging.info("Skipped listing replacement after a concurrent update")
+                if not replaced:
                     continue
                 updated_count += 1
                 written[publisher] += 1
