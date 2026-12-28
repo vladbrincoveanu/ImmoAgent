@@ -17,6 +17,7 @@ from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.genossenschaft_scraper import scrape_all as scrape_all_genossenschaft
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
+from Integration.mongo_tls import mongo_tls
 from Integration.telegram_bot import TelegramBot
 from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
@@ -181,7 +182,8 @@ def download_images_for_listings(mongo_uri: str = "mongodb://localhost:27017/", 
     logging.info("📸 Starting image download process...")
     
     # MongoDB connection
-    client = pymongo.MongoClient(mongo_uri)
+    with mongo_tls() as tls:
+        client = pymongo.MongoClient(mongo_uri, **tls)
     db = client[db_name]
     collection = db[collection_name]
     

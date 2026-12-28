@@ -11,6 +11,8 @@ on:
     secrets:
       MONGODB_URI:
         required: true
+      MONGODB_TLS:
+        required: false
 
 permissions:
   contents: read
@@ -55,6 +57,7 @@ jobs:
         if: steps.connection.outputs.retry != 'true'
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           MODE: ${{ inputs.mode }}
           SOURCES: ${{ inputs.sources }}
           PARTIAL_RETRIES_PER_SOURCE: ${{ vars.PARTIAL_RETRIES_PER_SOURCE }}

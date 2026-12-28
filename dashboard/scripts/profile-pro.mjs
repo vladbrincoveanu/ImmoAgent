@@ -1,6 +1,7 @@
 // Offline only. Bind to the verified Google subject already in web_accounts.
 import { randomBytes } from 'node:crypto';
 import { MongoClient } from 'mongodb';
+import { mongoTls } from '../lib/mongo-tls.cjs';
 
 async function main() {
   const [action, account_id, ...extra] = process.argv.slice(2);
@@ -10,7 +11,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000, ...mongoTls() });
   try {
     const db = client.db('immo');
     const seats = db.collection('mcp_seats');

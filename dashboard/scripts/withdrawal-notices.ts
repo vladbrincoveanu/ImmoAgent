@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { mongoTls } from '../lib/mongo-tls.cjs';
 import { z } from 'zod';
 import { stripe } from '../lib/mcp/billing';
 import { buyerMail } from '../lib/buyer-mail';
@@ -7,7 +8,7 @@ import { proName } from '../lib/site';
 import { operator } from '../lib/operator';
 
 async function main() {
-  const mongo = new MongoClient(process.env.MONGODB_URI!);
+  const mongo = new MongoClient(process.env.MONGODB_URI!, mongoTls());
   try {
     const seats = mongo.db('immo').collection('mcp_seats');
     const due = { state: 'active', paid_until: { $gt: new Date() }, subscription: { $type: 'string' as const },
