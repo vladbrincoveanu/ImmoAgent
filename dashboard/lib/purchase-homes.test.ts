@@ -97,6 +97,38 @@ it('links a numbered unit at two prices and inherits missing facts and the oldes
   expect(groupBuildings(units)).toMatchObject([{ unit_count: 2, lowest_owner_price: 260000 }]);
 });
 
+it.each([
+  ['yes against no', [true, false], null],
+  ['a third copy without a claim', [true, false, undefined], null],
+  ['agreement on yes', [true, true], true],
+  ['agreement on no', [false, false], false],
+  ['yes and missing', [true, undefined], true],
+  ['no and missing', [false, null], false],
+  ['only missing', [undefined, null], null],
+])('reconciles the lift across copies in any order: %s', (_, claims, expected) => {
+  const ads = claims.map((lift_present, i) => ({ ...flat, _id: String(i), source: 's' + i, processed_at: 1700000000 + i, lift_present }));
+  for (let turn = 0; turn < ads.length; turn++) {
+    ads.push(ads.shift()!);
+    for (const order of [ads, [...ads].reverse()]) {
+      const neighbour = { ...flat, _id: 'n', title: 'Top 58', lift_present: true };
+      const rows = mergeCopies([...order, neighbour].map(buyerAd));
+      expect(rows.filter(row => row._id !== 'n').map(row => row.lift_present)).toEqual(claims.map(() => expected));
+      expect(rows.find(row => row._id === 'n')!.lift_present).toBe(true);
+    }
+  }
+  expect(ads.map(ad => ad.lift_present).sort()).toEqual([...claims].sort());
+});
+
+it('reconciles the lift when one publisher or a relisted price contradicts itself', () => {
+  const ad = { ...flat, title: 'Helle Wohnung', floor: '2', area_m2: 60.5 };
+  const same = [{ ...ad, _id: 'a', lift_present: true }, { ...ad, _id: 'b', lift_present: false }];
+  const relisted = [{ ...ad, _id: 'a', area_m2: 60, lift_present: true },
+    { ...ad, _id: 'b', area_m2: 60, source: 'other', price_total: 260000, lift_present: false }];
+  for (const [pair, shown] of [[same, 1], [relisted, 2]] as const) for (const order of [pair, [...pair].reverse()]) {
+    expect(mergeCopies(order.map(buyerAd)).map(row => row.lift_present)).toEqual(Array(shown).fill(null));
+  }
+});
+
 it.each([true, false])('keeps a tenancy and leased land from a linked copy when the newest ad is blank (blank first %s)', first => {
   const blank = buyerAd({ ...flat, property_id: 'p', processed_at: 1700000100 });
   const told = [buyerAd({ ...flat, property_id: 'p', source: 'other', purchase_description: 'Vermietet bis 30.06.2028.' }),
