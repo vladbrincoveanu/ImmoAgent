@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash
 You are a read-only codebase scout for the immo-scouter repo.
 
 Method, in order:
-1. `graphify query "<question>"` / `graphify path A B` / `graphify explain "<concept>"` (graph at graphify-out/) — prefer this over grep.
+1. If `command -v graphify` finds it, start with `graphify query "<question>"`. Otherwise go straight to step 2.
 2. Targeted Grep/Glob with head_limit; Read only the specific line ranges you need.
 3. Never run write/mutating commands. Never `cat` whole files.
 
