@@ -15,9 +15,9 @@ test('missing lease ends are counted among fixed-term tenancies only', async () 
     ],
     'willhaben inactive': Array.from({ length: 5 }, () => ({ availability_status: 'vacant' })),
     // Forms the tenancy reader emits, and a stored date.
-    'dibeo active': ['Ende März 2028', 'Q1–Q2 2028', '2028-06', '06/2028', '30.6.28', '2028', new Date('2028-06-30')].map(fixed),
+    'dibeo active': ['Ende März 2028', 'Q1–Q2 2028', '2028-06', '06/2028', '30.6.28', '29.02.2028', '2028', new Date('2028-06-30'), new Date('2100-01-01')].map(fixed),
     'dibeo inactive': [null, '', '  ', 'unknown', 'k.A.', '-', '0000-00-00', '00.00.00', new Date(0),
-      'unknown (2028)', '20280', '2028-00-00'].map(fixed),
+      'unknown (2028)', '20280', '2028-00-00', '2028-13', '31.02.2028', '31. Juni 2028'].map(fixed),
     // An end date cannot turn an unknown term into a fixed one.
     'derstandard active': [null, '', 'unknown', 'construction', 'rented'].map(availability_status =>
       ({ availability_status, advertised_lease_end: '30.06.2028' })),
@@ -33,8 +33,8 @@ test('missing lease ends are counted among fixed-term tenancies only', async () 
     expect(counts).toEqual({
       'willhaben active': [6, 2, 1, 2, 2],
       'willhaben inactive': [5, 0, 0, 5, 0],
-      'dibeo active': [7, 7, 0, 0, 0],
-      'dibeo inactive': [12, 12, 12, 0, 0],
+      'dibeo active': [9, 9, 0, 0, 0],
+      'dibeo inactive': [15, 15, 15, 0, 0],
       'derstandard active': [5, 0, 0, 0, 5],
     });
     // Counts only: no listing text or stored value reaches the report.
