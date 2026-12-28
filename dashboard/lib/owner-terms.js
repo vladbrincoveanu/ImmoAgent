@@ -6,7 +6,8 @@ const patterns = [
   new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|beträgt|beläuft sich auf|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
   new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
 ];
-const investment = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren|netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
+const investorAd = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren)\b/i;
+const netPrice = /\b(?:netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
 // Stop at the end of a sentence, or a ban on pets could read as a ban on living there.
 const residence = String.raw`(?:(?:haupt|dauer)wohnsitz(?:e?s|meldung|nahme)?|wohnsitz(?:meldung|nahme)|ganzjährige[mnrs]?\s+(?:be)?(?:wohnen|wohnung|nutzung|wohnnutzung)|ganzjahreswohnen|dauer(?:haftes?n?\s+)?wohnen|(?:main|permanent|full-time) residence)`;
@@ -21,20 +22,25 @@ const restrictedUse = new RegExp([
 ].join('|'), 'i');
 const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig/i;
 
+// A marketing audience or VAT on legal fees does not identify a net ask.
+function withoutMarketing(text) {
+  return text.replace(/\b(?:auch für (?:den |die )?anleger|für (?:anleger|eigennutzer)\s*(?:,|und|als auch|oder)\s*(?:für )?(?:anleger|eigennutzer)|(?:singles|paare|familien|senioren|eigennutzer)\s*(?:,|und|oder|sowie)\s*(?:für )?anleger)\b/gi, '')
+    .replace(/\bideal für anleger\s*(?:,|und|oder)\s*(?:singles|paare|familien|studenten)\b/gi, '')
+    .replace(/\berstvermietung ihrer anlegerwohnung kostenlos\b/gi, '')
+    .replace(/\b(?:monatliche|sonstige) kosten\s*\(\s*exkl\.?\s*(?:mwst|ust)\.?\s*\)/gi, '')
+    .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:des (?:kauf)?preises\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
+}
+
 function ownerTerms(ad) {
   const values = new Set();
-  let investor = false;
+  // A garage in the headline is a feature of the home. In the text, the investor price may be for the garage alone.
+  let investor = typeof ad.title === 'string' && investorAd.test(withoutMarketing(ad.title));
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
     .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
-    // A marketing audience or VAT on legal fees does not identify a net ask.
-    const priced = part.replace(/\b(?:auch für (?:den |die )?anleger|für (?:anleger|eigennutzer)\s*(?:,|und|als auch|oder)\s*(?:für )?(?:anleger|eigennutzer)|(?:singles|paare|familien|senioren|eigennutzer)\s*(?:,|und|oder|sowie)\s*(?:für )?anleger)\b/gi, '')
-      .replace(/\bideal für anleger\s*(?:,|und|oder)\s*(?:singles|paare|familien|studenten)\b/gi, '')
-      .replace(/\berstvermietung ihrer anlegerwohnung kostenlos\b/gi, '')
-      .replace(/\b(?:monatliche|sonstige) kosten\s*\(\s*exkl\.?\s*(?:mwst|ust)\.?\s*\)/gi, '')
-      .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:des (?:kauf)?preises\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
-    if (investment.test(priced) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
+    const priced = withoutMarketing(part);
+    if ((investorAd.test(priced) || netPrice.test(priced)) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
         || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
     if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;
     for (const pattern of patterns) {

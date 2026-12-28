@@ -116,6 +116,17 @@ it('distinguishes audience descriptions and VAT on contract costs from the price
   expect(buyerAd({ ...flat, purchase_description: 'Anlegerpreis 254200 EUR, Eigennutzerpreis 274800 EUR' }).price_total).toBe(274800);
 });
 
+it('reads an investor headline that also lists a garage, without hiding homes over a parking price', () => {
+  const title = 'DANUBE FIELDS – INVESTMENT AUF EIGENGRUND - WÄRMEPUMPE – GARAGE – U1!';
+  expect(buyerAd({ ...flat, title })).toMatchObject({ price_total: null, investor_only: true });
+  expect(buyerAd({ ...flat, title, purchase_description: 'Kaufpreis für Eigennutzer: € 274.800.-' }))
+    .toMatchObject({ price_total: 274800, investor_only: false });
+  for (const ad of [{ title: title.replace('INVESTMENT', 'WOHNEN') }, { title: 'Ideal für Anleger und Singles, mit Garage' },
+    { title: 'Wohnung, Stellplatz € 25.000 zzgl. USt.' }, { purchase_description: 'Stellplatz für Anleger: € 25.000' }]) {
+    expect(buyerAd({ ...flat, ...ad })).toMatchObject({ price_total: flat.price_total, investor_only: false });
+  }
+});
+
 it('keeps VAT on monthly costs and contract expenses separate from VAT on the asking price', () => {
   const costs = 'Vertragserrichtung: 1,5% + Barauslagen + 20 % USt.\nMonatliche Kosten (exkl. MWSt): 376,43 EUR\nSonstige Kosten (exkl. MWSt): 145,57 EUR';
   const ad = { ...flat, price_total: 319000, purchase_description: costs };
