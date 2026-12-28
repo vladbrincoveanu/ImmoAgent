@@ -38,14 +38,14 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HEATMAP) }));
 });
 
-test('toggling District prices renders choropleth polygons, tooltip and legend', async ({ page }) => {
+test('the district layer labels asking prices in its tooltip and legend', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/dashboard/map?sort=score_desc');
   await expect(page.locator('.map-desktop .leaflet-marker-icon').first()).toBeVisible({ timeout: 10000 });
 
   // Open the layers popover and toggle the heatmap on.
   await page.locator('[data-testid="layers-btn"]').click();
-  await page.locator('[data-testid="layer-row-heatmap"]').click();
+  await page.getByText('District asking prices', { exact: true }).click();
 
   // Two polygons render in the desktop overlay pane.
   const polys = page.locator('.map-desktop .leaflet-overlay-pane path');
@@ -54,11 +54,13 @@ test('toggling District prices renders choropleth polygons, tooltip and legend',
 
   // Legend visible while active (scoped to the desktop map; a hidden mobile
   // MapView also renders one).
-  await expect(page.locator('.map-desktop [data-testid="heatmap-legend"]')).toBeVisible();
+  const legend = page.locator('.map-desktop [data-testid="heatmap-legend"]');
+  await expect(legend).toBeVisible();
+  await expect(legend).toContainText('Average asking price per m²');
 
   // Hover a polygon → tooltip shows district + €/m².
   await polys.first().hover();
-  await expect(page.locator('.map-desktop .leaflet-tooltip')).toContainText('/m²');
+  await expect(page.locator('.map-desktop .leaflet-tooltip')).toContainText(/average asking price €.+\/m²/);
 
   // Toggle off → polygons and legend gone.
   await page.locator('[data-testid="layer-row-heatmap"]').click();

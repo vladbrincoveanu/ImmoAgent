@@ -164,8 +164,8 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             <h2>{de ? 'Was kostet dich der Kauf?' : 'What would it cost to buy?'}</h2>
             <div>
               <p>{de
-                ? 'Öffne ein Kaufangebot und prüf den Preisverlauf. Vergleiche den Preis pro m² mit dem Bezirk und berechne, wie viel Eigenmittel du für Kauf und Nebenkosten brauchst.'
-                : 'Open a home for sale to check its asking price history. Compare the price per m² with the district median and estimate how much cash you’ll need for the down payment and fees.'}</p>
+                ? 'Öffne ein Kaufangebot und prüf den Preisverlauf. Vergleiche den Angebotspreis pro m² mit dem mittleren Angebotspreis (Median) im Bezirk und berechne, wie viel Eigenmittel du für Kauf und Nebenkosten brauchst.'
+                : 'Open a home for sale to check its asking price history. Compare the price per m² with the district median asking price and estimate how much cash you’ll need for the down payment and fees.'}</p>
               <a href="/buyer-check">{de ? 'Kaufkosten berechnen' : 'Try the buyer calculator'}</a>
             </div>
           </section>

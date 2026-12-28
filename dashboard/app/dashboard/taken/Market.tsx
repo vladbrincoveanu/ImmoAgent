@@ -383,7 +383,7 @@ function Method({ report }: { report: MarketReport }) {
     <p>The share gone within a number of days follows every ad we saw appear in the last 180 days, including those still online. Each period needs at least 20 ads that could have been followed that long.</p>
     <p>Some dates say when we looked and not when the market moved. When no scan ran for three or more days, the first scan afterwards records every change at once. When one portal gains or loses in a day more than 5% of the ads we followed there over the last 90 days, we are reading it for the first time or clearing a backlog. Ads recorded on those days and the days next to them are left out of new ads, removals and times online. Months with a pause, and months before tracking last widened, are hatched because their counts cover fewer ads.</p>
     <p>Opening prices use the median initial ask per m² for new ads. Price cuts show the share of ended intervals with a lower final ask among those with both prices. A dash means no usable observations.</p>
-    <p>For recorded purchases, see <a href="https://www.statistik.at/statistiken/volkswirtschaft-und-oeffentliche-finanzen/preise-und-preisindizes/immobilien-durchschnittspreise">Statistics Austria’s district prices</a>.</p>
+    <p>Every price here is an asking price. The final sale price can differ. For recorded purchases, see <a href="https://www.statistik.at/statistiken/volkswirtschaft-und-oeffentliche-finanzen/preise-und-preisindizes/immobilien-durchschnittspreise">Statistics Austria’s district prices</a>. Its tables don’t state how many sales are behind each figure, so we don’t compare them with these ads.</p>
   </details>;
 }
 
