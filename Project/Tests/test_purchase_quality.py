@@ -2291,3 +2291,68 @@ def test_targeted_refresh_skips_withdrawals_unsupported_sources_and_concurrent_c
                 assert updated[key] == base[key]
         finally:
             rows.drop()
+
+
+def test_building_refresh_stops_after_two_consecutive_network_failures():
+    from refresh_purchase_details import refresh
+
+    handler = MagicMock()
+    handler.selected_purchase_snapshots.return_value = [
+        dict(source_enum='immo_kurier', url=f'https://www.dibeo.at/expose/{1234500 + i}') for i in range(6)
+    ]
+    with patch('refresh_purchase_details.time.sleep'), patch('requests.Session.get', side_effect=requests.Timeout()) as get:
+        stats = refresh(handler, ['seed'], include_building=True)
+    assert get.call_count == stats['attempted'] == 2 and not stats['updated']
+
+
+def test_building_refresh_checks_each_current_unit_separately_and_keeps_the_limit():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from refresh_purchase_details import refresh
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['building_' + str(ObjectId())]
+        now = time.time()
+        base = dict(source_enum='immo_kurier', address='Traisengasse 20-22, 1200 Wien', bezirk='1200',
+                    price_total=302100, area_m2=47, processed_at=now - 100)
+        url = 'https://www.dibeo.at/expose/'
+        try:
+            homes = [base, dict(base, address='Traisengasse 20-22 Top 7, 1200 Wien', price_total=331200, bezirk='20'),
+                     dict(base, address='Traisengasse 20-220, 1200 Wien'), dict(base, bezirk='1210'),
+                     dict(base, source_enum='wohnnet'), dict(base, listing_status='taken'),
+                     dict(base, processed_at=now - 9 * 86400), dict(base, address='Traisengasse, 1200 Wien')]
+            ids = rows.insert_many([dict(h, url=url + str(1234500 + i)) for i, h in enumerate(homes)]).inserted_ids
+            invalid = rows.insert_one(dict(base, url='https://www.dibeo.at/search')).inserted_id
+            assert handler.selected_purchase_snapshots([invalid], include_building=True) == []
+            reserved = rows.insert_one(dict(base, url=url + '4567889', purchase_reserved=True)).inserted_id
+            assert handler.selected_purchase_snapshots([reserved], include_building=True) == []
+            rows.insert_one(dict(base, address='Traisengasse 20-22, 1210 Wien', url=url + '4567890'))
+            assert len(handler.selected_purchase_snapshots(ids[:1])) == 1
+            assert len(handler.selected_purchase_snapshots(ids[-1:], include_building=True)) == 1
+            with pytest.raises(ValueError):
+                handler.selected_purchase_snapshots(ids[:2], include_building=True)
+            assert handler.selected_purchase_snapshots(ids[5:6], include_building=True) == []
+
+            def read(link):
+                price, year = {url + '1234500': (302100, '2028'), url + '1234501': (331200, '2029')}[link]
+                ad = Listing(link, 'immo_kurier', price_total=price, area_m2=47, bezirk='1200', processed_at=time.time(),
+                             purchase_description='Fertigstellung ' + year, available_from=year)
+                ad.validated_url = link
+                return ad
+
+            with patch('refresh_purchase_details.time.sleep'), patch('refresh_purchase_details.reader') as reader:
+                reader.return_value.blocked = False
+                reader.return_value.scrape_single_listing.side_effect = read
+                stats = refresh(handler, ids[:1], include_building=True)
+            assert stats['attempted'] == stats['updated'] == 2
+            assert [r['available_from'] for r in rows.find({'available_from': {'$exists': True}}).sort('_id')] == ['2028', '2029']
+            rows.insert_many([dict(base, bezirk=1200, url=url + str(2345600 + i), processed_at=now - 600) for i in range(65)])
+            selected = handler.selected_purchase_snapshots(ids[:1], include_building=True)
+            assert len(selected) == 60 and selected[0]['_id'] == ids[0]
+            assert all(row['processed_at'] == now - 600 for row in selected[1:])
+        finally:
+            rows.drop()

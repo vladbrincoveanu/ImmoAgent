@@ -9,6 +9,10 @@ on:
         description: Recheck up to 60 active purchase listing IDs before publishing (comma separated)
         type: string
         required: false
+      include_building:
+        description: With one listing ID, include current ads at its numbered address from the same source (60 total)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +42,7 @@ jobs:
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           LISTING_IDS: ${{ inputs.listing_ids }}
+          INCLUDE_BUILDING: ${{ inputs.include_building }}
         run: python Project/refresh_purchase_details.py
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
