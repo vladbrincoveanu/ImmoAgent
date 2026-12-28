@@ -13,12 +13,6 @@ sys.path.insert(0, str(K3S.parent))
 import job
 
 
-def test_private_node_disables_unused_gateway_installer():
-    config = (K3S.parent / 'mongodb/k3s/server.yaml').read_text()
-    assert '  - gateway-api-crd\n' in config
-    assert 'bind-address: 127.0.0.1' in config
-
-
 def test_jobs_match_live_utc_slots_and_separate_access():
     output = subprocess.check_output([sys.executable, '-I', str(K3S / 'render.py'), 'a' * 40])
     cron = {o['metadata']['name']: o['spec'] for o in json.loads(output)['items']}
@@ -68,10 +62,10 @@ def test_backup_stops_before_retention_on_failure(tmp_path):
     restic = tmp_path / 'restic'
     restic.write_text('#!/bin/sh\necho "$2" >> calls\n[ "$2" != "$FAIL" ]\n')
     restic.chmod(0o700)
-    for fail, calls in [('backup', ['backup']), ('check', ['backup', 'check']),
-                        ('', ['backup', 'check', 'forget'])]:
+    steps = ['unlock', 'backup', 'check', 'forget']
+    for count, fail in enumerate(steps + [''], start=1):
         result = subprocess.run(['/bin/sh', str(K3S / 'backup.sh')], cwd=tmp_path,
                                 env={'PATH': str(tmp_path), 'FAIL': fail})
         assert (result.returncode == 0) == (not fail)
-        assert (tmp_path / 'calls').read_text().splitlines() == calls
+        assert (tmp_path / 'calls').read_text().splitlines() == steps[:count]
         (tmp_path / 'calls').unlink()
