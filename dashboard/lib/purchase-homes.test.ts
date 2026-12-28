@@ -159,6 +159,23 @@ it('does not present project floors, reserve balances, operating rates or numeri
   expect(ad.heating).toBeNull();
 });
 
+it.each([
+  ['Lift: ja, Balkon: nein', { lift_present: true }],
+  ['Lift: ja Balkon: nein', { lift_present: true }],
+  ['Lift vorhanden, Keller nicht vorhanden', { lift_present: true }],
+  ['Das Haus verfügt über einen Aufzug.', { lift_present: true }],
+  ['Das Haus verfügt über keinen Aufzug.', { lift_present: false }],
+  ['Aufzug: nein', { lift_present: false }],
+  ['Die Wohnung ist nicht mit dem Lift erreichbar.', { lift_present: undefined }],
+  ['Keine Fußbodenheizung, geheizt wird mit Fernwärme.', { heating: 'Fernwärme' }],
+  ['Ein Anschluss an die Fernwärme ist geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
+  ['Maisonette im 2. und 3. Stock.', { floor: undefined }],
+  ['Im 3. Stock, 2. Zimmer hofseitig.', { floor: 3 }],
+])('reads "%s" without mixing up neighbouring facts', (purchase_description, facts) => {
+  const { lift_present, heating, floor } = buyerAd({ ...flat, purchase_description });
+  expect({ lift_present, heating, floor }).toEqual({ lift_present: undefined, heating: undefined, floor: undefined, ...facts });
+});
+
 it('dates a home by its first sighting or a past price, never by its last refresh alone', () => {
   const [processed_at, created, change] = [1790000000, 1780000000, 1760000000];
   const _id = ObjectId.createFromTime(created);

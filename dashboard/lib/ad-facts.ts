@@ -2,9 +2,10 @@ import type { Document } from 'mongodb';
 
 // Scope to the advertiser's prose. Imported district statistics, contact blocks
 // and other ads on the same portal page are not evidence about the apartment.
-const level = /(?<!ab dem |ab |bis zum |vom )\b(\d{1,2})\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b/gi;
-const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?vorhanden|zum |zugang))/i;
-const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|\b(?:lift|aufzug)\b[^.!?\n]{0,25}\b(?:nicht vorhanden|nein)\b)/i;
+// "2. und 3. Stock" names two floors.
+const level = /(?<!ab dem |ab |bis zum |vom )\b(?:(\d{1,2})\.\s*(?:und|bis|oder|[-–/&+])\s*)?(\d{1,2})\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b/gi;
+const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|(?<!nicht )\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:hat|besitzt|verfügt über) einen (?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?vorhanden|zum |zugang))/i;
+const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|\b(?:lift|aufzug)\b(?!\s*:?\s*(?:ja|vorhanden)\b)[^.!?,;|\n]{0,25}\b(?:nicht vorhanden|nein)\b)/i;
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
 const amount = /^(?:\s|:|derzeit |ca\. |rund |beträgt |monatlich |inkl\.? ust\.?|brutto)*(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)\s*(?:,[-–]+)?\s*(€|eur)?/i;
 
@@ -30,7 +31,7 @@ export function advertisedFacts(ad: Document) {
   const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
   const row: Document = {};
   if (ad.floor == null && ad.floor_level == null) {
-    const levels = new Set([...text.matchAll(level)].map(m => Number(m[1])));
+    const levels = new Set([...text.matchAll(level)].flatMap(m => [m[1] ?? m[2], m[2]]).map(Number));
     const duplex = text.match(/\bEG\s*\+\s*(\d{1,2})\.\s*OG\b/i);
     if (duplex) row.floor = 'EG + ' + duplex[1] + '. OG';
     else if (levels.size === 1) row.floor = [...levels][0];
@@ -45,8 +46,9 @@ export function advertisedFacts(ad: Document) {
     if (ad[field] && (!/[a-zäöü]/i.test(ad[field]) || /heizungheizungsart/i.test(ad[field]))) row[field] = null;
   }
   if (!(ad.heating && row.heating !== null || ad.heating_type && row.heating_type !== null)) {
-    const systems = text.match(heating);
-    if (systems && !/\b(?:kein[e]?|ohne)\s+(?:gas|fernwärme|heizung)/i.test(text)) row.heating = [...new Set(systems)].join(', ');
+    const systems = [...text.matchAll(heating)].filter(m => !/\b(?:kein(?:e[mnrs]?)?|ohne)\s+$/i.test(text.slice(0, m.index)) &&
+      !/^[^.!?,;\n]{0,25}\b(?:geplant|möglich|vorgesehen)\b/i.test(text.slice(m.index! + m[0].length))).map(m => m[0]);
+    if (systems.length) row.heating = [...new Set(systems)].join(', ');
   }
   const { bill, costs } = monthlyCosts(text);
   if (ad.monthly_charges_eur == null && bill != null) row.monthly_charges_eur = bill;

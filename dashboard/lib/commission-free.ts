@@ -23,7 +23,9 @@ const disclosure = new RegExp([
   buyerWaiver,
   String.raw`(?:^|[.!;:\n])\s*(?:${free}|${waived})(?=\s*(?:[.!;\n]|$))`,
   String.raw`\b(?:${free}|${waived})\s+${buyer}`,
-  String.raw`\b(?:verkauf|diese wohnung|dieses objekt)\s+(?:erfolgt|ist)\s+(?:${free}|${waived})`,
+  String.raw`\b(?:verkauf|(?:diese|die) wohnung|(?:dieses|das) objekt)\s+(?:erfolgt|ist)\s+(?:${buyer}\s+)?(?:${free}|${waived})`,
+  String.raw`\bfällt\s+(?:${buyer}\s+)?${waived}\s+an(?=\s*(?:[.!;\n]|$))`,
+  String.raw`\b${fee}\s+(?:be)?(?:zahlt|trägt|übernimmt)\s+(?:der|die)\s+(?:abgeber|verkäufer|bauträger)(?:in)?(?=\s*(?:[.!;\n]|$))`,
 ].join('|'), 'i');
 const conflict = new RegExp([
   String.raw`\b(?:verk(?:ä|ae)ufer|vermieter)(?:provision|courtage)\s*:?\s*${zero}`,
