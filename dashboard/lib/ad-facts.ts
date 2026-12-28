@@ -4,8 +4,8 @@ import type { Document } from 'mongodb';
 // and other ads on the same portal page are not evidence about the apartment.
 // "2. und 3. Stock" names two floors.
 const level = /(?<!ab dem |ab |bis zum |vom )\b(?:(\d{1,2})\.\s*(?:und|bis|oder|[-–/&+])\s*)?(\d{1,2})\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b/gi;
-const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|(?<!nicht )\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:hat|besitzt|verfügt über) einen (?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?vorhanden|zum |zugang))/i;
-const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|\b(?:lift|aufzug)\b(?!\s*:?\s*(?:ja|vorhanden)\b)[^.!?,;|\n]{0,25}\b(?:nicht vorhanden|nein)\b)/i;
+const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|(?<!nicht )\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:hat|besitzt|verfügt über) einen (?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?(?:vorhanden|verfügbar)|zum |zugang))/i;
+const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|(?:lift|aufzug)(?: vorhanden| verfügbar)?\s*:?\s*nein\b|(?:lift|aufzug)\b(?!\s*:?\s*(?:ja|vorhanden|verfügbar)\b)[^.!?,;|\n]{0,25}\bnicht vorhanden\b)/i;
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
 const amount = /^(?:\s|:|derzeit |ca\. |rund |beträgt |monatlich |inkl\.? ust\.?|brutto)*(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)\s*(?:,[-–]+)?\s*(€|eur)?/i;
 
@@ -47,7 +47,7 @@ export function advertisedFacts(ad: Document) {
   }
   if (!(ad.heating && row.heating !== null || ad.heating_type && row.heating_type !== null)) {
     const systems = [...text.matchAll(heating)].filter(m => !/\b(?:kein(?:e[mnrs]?)?|ohne)\s+$/i.test(text.slice(0, m.index)) &&
-      !/^[^.!?,;\n]{0,25}\b(?:geplant|möglich|vorgesehen)\b/i.test(text.slice(m.index! + m[0].length))).map(m => m[0]);
+      !/^(?:(?! (?:und|mit|sowie) )[^.!?,;\n]){0,25}\b(?:geplant|möglich|vorgesehen)\b/i.test(text.slice(m.index! + m[0].length))).map(m => m[0]);
     if (systems.length) row.heating = [...new Set(systems)].join(', ');
   }
   const { bill, costs } = monthlyCosts(text);

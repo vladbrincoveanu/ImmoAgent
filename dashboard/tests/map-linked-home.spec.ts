@@ -43,6 +43,10 @@ test('a map opened on one home loads the area the buyer moves to and keeps that 
   await zoom(page, 'out');
   await expect(page.getByText('Couldn’t load this area.')).toBeVisible();
   await expect(selected).toContainText(home.title);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('compact-listings-strip')).toContainText(home.title);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByText('Couldn’t load this area.')).toBeVisible();
   answer = undefined;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('Couldn’t load this area.')).toHaveCount(0);

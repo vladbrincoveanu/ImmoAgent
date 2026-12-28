@@ -46,6 +46,8 @@ test.each([
   { title: 'Courtagepflichtig', maklerprovision_pct: 0 },
   { description: 'Es fällt keine Provision an, wenn Sie bis Freitag kaufen.' },
   { description: 'Die Wohnung ist für Verkäufer provisionsfrei.' },
+  { description: 'Für den Verkäufer fällt keine Provision an.' },
+  { description: 'Die Wohnung ist für Käufer provisionsfrei, wenn Sie bis Freitag zusagen.' },
   { description: 'Provision bezahlt der Abgeber. Käuferprovision: 3 % zzgl. USt.' },
   { title: 'Nicht 0 % Provision' },
   { title: 'Provisionsfrei?' },

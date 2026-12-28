@@ -350,6 +350,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   // A linked home stays selected while the buyer moves the map around it. Every other filter still applies.
   const linked = bounds && focus ? markets.flatMap(market => market.rows).find(row => row._id === focus) : undefined;
   const pinned = linked && (linked.building ?? linked.home);
+  const elsewhere = new Set<string>();
   const matches: Document[] = [];
   for (const market of markets) {
     const check = priceCheck(market.prices);
@@ -390,7 +391,10 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
         const pin = listingLocation(ad);
         if (walk && !walk.matches(pin)) continue;
         const p = pin.coordinates;
-        if (bounds && (ad.building ?? ad.home) !== pinned && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) continue;
+        if (bounds && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) {
+          if ((ad.building ?? ad.home) !== pinned) continue;
+          elsewhere.add(ad._id);
+        }
       }
       matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
     }
@@ -398,7 +402,9 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.
   const live = await currentIds(db, matches);
-  const rows = distinctHomes(matches.filter(row => unchanged(row, live)));
+  let rows = distinctHomes(matches.filter(row => unchanged(row, live)));
+  // Without the linked home, its neighbours outside the area have no reason to stay.
+  if (elsewhere.size && !rows.some(row => row._id === focus)) rows = rows.filter(row => !elsewhere.has(row._id));
   const sort = validateSort(f.sortBy);
   const by = (row: Document) => sort === 'price_asc' ? -(row.package_eur ?? Infinity)
     : sort === 'price_desc' ? row.package_eur ?? -Infinity

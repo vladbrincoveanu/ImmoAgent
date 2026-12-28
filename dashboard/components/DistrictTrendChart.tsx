@@ -17,14 +17,12 @@ interface DistrictTrendChartProps {
 
 /** The latest months in a row with enough homes. A thin or missing month ends the run: older months can't be compared across it. */
 function recentRun(months: MonthData[]) {
+  const enough = new Map(months.filter(month => month?.median_per_m2 > 0 && month.count >= 30).map(month => [month.ym, month]));
   const run: MonthData[] = [];
-  const current = dayOf(Date.now()).slice(0, 7);
-  for (const month of [...months].reverse()) {
-    // The month in progress may simply have too few homes yet.
-    if (month?.ym === current && !(month.count >= 30)) continue;
-    if (!(month?.median_per_m2 > 0) || !(month.count >= 30) || (run.length && month.ym !== monthOffset(run[0].ym, -1))) break;
-    run.unshift(month);
-  }
+  let ym = dayOf(Date.now()).slice(0, 7);
+  // The month in progress may simply have too few homes yet.
+  if (!enough.has(ym)) ym = monthOffset(ym, -1);
+  for (let month = enough.get(ym); month; month = enough.get(ym = monthOffset(ym, -1))) run.unshift(month);
   return run;
 }
 

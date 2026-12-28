@@ -389,7 +389,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           )}
         </div>
 
-        {mobile && !failed && filteredListings.length > 0 && (
+        {mobile && filteredListings.length > 0 && (
           <div data-testid="mobile-map-fallback" className="shrink-0 min-h-0">
             <CompactListingStrip
               listings={filteredListings}

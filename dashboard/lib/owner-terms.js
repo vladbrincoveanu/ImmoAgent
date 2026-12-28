@@ -24,17 +24,21 @@ const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovie
 
 // A marketing audience or VAT on legal fees does not identify a net ask.
 function withoutMarketing(text) {
-  return text.replace(/\b(?:auch für (?:den |die )?anleger|für (?:anleger|eigennutzer)\s*(?:,|und|als auch|oder)\s*(?:für )?(?:anleger|eigennutzer)|(?:singles|paare|familien|senioren|eigennutzer)\s*(?:,|und|oder|sowie)\s*(?:für )?anleger)\b/gi, '')
+  return text.replace(/\b(?:vertragserrichtung|notar|treuhand)\w*(?:(?!(?<!des )kaufpreis)[^|;\n]){0,80}?(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '')
+    .replace(/\b(?:auch für (?:den |die )?anleger|für (?:anleger|eigennutzer)\s*(?:,|und|als auch|oder)\s*(?:für )?(?:anleger|eigennutzer)|(?:singles|paare|familien|senioren|eigennutzer)\s*(?:,|und|oder|sowie)\s*(?:für )?anleger)\b/gi, '')
     .replace(/\bideal für anleger\s*(?:,|und|oder)\s*(?:singles|paare|familien|studenten)\b/gi, '')
     .replace(/\berstvermietung ihrer anlegerwohnung kostenlos\b/gi, '')
     .replace(/\b(?:monatliche|sonstige) kosten\s*\(\s*exkl\.?\s*(?:mwst|ust)\.?\s*\)/gi, '')
-    .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:des (?:kauf)?preises\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
+    .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:des (?:kauf)?preises\s*)?(?:netto\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
 }
 
 function ownerTerms(ad) {
   const values = new Set();
-  // A garage in the headline is a feature of the home. In the text, the investor price may be for the garage alone.
-  let investor = typeof ad.title === 'string' && investorAd.test(withoutMarketing(ad.title));
+  // A garage in the headline is a feature of the home, unless the headline offers just the garage to investors.
+  // In the text, the investor price may be for the garage alone.
+  const headline = typeof ad.title === 'string' ? withoutMarketing(ad.title)
+    .replace(/(?:stellplatz|garage)\w*\s+(?:für|:)\s*(?:die |den )?(?:anleger|kaufpreis netto)\w*/gi, '') : '';
+  let investor = investorAd.test(headline) || /\bkaufpreis\s+netto\b/i.test(headline);
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
     .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {

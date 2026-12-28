@@ -119,10 +119,16 @@ it('distinguishes audience descriptions and VAT on contract costs from the price
 it('reads an investor headline that also lists a garage, without hiding homes over a parking price', () => {
   const title = 'DANUBE FIELDS – INVESTMENT AUF EIGENGRUND - WÄRMEPUMPE – GARAGE – U1!';
   expect(buyerAd({ ...flat, title })).toMatchObject({ price_total: null, investor_only: true });
+  for (const ad of [{ title: 'Wohnung mit Garage + Kaufpreis netto 399.000 €' },
+    { purchase_description: 'Notar: Mag. Muster, Kaufpreis € 254.200 zzgl. 20 % USt.' }]) {
+    expect(buyerAd({ ...flat, ...ad }).investor_only).toBe(true);
+  }
   expect(buyerAd({ ...flat, title, purchase_description: 'Kaufpreis für Eigennutzer: € 274.800.-' }))
     .toMatchObject({ price_total: 274800, investor_only: false });
   for (const ad of [{ title: title.replace('INVESTMENT', 'WOHNEN') }, { title: 'Ideal für Anleger und Singles, mit Garage' },
-    { title: 'Wohnung, Stellplatz € 25.000 zzgl. USt.' },
+    { title: 'Wohnung, Stellplatz € 25.000 zzgl. USt.' }, { title: 'Wohnung mit Balkon – Stellplatz für Anleger: € 25.000' },
+    { purchase_description: 'Vertragserrichtung: 1,5 % des Kaufpreises netto zzgl. 20 % USt.' },
+    { purchase_description: 'Notarhonorar: € 2.000 netto zzgl. 20 % USt.' },
     { purchase_description: 'Vertragserrichtungshonorar: 1,5% netto des Kaufpreises zzgl. 20% USt. und Barauslagen' }, { purchase_description: 'Stellplatz für Anleger: € 25.000' }]) {
     expect(buyerAd({ ...flat, ...ad })).toMatchObject({ price_total: flat.price_total, investor_only: false });
   }
@@ -167,6 +173,9 @@ it.each([
   ['Das Haus verfügt über einen Aufzug.', { lift_present: true }],
   ['Das Haus verfügt über keinen Aufzug.', { lift_present: false }],
   ['Aufzug: nein', { lift_present: false }],
+  ['Lift vorhanden: nein', { lift_present: false }],
+  ['Lift verfügbar Balkon: nein', { lift_present: true }],
+  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme' }],
   ['Die Wohnung ist nicht mit dem Lift erreichbar.', { lift_present: undefined }],
   ['Keine Fußbodenheizung, geheizt wird mit Fernwärme.', { heating: 'Fernwärme' }],
   ['Ein Anschluss an die Fernwärme ist geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
