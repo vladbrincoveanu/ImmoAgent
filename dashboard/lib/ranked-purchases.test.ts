@@ -399,7 +399,7 @@ describe('location-led purchase search', () => {
       stored.clear();
       await publishRankings(database([], [near]));
       await publishRankings(database([], [home(10)]));
-      stored.delete(stored.get('buyer-v4')!.generation + '/1020');
+      stored.delete(stored.get('buyer-v5')!.generation + '/1020');
       const page = await search([near], [], prefs, 'max_price=400000', []);
       expect(page.listings[0]).toMatchObject({ _id: near._id, ubahn_walk_minutes: 5, ranking: { preference: 15 } });
       expect(error).toHaveBeenCalled();
@@ -426,7 +426,7 @@ describe('location-led purchase search', () => {
       stored.clear();
       stored.set('buyer-v3', { generation: 'old-dates' });
       await publishRankings(database([], market, [old]));
-      expect(stored.get('buyer-v4')!.previous).toBeUndefined();
+      expect(stored.get('buyer-v5')!.previous).toBeUndefined();
       const check = async () => {
         const page = async (query: string) => (await topListings(database(market, []), new URLSearchParams(query))).page;
         const top = await page('sort=date_desc&limit=20');
@@ -442,11 +442,11 @@ describe('location-led purchase search', () => {
         expect(all.at(-1)).toMatchObject({ _id: undated._id, first_scraped_at: null });
       };
       await check();
-      const first = stored.get('buyer-v4')!.generation;
+      const first = stored.get('buyer-v5')!.generation;
       // The next generation refreshes every ad and loses a district, so searches fall back to the previous one.
       await publishRankings(database([], market.map(row => ({ ...row, processed_at: now + 60 })), [old]));
       await check();
-      const { generation, previous } = stored.get('buyer-v4')!;
+      const { generation, previous } = stored.get('buyer-v5')!;
       expect(previous).toBe(first);
       stored.delete(generation + '/1020');
       await check();
