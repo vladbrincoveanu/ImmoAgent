@@ -57,7 +57,27 @@ const labels = {
 };
 const rows = { daily: ['park', 'pharmacy'], kids: ['primary_school', 'playground', 'park'], transit: [] } as const;
 
-export function Neighbourhood({ places, transit, profile, detailPage, addressShown }: Props & {
+function NightRoadNoise({ range }: { range?: [number, number] | null }) {
+  if (range === undefined) return null;
+  return (
+    <div className="mt-3 text-neutral-700">
+      {range && <>
+        <p className="font-semibold text-neutral-900">Road noise at night · {range[0]}–{range[1]} dB</p>
+        <p>The 2022 map models outdoor road noise from 22:00 to 06:00 (Lnight). The range covers 49 points
+          within 20 m of the entrance. Indoor levels depend on the floor, windows and which way the flat faces.</p>
+        <p className="mt-1 text-xs">Datenquelle: <a className="underline" href="https://www.laerminfo.at/"
+          target="_blank" rel="noopener noreferrer">www.laerminfo.at</a> · Adapted under{' '}
+          <a className="underline" href="https://creativecommons.org/licenses/by/4.0/"
+            target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+      </>}
+      <a className="inline-block py-1 underline underline-offset-2" href="https://maps.laerminfo.at/#/cstrasse22_nacht/bgrau/a-/"
+        target="_blank" rel="noopener noreferrer">Road noise map</a>
+    </div>
+  );
+}
+
+export function Neighbourhood({ places, transit, profile, detailPage, addressShown, roadNoise }: Props & {
+  roadNoise?: [number, number] | null;
   detailPage?: boolean;
   addressShown?: boolean;
 }) {
@@ -69,6 +89,7 @@ export function Neighbourhood({ places, transit, profile, detailPage, addressSho
       <Heading className="font-semibold text-neutral-900">Neighborhood</Heading>
       <p>Ask for the nearest cross street to check local services and transport.</p>
       <TransitDistances transit={transit} variant={variant} />
+      <NightRoadNoise range={roadNoise} />
     </section>
   );
 
@@ -103,6 +124,7 @@ export function Neighbourhood({ places, transit, profile, detailPage, addressSho
       </TransitDistances>
       {!detailPage && <PlaceCredit />}
       <p className="mt-3 text-neutral-700">{fit.tip}</p>
+      <NightRoadNoise range={roadNoise} />
       <details className="mt-2 text-xs leading-relaxed text-neutral-600">
         <summary className="w-fit cursor-pointer font-medium">What counts as nearby?</summary>
         <p className="mt-1">Our cutoffs are {limits.park} m for parks and playgrounds, {limits.pharmacy} m for pharmacies,
