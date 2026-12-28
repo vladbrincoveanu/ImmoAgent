@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import math
@@ -471,6 +472,26 @@ class WatchQueue:
     def settle(self, account, watch, row, event):
         self.accounts.update_one(self._watch(account, watch), {"$pull": {"watching": {"id": watch["id"]}}} if event == "gone" else {
             "$set": {"watching.$.price": row["price_total"]}, "$unset": {"watching.$.due": "", "watching.$.attempts": ""}})
+
+
+def migration_manifest(db):
+    """Fingerprint every document without decoding BSON or relying on insertion order."""
+    result = {}
+    for info in db.list_collections():
+        name = info["name"]
+        if info["type"] != "collection" or name.startswith("system."):
+            raise ValueError(f"Unsupported namespace for migration: {name}")
+        collection = db[name]
+        digest = hashlib.sha256()
+        for batch in collection.find_raw_batches(sort=[("_id", 1)]):
+            digest.update(batch)
+        result[name] = {
+            "options": info["options"],
+            "indexes": collection.index_information(),
+            "count": collection.count_documents({}),
+            "sha256": digest.hexdigest(),
+        }
+    return result
 
 
 class MongoDBHandler:

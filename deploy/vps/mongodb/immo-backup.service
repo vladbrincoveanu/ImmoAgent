@@ -1,0 +1,16 @@
+[Unit]
+Description=Back up MongoDB and its oplog to encrypted off-site storage
+After=network-online.target immo-mongod.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/immo-mongod/restic.env
+LoadCredential=backup.json:/etc/immo-mongod/backup.json
+LoadCredential=password:/etc/immo-mongod/restic.password
+ExecStart=/usr/bin/restic --no-cache --password-file ${CREDENTIALS_DIRECTORY}/password backup --stdin-filename mongo.archive.gz \
+    --stdin-from-command -- /usr/local/bin/mongodump --config=${CREDENTIALS_DIRECTORY}/backup.json --oplog --gzip --archive --quiet
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+LimitCORE=0
