@@ -2129,7 +2129,8 @@ def test_top5_fails_when_the_query_fails_but_not_when_nothing_matches(monkeypatc
 @pytest.mark.parametrize('case, code, events', [
     ('works', 0, ['mark', 'send']),
     ('weekly', 0, ['send']),  # It may repeat homes, so it leaves the markers alone.
-    ('no writes', 1, ['mark']),
+    ('weekly, not sent', 1, ['send']),
+    ('no writes', 1, ['mark', 'restore']),
     ('writes stop after sending', 0, ['mark', 'send']),
     ('not sent', 1, ['mark', 'send', 'restore']),
     ('not sent, writes stop', 1, ['mark', 'send', 'restore']),
@@ -2159,13 +2160,13 @@ def test_top5_marks_homes_before_sending_them(monkeypatch, tmp_path, case, code,
         assert [row['url'] for row in kwargs['listings']] == [home['url']]
         if case.endswith('stop after sending'):
             handler.collection.update_many.side_effect = write('late write', True)
-        return not case.startswith('not sent')
+        return 'not sent' not in case
 
     handler.collection.update_many.side_effect = write('mark', case == 'no writes')
-    handler.collection.bulk_write.side_effect = write('restore', case.endswith('writes stop'))
+    handler.collection.bulk_write.side_effect = write('restore', case in ('no writes', 'not sent, writes stop'))
     config = {'telegram': {'telegram_main': {'bot_token': 'test', 'chat_id': 'test'}}}
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, 'argv', ['run_top5.py'] + ['--weekly'] * (case == 'weekly'))
+    monkeypatch.setattr(sys, 'argv', ['run_top5.py'] + ['--weekly'] * case.startswith('weekly'))
     with (patch('Application.helpers.utils.load_config', return_value=config),
           patch('Application.scoring.set_buyer_profile'),
           patch('Application.helpers.listing_validator.validate_url', return_value=True),
@@ -2176,12 +2177,15 @@ def test_top5_marks_homes_before_sending_them(monkeypatch, tmp_path, case, code,
         runpy.run_path(str(ROOT / 'Project/run_top5.py'), run_name='__main__')
     assert (stopped.value.code, seen) == (code, events)
     if 'restore' in events:
-        change = handler.collection.bulk_write.call_args.args[0][0]._doc
-        assert change == {'$set': {'sent_to_telegram_at': 5.0}, '$unset': {'sent_to_telegram': ''}}
+        undo = handler.collection.bulk_write.call_args.args[0][0]
+        marked_at = handler.collection.update_many.call_args.args[1]['$set']['sent_to_telegram_at']
+        assert undo._filter == {'url': home['url'], 'sent_to_telegram_at': marked_at}
+        assert undo._doc == {'$set': {'sent_to_telegram_at': 5.0}, '$unset': {'sent_to_telegram': ''}}
 
 
 @pytest.mark.integration
 def test_restoring_sent_markers_puts_back_what_was_read():
+    from pymongo.errors import AutoReconnect
     from uuid import uuid4
 
     before = [dict(_id=1, url='a', sent_to_telegram=True, sent_to_telegram_at=5.0), dict(_id=2, url='b'),
@@ -2192,9 +2196,28 @@ def test_restoring_sent_markers_puts_back_what_was_read():
         handler.collection = db.listings
         try:
             db.listings.insert_many([dict(row) for row in before])
-            handler.mark_listings_sent(before)
-            assert db.listings.count_documents({'sent_to_telegram': True, 'sent_to_telegram_at': {'$gt': 5}}) == 3
-            handler.restore_sent_markers(before)
+            marked_at = handler.mark_listings_sent(before)
+            assert db.listings.count_documents({'sent_to_telegram': True, 'sent_to_telegram_at': marked_at}) == 3
+            handler.restore_sent_markers(before, marked_at)
+            assert list(db.listings.find().sort('_id', 1)) == before
+
+            # Another process marked one of them in the meantime. That marker stays.
+            marked_at = handler.mark_listings_sent(before)
+            db.listings.update_one({'_id': 2}, {'$set': {'sent_to_telegram_at': marked_at + 1}})
+            handler.restore_sent_markers(before, marked_at)
+            assert db.listings.find_one({'_id': 2})['sent_to_telegram_at'] == marked_at + 1
+            db.listings.update_one({'_id': 2}, {'$unset': {'sent_to_telegram': '', 'sent_to_telegram_at': ''}})
+
+            # The marker was saved but the answer got lost: the homes must not stay hidden.
+            update = handler.collection.update_many
+
+            def lose_answer(*args):
+                update(*args)
+                raise AutoReconnect('connection closed')
+
+            handler.collection = MagicMock(update_many=lose_answer, bulk_write=db.listings.bulk_write)
+            with pytest.raises(AutoReconnect):
+                handler.mark_listings_sent(before)
             assert list(db.listings.find().sort('_id', 1)) == before
         finally:
             client.drop_database(db.name)

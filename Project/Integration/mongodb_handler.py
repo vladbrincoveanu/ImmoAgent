@@ -1628,31 +1628,41 @@ class MongoDBHandler:
             )
             return False
 
-    def mark_listings_sent(self, listings: List[Dict]) -> None:
-        """Mark listings as sent to Telegram. Call this before sending.
+    def mark_listings_sent(self, listings: List[Dict]) -> float:
+        """Mark listings as sent to Telegram before sending them. Return the time used as marker.
 
         Raises:
             PyMongoError: The marker was not saved, so a later report could repeat these homes.
         """
+        marked_at = time.time()
         urls = [listing['url'] for listing in listings if listing.get('url')]
         if not urls:
-            return
-        marked = self.collection.update_many(
-            {"url": {"$in": urls}},
-            {"$set": {"sent_to_telegram": True, "sent_to_telegram_at": time.time()}},
-        ).matched_count
+            return marked_at
+        try:
+            marked = self.collection.update_many(
+                {"url": {"$in": urls}},
+                {"$set": {"sent_to_telegram": True, "sent_to_telegram_at": marked_at}},
+            ).matched_count
+        except Exception:
+            # Only the answer may have been lost. Undo the marker, or these homes would be skipped unseen.
+            try:
+                self.restore_sent_markers(listings, marked_at)
+            except Exception as e:
+                logging.error(f"Could not undo the sent marker of {urls}: {e}")
+            raise
         logging.info(f"✅ Marked {marked} listings as sent to Telegram")
         if marked < len(urls):
             logging.warning(f"⚠️ Only {marked}/{len(urls)} listings marked as sent (some may not exist)")
+        return marked_at
 
-    def restore_sent_markers(self, listings: List[Dict]) -> None:
-        """Put back the markers these listings were read with, after a report that was not sent."""
+    def restore_sent_markers(self, listings: List[Dict], marked_at: float) -> None:
+        """Put back the markers these listings were read with, unless another process has marked them since."""
         fields = ('sent_to_telegram', 'sent_to_telegram_at')
         writes = []
         for listing in listings:
             kept = {field: listing[field] for field in fields if field in listing}
             gone = {field: '' for field in fields if field not in listing}
-            writes.append(pymongo.UpdateOne({'url': listing.get('url')}, {
+            writes.append(pymongo.UpdateOne({'url': listing.get('url'), 'sent_to_telegram_at': marked_at}, {
                 **({'$set': kept} if kept else {}), **({'$unset': gone} if gone else {})}))
         if writes:
             self.collection.bulk_write(writes, ordered=False)
