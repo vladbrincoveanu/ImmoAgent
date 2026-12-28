@@ -129,3 +129,23 @@ runpy.run_path(str(script_path), run_name="__main__")
     assert result.returncode == 0, (
         f"Top5 startup failed without numpy.\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
+
+
+def test_a_new_ranking_version_prepares_its_ranking_without_queuing_alerts():
+    workflow = (REPOSITORY_ROOT / ".github/workflows/warm-dashboard.yml").read_text()
+    source = "dashboard/lib/dashboard-snapshot.ts"
+    assert f"  push:\n    branches: [main]\n    paths: [{source}]\n" in workflow
+    assert "export const BUYER_VERSION =" in (REPOSITORY_ROOT / source).read_text()
+
+    step = workflow.split("name: Prepare buyer ranking", 1)[1].split("        run: |\n", 1)[1]
+    command = step.split("\n      - ", 1)[0]
+
+    def arguments(event):
+        # Capture the argument vector without opening MongoDB.
+        return subprocess.run(
+            ["bash", "-ec", """npx() { printf '%s\\n' "$@"; }\n""" + command],
+            env={"GITHUB_EVENT_NAME": event}, capture_output=True, text=True, check=True,
+        ).stdout.split()
+
+    assert "--publish" in arguments("push") and "--alerts" not in arguments("push")
+    assert arguments("schedule")[-2:] == ["--publish", "--alerts"]
