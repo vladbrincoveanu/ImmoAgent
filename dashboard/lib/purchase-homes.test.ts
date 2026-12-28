@@ -17,6 +17,24 @@ it.each(['Endnutzerpreis: € 274.800,-', '€ 274.800,00 für den Eigennutzer',
       investor_only: false, price_per_m2: 4580 });
   });
 
+it.each(['Eigennutzerpreis: € 274.800 – € 350.000', 'Eigennutzerpreis: 274.800-350.000 EUR',
+  'Eigennutzer: EUR 274.800,00 – EUR 350.000,00', '€ 274.800 – € 350.000 für Eigennutzer',
+  'Eigennutzerpreis: € 274.800,– – € 350.000,–', 'Für Anleger und Eigennutzer: € 274.800 – € 350.000'])(
+  'does not use an end of the project range in %s as the price of one flat', purchase_description => {
+    expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({ owner_price: null,
+      price_total: null, package_eur: null, headline_price: 254200, investor_only: true, price_excluded: true });
+  });
+
+it.each(['Eigennutzerpreis: € 274.800,–', 'Eigennutzerpreis: € 274.800,-', '€ 274.800,– für Eigennutzer',
+  'Eigennutzerpreis: € 274.800,– – Stellplatz: € 25.000,–', 'Eigennutzerpreis: € 274.800 – € 25.000 für Stellplatz',
+  'Eigennutzerpreis: € 274.800,-- € 25.000 Tiefgaragenplatz',
+  'Anlegerpreis: € 254.200 – Eigennutzerpreis: € 274.800', 'Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer',
+  'Eigennutzerpreis: € 274.800 – € 254.200 für Anleger'])(
+  'keeps the single owner price in %s', purchase_description => {
+    expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({
+      price_total: 274800, package_eur: 274800, headline_price: 254200, investor_only: false });
+  });
+
 it('separates prices from an adjacent commission clause and units in different staircases', () => {
   const ad = { ...flat, purchase_description: 'Anlegerpreis: € 254.200,– | Eigennutzerpreis: € 274.800,– | Provision: 3 %' };
   const rows = mergeCopies([buyerAd({ ...ad, property_id: 'a', title: 'Stiege 1, Top 4' }),

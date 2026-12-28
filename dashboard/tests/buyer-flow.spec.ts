@@ -49,6 +49,28 @@ test('checks a mandatory parking total against the owner price', async ({ reques
   } finally { await listings.deleteOne({ _id: insertedId }); await client.close(); }
 });
 
+test('a dashed project range never meets a budget, but a single owner price does', async ({ request }) => {
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const listings = client.db('immo').collection('listings');
+  const { insertedId } = await listings.insertOne({ ...purchases()[0], title: 'Vorsorgewohnung', address: 'Rangegasse 7',
+    url: 'https://example.com/range', bezirk: '1230', price_total: 254200 });
+  const found = async (query: string) => (await (await request.get('/api/listings/top?refresh=1&district=1230' + query)).json())
+    .listings.map((row: { price_total: number }) => row.price_total);
+  try {
+    for (const [purchase_description, all, at275] of [
+      ['Eigennutzerpreis: € 274.800 – € 350.000', [], []],
+      ['€ 274.800 – € 350.000 für Eigennutzer', [], []],
+      ['Anlegerpreis: € 254.200,– | Eigennutzerpreis: € 274.800,–', [274800], [274800]],
+    ] as [string, number[], number[]][]) {
+      await listings.updateOne({ _id: insertedId }, { $set: { purchase_description } });
+      expect(await found('')).toEqual(all);
+      expect(await found('&max_price=275000')).toEqual(at275);
+      expect(await found('&max_price=270000')).toEqual([]);
+      expect(await listings.findOne({ _id: insertedId })).toMatchObject({ price_total: 254200 });
+    }
+  } finally { await listings.deleteOne({ _id: insertedId }); await client.close(); }
+});
+
 test('guest hearts, notes, hiding, and a shared list without private notes', async ({ page, browser, baseURL }) => {
   await page.goto('/dashboard?type=apartment&district=1100');
   await page.getByRole('button', { name: 'Shortlist', exact: true }).click();
