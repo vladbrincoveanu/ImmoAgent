@@ -17,7 +17,7 @@ from Application.scraping.willhaben_rate import paced_session, WillhabenPaused
 from Application.scraping.living_area import willhaben_area
 from Application.scraping.ad_photos import ad_photos
 from Application.scraping.willhaben_private_coop import MAX_DETAIL_FETCHES_PER_POLL
-from Application.scraping.purchase_quality import advertised_agency, set_advertised_walk, willhaben_advert_details
+from Application.scraping.purchase_quality import AVAILABLE_DATE, advertised_agency, set_advertised_walk, willhaben_advert_details
 from Domain.location import Coordinates
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler
@@ -1521,9 +1521,9 @@ class WillhabenScraper(PurchaseScraper):
             if attrs.get(key):
                 return attrs[key][0]
         available_patterns = [
-            (r"Verfügbar ab: (\w+)", None),
+            (rf"Verfügbar ab: ({AVAILABLE_DATE}|\w+)", None),
             (r"Verfügbar ab sofort", "sofort"),
-            (r"Beziehbar ab: (\w+)", None)
+            (rf"Beziehbar ab: ({AVAILABLE_DATE}|\w+)", None)
         ]
         text_content = soup.get_text(' ', strip=True)
         for pattern, value in available_patterns:

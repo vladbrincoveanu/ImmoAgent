@@ -16,6 +16,8 @@ export function houseQuery(filters: FilterState) {
   return new URLSearchParams(Object.entries({
     // Saved searches can use 2 or 02 instead of 1020.
     district: district.split(',').map(validateDistrict).filter(Boolean).join(','), maxPrice: price < Infinity ? String(price) : '', minRooms, minArea, sources,
+    include_indefinitely_rented: filters.includeIndefinitelyRented ? 'true' : '',
+    include_leasehold: filters.includeLeasehold ? 'true' : '',
     sort: sortBy === 'price_desc' || sortBy === 'area_desc' || sortBy === 'date_desc' ? sortBy : '',
   }).filter(([, value]) => value)).toString();
 }

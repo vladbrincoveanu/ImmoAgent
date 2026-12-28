@@ -188,13 +188,15 @@ it('takes the first-seen date from a withdrawn ad for the same property', async 
 // The headline, street and precise size match, so the ads describe one home at two prices.
 const headline = { title: 'Helle Wohnung', area_m2: 71.5 };
 it.each([['another publisher', 1, 1640995200], ['two homes of one publisher', 2, now - 86400]])(
-  'dates a home by the same headline at another price from %s', async (_, count, date) => {
+  'checks the date and tenancy of a matching headline at another price from %s', async (_, count, date) => {
     const shown = ad({ ...headline, property_id: 'p' }), copy = ad({ property_id: 'p', source_enum: 'immo_kurier', title: 'Altbau' });
     await publish(shown, copy, ...others());
-    for (let i = 0; i < count; i++) ads.push(ad({ ...headline, _id: at(now), source_enum: 'derstandard', price_total: 420000 + i, first_scraped_at: 1640995200 }));
+    for (let i = 0; i < count; i++) ads.push(ad({ ...headline, _id: at(now), source_enum: 'derstandard',
+      price_total: 420000 + i, first_scraped_at: 1640995200, availability_status: 'rented_unbefristet' }));
     rescrape(copy, { price_total: 390000 });
     const { row } = await expectSmall(shown);
-    expect(row).toMatchObject({ price_total: 400000, first_scraped_at: date, linked_terms: { length: 2 } });
+    expect(row).toMatchObject({ price_total: 400000, first_scraped_at: date, linked_terms: { length: count === 1 ? 3 : 2 },
+      possession: count === 1 ? 'open_ended_tenancy' : 'unknown', price_excluded: count === 1 });
   });
 
 // One publisher omits the house number. The long headline links the ads while no third ad shares it.

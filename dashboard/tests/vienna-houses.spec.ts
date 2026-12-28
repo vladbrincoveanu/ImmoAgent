@@ -20,6 +20,8 @@ test.beforeAll(async ({ request }) => {
   await houses().insertMany([
     house('cheap', { postcode: '1220', price_total: 410000, area_m2: 96.5, rooms: 4, image_url: photo }),
     ...Array.from({ length: total - 1 }, (_, i) => house('more-' + i, { price_total: 700000 + i * 1000 })),
+    house('let', { postcode: '1140', purchase_description: 'Superädifikat, vermietet bis 30.06.2028.' }),
+    house('blank', { postcode: '1140' }),
     house('withdrawn', { price_total: 1000000, processed_at: Date.now() / 1000 - 4 * 86400 }),
   ]);
   await request.get('/api/listings/top?refresh=1');
@@ -31,6 +33,21 @@ test.afterAll(async () => {
 });
 
 seedListings(purchases);
+
+test('a house on leased land with a tenant needs both opt-ins and keeps both warnings', async ({ page }) => {
+  const search = '/dashboard?type=house&district=1140&include_leasehold=true';
+  await page.goto(search);
+  await expect(page.getByTestId('dashboard-empty')).toBeVisible();
+  await page.goto(search + '&include_indefinitely_rented=true');
+  await expect(page.getByRole('article')).toContainText('Leased land · Let until 30.06.2028');
+  await page.goto('/vienna-houses?include_leasehold=true&include_indefinitely_rented=true');
+  await page.getByLabel('District').selectOption('1140');
+  await page.getByRole('button', { name: 'Show houses' }).click();
+  await expect(page).toHaveURL(/district=1140/);
+  await expect(page.locator('main li')).toContainText('Leased land · Let until 30.06.2028');
+  await page.goto('/dashboard?type=house&district=1140');
+  await expect(page.getByTestId('dashboard-empty')).toBeVisible();
+});
 
 test('the dashboard shows Vienna houses among the apartments and follows the filters', async ({ page }) => {
   const errors: string[] = [];

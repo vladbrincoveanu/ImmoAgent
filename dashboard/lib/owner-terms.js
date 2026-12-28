@@ -8,14 +8,24 @@ const patterns = [
 ];
 const investment = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren|netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
-const restricted = /(?:kein(?:e[rns]?)?|ohne|nicht (?:als|für))\s+(?:dauerwohnsitz|hauptwohnsitz|ganzjährige[sn]? (?:wohnen|nutzung))|(?:hauptwohnsitz(?:meldung)?|ganzjährige (?:bewohnung|nutzung)|dauerwohnsitz|ganzjähriges wohnen).{0,45}(?:nicht (?:gestattet|erlaubt|zulässig|möglich)|ausgeschlossen|verboten)|nur (?:als )?(?:ferien|zweit)wohnsitz/i;
+// Stop at the end of a sentence, or a ban on pets could read as a ban on living there.
+const residence = String.raw`(?:(?:haupt|dauer)wohnsitz(?:e?s|meldung|nahme)?|wohnsitz(?:meldung|nahme)|ganzjährige[mnrs]?\s+(?:be)?(?:wohnen|wohnung|nutzung|wohnnutzung)|ganzjahreswohnen|dauer(?:haftes?n?\s+)?wohnen|(?:main|permanent|full-time) residence)`;
+const banned = String.raw`(?:(?:nicht|not)\s+(?:gestattet|erlaubt|zulässig|möglich|genehmigt|begründet|angemeldet|allowed|permitted|possible)|ausgeschlossen|untersagt|unzulässig|verboten|prohibited)`;
+const restrictedUse = new RegExp([
+  String.raw`\b${residence}\b\s*:\s*(?:nein|no)\b`,
+  String.raw`\b${residence}\b(?:(?!haustier|tier|hund|rauch|vermiet|airbnb|erforderlich|pflicht|(?:zweit|ferien|neben)wohn|\bmöglich|\berlaubt|\bgestattet|\bzulässig)[^.;!?\n]){0,45}\b${banned}`,
+  String.raw`\b(?:kein(?:e[mnrs]?)?|ohne|nicht\s+(?:als|für|zum)|no|not\s+permitted\s+as\s+a)\s+${residence}\b(?!\s+(?:erforderlich|notwendig|nötig|vorgeschrieben|genutzt(?!\s+werden)))`,
+  String.raw`\bnicht\s+(?:erlaubt|gestattet|möglich),?\s+(?:hier\s+)?(?:den|einen)\s+${residence}\b`,
+  String.raw`\bnicht\s+ganzjährig\s+(?:bewohnbar|nutzbar)`,
+  String.raw`\b(?<!nicht\s)(?:nur|ausschließlich)\s+(?:als\s+)?(?:ferien|zweit|neben|freizeit)wohnsitz`,
+].join('|'), 'i');
 const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig/i;
 
 function ownerTerms(ad) {
   const values = new Set();
   let investor = false;
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
-    .flat().filter(x => typeof x === 'string').join('\n').replace(/[\u00a0\u202f]/g, ' ');
+    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
     // A marketing audience or VAT on legal fees does not identify a net ask.
@@ -41,7 +51,7 @@ function ownerTerms(ad) {
   const owner_price = values.size === 1 ? [...values][0] : null;
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, restricted_use: restricted.test(text),
+    is_auction, restricted_use: restrictedUse.test(text),
     needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
-module.exports = { ownerTerms };
+module.exports = { ownerTerms, restrictedUse };

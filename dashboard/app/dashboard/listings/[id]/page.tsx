@@ -25,6 +25,7 @@ import { FinancingEstimate } from '@/components/FinancingEstimate'
 import { buyerFinancing, financingParams, financingQuery, percent } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
 import { currentListingById, mapSearchStages, ordinarySale } from '@/lib/purchase-quality'
+import { moveInStatus } from '@/lib/purchase-tenure'
 import { providerLink, sourceLink } from '@/lib/listing-link'
 import { privateTransferRent } from '@/lib/coop-query'
 import { comparableLabel, estimateLabel, originalShareLabel } from '@/lib/contribution'
@@ -149,7 +150,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const offer = builder ? providerLink(listing.builder_url, listing.url) : sourceLink(listing.url)
   const company = typeof listing.bautraeger === 'string' ? listing.bautraeger.trim() : ''
   const provider = builder && company
-  const available = typeof listing.available_from === 'string' && listing.available_from.trim()
+  const available = coop && typeof listing.available_from === 'string' && listing.available_from.trim()
   const seen = shortDate(listing.first_scraped_at ?? listing.first_seen_at)
   const highestShare = percent(search.get('max_ltv'))
   const searchPlan = estimate && highestShare != null ? { ...estimate, ltv_pct: highestShare } : estimate
@@ -263,12 +264,13 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                 <dt>Price per m²</dt><dd>{perMetre}</dd>
               </div>}
             </dl>
-            {(provider || score != null || available || checked || seen) && <dl className={styles.facts}>
+            {(!coop || provider || score != null || available || checked || seen) && <dl className={styles.facts}>
               {provider && <div>
                 <dt>Provider</dt>
                 <dd>{provider}</dd>
               </div>}
               {score != null && <div><dt>{scoreLabel}</dt><dd>{score}/100</dd></div>}
+              {!coop && <div><dt>Move-in</dt><dd>{moveInStatus(facts)}</dd></div>}
               {(available || checked || seen) && <div>
                 <dt>{available ? 'Available from' : checked ? 'Last checked' : 'Seen here since'}</dt>
                 <dd>{available || (checked ? checked.date : seen)}</dd>

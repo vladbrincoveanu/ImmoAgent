@@ -37,10 +37,10 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   const ids = fresh.flatMap(identities);
   const query = houseQuery(filters);
   if (query != null) {
-    for (const home of filterHouses(await currentHouses(db, +now), houseFilters(Object.fromEntries(new URLSearchParams(query))))) {
+    for (const home of filterHouses(await currentHouses(db, +now, filters), houseFilters(Object.fromEntries(new URLSearchParams(query))))) {
       const keys = [home.url, [home.postcode, home.price_total, Math.round(home.area_m2)].join('/')].map(hash);
       if (!(home.first_scraped_at && home.first_scraped_at > since) || keys.some(k => sent.has(k))) continue;
-      lines.push([home.postcode, 'House', eur(home.price_total), home.url].join(' · '));
+      lines.push([home.postcode, 'House', eur(home.price_total), home.status, home.url].join(' · '));
       ids.push(...keys);
     }
   }

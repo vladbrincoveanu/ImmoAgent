@@ -16,7 +16,7 @@ from Application.scraping.ad_photos import ad_photos
 from Application.scraping.portal_scraper import number, text
 from Application.scraping.purchase_identity import advert_id
 from Application.scraping.purchase_scan import PurchaseScraper, search_pages
-from Application.scraping.purchase_quality import advertised_agency, set_advertised_details, auction_ad, removed_redirect
+from Application.scraping.purchase_quality import AVAILABLE_DATE, advertised_agency, set_advertised_details, auction_ad, removed_redirect
 from Domain.sources import Source
 from Integration.mongodb_handler import MongoDBHandler
 from Application.scraping.energy_certificate import advertised_energy
@@ -896,8 +896,8 @@ class ImmoKurierScraper(PurchaseScraper):
         # Fallback: search in all text for available from patterns
         all_text = soup.get_text()
         available_patterns = [
-            r'Verfügbar ab[:\s]*([\d\.]+)',
-            r'Available from[:\s]*([\d\.]+)'
+            rf'Verfügbar ab[:\s]*({AVAILABLE_DATE}|[\d\.]+)',
+            rf'Available from[:\s]*({AVAILABLE_DATE}|[\d\.]+)'
         ]
         
         for pattern in available_patterns:
