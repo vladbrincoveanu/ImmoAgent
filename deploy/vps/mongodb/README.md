@@ -1,7 +1,9 @@
 # Move the immo database from Atlas to the VPS
 
-This is an offline copy. Allow a maintenance window for the dump, restore,
-index builds and a full comparison. Atlas stays intact. A single voting member
+This is an offline copy. Time a read-only Atlas dump to protected storage
+before scheduling downtime. Allow for the dump, restore, index builds, recovery
+drill and two full reads of Atlas over the network. A local rehearsal cannot
+predict the transfer time. Atlas stays intact. A single voting member
 supports transactions and change streams but has no automatic failover. A VPS
 outage also takes the dashboard's database offline. Keep the worker scheduler
 handoff separate. Its rollback stops services named `immoagent-*`.
@@ -97,14 +99,18 @@ first. Do not widen the firewall to the internet.
    wait for both and rerun `verify` without copying. For other discrepancies
    keep clients on Atlas and investigate with a fresh isolated target.
    Complete the backup and recovery check below before switching.
-5. With traffic still paused, set the remote `MONGODB_URI` for GitHub Actions
-   and Vercel production and redeploy. Give stopped VPS workers the local
-   `MONGODB_URI` via [configure.py](../configure.py). Keep all other keys,
-   particularly the mail queue key. Check the worker preflight and dashboard
-   reads, then run `sudo "$python" -I -B "$dir/migrate.py" verify` one last time.
-   Keep old deployments fenced. Reopen traffic and resume only the previously
-   active schedulers. Check a saved search transaction, live listing updates,
-   queue progress and the next scrape. Confirm Atlas has no new writes.
+5. While all clients are still paused, run
+   `sudo "$python" -I -B "$dir/migrate.py" verify` one last time. Do this before
+   any dashboard requests or deployment. Even viewing an offer can write
+   counters or update a listing.
+6. Set the remote `MONGODB_URI` for GitHub Actions and Vercel production and
+   redeploy. Give stopped VPS workers the local `MONGODB_URI` via
+   [configure.py](../configure.py). Keep all other keys, particularly the
+   mail queue key. Run the worker preflight and check the new dashboard.
+   Expect writes on the VPS from here on. Keep old deployments fenced.
+   Reopen traffic and resume only the previously active schedulers. Check a
+   saved search transaction, live listing updates, queue progress and the
+   next scrape. Check Atlas directly for unexpected writes.
 
 **Rollback.** Before new writes, revert every URI, redeploy and resume the old
 schedulers. After any new writes, pause all consumers again and preserve both
@@ -114,7 +120,9 @@ Atlas data can lose accounts or resend notifications.
 
 ## Backups and recovery
 
-Provision an encrypted off-host restic repository. Store `RESTIC_REPOSITORY`
+Use an off-host restic backend configured through environment variables
+such as S3 or REST. The backup service cannot read SSH keys in a home
+directory. Store `RESTIC_REPOSITORY`
 and backend settings in `/etc/immo-mongod/restic.env`, and the repository
 password separately in `/etc/immo-mongod/restic.password` (root-only, 0600).
 Escrow recovery access independently of the VPS. Run
