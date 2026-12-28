@@ -3,6 +3,11 @@ name: Warm dashboard tabs
 on:
   schedule:
     - cron: '37 */2 * * *'
+  # A change to BUYER_VERSION retires the published ranking. Prepare the new one at once instead of
+  # letting each server calculate all districts until the next scheduled run. Only that run queues alerts.
+  push:
+    branches: [main]
+    paths: [dashboard/lib/dashboard-snapshot.ts]
   workflow_dispatch:
     inputs:
       listing_ids:
