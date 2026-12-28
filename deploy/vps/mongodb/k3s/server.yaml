@@ -11,3 +11,4 @@ disable:
   - servicelb
   - metrics-server
   - local-storage
+  - gateway-api-crd
