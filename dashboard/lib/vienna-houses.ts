@@ -39,15 +39,10 @@ export function rankHouses(rows: StoredHouse[], withdrawn: StoredHouse[] = []) {
     const key = houseKey({ postcode, price_total, area_m2 });
     if (!copies.has(key)) copies.set(key, []);
     copies.get(key)!.push({ url, status: moveInStatus(facts), source, title, postcode, price_total, area_m2, rooms, image_url,
-      first_scraped_at: row.first_scraped_at });
+      first_scraped_at: earliest(row.first_scraped_at, past.get(key)) ?? undefined });
   }
-  for (const [key, group] of copies) {
-    const first = earliest(past.get(key), ...group.map(ad => ad.first_scraped_at));
-    if (first) for (const ad of group) ad.first_scraped_at = first;
-  }
-  const groups = [...copies.values()];
-  shareSightings(groups.flat(), past, relistKey, house => house.source, houseKey);
-  const houses = groups.map(group => {
+  shareSightings(copies, past, relistKey, house => house.source, houseKey);
+  const houses = [...copies.values()].map(group => {
     const house = group.at(-1)!;
     house.first_scraped_at = earliest(...group.map(ad => ad.first_scraped_at)) ?? undefined;
     return house;

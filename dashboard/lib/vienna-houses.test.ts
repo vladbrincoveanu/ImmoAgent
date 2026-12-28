@@ -38,4 +38,10 @@ test('a same-price copy with another headline cannot make a repriced house new',
   for (const ads of [[original, repriced], [original, repriced, copy], [copy, repriced, original]]) {
     expect(rankHouses(ads).map(h => [h.price_total, h.first_scraped_at])).toEqual([[650000, 100], [700000, 100]]);
   }
+
+  // The withdrawn ad matches the other headline, which only the same-price copy carries.
+  const second = 'Modernes Haus mit Doppelgarage und Garten am Bach';
+  const withdrawn = [house('old', { title: second, price_total: 690000, first_scraped_at: 100 })];
+  const bridged = [{ ...original, first_scraped_at: 900 }, repriced, { ...copy, title: second }];
+  expect(rankHouses(bridged, withdrawn).map(h => h.first_scraped_at)).toEqual([100, 100]);
 });

@@ -137,18 +137,26 @@ export function pastSightings(ads: Document[]) {
 
 /** Ads for one home at different prices share its earliest date. Two homes from one publisher make the match ambiguous. */
 export function shareSightings<T extends { first_scraped_at?: number | null }>(
-  ads: T[], first: Map<string, number>, key: (ad: T) => string | null, publisher: (ad: T) => unknown, home: (ad: T) => string,
+  groups: Map<string, T[]>, first: Map<string, number>, key: (ad: T) => string | null, publisher: (ad: T) => unknown, home: (ad: T) => string,
 ) {
   const matches = new Map<string, T[]>();
-  for (const ad of ads) {
+  for (const group of groups.values()) for (const ad of group) {
     const match = key(ad);
-    if (match) matches.set(match, [...matches.get(match) ?? [], ad]);
+    if (!match) continue;
+    if (!matches.has(match)) matches.set(match, []);
+    matches.get(match)!.push(ad);
   }
+  // One group may carry two different headlines. Link their dates without combining prices or offers.
+  const linked = new Map(groups);
   for (const [match, copies] of matches) {
     const homes = new Map(copies.map(ad => [publisher(ad), home(ad)]));
     if (copies.some(ad => homes.get(publisher(ad)) !== home(ad))) continue;
-    const date = earliest(first.get(match), ...copies.map(ad => ad.first_scraped_at));
-    if (date) for (const ad of copies) ad.first_scraped_at = date;
+    const related = [...new Set(copies.map(ad => linked.get(home(ad))!))].flat();
+    const date = earliest(first.get(match), ...related.map(ad => ad.first_scraped_at));
+    for (const ad of related) {
+      linked.set(home(ad), related);
+      if (date) ad.first_scraped_at = date;
+    }
   }
 }
 
@@ -176,7 +184,7 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
     if (!groups.has(ad.home)) groups.set(ad.home, []);
     groups.get(ad.home)!.push(ad);
   }
-  shareSightings(ads, first, relistKey, ad => ad.source_enum ?? ad.source, ad => ad.home);
+  shareSightings(groups, first, relistKey, ad => ad.source_enum ?? ad.source, ad => ad.home);
   const rows: Document[] = [];
   for (const copies of groups.values()) {
     copies.sort((a, b) => Number(a.investor_only) - Number(b.investor_only) || b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id)));
