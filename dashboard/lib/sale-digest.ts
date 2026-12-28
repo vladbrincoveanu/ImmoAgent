@@ -10,6 +10,7 @@ import { site, brand } from './site';
 import { currentHouses, filterHouses, houseFilters } from './vienna-houses';
 
 const viennaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
+const viennaHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', hour: '2-digit', hourCycle: 'h23' });
 
 function identities(row: Document) {
   return [row.home, row.property_id && 'property/' + row.property_id, 'listing/' + row._id]
@@ -59,6 +60,9 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
 export async function queueDigests(db: Db, now = new Date()) {
   const saved = db.collection('saved_searches');
   await saved.updateMany({ 'sale.expires': { $lte: now } }, { $unset: { sale: '' } });
+  // Queue nothing at night. A mail written then would use up the day's only one
+  // and leave homes found later that night for tomorrow.
+  if (Number(viennaHour.format(now)) < 7) return 0;
   let count = 0;
   let errors = 0;
   for await (const search of saved.find({ 'sale.start': { $exists: true }, 'sale.day': { $ne: viennaDay.format(now) } })) {

@@ -63,9 +63,9 @@ restic --no-cache -r /var/lib/immo-jobs/repository --password-file /etc/immo-mon
 ## Dashboard warm-up timer
 
 GitHub skips many scheduled runs. `immo-warm.timer` therefore starts the
-**Warm dashboard tabs** workflow at minute 50 of every even UTC hour, with
-sale alerts on. The job stays on GitHub because the Market report accepts only
-a GitHub identity. The timer works with the old timers and with the CronJobs;
+**Warm dashboard tabs** workflow at minute 50 of every odd hour in Vienna,
+with sale alerts on. Alerts are queued from 07:00 Vienna time. The job stays
+on GitHub because the Market report accepts only a GitHub identity. The timer works with the old timers and with the CronJobs;
 `cutover.sh` does not install it. First merge the workflow's `alerts` input,
 then run as administrator from the reviewed release:
 
