@@ -37,6 +37,7 @@ export function advertisedFacts(ad: Document) {
     const duplex = text.match(/\bEG\s*\+\s*(\d{1,2})\.\s*OG\b/i);
     if (duplex) row.floor = 'EG + ' + duplex[1] + '. OG';
     else if (levels.size === 1) row.floor = [...levels][0];
+    else if (levels.size > 1) row.floors_unclear = true;
     else if (!levels.size && /\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)(?!\w)/i.test(text)) row.floor = 0;
     else if (!levels.size && /\bdachgescho(?:ss|ß)(?:wohnung)?(?!\w)/i.test(ad.title ?? '')) row.floor = 'Dachgeschoss';
   }
