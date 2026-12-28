@@ -902,7 +902,8 @@ class MongoDBHandler:
             # Read the previous observation before overwriting it. Older imports
             # have no creation date because the URL itself is the document ID.
             fields = {key: {'$literal': value} for key, value in home.items()}
-            fields['first_scraped_at'] = {'$ifNull': ['$first_scraped_at', '$processed_at', home['processed_at']]}
+            observation = {'$ifNull': ['$processed_at', home['processed_at']]}
+            fields['first_scraped_at'] = {'$ifNull': ['$first_scraped_at', observation]}
             fields['first_seen_estimated'] = {'$ifNull': [
                 '$first_seen_estimated', {'$and': ['$processed_at', {'$not': ['$first_scraped_at']}]}]}
             writes.append(pymongo.UpdateOne({'_id': home['url']}, [{'$set': fields}], upsert=True))
