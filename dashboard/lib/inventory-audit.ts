@@ -8,10 +8,12 @@ export async function auditInventory(db: Db, now = Date.now()) {
   const count = (test: Document) => ({ $sum: { $cond: [test, 1, 0] } });
   const missing = (field: string) => count({ $in: [{ $ifNull: ['$' + field, null] }, [null, '', 'unknown']] });
   const term = (...statuses: string[]) => ({ $in: ['$availability_status', statuses] });
-  // A known end is one whole date as the tenancy reader writes it, or a stored date. Zero days or months are placeholders.
+  // A known end is a stored date or one whole date as the tenancy reader writes it, without a zero day or month.
+  const end = '$advertised_lease_end';
   const knownEnd = { $regexMatch: {
-    input: { $convert: { input: '$advertised_lease_end', to: 'string', onError: '', onNull: '' } },
-    regex: new RegExp(String.raw`^\s*(?!00|.*[-./]\s?00\b)${date}(?:T[\d:.]+Z)?\s*$`, 'i'),
+    input: { $cond: [{ $eq: [{ $type: end }, 'date'] }, { $dateToString: { date: end, format: '%Y-%m-%d' } },
+      { $trim: { input: { $convert: { input: end, to: 'string', onError: '', onNull: '' } } } }] },
+    regex: new RegExp(String.raw`^(?!0?0\b|\d{1,2}\.\s?0?0\.|20\d\d-(?:\d\d-)?00)${date}$`, 'i'),
   } };
   const ago = (days: number) => new Date(now - days * 86400000);
   return db.collection('listings').aggregate([
