@@ -25,7 +25,7 @@ const GEOJSON = {
   ],
 };
 
-const HEATMAP = { districts: { '1070': { avg_price_per_m2: 6200, count: 42 }, '1010': { avg_price_per_m2: 9000, count: 12 } } };
+const HEATMAP = { districts: { '1070': { median_per_m2: 6200, count: 42 }, '1010': { median_per_m2: 9000, count: 12 } } };
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/listings/map**', (route) =>
@@ -60,7 +60,7 @@ test('the district layer labels asking prices in its tooltip and legend', async 
 
   // Hover a polygon → tooltip shows district + €/m².
   await polys.first().hover();
-  await expect(page.locator('.map-desktop .leaflet-tooltip')).toContainText(/average asking price €.+\/m²/);
+  await expect(page.locator('.map-desktop .leaflet-tooltip')).toContainText(/median asking price €[\d,]+\/m²/);
 
   // Toggle off → polygons and legend gone.
   await page.locator('[data-testid="layer-row-heatmap"]').click();

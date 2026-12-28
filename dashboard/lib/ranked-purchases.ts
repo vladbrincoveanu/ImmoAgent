@@ -8,7 +8,7 @@ import { plausiblePurchaseRate } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
-import { distribution, type DistrictPrices } from './market-history';
+import { dayOf, distribution, type DistrictPrices } from './market-history';
 import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, relistKey } from './purchase-homes';
 import { listingPhoto } from './listing-photo';
 import { filtersFromParams } from './filters';
@@ -47,8 +47,11 @@ const pastProjection = { $project: { ...Object.fromEntries(('unit_number title a
   'price_history.date price_history.recorded_at').split(' ').map(field => [field, 1])),
   description: mentions('description'), purchase_description: mentions('purchase_description') } };
 
+// The homes behind every district price: the cards, the detail page, the map and the trend.
+const comparable = (row: Document) => !row.price_on_request && row.price_total > 0 && !row.price_excluded && row.bezirk;
+
 function marketPrices(rows: Document[]): PriceContext {
-  const valid = rows.filter(r => !r.price_on_request && r.price_total > 0 && !r.price_excluded && r.bezirk);
+  const valid = rows.filter(comparable);
   const projects = new Map<string, Document[]>();
   // A repeated project ask is a warning even if the second flat is let.
   // Exclude such flats from the numerical reference distribution below.
@@ -226,6 +229,20 @@ export async function districtMedians(db: Db): Promise<DistrictPrices | undefine
     const zone = markets[i].prices.zones?.find(zone => zone._id === id);
     return { id, live: { n: zone?.n ?? 0, median: zone?.median_m2 ?? null } };
   });
+}
+
+/** Median asking price per m² of today's homes, by the month each was first advertised, over the last year. */
+export async function districtTrend(db: Db, district: string) {
+  const [market] = await preparedMarkets(db, [district], loadMarket);
+  const since = Date.now() - 365 * 86400000;
+  const months = new Map<string, number[]>();
+  for (const home of distinctHomes(market.rows)) {
+    const seen = home.first_scraped_at * 1000;
+    if (!comparable(home) || !(seen >= since)) continue;
+    const month = dayOf(seen).slice(0, 7);
+    months.set(month, [...months.get(month) ?? [], home.price_total / home.area_m2]);
+  }
+  return [...months].sort().map(([ym, rates]) => ({ ym, median_per_m2: Math.round(distribution(rates).median!), count: rates.length }));
 }
 
 function personalRanking(row: Document, market: Market, preferences: RankingPreferences): Ranking {

@@ -4,7 +4,7 @@ import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { listingLocation } from './listing-location';
-import { publishRankings, districtMedians, listingAssessment } from './ranked-purchases';
+import { publishRankings, districtMedians, districtTrend, listingAssessment } from './ranked-purchases';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
@@ -263,6 +263,23 @@ describe('location-led purchase search', () => {
       delete process.env.VERCEL;
       mockCache.clear();
     }
+  });
+
+  it('compares months on the homes and median of the cards', async () => {
+    const month = (ago: number) => {
+      const date = new Date();
+      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - ago, 15, 12) / 1000;
+    };
+    const seen = (id: number, ago: number, extra = {}) => ({ ...home(id), first_scraped_at: month(ago), processed_at: Date.now() / 1000, ...extra });
+    const market = [seen(1, 3), seen(2, 3, { price_total: 480000 }), seen(3, 3, { price_total: 1200000 }), seen(4, 2), seen(5, 14),
+      // None of these is a price an owner-occupier can compare with.
+      seen(6, 2, { title: 'Anlegerwohnung', price_total: 200000 }), seen(7, 2, { title: 'Unbefristet vermietet', price_total: 200000 }),
+      seen(8, 2, { title: 'Baurecht', price_total: 200000 })];
+    const label = (ago: number) => new Date(month(ago) * 1000).toISOString().slice(0, 7);
+    expect(await districtTrend(database([], market), '1020')).toEqual([
+      { ym: label(3), median_per_m2: 6000, count: 3 }, { ym: label(2), median_per_m2: 5000, count: 1 }]);
+    const [{ live }] = (await districtMedians(database([], market)))!.filter(row => row.id === '1020');
+    expect(live).toEqual({ n: 5, median: 5000 });
   });
 
   it('keeps the previous complete market if a new district payload cannot be read', async () => {

@@ -2,27 +2,30 @@ import { beforeEach, expect, it, jest } from '@jest/globals';
 import type { NextRequest } from 'next/server';
 
 const mockGetDb = jest.fn();
+const mockTrend = jest.fn<(db: unknown, district: string) => Promise<unknown[]>>();
 jest.mock('@/lib/mongodb', () => ({ getDb: mockGetDb }));
+jest.mock('@/lib/ranked-purchases', () => ({ districtTrend: mockTrend }));
 
 import { GET } from './route';
 
-const mockAggregate = jest.fn();
-const trend = () => GET({} as NextRequest, { params: Promise.resolve({ bezirk: '1020' }) });
-const month = { _id: { y: 2026, m: 3 }, avg_price: 400000, avg_price_per_m2: 5000, count: 2 };
+const trend = (bezirk = '1020') => GET({} as NextRequest, { params: Promise.resolve({ bezirk }) });
+const month = { ym: '2026-03', median_per_m2: 5000, count: 32 };
 
 beforeEach(() => {
-  mockAggregate.mockReset();
-  mockGetDb.mockReturnValue({ collection: () => ({ aggregate: mockAggregate }) });
+  mockTrend.mockReset();
+  mockGetDb.mockReturnValue({});
 });
 
 it('shares a district trend only when it has months', async () => {
-  mockAggregate.mockReturnValueOnce({ toArray: async () => [month] }).mockReturnValueOnce({ toArray: async () => [] });
+  mockTrend.mockResolvedValueOnce([month]).mockResolvedValueOnce([]);
   const found = await trend();
-  expect(await found.json()).toMatchObject({ months: [{ ym: '2026-03', count: 2 }] });
+  expect(await found.json()).toEqual({ bezirk: '1020', months: [month] });
   expect(found.headers.get('cache-control')).toBe('public, s-maxage=300, stale-while-revalidate=86400');
   const empty = await trend();
   expect(await empty.json()).toEqual({ bezirk: '1020', months: [] });
   expect(empty.headers.get('cache-control')).toBeNull();
+  expect(await (await trend('9999')).json()).toEqual({ bezirk: '9999', months: [] });
+  expect(mockTrend).toHaveBeenCalledTimes(2);
 });
 
 it('never shares a failed trend', async () => {
@@ -30,6 +33,6 @@ it('never shares a failed trend', async () => {
   const unavailable = await trend();
   expect(unavailable.status).toBe(503);
   expect(unavailable.headers.get('cache-control')).toBeNull();
-  mockAggregate.mockReturnValueOnce({ toArray: async () => { throw new Error('offline'); } });
+  mockTrend.mockRejectedValueOnce(new Error('offline'));
   await expect(trend()).rejects.toThrow('offline');
 });
