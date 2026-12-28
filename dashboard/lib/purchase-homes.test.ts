@@ -1,5 +1,6 @@
 import { expect, it } from '@jest/globals';
-import { buyerAd, distinctHomes, mergeCopies } from './purchase-homes';
+import { ObjectId } from 'mongodb';
+import { buyerAd, distinctHomes, earliestSeen, mergeCopies, pastSightings } from './purchase-homes';
 import { moveInStatus, tenureFacts } from './purchase-tenure';
 import { groupBuildings, publicScore } from './ranked-purchases';
 import { purchaseScorer } from './purchase-ranking';
@@ -111,4 +112,37 @@ it('does not present project floors, reserve balances, operating rates or numeri
   expect(ad.betriebskosten).toBeUndefined();
   expect(ad.ruecklage_eur_month).toBeUndefined();
   expect(ad.heating).toBeNull();
+});
+
+it('dates a home by its first sighting or a past price, never by its last refresh alone', () => {
+  const [processed_at, created, change] = [1790000000, 1780000000, 1760000000];
+  const _id = ObjectId.createFromTime(created);
+  expect(earliestSeen({ processed_at })).toBeNull();
+  expect(earliestSeen({ _id, processed_at })).toBe(created);
+  expect(earliestSeen({ _id, processed_at, first_scraped_at: 1785000000, price_history: [{ recorded_at: new Date(change * 1000) }] })).toBe(change);
+  expect(earliestSeen({ first_scraped_at: Date.now() / 1000 + 86400, processed_at })).toBeNull();
+});
+
+it.each([
+  ['the same numbered unit under another title and price', { price_total: 239000, title: 'Altbau', description: 'Top 57' }, {}, true],
+  ['the same ad at another price', { title: 'Helle Wohnung', floor: 2, price_total: 239000 }, { title: 'Helle Wohnung', floor: 2 }, true],
+  ['a sibling flat with only a round size', { title: 'Helle Wohnung', price_total: 239000 }, { title: 'Helle Wohnung' }, false],
+  ['the same unit above a list of facts', { description: 'Top 4\nZimmer: 3', title: 'Altbau' }, { title: 'Wohnung Top 4', description: 'Zimmer: 3' }, true],
+  ['another three-room flat in the building', { title: 'Top 3-Zimmer Wohnung', area_m2: 71 }, { title: 'TOP 3-Zimmer Neubau' }, false],
+  ['another unit in the building', { title: 'Wohnung Top 58' }, {}, false],
+  ['the same headline without a street', { title: 'Helle Wohnung', address: '1100 Wien', price_total: 239000 },
+    { title: 'Helle Wohnung', address: '1100 Wien' }, false],
+])('takes the date of a withdrawn ad for %s: %#', (_, past, now, matches) => {
+  const [old, recent] = [1690000000, 1699000000];
+  const first = pastSightings([{ ...flat, _id: 'old', first_scraped_at: old, ...past }]);
+  const [row] = mergeCopies([buyerAd({ ...flat, first_scraped_at: recent, ...now })], first);
+  expect(row).toMatchObject({ first_scraped_at: matches ? old : recent, price_total: flat.price_total });
+});
+
+it('shares the oldest date with a second publisher at another price, but not between two homes of one publisher', () => {
+  const ad = { ...flat, title: 'Helle Wohnung', area_m2: 60.5 };
+  const dates = (source: string) => mergeCopies([buyerAd({ ...ad, first_scraped_at: 1690000000 }),
+    buyerAd({ ...ad, _id: 'b', source, price_total: 249000, first_scraped_at: 1699000000 })]).map(row => row.first_scraped_at);
+  expect(dates('second')).toEqual([1690000000, 1690000000]);
+  expect(dates('first')).toEqual([1690000000, 1699000000]);
 });

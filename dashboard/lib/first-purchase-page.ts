@@ -1,5 +1,5 @@
 import { purchaseTabs } from './default-tab-cache';
-import { INVALIDATION_HEADER, type PurchasePage } from './dashboard-snapshot';
+import { BUYER_VERSION, INVALIDATION_HEADER, type PurchasePage } from './dashboard-snapshot';
 import { DEFAULT_PROFILE } from './profile';
 
 // Refresh targets the same default page, but the route reads it live before invalidating it.
@@ -20,5 +20,5 @@ export function invalidatePurchasePages() {
 }
 
 export function firstPurchasePage(limit: number, financeableOnly: boolean, load: () => Promise<PurchasePage>, ranked = false) {
-  return purchaseTabs.read((ranked ? 'buyer-v2-' : '') + limit + (financeableOnly ? '-financeable' : '-all'), load);
+  return purchaseTabs.read((ranked ? BUYER_VERSION + '-' : '') + limit + (financeableOnly ? '-financeable' : '-all'), load);
 }

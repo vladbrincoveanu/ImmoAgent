@@ -10,11 +10,19 @@ import requestPatterns from '../data/price-on-request.json';
 const requestMarker = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:` +
   requestPatterns.join('|').replaceAll(' ', '\\s+') + String.raw`)(?![\p{L}\p{N}_])`, 'iu');
 
+export function earliest(...dates: unknown[]) {
+  const known = dates.filter((date): date is number => Number.isFinite(date));
+  return known.length ? Math.min(...known) : null;
+}
+
 export function earliestSeen(row: Document) {
-  const values = [row.first_scraped_at, row.first_seen_at, row.processed_at,
+  // A record's own creation time dates older ads that were saved without a first sighting.
+  const values = [row.first_scraped_at, row.first_seen_at, row._id?.getTimestamp?.(),
     ...(Array.isArray(row.price_history) ? row.price_history.flatMap((p: Document) => [p?.date, p?.recorded_at]) : [])];
-  const dates = values.map(v => timestamp(v, Date.now() + 300000)).filter((v): v is number => v != null);
-  return dates.length ? Math.min(...dates) / 1000 : null;
+  const seconds = (value: unknown) => (timestamp(value, Date.now() + 300000) ?? NaN) / 1000;
+  const first = earliest(...values.map(seconds));
+  // Every refresh moves processed_at, so it can only confirm an older date. Alone it would make the home new again.
+  return first && earliest(first, seconds(row.processed_at));
 }
 
 export function rankingInput(ad: Document, address?: string): Document {
@@ -47,23 +55,34 @@ export function buyerAd(ad: Document): Document {
       : ad.estimated_equity_eur,
     price_per_m2: price && ad.area_m2 > 0 ? price / ad.area_m2 : null,
     first_scraped_at: earliestSeen(ad), processed_at: (timestamp(ad.processed_at, Date.now() + 300000) ?? 0) / 1000 });
-  const text = [ad.title, ad.description, ad.purchase_description].join('\n');
-  const units = [...new Set([...text.matchAll(/\btop\s*(?:nr\.?\s*)?[:.-]?\s*(\d{1,4}[a-z]?)\b/gi)].map(m => m[1]))];
-  row.unit_number = ad.unit_number || (units.length === 1 ? units[0] : null);
-  row.building = buildingKey(row);
-  row.home = unitKey(row);
+  identify(row, ad);
   row.price_excluded = facts.is_auction || facts.investor_only || facts.restricted_use || facts.leasehold_disclosed ||
     facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear';
   return row;
 }
 
+function identify(row: Document, ad: Document) {
+  const text = [ad.title, ad.description, ad.purchase_description].join('\n');
+  // "Top 3-Zimmer-Wohnung" praises a flat with three rooms. It does not number the unit.
+  const units = [...new Set([...text.matchAll(/\btop\s*(?:nr\.?\s*)?[:.-]?\s*(\d{1,4}[a-z]?)\b(?![^\S\n]*-?[^\S\n]*zi(?:mmer|\b))/gi)].map(m => m[1]))];
+  row.unit_number = ad.unit_number || (units.length === 1 ? units[0] : null);
+  row.building = buildingKey(row);
+  row.home = unitKey(row);
+  return row;
+}
+
 const normalize = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
 
-export function buildingKey(row: Document) {
+function streetKey(row: Document) {
   if (row.entrance) return 'door/' + row.entrance;
   const address = normalize(row.address).replace(/^1\d{3}\s+wien[, ]+/, '');
   const street = address.match(/^([a-zäöü. -]+?\s+\d{1,3}[a-z]?(?:[-–]\d{1,3})?)(?=\s|,|\/|$)/i);
-  if (street && row.bezirk) return row.bezirk + '/' + street[1];
+  return street && row.bezirk ? row.bezirk + '/' + street[1] : null;
+}
+
+export function buildingKey(row: Document) {
+  const street = streetKey(row);
+  if (street) return street;
   if (Number(row.parent_project_id) > 0) return [row.source_enum ?? row.source, row.parent_project_id].join('/');
   return null;
 }
@@ -82,9 +101,63 @@ function unitKey(row: Document) {
   if (row.building && floor && row.rooms && row.area_m2 && !Number.isInteger(row.area_m2)) {
     return [row.building, floor, row.rooms, row.area_m2].join('/');
   }
-  if (row.title && row.rooms && row.area_m2 && row.bezirk) return JSON.stringify([normalize(row.title),
-    row.bezirk, normalize(row.address), row.rooms, row.area_m2, row.floor, row.price_total]);
-  return String(row.url ?? row._id);
+  return titleKey(row, row.price_total) ?? String(row.url ?? row._id);
+}
+
+function titleKey(row: Document, price?: number) {
+  return row.title && row.rooms && row.area_m2 && row.bezirk ? JSON.stringify([normalize(row.title),
+    row.bezirk, normalize(row.address), row.rooms, row.area_m2, row.floor, price]) : null;
+}
+
+const exactKey = (row: Document) => unitKey({ ...row, property_id: null });
+
+// A relisted ad can ask a different price. Without a unit number, matching it needs a precise size, and a street or
+// a long headline, as in purchase_identity.py. A street with a known floor also will do. Projects reuse one headline
+// for many flats, so an ad with only a round size keeps its own date.
+function relistKey(row: Document) {
+  if (row.building && row.unit_number) return null;
+  const floor = normalize(row.floor ?? row.floor_level);
+  const precise = !Number.isInteger(row.area_m2);
+  return (streetKey(row) ? precise || floor : precise && String(row.title).length >= 40)
+    ? titleKey({ ...row, floor }) : null;
+}
+
+/** When ads we no longer show were first seen, by every key that identifies their home. Their prices stay out. */
+export function pastSightings(ads: Document[]) {
+  const first = new Map<string, number>();
+  for (const ad of ads) {
+    const date = earliestSeen(ad);
+    const row = identify(rankingInput({ ...ad, ...advertisedFacts(ad) }), ad);
+    for (const key of [exactKey(row), relistKey(row)]) {
+      if (key && date) first.set(key, Math.min(date, first.get(key) ?? Infinity));
+    }
+  }
+  return first;
+}
+
+/** Ads for one home at different prices share its earliest date. Two homes from one publisher make the match ambiguous. */
+export function shareSightings<T extends { first_scraped_at?: number | null }>(
+  groups: Map<string, T[]>, first: Map<string, number>, key: (ad: T) => string | null, publisher: (ad: T) => unknown, home: (ad: T) => string,
+) {
+  const matches = new Map<string, T[]>();
+  for (const group of groups.values()) for (const ad of group) {
+    const match = key(ad);
+    if (!match) continue;
+    if (!matches.has(match)) matches.set(match, []);
+    matches.get(match)!.push(ad);
+  }
+  // One group may carry two different headlines. Link their dates without combining prices or offers.
+  const linked = new Map(groups);
+  for (const [match, copies] of matches) {
+    const homes = new Map(copies.map(ad => [publisher(ad), home(ad)]));
+    if (copies.some(ad => homes.get(publisher(ad)) !== home(ad))) continue;
+    const related = [...new Set(copies.map(ad => linked.get(home(ad))!))].flat();
+    const date = earliest(first.get(match), ...related.map(ad => ad.first_scraped_at));
+    for (const ad of related) {
+      linked.set(home(ad), related);
+      if (date) ad.first_scraped_at = date;
+    }
+  }
 }
 
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
@@ -105,10 +178,13 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
     // Disregard a legacy property link when it spans distinct numbered doors.
     if (properties.get(ad.property_id) === null) delete ad.property_id;
     ad.home = properties.get(ad.property_id) ?? ad.home;
-    ad.first_scraped_at = first.get(ad.property_id) ?? ad.first_scraped_at;
+    // The ad text that names a staircase is gone by now, but `home` still holds it.
+    const exact = ad.building && ad.unit_number ? ad.home : exactKey(ad);
+    ad.first_scraped_at = earliest(ad.first_scraped_at, first.get(ad.property_id), first.get(exact));
     if (!groups.has(ad.home)) groups.set(ad.home, []);
     groups.get(ad.home)!.push(ad);
   }
+  shareSightings(groups, first, relistKey, ad => ad.source_enum ?? ad.source, ad => ad.home);
   const rows: Document[] = [];
   for (const copies of groups.values()) {
     copies.sort((a, b) => Number(a.investor_only) - Number(b.investor_only) || b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id)));
