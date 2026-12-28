@@ -97,11 +97,12 @@ def test_quick_scan_skips_busy_slots_and_recovery_only_follows_stale_full_scan(t
         run.assert_not_called()
     job.purchases('quick')
     args = run.call_args.args[0]
-    assert args.quick_scan and args.purchase_refresh and args.sources == job.QUICK.split(',')
+    scheduled = [source for source in PURCHASE_SOURCES if source != 'derstandard']
+    assert args.quick_scan and args.purchase_refresh and args.sources == scheduled
     assert not Path('last-full-scan').exists()
     job.purchases('deep')
     args = run.call_args.args[0]
-    assert args.require_fresh_purchases and args.skip_images and args.sources == list(PURCHASE_SOURCES)
+    assert args.require_fresh_purchases and args.skip_images and args.sources == scheduled
     assert 'genossenschaft' not in args.sources
     job.purchases('recovery')
     assert run.call_count == 2

@@ -10,9 +10,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'Project'))
 
-# Keep discovery consistent with purchase-scan.yml. The deeper scan includes
-# DerStandard. Its explicit purchase list leaves co-ops to the alert worker.
-QUICK = 'willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler'
+# Both schedules use the enabled purchase publishers. DerStandard is opt-in
+# and co-ops have their own alert workers.
+SCHEDULED_SOURCES = 'willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler'
 JOBS = {
     'mygewo': ('coop_worker', 'mygewo'),
     'willhaben': ('coop_worker', 'willhaben'),
@@ -36,7 +36,6 @@ def credentials(directory):
 
 def purchases(job):
     from Application.main import main, parse_args
-    from Application.scraping.purchase_quality import PURCHASE_SOURCES
 
     with open('purchase.lock', 'a') as lock:
         try:
@@ -48,7 +47,7 @@ def purchases(job):
             return
         stamp = Path('last-full-scan')
         if job == 'quick':
-            main(parse_args(['--purchase-refresh', '--quick-scan', '--sources', QUICK]))
+            main(parse_args(['--purchase-refresh', '--quick-scan', '--sources', SCHEDULED_SOURCES]))
             return
         if job == 'recovery':
             # Mirrors refresh-guard.py without giving this host an Actions token.
@@ -57,7 +56,7 @@ def purchases(job):
             main(parse_args(['--purchase-refresh']))
         else:
             main(parse_args(['--require-fresh-purchases', '--skip-images',
-                             '--sources', ','.join(PURCHASE_SOURCES)]))
+                             '--sources', SCHEDULED_SOURCES]))
         stamp.touch()
 
 
@@ -156,7 +155,7 @@ def check(online, *, providers=True):
             if db.get_listings_by_urls(['https://example.invalid/preflight']) is None:
                 raise SystemExit('Cannot read immo.listings')
             if not providers:
-                # The deep scan needs Chrome. Exercise it without loading any ads.
+                # Check the image's browser for opt-in scans without loading any ads.
                 from Application.scraping.derstandard_scraper import DerStandardScraper
                 browser = DerStandardScraper(config={}, mongo=db)
                 if not browser.driver:
