@@ -29,7 +29,7 @@ test.describe('District filter roundtrip', () => {
     await expect(districtInput).toBeVisible({ timeout: 15000 });
     await districtInput.selectOption('1150');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    await page.getByLabel(/Max walk to U-Bahn/).selectOption('10');
+    await page.getByText('10 min', { exact: true }).click();
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/district=1150/);
     await expect(page).toHaveURL(/max_ubahn_walk=10/);
@@ -45,13 +45,34 @@ test.describe('District filter roundtrip', () => {
     await expect(districtInput).toBeVisible({ timeout: 15000 });
     await expect(districtInput).toHaveValue('1020');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    await expect(page.getByLabel(/Max walk to U-Bahn/)).toHaveValue('10');
+    await expect(page.getByRole('radio', { name: '10 min' })).toBeChecked();
     await page.reload();
     await expect(page).toHaveURL(/district=02/);
     await expect(page).toHaveURL(/max_ubahn_walk=10/);
     await expect(page).toHaveURL(/max_price=400000/);
     await expect(districtInput).toHaveValue('1020');
     await page.getByRole('button', { name: 'Open filters' }).click();
-    await expect(page.getByLabel(/Max walk to U-Bahn/)).toHaveValue('10');
+    await expect(page.getByRole('radio', { name: '10 min' })).toBeChecked();
+  });
+
+  test('the drawer picks several districts and the filter bar keeps the choice', async ({ page }) => {
+    await page.goto('/dashboard?district=07');
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    const picker = page.getByRole('dialog').getByRole('group', { name: 'District' });
+    await picker.locator('summary').click();
+    await expect(picker.getByRole('checkbox', { name: '7. Neubau' })).toBeChecked();
+    await picker.getByRole('checkbox', { name: '6. Mariahilf', exact: true }).check();
+    await picker.getByRole('checkbox', { name: '20. Brigittenau' }).check();
+    await expect(picker.locator('summary')).toHaveText('3 districts');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(/district=1060%2C1070%2C1200/);
+    const bar = page.getByRole('combobox', { name: 'District', exact: true });
+    await expect(bar.locator('option:checked')).toHaveText('3 districts');
+    await page.getByRole('button', { name: 'Open filters' }).click();
+    await picker.locator('summary').click();
+    await picker.getByRole('checkbox', { name: 'All districts' }).check();
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(bar).toHaveValue('');
   });
 });

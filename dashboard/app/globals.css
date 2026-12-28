@@ -222,7 +222,7 @@ html { scroll-padding-top: var(--nav); }
   color: var(--p-muted);
   font-variant-numeric: tabular-nums;
 }
-.purchase-filters :is(input:not([type="checkbox"]), select) {
+.purchase-filters :is(input:not([type="checkbox"], [type="radio"]), select, .district-picker > summary) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -235,9 +235,22 @@ html { scroll-padding-top: var(--nav); }
   background-color: var(--p-card);
   font-size: 16px;
 }
-.purchase-filters :is(input, select):hover { border-color: #91918e; }
-.purchase-filters select { padding-right: 28px; text-overflow: ellipsis; }
-.purchase-filters input[type=checkbox] { width: 18px; height: 18px; }
+.purchase-filters :is(input, select, summary, .option-tile):hover { border-color: #91918e; }
+.purchase-filters ::placeholder { color: color-mix(in srgb, var(--p-muted) 84%, var(--p-card)); }
+/* One arrow at the same inset for every menu, instead of each browser's own. */
+.purchase-filters :is(select, .district-picker > summary) {
+  appearance: none; padding-right: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23858582' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 5 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center;
+}
+.sort-field { position: relative; min-width: 0; }
+.sort-field label { display: block; }
+/* On the label's line, so the menu keeps the height of its neighbours. */
+.sort-field a {
+  position: absolute; right: 0; bottom: calc(100% - 21px); display: flex; align-items: end;
+  font-size: 13px; color: var(--p-muted); text-decoration: underline; text-underline-offset: 3px;
+}
+.sort-field a:hover { color: var(--p-ink); }
 .commute-controls { grid-column: 1 / -1; }
 .commute-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .commute-controls label { flex: 1 1 125px; min-width: 0; }
@@ -332,29 +345,60 @@ html { scroll-padding-top: var(--nav); }
   grid-template-columns: minmax(110px, 180px) minmax(120px, 200px) minmax(120px, 180px) auto 1fr minmax(155px, 185px);
   align-items: end; gap: 12px; margin: 18px 0 24px;
 }
-.quick-filters > label:last-child { grid-column: -2; }
+.quick-filters > .sort-field { grid-column: -2; }
 .open-filters, .sheet-footer button {
   justify-content: center; gap: 8px; height: 44px; padding: 0 18px;
-  background: var(--p-ink); color: var(--p-bg); border-radius: 8px; font-size: 15px; font-weight: 500;
+  border: 1px solid var(--rule); border-radius: 8px; font-size: 15px; font-weight: 500;
 }
-.open-filters span { border-radius: 50%; min-width: 20px; font-size: 13px; background: var(--p-bg); color: var(--p-ink); }
-.open-filters:hover, .sheet-footer button[type=submit]:hover { background: var(--p-hover); }
+.open-filters span { border-radius: 10px; min-width: 20px; padding-inline: 5px; font-size: 13px; line-height: 20px; background: var(--p-button); color: white; }
+:is(.open-filters, .sheet-footer button[type=button]):hover { background: var(--p-surface); }
 body:has(.search-sheet[open]) { overflow: hidden; }
-.search-sheet { background: var(--p-bg); width: min(460px, 100%); height: 100dvh; max-height: 100dvh; max-width: 100%; margin: 0 0 0 auto; color: var(--p-ink); padding: 0; }
+.search-sheet { background: var(--p-bg); width: min(480px, 100%); height: 100dvh; max-height: 100dvh; max-width: 100%; margin: 0 0 0 auto; color: var(--p-ink); padding: 0; }
 .search-sheet::backdrop { background: rgb(20 20 18 / .35); }
 .search-sheet form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
 .sheet-heading, .sheet-scroll, .sheet-footer { padding-inline: clamp(18px, 4vw, 28px); }
 .sheet-heading { min-height: 72px; border-bottom: 1px solid var(--rule); font-size: 24px; font-weight: 550; }
-.sheet-heading button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; }
+.sheet-heading button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; border-radius: 8px; }
 .sheet-scroll { overflow: auto; overscroll-behavior: contain; }
-.sheet-scroll fieldset { padding-top: 20px; min-width: 0; }
-.sheet-scroll fieldset + fieldset { border-top: 1px solid var(--rule); }
-.sheet-scroll legend { float: left; width: 100%; font-size: 18px; font-weight: 550; margin-bottom: 12px; }
-.sheet-scroll .purchase-filters { clear: both; margin-top: 0; }
-.sheet-scroll .purchase-filters > div:has([data-testid=profile-selector]) > div { display: block; }
+.sheet-section { padding-block: 24px; min-width: 0; }
+.sheet-section + .sheet-section { border-top: 1px solid var(--rule); }
+.sheet-section :is(legend, h3) { font-size: 18px; font-weight: 550; line-height: 24px; }
+.sheet-section legend { float: left; width: 100%; margin-bottom: 14px; }
+.sheet-section legend + * { clear: both; }
+.sheet-section legend:has(+ .option-row) { margin-bottom: 4px; }
+.sheet-section h3 { margin-bottom: 4px; }
+.sheet-section .purchase-filters { gap: 16px 12px; margin-block: 0; }
+.sheet-section .commute-controls { gap: 12px; }
+.sheet-section .sort-field:only-child { grid-column: 1 / -1; }
+.field-label { display: block; font-size: 14px; color: var(--p-muted); }
+.field-note { font-size: 13px; line-height: 1.45; color: var(--p-muted); }
+.field-note:is(p) { margin-top: 6px; }
+.purchase-filters > .field-note { margin-top: -8px; }
+.field-note summary { width: fit-content; padding-block: 6px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+/* A tile is one choice beside other fields. A row is one of a longer list. */
+.option-tile, .option-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; line-height: 1.3; cursor: pointer; }
+.sheet-section :is(.option-tile, .option-row) { color: var(--p-ink); }
+.sheet-section input[type=checkbox] { flex: none; width: 18px; height: 18px; }
+.sheet-section small { font-size: 13px; color: var(--p-muted); white-space: nowrap; }
+.option-tile {
+  position: relative; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--p-card); transition: background-color .15s, border-color .15s;
+}
+/* Red marks a choice that narrows the search, not the default one. */
+.sheet-section .option-tile:has(:checked) { border-color: #91918e; background: var(--p-surface); }
+.sheet-section .option-tile:not([data-any=true]):has(:checked) { border-color: var(--p-action); background: color-mix(in srgb, var(--p-action) 8%, var(--p-card)); }
+.option-tile:has(:focus-visible) { outline: 2px solid var(--p-action); outline-offset: 2px; }
+.option-tile :focus-visible { outline: 0; }
+.choice-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 5px; }
+.choice-tiles .option-tile { justify-content: center; padding-inline: 4px; }
+.option-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.district-picker > summary { cursor: pointer; line-height: 42px; list-style: none; }
+.district-picker > summary::-webkit-details-marker { display: none; }
+.purchase-filters .district-picker[open] > summary { border-color: #91918e; }
+.district-picker .option-list { padding-top: 8px; }
 .sheet-footer { padding-block: 16px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); }
-.sheet-footer button[type=button] { background: var(--p-bg); color: var(--p-ink); text-decoration: underline; text-underline-offset: 4px; }
-.sheet-footer button[type=submit] { flex: 1; }
+.sheet-footer button[type=submit] { flex: 1; border-color: transparent; background: var(--p-button); color: white; }
+.sheet-footer button[type=submit]:hover { background: #b92218; }
 @media (max-width: 1000px) {
   /* Title and count, then the view switch and the search's actions. */
   .search-heading { display: grid; grid-template-columns: 1fr auto; gap: 12px 6px; }
@@ -371,7 +415,7 @@ body:has(.search-sheet[open]) { overflow: hidden; }
   .quick-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 14px 18px; }
   .quick-filters .open-filters { padding-inline: 5px; gap: 5px; white-space: nowrap; }
   /* The filter drawer has the sort order too. */
-  .quick-filters > label:last-child { display: none; }
+  .quick-filters > .sort-field { display: none; }
   .search-actions .save-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .search-actions [data-testid="save-search-btn"] { padding: 0; }
   .search-actions > div > div { right: -100px; }

@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { filtersFromParams, type FilterState } from '@/lib/filters';
 import { useFilters } from '@/lib/useFilters';
-import { BasicFields, CashField, SortField } from './FilterBar';
+import { CashField, PriceField, SortField } from './FilterBar';
+import { DistrictPicker, DistrictSelect } from './DistrictSelect';
 import { LtvFilter, FeesFilter } from './LtvFilter';
-import { HomeRequirements } from './HomeRequirements';
+import { BuildingFields, CommissionField, ExclusionFields, SizeFields, UbahnField, WebsiteFields } from './HomeRequirements';
 import { HomeTypes } from './MoreHomes';
 import { CommuteFilter } from './CommuteFilter';
 
@@ -23,6 +24,9 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
   function change(patch: Partial<FilterState>) {
     setDraft(current => ({ ...current, ...patch }));
   }
+
+  const purchase = !draft.genossenschaft;
+  const fields = { value: draft, change };
 
   return (
     <dialog ref={dialog} aria-labelledby="filter-title" onCancel={onClose}
@@ -42,48 +46,68 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
           </button>
         </div>
         <div className="sheet-scroll">
-          <fieldset>
+          <fieldset className="sheet-section">
             <legend>{homeTypes ? 'Home' : 'Apartment'}</legend>
             <div className="purchase-filters">
               {homeTypes && <HomeTypes value={draft.homeType} change={homeType => change({ homeType })} />}
-              <BasicFields value={draft} change={change} />
-              <HomeRequirements value={draft} change={change} />
-              {!draft.genossenschaft && <label>Min score
-                <input type="number" min="0" max="100" step="any" value={draft.minScore}
-                  onChange={e => change({ minScore: e.target.value })} />
-              </label>}
+              <PriceField {...fields} className="col-span-full" />
+              {purchase && <CommissionField {...fields} />}
+              <SizeFields {...fields} />
             </div>
           </fieldset>
-          {!draft.genossenschaft && <fieldset>
-            <legend>Financing</legend>
+          <fieldset className="sheet-section">
+            <legend>Location</legend>
             <div className="purchase-filters">
-              <CashField value={draft} change={change} />
-              <LtvFilter value={draft.ltv} change={ltv => change({ ltv })} />
-              <FeesFilter value={draft.fees} change={fees => change({ fees })} />
-              <label>Interest rate (%)
-                <input type="number" min="0" step="any" value={draft.rate} onChange={e => change({ rate: e.target.value })} />
-              </label>
-              <label data-testid="below-avg-filter" className="col-span-full">Below district median per m² (%)
-                <input type="number" min="0" max="100" step="any" placeholder="Any" value={draft.belowAvgPct}
-                  onChange={e => change({ belowAvgPct: e.target.value })} />
-              </label>
-              {!draft.ltv && <label className="flex items-center gap-2 col-span-full">
-                <input type="checkbox" checked={draft.showUnfinanceable}
-                  onChange={e => change({ showUnfinanceable: e.target.checked })} />
-                Show unfinanceable listings
-              </label>}
-            </div>
-          </fieldset>}
-          <fieldset>
-            <legend>Preferences</legend>
-            <div className="purchase-filters">
+              {purchase ? <DistrictPicker value={draft.district} change={district => change({ district })} />
+                : <label className="col-span-full">District
+                  <DistrictSelect value={draft.district} onChange={event => change({ district: event.target.value })} />
+                </label>}
+              {purchase && <UbahnField {...fields} />}
               <CommuteFilter destName={draft.destName} maxCommute={draft.maxCommute}
                 onDestChange={(destName, destLat, destLon) => change({ destName, destLat, destLon,
                   ...(!destName && { maxCommute: '', includeUnknownWalk: false }) })}
                 onMaxChange={maxCommute => change({ maxCommute })} />
-              <div className="col-span-full">
-                <SortField rental={draft.genossenschaft} value={draft.sortBy} change={sortBy => change({ sortBy })} />
+            </div>
+          </fieldset>
+          {purchase && <>
+            <fieldset className="sheet-section">
+              <legend>Building</legend>
+              <div className="purchase-filters"><BuildingFields {...fields} /></div>
+            </fieldset>
+            <fieldset className="sheet-section">
+              <legend>Financing</legend>
+              <div className="purchase-filters">
+                <CashField {...fields} />
+                <LtvFilter value={draft.ltv} change={ltv => change({ ltv })} />
+                <FeesFilter value={draft.fees} change={fees => change({ fees })} />
+                <label>Interest rate (%)
+                  <input type="number" min="0" step="any" value={draft.rate} onChange={e => change({ rate: e.target.value })} />
+                </label>
+                <label data-testid="below-avg-filter" className="col-span-full">Below district median per m² (%)
+                  <input type="number" min="0" max="100" step="any" placeholder="Any" value={draft.belowAvgPct}
+                    onChange={e => change({ belowAvgPct: e.target.value })} />
+                </label>
+                {!draft.ltv && <label className="option-row col-span-full">
+                  <input type="checkbox" checked={draft.showUnfinanceable}
+                    onChange={e => change({ showUnfinanceable: e.target.checked })} />
+                  Show unfinanceable listings
+                </label>}
               </div>
+            </fieldset>
+            <WebsiteFields {...fields} />
+            <fieldset className="sheet-section">
+              <legend>Exclusions</legend>
+              <ExclusionFields {...fields} />
+            </fieldset>
+          </>}
+          <fieldset className="sheet-section">
+            <legend>Ranking</legend>
+            <div className="purchase-filters">
+              <SortField rental={!purchase} value={draft.sortBy} change={sortBy => change({ sortBy })} />
+              {purchase && <label>Min score
+                <input type="number" min="0" max="100" step="any" value={draft.minScore}
+                  onChange={e => change({ minScore: e.target.value })} />
+              </label>}
             </div>
           </fieldset>
         </div>

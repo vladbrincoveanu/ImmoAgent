@@ -21,7 +21,7 @@ test('map filters open from the toolbar and Escape closes them', async ({ page }
   await page.getByTestId('filters-btn').click();
   const filters = page.getByRole('dialog', { name: 'Filters' });
   await expect(filters.getByLabel('Min score')).toBeVisible();
-  await expect(filters.getByRole('combobox', { name: 'District', exact: true })).toBeVisible();
+  await expect(filters.getByRole('group', { name: 'District' })).toBeVisible();
   await expect(filters.getByLabel('Max price (€)')).toBeVisible();
   await expect(filters.getByLabel('Commute to')).toBeVisible();
   await expect(filters.getByRole('button', { name: 'Apply filters' })).toBeVisible();
@@ -35,10 +35,11 @@ test('score and district filters are applied to the search', async ({ page }) =>
   await page.getByTestId('filters-btn').click();
   const filters = page.getByRole('dialog', { name: 'Filters' });
   await filters.getByLabel('Min score').fill('50');
-  const district = filters.getByRole('combobox', { name: 'District', exact: true });
-  await expect(district.locator('option')).toHaveCount(24);
-  await district.selectOption({ label: '2. Leopoldstadt' });
-  await expect(district).toHaveValue('1020');
+  const district = filters.getByRole('group', { name: 'District' });
+  await district.locator('summary').click();
+  await expect(district.getByRole('checkbox')).toHaveCount(24);
+  await district.getByRole('checkbox', { name: '2. Leopoldstadt', exact: true }).check();
+  await expect(district.locator('summary')).toHaveText('2. Leopoldstadt');
   await filters.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/district=1020/);
   await expect(page).toHaveURL(/min_score=50/);
