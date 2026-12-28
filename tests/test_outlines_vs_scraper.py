@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
 """
-Test script to compare Outlines analyzer vs scraper-only performance and accuracy
+Speed and accuracy of the regex analyzers
 """
 
-import sys
-import os
 import time
 import unittest
 import statistics
-import random
-from typing import Dict, List, Tuple
-sys.path.append('.')
+from random import Random
+from typing import Dict, List
 
-from Project.Application.analyzer import OutlinesAnalyzer, LightweightAnalyzer, StructuredAnalyzer
-from Project.Application.scraping.willhaben_scraper import WillhabenScraper
-from Project.Application.helpers.utils import load_config
+from Project.Application.analyzer import LightweightAnalyzer, StructuredAnalyzer
 
 class TestOutlinesVsScraper(unittest.TestCase):
     def setUp(self):
-        """Set up test data and analyzers"""
-        self.config = load_config()
-        self.scraper = WillhabenScraper(config=self.config)
-        
+        """Set up test data"""
         # Create a larger, more realistic test dataset
         self.test_listings = self._generate_realistic_test_data()
         
@@ -203,253 +195,37 @@ class TestOutlinesVsScraper(unittest.TestCase):
         ]
 
     def test_performance_comparison(self):
-        """Compare performance speed between Outlines and scraper-only approaches"""
-        print("🏃‍♂️ PERFORMANCE COMPARISON: Outlines vs Scraper-Only")
-        print("=" * 60)
-        
-        # Initialize analyzers
-        lightweight_analyzer = LightweightAnalyzer()
-        structured_analyzer = StructuredAnalyzer()
-        
-        # Test performance for each listing with multiple iterations
-        performance_results = {
-            'lightweight': {'times': [], 'success_count': 0},
-            'structured': {'times': [], 'success_count': 0},
-            'scraper_only': {'times': [], 'success_count': 0}
-        }
-        
-        iterations = 3  # Run each test multiple times for more accurate timing
-        
-        for i, listing in enumerate(self.test_listings):
-            print(f"\n📋 Testing Listing {i+1}/{len(self.test_listings)}")
-            
-            # Test LightweightAnalyzer
-            lightweight_times = []
-            for _ in range(iterations):
-                start_time = time.perf_counter()
-                try:
-                    lightweight_result = lightweight_analyzer.analyze_listing(listing)
-                    lightweight_time = time.perf_counter() - start_time
-                    lightweight_times.append(lightweight_time)
-                except Exception as e:
-                    print(f"   ❌ LightweightAnalyzer failed: {e}")
-                    break
-            
-            if lightweight_times:
-                avg_lightweight_time = statistics.mean(lightweight_times)
-                performance_results['lightweight']['times'].append(avg_lightweight_time)
-                performance_results['lightweight']['success_count'] += 1
-                print(f"   ⚡ LightweightAnalyzer: {avg_lightweight_time:.6f}s (avg of {len(lightweight_times)} runs)")
-            
-            # Test StructuredAnalyzer
-            structured_times = []
-            for _ in range(iterations):
-                start_time = time.perf_counter()
-                try:
-                    structured_result = structured_analyzer.analyze_listing(listing)
-                    structured_time = time.perf_counter() - start_time
-                    structured_times.append(structured_time)
-                except Exception as e:
-                    print(f"   ❌ StructuredAnalyzer failed: {e}")
-                    break
-            
-            if structured_times:
-                avg_structured_time = statistics.mean(structured_times)
-                performance_results['structured']['times'].append(avg_structured_time)
-                performance_results['structured']['success_count'] += 1
-                print(f"   �� StructuredAnalyzer: {avg_structured_time:.6f}s (avg of {len(structured_times)} runs)")
-            
-            # Test scraper-only approach
-            scraper_times = []
-            for _ in range(iterations):
-                start_time = time.perf_counter()
-                try:
-                    scraper_result = self._extract_with_scraper_logic(listing)
-                    scraper_time = time.perf_counter() - start_time
-                    scraper_times.append(scraper_time)
-                except Exception as e:
-                    print(f"   ❌ Scraper-only failed: {e}")
-                    break
-            
-            if scraper_times:
-                avg_scraper_time = statistics.mean(scraper_times)
-                performance_results['scraper_only']['times'].append(avg_scraper_time)
-                performance_results['scraper_only']['success_count'] += 1
-                print(f"   🔧 Scraper-only: {avg_scraper_time:.6f}s (avg of {len(scraper_times)} runs)")
-        
-        # Calculate statistics
-        print(f"\n📊 PERFORMANCE STATISTICS")
-        print("=" * 60)
-        
-        for method, data in performance_results.items():
-            if data['times']:
-                avg_time = statistics.mean(data['times'])
-                min_time = min(data['times'])
-                max_time = max(data['times'])
-                success_rate = data['success_count'] / len(self.test_listings) * 100
-                
-                print(f"\n{method.upper()}:")
-                print(f"   Average time: {avg_time:.6f}s")
-                print(f"   Min time: {min_time:.6f}s")
-                print(f"   Max time: {max_time:.6f}s")
-                print(f"   Success rate: {success_rate:.1f}%")
-                print(f"   Total time for {len(self.test_listings)} listings: {sum(data['times']):.6f}s")
-        
-        # Performance assertions
-        if performance_results['lightweight']['times']:
-            avg_lightweight = statistics.mean(performance_results['lightweight']['times'])
-            self.assertLess(avg_lightweight, 0.01, "LightweightAnalyzer should be very fast (< 0.01s)")
-        
-        if performance_results['structured']['times']:
-            avg_structured = statistics.mean(performance_results['structured']['times'])
-            self.assertLess(avg_structured, 0.01, "StructuredAnalyzer should be very fast (< 0.01s)")
-        
-        if performance_results['scraper_only']['times']:
-            avg_scraper = statistics.mean(performance_results['scraper_only']['times'])
-            self.assertLess(avg_scraper, 0.005, "Scraper-only should be extremely fast (< 0.005s)")
+        """Both analyzers read every listing, and fast."""
+        for analyzer in (LightweightAnalyzer(), StructuredAnalyzer()):
+            times, successes = [], 0
+            for listing, expected in zip(self.test_listings, self.expected_data):
+                start = time.perf_counter()
+                result = analyzer.analyze_listing(listing)
+                times.append(time.perf_counter() - start)
+                successes += result['year_built'] == expected['year_built']
+            self.assertEqual(successes, len(self.test_listings))
+            self.assertLess(statistics.mean(times), 0.01)
 
     def test_accuracy_comparison(self):
-        """Compare accuracy between Outlines and scraper-only approaches"""
-        print("\n🎯 ACCURACY COMPARISON: Outlines vs Scraper-Only")
-        print("=" * 60)
-        
-        # Initialize analyzers
-        lightweight_analyzer = LightweightAnalyzer()
-        structured_analyzer = StructuredAnalyzer()
-        
-        accuracy_results = {
-            'lightweight': {'correct': 0, 'total': 0, 'field_accuracy': {}},
-            'structured': {'correct': 0, 'total': 0, 'field_accuracy': {}},
-            'scraper_only': {'correct': 0, 'total': 0, 'field_accuracy': {}}
-        }
-        
-        # Fields to test
-        test_fields = ['year_built', 'floor', 'condition', 'heating', 'parking', 'own_funds', 'betriebskosten']
-        
-        for i, (listing, expected) in enumerate(zip(self.test_listings, self.expected_data)):
-            print(f"\n📋 Testing Accuracy for Listing {i+1}")
-            
-            # Test LightweightAnalyzer
-            try:
-                lightweight_result = lightweight_analyzer.analyze_listing(listing)
-                lightweight_accuracy = self._calculate_accuracy(lightweight_result, expected, test_fields)
-                accuracy_results['lightweight']['correct'] += lightweight_accuracy['correct']
-                accuracy_results['lightweight']['total'] += lightweight_accuracy['total']
-                self._update_field_accuracy(accuracy_results['lightweight']['field_accuracy'], lightweight_accuracy['field_results'])
-                print(f"   ⚡ LightweightAnalyzer: {lightweight_accuracy['correct']}/{lightweight_accuracy['total']} correct")
-            except Exception as e:
-                print(f"   ❌ LightweightAnalyzer failed: {e}")
-            
-            # Test StructuredAnalyzer
-            try:
-                structured_result = structured_analyzer.analyze_listing(listing)
-                structured_accuracy = self._calculate_accuracy(structured_result, expected, test_fields)
-                accuracy_results['structured']['correct'] += structured_accuracy['correct']
-                accuracy_results['structured']['total'] += structured_accuracy['total']
-                self._update_field_accuracy(accuracy_results['structured']['field_accuracy'], structured_accuracy['field_results'])
-                print(f"   🧠 StructuredAnalyzer: {structured_accuracy['correct']}/{structured_accuracy['total']} correct")
-            except Exception as e:
-                print(f"   ❌ StructuredAnalyzer failed: {e}")
-            
-            # Test scraper-only approach
-            try:
-                scraper_result = self._extract_with_scraper_logic(listing)
-                scraper_accuracy = self._calculate_accuracy(scraper_result, expected, test_fields)
-                accuracy_results['scraper_only']['correct'] += scraper_accuracy['correct']
-                accuracy_results['scraper_only']['total'] += scraper_accuracy['total']
-                self._update_field_accuracy(accuracy_results['scraper_only']['field_accuracy'], scraper_accuracy['field_results'])
-                print(f"   🔧 Scraper-only: {scraper_accuracy['correct']}/{scraper_accuracy['total']} correct")
-            except Exception as e:
-                print(f"   ❌ Scraper-only failed: {e}")
-        
-        # Calculate overall accuracy
-        print(f"\n📊 ACCURACY STATISTICS")
-        print("=" * 60)
-        
-        for method, data in accuracy_results.items():
-            if data['total'] > 0:
-                overall_accuracy = data['correct'] / data['total'] * 100
-                print(f"\n{method.upper()}:")
-                print(f"   Overall accuracy: {overall_accuracy:.1f}% ({data['correct']}/{data['total']})")
-                
-                # Field-specific accuracy
-                print("   Field accuracy:")
-                for field, field_data in data['field_accuracy'].items():
-                    if field_data['total'] > 0:
-                        field_accuracy = field_data['correct'] / field_data['total'] * 100
-                        print(f"     {field}: {field_accuracy:.1f}% ({field_data['correct']}/{field_data['total']})")
-        
-        # Accuracy assertions
-        for method, data in accuracy_results.items():
-            if data['total'] > 0:
-                overall_accuracy = data['correct'] / data['total']
-                self.assertGreater(overall_accuracy, 0.6, f"{method} should have at least 60% accuracy")
+        """Both analyzers get more than 60% of the fields right."""
+        fields = ['year_built', 'floor', 'condition', 'heating', 'parking', 'own_funds', 'betriebskosten']
+        for analyzer in (LightweightAnalyzer(), StructuredAnalyzer()):
+            correct = total = 0
+            for listing, expected in zip(self.test_listings, self.expected_data):
+                accuracy = self._calculate_accuracy(analyzer.analyze_listing(listing), expected, fields)
+                correct += accuracy['correct']
+                total += accuracy['total']
+            self.assertEqual(total, len(self.expected_data) * len(fields))
+            self.assertGreater(correct / total, 0.6)
 
     def test_scalability_comparison(self):
-        """Test how well each approach scales with larger datasets"""
-        print("\n📈 SCALABILITY COMPARISON")
-        print("=" * 60)
-        
-        # Generate larger dataset
-        large_dataset = self._generate_large_dataset(50)  # 50 listings
-        
-        # Initialize analyzers
-        lightweight_analyzer = LightweightAnalyzer()
-        structured_analyzer = StructuredAnalyzer()
-        
-        scalability_results = {
-            'lightweight': {'total_time': 0, 'success_count': 0},
-            'structured': {'total_time': 0, 'success_count': 0},
-            'scraper_only': {'total_time': 0, 'success_count': 0}
-        }
-        
-        print(f"Testing with {len(large_dataset)} listings...")
-        
-        # Test LightweightAnalyzer
-        start_time = time.perf_counter()
-        for listing in large_dataset:
-            try:
-                lightweight_analyzer.analyze_listing(listing)
-                scalability_results['lightweight']['success_count'] += 1
-            except Exception:
-                pass
-        scalability_results['lightweight']['total_time'] = time.perf_counter() - start_time
-        
-        # Test StructuredAnalyzer
-        start_time = time.perf_counter()
-        for listing in large_dataset:
-            try:
-                structured_analyzer.analyze_listing(listing)
-                scalability_results['structured']['success_count'] += 1
-            except Exception:
-                pass
-        scalability_results['structured']['total_time'] = time.perf_counter() - start_time
-        
-        # Test scraper-only
-        start_time = time.perf_counter()
-        for listing in large_dataset:
-            try:
-                self._extract_with_scraper_logic(listing)
-                scalability_results['scraper_only']['success_count'] += 1
-            except Exception:
-                pass
-        scalability_results['scraper_only']['total_time'] = time.perf_counter() - start_time
-        
-        # Print results
-        for method, data in scalability_results.items():
-            avg_time_per_listing = data['total_time'] / len(large_dataset)
-            success_rate = data['success_count'] / len(large_dataset) * 100
-            
-            print(f"\n{method.upper()}:")
-            print(f"   Total time: {data['total_time']:.3f}s")
-            print(f"   Average per listing: {avg_time_per_listing:.6f}s")
-            print(f"   Success rate: {success_rate:.1f}%")
-            print(f"   Throughput: {len(large_dataset)/data['total_time']:.1f} listings/second")
-        
-        # Scalability assertions
-        self.assertLess(scalability_results['lightweight']['total_time'], 5.0, "LightweightAnalyzer should process 50 listings in < 5s")
-        self.assertLess(scalability_results['structured']['total_time'], 5.0, "StructuredAnalyzer should process 50 listings in < 5s")
-        self.assertLess(scalability_results['scraper_only']['total_time'], 1.0, "Scraper-only should process 50 listings in < 1s")
+        """50 listings are all read within 5 seconds."""
+        dataset = self._generate_large_dataset(50)
+        for analyzer in (LightweightAnalyzer(), StructuredAnalyzer()):
+            start = time.perf_counter()
+            successes = sum(analyzer.analyze_listing(listing)['year_built'] in (1980, 1995) for listing in dataset)
+            self.assertLess(time.perf_counter() - start, 5.0)
+            self.assertEqual(successes, 50)
 
     def _generate_large_dataset(self, size: int) -> List[Dict]:
         """Generate a large dataset for scalability testing"""
@@ -477,6 +253,7 @@ class TestOutlinesVsScraper(unittest.TestCase):
         ]
         
         dataset = []
+        random = Random(0)
         for i in range(size):
             template = random.choice(templates)
             listing = {
@@ -493,104 +270,10 @@ class TestOutlinesVsScraper(unittest.TestCase):
         
         return dataset
 
-    def _extract_with_scraper_logic(self, listing: Dict) -> Dict:
-        """Simulate scraper-only extraction logic"""
-        result = {
-            "year_built": None,
-            "floor": None,
-            "condition": None,
-            "heating": None,
-            "parking": None,
-            "own_funds": None,
-            "betriebskosten": None,
-            "confidence": 0.0
-        }
-        
-        # Extract text content
-        text = listing.get('description', '') + ' ' + listing.get('details', '')
-        
-        # Use simple regex patterns (similar to scraper logic)
-        import re
-        
-        # Year built
-        year_match = re.search(r'Baujahr\s*(\d{4})', text)
-        if year_match:
-            result['year_built'] = int(year_match.group(1))
-        
-        # Floor
-        floor_match = re.search(r'(\d+)\.?\s*Stock', text)
-        if floor_match:
-            result['floor'] = f"{floor_match.group(1)}. Stock"
-        
-        # Condition
-        if 'saniert' in text:
-            result['condition'] = 'saniert'
-        elif 'renoviert' in text:
-            result['condition'] = 'renoviert'
-        elif 'erstbezug' in text:
-            result['condition'] = 'erstbezug'
-        elif 'neuwertig' in text:
-            result['condition'] = 'neuwertig'
-        elif 'teilweise renoviert' in text:
-            result['condition'] = 'teilweise renoviert'
-        
-        # Heating
-        if 'Fernwärme' in text:
-            result['heating'] = 'Fernwärme'
-        elif 'Fußbodenheizung' in text:
-            result['heating'] = 'Fußbodenheizung'
-        elif 'Gas' in text:
-            result['heating'] = 'Gas'
-        elif 'Zentralheizung' in text:
-            result['heating'] = 'Zentralheizung'
-        
-        # Parking
-        if 'Tiefgarage' in text:
-            result['parking'] = 'Tiefgarage'
-        elif 'Stellplatz' in text:
-            result['parking'] = 'Stellplatz'
-        elif 'Garage' in text:
-            result['parking'] = 'Garage'
-        elif 'Doppelgarage' in text:
-            result['parking'] = 'Doppelgarage'
-        
-        # Own funds
-        eigenkapital_match = re.search(r'Eigenkapital\s*€?\s*([\d.,]+)', text)
-        if eigenkapital_match:
-            amount_str = eigenkapital_match.group(1).replace('.', '').replace(',', '')
-            result['own_funds'] = float(amount_str)
-        
-        # Betriebskosten
-        betriebskosten_match = re.search(r'Betriebskosten\s*€?\s*([\d.,]+)', text)
-        if betriebskosten_match:
-            amount_str = betriebskosten_match.group(1).replace('.', '').replace(',', '')
-            result['betriebskosten'] = float(amount_str)
-        
-        # Calculate confidence
-        extracted_count = sum(1 for v in result.values() if v is not None and v != 0.0)
-        result['confidence'] = min(0.9, extracted_count / 7.0)
-        
-        return result
-
     def _calculate_accuracy(self, actual: Dict, expected: Dict, fields: List[str]) -> Dict:
         """Calculate accuracy between actual and expected results"""
-        correct = 0
-        total = len(fields)
-        field_results = {field: {'correct': 0, 'total': 1} for field in fields}
-        
-        for field in fields:
-            actual_value = actual.get(field)
-            expected_value = expected.get(field)
-            
-            if self._values_match(actual_value, expected_value):
-                correct += 1
-                field_results[field]['correct'] = 1
-        
-        return {
-            'correct': correct,
-            'total': total,
-            'field_results': field_results
-        }
+        correct = sum(self._values_match(actual.get(field), expected.get(field)) for field in fields)
+        return {'correct': correct, 'total': len(fields)}
 
     def _values_match(self, actual, expected) -> bool:
         """Check if actual and expected values match (with tolerance for numbers)"""
@@ -613,13 +296,5 @@ class TestOutlinesVsScraper(unittest.TestCase):
         
         return actual == expected
 
-    def _update_field_accuracy(self, field_accuracy: Dict, field_results: Dict):
-        """Update field accuracy statistics"""
-        for field, result in field_results.items():
-            if field not in field_accuracy:
-                field_accuracy[field] = {'correct': 0, 'total': 0}
-            field_accuracy[field]['correct'] += result['correct']
-            field_accuracy[field]['total'] += result['total']
-
 if __name__ == '__main__':
-    unittest.main() 
+    unittest.main()

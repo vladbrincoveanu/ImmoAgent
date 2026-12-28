@@ -1,0 +1,13 @@
+node-name: immo-vps
+bind-address: 127.0.0.1
+kubelet-arg:
+  - address=127.0.0.1
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+flannel-backend: host-gw
+disable:
+  - coredns
+  - traefik
+  - servicelb
+  - metrics-server
+  - local-storage

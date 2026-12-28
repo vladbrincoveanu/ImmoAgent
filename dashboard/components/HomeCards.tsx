@@ -6,6 +6,7 @@ import type { UmlandHome } from '@/lib/umland';
 import type { House } from '@/lib/vienna-houses';
 import { SOURCE_LABELS, formatPrice } from '@/lib/utils';
 import { Arrow } from './Arrow';
+import { TimeOnMarketBadge } from './MarketBadges';
 import { ListingPhoto, useListingPhotos, type PhotoErrorHandler } from './ListingPhoto';
 
 const grid = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
@@ -50,6 +51,7 @@ export function HouseCard({ house, onPhotoError }: { house: House; onPhotoError:
   return <HomeCard home={house} photo={house.image_url} onPhotoError={onPhotoError} heading="h2" kind="House"
     source={SOURCE_LABELS[house.source] ?? house.source} place={districtName(Number(house.postcode))}>
       <p className="text-sm">{house.status || 'Move-in status not stated'} · U-Bahn walk unknown</p>
+      <div className="mt-2"><TimeOnMarketBadge firstSeen={house.first_scraped_at} /></div>
     </HomeCard>;
 }
 

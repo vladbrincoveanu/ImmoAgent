@@ -9,7 +9,7 @@ import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
 import { distribution, type DistrictPrices } from './market-history';
-import { buyerAd, distinctHomes, earliestSeen, mergeCopies, rankingInput } from './purchase-homes';
+import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, relistKey } from './purchase-homes';
 import { listingPhoto } from './listing-photo';
 import { filtersFromParams } from './filters';
 import { selectedSources } from './utils';
@@ -36,6 +36,17 @@ export function districtStages(postcode: string | null) {
   return [{ $match: { bezirk: { $in: [Number(postcode), n, alias] } } }];
 }
 
+// Withdrawn ads only date a home. Read the parts of their text that name a unit or a floor, not the whole ad.
+const unitMentions = new RegExp(String.raw`(?:(?:ab dem |ab |bis zum |vom )?\b\d{1,2}\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b` +
+  String.raw`|\bEG\s*\+\s*\d{1,2}\.\s*OG\b|\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)` +
+  String.raw`|\b(?:top|stiege|stg|trakt|flügel)\.?\s*(?:nr\.?\s*)?[:.-]?\s*\w+(?:\s*-?\s*zi\w*)?)`, 'i');
+const mentions = (field: string) => ({ $map: { in: '$$this.match', input: { $regexFindAll: { regex: unitMentions,
+  input: { $convert: { input: '$' + field, to: 'string', onNull: '', onError: '' } } } } } });
+const pastProjection = { $project: { ...Object.fromEntries(('unit_number title address bezirk parent_project_id source_enum source ' +
+  'price_total area_m2 rooms floor floor_level coordinates coordinate_source first_scraped_at first_seen_at processed_at ' +
+  'price_history.date price_history.recorded_at').split(' ').map(field => [field, 1])),
+  description: mentions('description'), purchase_description: mentions('purchase_description') } };
+
 function marketPrices(rows: Document[]): PriceContext {
   const valid = rows.filter(r => !r.price_on_request && r.price_total > 0 && !r.price_excluded && r.bezirk);
   const projects = new Map<string, Document[]>();
@@ -58,18 +69,36 @@ function marketPrices(rows: Document[]): PriceContext {
   };
 }
 
-async function loadMarket(db: Db, district: string, signal: AbortSignal, detailId?: string): Promise<Market> {
-  const match = district === UNKNOWN_DISTRICT
+function districtMatch(district: string) {
+  return district === UNKNOWN_DISTRICT
     ? [{ $match: { $nor: districts.flatMap(d => districtStages(d === UNKNOWN_DISTRICT ? null : d).map(s => s.$match)) } }]
     : districtStages(district);
-  const listings = db.collection('listings');
-  const ads = await listings.aggregate([...match, { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
+}
+
+// The full and the small reload both read ads here and link them in linkAds, so their rules cannot differ.
+async function currentAds(db: Db, district: string, signal: AbortSignal, only?: Document) {
+  const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }] : []), ...districtMatch(district),
+    { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
     { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(), listingProjection], { signal, batchSize: 500 }).toArray();
+  return ads.map(ad => {
+    const row = buyerAd(ad);
+    row._id = String(ad._id);
+    // Never persist ad bodies, agent contact information or galleries in a snapshot.
+    for (const field of ['description', 'purchase_description', 'special_features']) delete row[field];
+    return row;
+  });
+}
+
+async function linkAds(db: Db, district: string, ads: Document[], signal: AbortSignal, detailId?: string) {
   const ids = [...new Set(ads.map(ad => ad.property_id).filter(Boolean))];
-  const first = new Map<string, number>();
   // Withdrawn copies can establish age, never current prices or availability.
+  // A reload for one home keeps the date from the prepared ranking instead of reading them again.
+  const past = detailId ? [] : await db.collection('listings').aggregate([...districtMatch(district), { $match: { $and: [ordinarySale, { $nor: [currentPurchase()] }],
+    area_m2: { $gt: 0 } } }, ...livingAreaStages, pastProjection], { signal, batchSize: 500 }).toArray();
+  const first = pastSightings(past.map(ad => ({ ...ad, description: ad.description?.join('\n'),
+    purchase_description: ad.purchase_description?.join('\n') || undefined })));
   if (ids.length) {
-    const peers = await listings.find({ ...ordinarySale, property_id: { $in: ids } }, { signal, projection: {
+    const peers = await db.collection('listings').find({ ...ordinarySale, property_id: { $in: ids } }, { signal, projection: {
       property_id: 1, first_scraped_at: 1, first_seen_at: 1, processed_at: 1, 'price_history.date': 1, 'price_history.recorded_at': 1,
     } }).toArray();
     for (const peer of peers) {
@@ -77,18 +106,114 @@ async function loadMarket(db: Db, district: string, signal: AbortSignal, detailI
       if (date) first.set(peer.property_id, Math.min(date, first.get(peer.property_id) ?? Infinity));
     }
   }
-  const rows = mergeCopies(ads.map(ad => {
-    const row = buyerAd(ad);
-    row._id = String(ad._id);
-    // Never persist ad bodies, agent contact information or galleries in a snapshot.
-    for (const field of ['description', 'purchase_description', 'special_features']) delete row[field];
-    return row;
-  }), first, detailId).filter(row => !row.is_auction && !row.investor_only &&
+  return mergeCopies(ads, first, detailId).filter(row => !row.is_auction && !row.investor_only &&
     (row.price_on_request ? row.price_total == null : plausiblePurchaseRate(row.price_total / row.area_m2)));
+}
+
+// Score only the fresh rows. Prepared rows belong to the shared market and must not change.
+function assess(rows: Document[], fresh = rows): PriceContext {
   const homes = distinctHomes(rows);
   const score = purchaseScorer(homes);
-  for (const row of rows) row.ranking = score(row);
-  return { rows, prices: marketPrices(homes) };
+  for (const row of fresh) row.ranking = score(row);
+  return marketPrices(homes);
+}
+
+export async function loadMarket(db: Db, district: string, signal: AbortSignal, detailId?: string): Promise<Market> {
+  const rows = await linkAds(db, district, await currentAds(db, district, signal), signal, detailId);
+  return { rows, prices: assess(rows) };
+}
+
+const linkFields = Object.fromEntries('title address bezirk coordinates coordinate_source parent_project_id source_enum source'
+  .split(' ').map(field => [field, 1]));
+// A missing staircase can link two ads, so compare doors without it.
+const door = (home: string) => home.split('/stiege/')[0];
+
+// Current ads that the ranking does not hold with these terms: new, edited, relisted or no longer reserved, and
+// auctions or investor offers it left out. No timestamp covers them all, as a price check or a lifted reservation
+// keeps processed_at. For the district, only IDs, revisions and project IDs leave the database, never ad text.
+async function changedAds(db: Db, district: string, market: Market, signal: AbortSignal) {
+  const listings = db.collection('listings');
+  // Without the limit, which is never reached, MongoDB can pick the processed_at index and read every ad in Vienna.
+  const [live] = await listings.aggregate([...districtMatch(district), { $limit: 1e6 },
+    { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
+    { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision.$toString },
+      projects: { $push: { $ifNull: ['$parent_project_id', null] } } } }], { signal }).toArray();
+  const known = new Map(market.rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]));
+  // The revision omits the project. A copy without a row of its own has no project to compare, so it counts as changed.
+  const projects = new Map(market.rows.map(row => [row._id, row.parent_project_id ?? null]));
+  const changed = (live?.ids ?? []).filter((id: ObjectId, i: number) =>
+    known.get(String(id)) !== String(live.revisions[i]) || projects.get(String(id)) !== live.projects[i]);
+  return listings.find({ _id: { $in: changed } }, { signal, projection: linkFields }).toArray();
+}
+
+// A shared headline can date a relisted home, or link an ad that omits the house number. Every such rule in
+// mergeCopies also needs the same rooms and size. Two more ads can make a match ambiguous, so read all of them.
+const headlineKey = (ad: Document) => relistKey(ad) || normalize(ad.title).length >= 40
+  ? JSON.stringify([normalize(ad.title), ad.rooms, ad.area_m2]) : null;
+
+// Read again only the ads that can describe the opened home: its linked copies, ads with the same property ID,
+// and changed or prepared ads that share its door, building or title. The other homes stay as prepared.
+// Return nothing if this does not find every copy within three rounds.
+async function reloadLinked(db: Db, district: string, market: Market, opened: Document, linked: Document, signal: AbortSignal) {
+  if (district === UNKNOWN_DISTRICT) return;
+  const id = String(opened._id);
+  const ids = new Set<string>([id, ...copies(linked).map(copy => copy._id)]);
+  const properties = new Set<string>(opened.property_id ? [opened.property_id] : []);
+  const homes = new Set<string>();
+  const headlines = new Set<string | null>();
+  const ads = new Map<string, Document>();
+  const candidates = new Set<string>();
+  const asked = new Set<string>();
+  const sized = new Set<string>();
+  const sizes: Document[] = [];
+  let changed: Document[] = [];
+  for (let round = 0; ; round++) {
+    const _id = [...new Set([...ids, ...candidates])].filter(x => !asked.has(x) && !ads.has(x));
+    const property_id = [...properties].filter(x => !asked.has('property/' + x));
+    if (!_id.length && !property_id.length) break;
+    if (round === 3) return;
+    const [found, differing] = await Promise.all([
+      currentAds(db, district, signal, { $or: [{ _id: { $in: _id.map(x => new ObjectId(x)) } }, { property_id: { $in: property_id } }] }),
+      round ? changed : changedAds(db, district, market, signal),
+    ]);
+    changed = differing;
+    _id.forEach(x => asked.add(x));
+    property_id.forEach(x => asked.add('property/' + x));
+    for (const ad of found) ads.set(ad._id, ad);
+    for (let size = 0; size !== ids.size + properties.size + homes.size + headlines.size;) {
+      size = ids.size + properties.size + homes.size + headlines.size;
+      for (const ad of ads.values()) {
+        const headline = headlineKey(ad);
+        if (!ids.has(ad._id) && !properties.has(ad.property_id) && !homes.has(door(ad.home)) && !headlines.has(headline)) continue;
+        if (headline) headlines.add(headline);
+        ids.add(ad._id);
+        homes.add(door(ad.home));
+        if (ad.property_id) properties.add(ad.property_id);
+      }
+      for (const row of market.rows) {
+        if (homes.has(door(row.home)) || copies(row).some(copy => ids.has(copy._id))) copies(row).forEach(copy => ids.add(copy._id));
+      }
+    }
+    // Without a shared property ID, only ads in the same building or with the same title can link.
+    const own = [...ads.values()].filter(ad => ids.has(ad._id));
+    const buildings = new Set(own.map(ad => ad.building).filter(Boolean));
+    const titles = new Set(own.map(ad => normalize(ad.title)));
+    const areas = new Set(own.map(ad => ad.area_m2));
+    for (const ad of changed) {
+      if (buildings.has(buildingKey(rankingInput(ad))) || titles.has(normalize(ad.title))) candidates.add(String(ad._id));
+    }
+    // The revision omits rooms, floor and corrections to the size. The first two only link ads of the same size,
+    // so read the current sizes first. A large building has too many ads to read them all in full.
+    const near = market.rows.filter(row => buildings.has(row.building) || titles.has(normalize(row.title)))
+      .flatMap(copies).map(copy => copy._id).filter(x => !ads.has(x) && !candidates.has(x) && !sized.has(x));
+    near.forEach(x => sized.add(x));
+    if (near.length) sizes.push(...await db.collection('listings').aggregate([{ $match: { _id: { $in: near.map(x => new ObjectId(x)) } } },
+      ...livingAreaStages, { $project: { area_m2: 1 } }], { signal }).toArray());
+    for (const ad of sizes) if (areas.has(ad.area_m2)) candidates.add(String(ad._id));
+  }
+  const fresh = await linkAds(db, district, [...ads.values()].filter(ad => ids.has(ad._id)), signal, id);
+  const rows = [...market.rows.filter(row => !copies(row).some(copy => ids.has(copy._id))), ...fresh];
+  return { rows, prices: assess(rows, fresh) };
 }
 
 export const publishRankings = (db: Db) => publishMarkets(db, loadMarket);
@@ -122,17 +247,21 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   const byId = (row: Document) => row._id === id;
   let prepared = market.rows.find(byId);
   const linked = prepared ?? market.rows.find(row => row.linked_terms?.some(byId));
+  const known = linked ?? market.rows.find(row => row.home === current.home);
   const rebuild = linked?.linked_terms && (!prepared || prepared.processed_at !== current.processed_at ||
     !unchanged(linked, await currentIds(db, [linked])));
   if (rebuild) {
     // Reassess the requested ID even if a newer duplicate now represents the unit.
-    market = await loadMarket(db, district, AbortSignal.timeout(30_000), id);
+    const signal = AbortSignal.timeout(30_000);
+    market = await reloadLinked(db, district, market, ad, linked!, signal) ?? await loadMarket(db, district, signal, id);
     prepared = market.rows.find(byId);
   }
   // The live reload can observe a rescrape after the initial detail read.
   const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
     : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
   const row = usePrepared ? { ...current, ...prepared } : current;
+  // An ad refreshed since the last ranking is as old as the home was then.
+  row.first_scraped_at = earliest(row.first_scraped_at, known?.first_scraped_at);
   return { row, market, ranking: personalRanking(row, market, preferences), check: priceCheck(market.prices)(row) };
 }
 

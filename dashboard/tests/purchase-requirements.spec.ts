@@ -105,6 +105,7 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
       ad('Nicht provisionsfrei', { energy_class: 'A' }),
       ad('legacy', { source_enum: 'willhaben', is_provisionsfrei: true, energy_class: 'A' }),
       ad('Provisionsfrei im Grünen', { description: 'Käufercourtage: 3 %', is_provisionsfrei: true, energy_class: 'B' }),
+      ad('conflict', { address: 'Schottengasse 4', hwb_value: 2.95, hwb_class_verified: true, energy_class: 'B' }),
     ]);
     const results = async (filters: string, path = 'top') => {
       const response = await request.get('/api/listings/' + path + '?' + filters);
@@ -118,6 +119,8 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     expect((await results(criteria + '&commission_free=true')).inventoryTotal).toBe(3);
     expect((await results(criteria + '&min_energy_class=A%2B')).inventoryTotal).toBe(2);
     expect((await results(criteria + '&min_energy_class=A%2B%2B')).inventoryTotal).toBe(1);
+    await page.goto('/dashboard/listings/' + ids[11]);
+    await expect(page.getByText('Conflicting figures in the ad. Check the energy certificate.')).toBeVisible();
     expect((await results(query, 'map')).listings.map((row: { _id: string }) => row._id).sort()).toEqual([String(ids[0]), String(ids[1])].sort());
 
     expect(await (await request.get('/api/insights?' + query)).json()).toMatchObject({ total: 2 });

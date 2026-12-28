@@ -59,9 +59,8 @@ test('the Market tab shows every visitor the current district prices', async ({ 
   await expect(prices.getByRole('listitem')).toHaveCount(23);
   await expect(prices.getByRole('listitem').filter({ hasText: 'Leopoldstadt' })).toContainText(/€[4-9],\d{3}/);
   await expect(prices.getByRole('listitem').filter({ hasText: 'Innere Stadt' })).toContainText('Under 5 ads');
-  await expect(page.getByLabel('Management key')).toBeHidden();
-  await page.getByText('Open the Pro market dashboard').click();
-  await expect(page.getByLabel('Management key')).toBeVisible();
+  await expect(page.locator('main input')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Already have Pro? Sign in' })).toHaveAttribute('href', '/mcp/account?district=1020#market');
   await prices.getByRole('link', { name: /Leopoldstadt/ }).click();
   await expect(page).toHaveURL(/\/dashboard\?district=1020$/);
 });

@@ -261,3 +261,13 @@ def test_sale_digest_retries_same_message_and_preserves_delivery_ledger():
         collection.find_one_and_update.return_value = None
         assert not mail.deliver_buyer_mail(collection, 'sale.mail', now)
         assert smtp.call_count == 2
+
+
+def test_mail_only_accepts_plaintext_when_explicitly_requested_on_loopback():
+    from pymongo.errors import ConfigurationError
+    import pytest
+
+    with mail.mail_client("mongodb://127.0.0.1:27018/immo?tls=false"):
+        pass
+    with pytest.raises(ConfigurationError):
+        mail.mail_client("mongodb://db.example.org:27018/immo?tls=false")

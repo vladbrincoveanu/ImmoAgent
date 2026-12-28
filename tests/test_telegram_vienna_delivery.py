@@ -1,7 +1,7 @@
 import inspect
 import math
 import uuid
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pymongo
 import pytest
@@ -453,17 +453,17 @@ def test_was_listing_sent_recently_detects_recent_coop_timestamp():
 
 
 @pytest.mark.parametrize(
-    "document",
+    "document, warns",
     [
-        {"sent_to_telegram_at": 1_000_000.0 - (8 * 86400)},
-        None,
-        {},
-        {"sent_to_telegram_at": "not-a-timestamp"},
-        {"sent_to_telegram_at": math.nan},
-        {"sent_to_telegram_at": True},
+        ({"sent_to_telegram_at": 1_000_000.0 - (8 * 86400)}, False),
+        (None, True),
+        ({}, True),
+        ({"sent_to_telegram_at": "not-a-timestamp"}, True),
+        ({"sent_to_telegram_at": math.nan}, True),
+        ({"sent_to_telegram_at": True}, True),
     ],
 )
-def test_was_listing_sent_recently_allows_old_or_missing_coop_timestamp(document, caplog):
+def test_was_listing_sent_recently_allows_old_or_missing_coop_timestamp(document, warns, caplog):
     from Application import main as main_module
 
     mongo = Mock()
@@ -472,13 +472,7 @@ def test_was_listing_sent_recently_allows_old_or_missing_coop_timestamp(document
     with caplog.at_level("WARNING"), patch("Application.main.time.time", return_value=1_000_000.0):
         assert main_module.was_listing_sent_recently(mongo, "https://example.test/coop") is False
 
-    timestamp = document.get("sent_to_telegram_at") if isinstance(document, dict) else None
-    if (
-        not isinstance(timestamp, (int, float))
-        or isinstance(timestamp, bool)
-        or not math.isfinite(timestamp)
-    ):
-        assert caplog.records
+    assert bool(caplog.records) is warns
 
 
 def test_was_listing_sent_recently_allows_coop_when_lookup_errors(caplog):

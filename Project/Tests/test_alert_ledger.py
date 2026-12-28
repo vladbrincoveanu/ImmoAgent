@@ -1,5 +1,6 @@
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 from pymongo.errors import DuplicateKeyError
@@ -43,8 +44,18 @@ def test_stale_pending_deliveries_returns_rows():
     handler = _handler()
     expected = [{"alert_id": "alert-1", "url_hash": "url-1"}]
     handler.db["alert_deliveries"].find.return_value = expected
+    handler.db["alert_subscriptions"].distinct.return_value = ["alert-1"]
+    before = datetime.now(timezone.utc)
 
     assert handler.stale_pending_deliveries() == expected
+
+    after = datetime.now(timezone.utc)
+    handler.db["alert_subscriptions"].distinct.assert_called_once_with(
+        "_id", {"$or": [{"pro_reservation": {"$in": ["member"]}}, {"free": True, "confirmed": True}]})
+    query = handler.db["alert_deliveries"].find.call_args.args[0]
+    cutoff = query["created_at"]["$lt"]
+    assert before - timedelta(minutes=1) <= cutoff <= after - timedelta(minutes=1)
+    assert query == {"status": "pending", "created_at": {"$lt": cutoff}, "alert_id": {"$in": ["alert-1"]}}
 
 
 def test_active_alerts_accepts_legacy_and_general_feed_kinds():

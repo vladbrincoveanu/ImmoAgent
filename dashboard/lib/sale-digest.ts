@@ -7,8 +7,7 @@ import { hash, nonce } from './mcp/access';
 import { moveInStatus } from './purchase-tenure';
 import { groupBuildings, rankedPurchases } from './ranked-purchases';
 import { site, brand } from './site';
-import { freshSeconds } from './umland';
-import { filterHouses, houseFilters, rankHouses, type StoredHouse } from './vienna-houses';
+import { currentHouses, filterHouses, houseFilters } from './vienna-houses';
 
 const viennaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
 
@@ -38,9 +37,7 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   const ids = fresh.flatMap(identities);
   const query = houseQuery(filters);
   if (query != null) {
-    const houses = await db.collection<StoredHouse>('vienna_houses').find({
-      processed_at: { $gte: +now / 1000 - freshSeconds } }).toArray();
-    for (const home of filterHouses(rankHouses(houses), houseFilters(Object.fromEntries(new URLSearchParams(query))))) {
+    for (const home of filterHouses(await currentHouses(db, +now), houseFilters(Object.fromEntries(new URLSearchParams(query))))) {
       const keys = [home.url, [home.postcode, home.price_total, Math.round(home.area_m2)].join('/')].map(hash);
       if (!(home.first_scraped_at && home.first_scraped_at > since) || keys.some(k => sent.has(k))) continue;
       lines.push([home.postcode, 'House', eur(home.price_total), home.url].join(' · '));

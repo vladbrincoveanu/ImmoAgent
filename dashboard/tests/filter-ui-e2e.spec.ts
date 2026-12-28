@@ -108,7 +108,7 @@ test.describe('Filter system — live UI verification', () => {
     await expect(page.getByText('Margareten flat B')).toHaveCount(0);
     await page.getByRole('button', { name: 'Open filters' }).click();
     await expect(page.getByTestId('profile-selector')).toHaveCount(0);
-    await page.getByLabel(/Max walk to U-Bahn/).selectOption('10');
+    await page.getByText('10 min', { exact: true }).click();
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page).toHaveURL(/max_ubahn_walk=10/);
     await expect(page).toHaveURL(/district=02/);

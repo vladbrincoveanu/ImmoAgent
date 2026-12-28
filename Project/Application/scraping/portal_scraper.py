@@ -135,6 +135,10 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     return listing
 
 
+class ListingRemoved(Exception):
+    """The publisher explicitly withdrew this exact detail URL."""
+
+
 class PortalScraper(PurchaseScraper):
     def __init__(self, source, mongo, criteria, *, umland=False, houses=False):
         self.source = source
@@ -183,7 +187,7 @@ class PortalScraper(PurchaseScraper):
 
         return search_pages(self, self.source, max_pages, fetch)
 
-    def scrape_single_listing(self, url):
+    def scrape_single_listing(self, url, *, report_removal=False):
         if detail_link(self.source, url) != url:
             return None
         response = self._get(url)
@@ -191,6 +195,10 @@ class PortalScraper(PurchaseScraper):
             self.blocked = response.status_code in (403, 429)
             self.source_available = False
         if response.status_code != 200:
+            if report_removal and self.source == 'findmyhome' and response.status_code == 404 and response.url == url:
+                heading = text(BeautifulSoup(response.content, 'html.parser').h1)
+                if re.fullmatch(r'404\s*[-–—]\s*Die gesuchte Immobilie ist leider weg\.', heading):
+                    raise ListingRemoved(url)
             return None
         soup = BeautifulSoup(response.content, 'html.parser')
         if not validated_detail_url(url, soup, final_url=response.url):

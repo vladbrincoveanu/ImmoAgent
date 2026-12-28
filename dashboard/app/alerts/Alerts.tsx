@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DistrictSelect } from '@/components/DistrictSelect';
 import { describeFilters, readSearch, selectionLabels, type AlertFilters, type Selection } from '@/lib/coop-alert';
 import { MAX_CONTRIBUTION_EUR } from '@/lib/coop-limits';
-import { AlertAccess, SignOut } from '@/components/AlertAccess';
+import { AlertAccess, SaleAlertLink, SignOut } from '@/components/AlertAccess';
 import { useProfilePro } from '@/components/AccountStatus';
 import '../mcp/mcp.css';
 import { normalizeAlertKeywords } from '@/lib/alert-test';
@@ -270,10 +270,10 @@ export function Alerts({ offer, locked }: { offer: { checkout: boolean; remainin
   return (
     <main id="top" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8" data-testid="alerts-page">
       <div className="flex items-center justify-between gap-3">
-        <p className="mb-5">Buying a home? <a className="underline" href="/dashboard">Save a search</a> and choose “Get daily email” for free alerts about new homes for sale.</p>
         <h1 className="text-3xl font-medium tracking-tight">Co-op alerts</h1>
         <SignOut />
       </div>
+      <p className="my-5"><SaleAlertLink /></p>
       <p className="mt-2 text-sm text-neutral-600">Pro · <a className="underline" href="/mcp/account">{profilePro ? 'MCP key' : 'MCP keys & billing'}</a></p>
 
       <form
