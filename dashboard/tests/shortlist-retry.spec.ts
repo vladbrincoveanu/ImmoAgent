@@ -72,7 +72,11 @@ test('a network error can be retried, and a late answer for a home taken off the
 
 test('a signed-out shared view retries a failed lookup without private notes', async ({ page }) => {
   await lookups(page, (id, n) => id === second && n === 1 ? { status: 503, json: {} } : home(id));
-  // This browser has its own notes for the same homes, so a shared card that showed them would fail here.
+  // This browser has its own notes for the same homes. Not even the first render may show them.
+  await page.addInitScript(() => new MutationObserver(changes => {
+    for (const { addedNodes } of changes) for (const node of addedNodes)
+      if (node instanceof Element && (node.matches('textarea') || node.querySelector('textarea'))) document.documentElement.dataset.noteShown = '1';
+  }).observe(document, { childList: true, subtree: true }));
   const cards = await openSaved(page, `#${first},${second}`);
   await expect(page.getByRole('heading', { name: 'Shared shortlist' })).toBeVisible();
   await expect(cards.nth(0).getByRole('link', { name: 'Home a' })).toBeVisible();
@@ -83,5 +87,6 @@ test('a signed-out shared view retries a failed lookup without private notes', a
   await expect(cards.nth(1).getByRole('link', { name: 'Home b' })).toBeVisible();
   await expect(page.getByLabel('Private note')).toHaveCount(0);
   await expect(page.getByText(/Note [ab]/)).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveAttribute('data-note-shown');
   expect((await stored(page)).notes).toEqual({ [first]: 'Note a', [second]: 'Note b' });
 });
