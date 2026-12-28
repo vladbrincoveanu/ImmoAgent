@@ -412,6 +412,7 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('Heizwärmebedarf: 90.3 kWh/m²/Jahr', 90.3),
     ('Heizwärmebedarf (HWB): 90,3 kWh/m<sup>2</sup>a, Klasse C, fGEE: 1,45, EEB: 120 kWh/m²a', 90.3),
     ('HWB 90,3. Kaufpreis 450.000 €. HWB: 90,3 kWh/(m²a)', 90.3),
+    ('HWB: 90,375 kWh/m²a', 90.375),
     # Another figure, a missing unit or a bare class is not a heating demand.
     ('HWB: C, fGEE: 1,45, EEB: 120 kWh/m²a', None),
     ('Energieklasse C. Endenergiebedarf: 90,3 kWh/m²a', None),
@@ -425,6 +426,9 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB: 90,3 kWh/m²a. Heizwärmebedarf: 40 kWh/m²/Jahr', None),
     ('HWB: 90,3 kWh/m²a. HWB: 30-50', None),
     ('HWB: 30 kWh/m²a bis max. 50', None),
+    ('HWB: 30 kWh/m²a – ca. 50', None),
+    ('HWB: 30 kWh/(m²a) – 50', None),
+    ('HWB: 90,3 kWh/m²a. HWB: −40', None),
     ('HWB: 90,3 kWh/m²a, HWB: ca. 40', None),
     # Invalid values.
     ('HWB: 0 kWh/m²a', None),
@@ -446,9 +450,10 @@ def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
     assert _ad_with_description(source, text, grade='H').energy_class is None
 
 
-def test_description_does_not_settle_conflicting_structured_hwb():
+@pytest.mark.parametrize('second,expected', [('90,3', (None, None)), ('0', (30.5, 'B')), ('k.A.', (30.5, 'B'))])
+def test_description_does_not_override_two_structured_hwb_fields(second, expected):
     html = NEWS.replace('<div class="col-label">Provision', '<div class="col-label">HWB</div>'
-                        '<div class="col-value">90,3</div><div class="col-label">Provision')
+                        f'<div class="col-value">{second}</div><div class="col-label">Provision')
     html += '<div id="eac-data-descriptions">HWB: 90,3 kWh/m²a</div>'
     ad = parse_ad('immo_sn', detail_link('immo_sn', AD), BeautifulSoup(html, 'html.parser'))
-    assert ad.hwb_value is None and ad.energy_class is None
+    assert (ad.hwb_value, ad.energy_class) == expected

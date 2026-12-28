@@ -111,10 +111,13 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
 
 _ENERGY_FIGURE = re.compile(
     r'\b(HWB|\w*(?:bedarf|verbrauch)|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))', re.I)
+# Signs and words that turn a figure into a limit or an estimate.
+_LIMIT = r'(?:[\s:<>≤≥~≈-]|[–—−]|(?:ca|circa|zirka|rund|etwa|max|maximal|höchstens|min|mind|mindestens|unter|über|ab|bis)\b\.?)*'
+# "90.375" could be a thousands separator, so only a comma may carry three decimals.
 _DESCRIBED_HWB = re.compile(
-    r'(?:[\s-]*Wert)?\)?\s*:?\s*(\d+(?:[.,]\d{1,2})?)(?![.,]?\d)'
+    r'(?:[\s-]*Wert)?\)?\s*:?\s*(?!\d+\.\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,]?\d)'
     r'(\s*kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*[/.]?\s*(?:a|Jahr)\b\)?)?'
-    r'(?!\s*(?:[-–—/]\s*\d|bis\b|bzw\b))', re.I)
+    r'(?!\)?\s*(?:[-–—−/]' + _LIMIT + r'\d|bis\b|bzw\b))', re.I)
 
 
 def described_hwb(description: str) -> Optional[float]:
@@ -132,6 +135,6 @@ def described_hwb(description: str) -> Optional[float]:
         if reading:
             readings.append(reading[1])
             has_unit |= with_unit
-        elif re.match(r'[\s:<>~]*(?:(?:ca|max)\b\.?)?\s*\d', rest):
+        elif re.match(_LIMIT + r'\d', rest, re.I):
             return None
     return _number(readings, 1000) if has_unit else None

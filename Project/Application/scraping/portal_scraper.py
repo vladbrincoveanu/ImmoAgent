@@ -102,14 +102,17 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     year = fields.get('Baujahr', '')
     hwb_values = [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
                   for key in ('Heizwärmebedarf', 'HWB') if key in fields]
+    usable_hwb = [value for value in hwb_values if verified_certificate([], [value], []).hwb_value]
+    reads_description = source in ('findmyhome', 'immo_sn')
+    if reads_description and usable_hwb:  # A placeholder such as "0" does not contradict a valid reading.
+        hwb_values = usable_hwb
     certificate = verified_certificate(
         [fields[key] for key in ('Klasse Heizwärmebedarf', 'HWB-Energieeffizienzklasse') if key in fields],
         hwb_values,
         [fields[key] for key in ('Gesamtenergieeffizienz-Faktor', 'fGEE') if key in fields],
     )
     # Conflicting structured readings stay unknown. The description must not pick one of them.
-    if source in ('findmyhome', 'immo_sn') and not any(
-            verified_certificate([], [value], []).hwb_value for value in hwb_values):
+    if reads_description and not usable_hwb:
         certificate = certificate._replace(hwb_value=described_hwb(description))
     listing = Listing(
         url=url, source=Source(source), title=title, bezirk=district[1], address=location,
