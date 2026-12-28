@@ -26,6 +26,7 @@ import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 import { mixHomes } from '@/lib/mix-homes';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
+import { validateDistrict } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
 import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
 import { useHouses, type FoundHouses } from '@/lib/useHouses';
@@ -105,6 +106,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   // Homes from the previous search, or the shared first page on a direct link.
   const recent = listings.length ? listings
     : (snapshot?.page.listings ?? []).filter((row): row is typeof listings[number] => !!row.image_url);
+  const inDistrict = district ? recent.filter(row => row.bezirk && district.split(',').map(validateDistrict).includes(row.bezirk)) : recent;
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
   const [loading, setLoading] = useState(!initial);
@@ -272,7 +274,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
   const total = onlyHouses ? houses.total : inventoryTotal === null ? null : inventoryTotal + houses.total;
   const cards = empty ? suggested.map(row => ({ ...row, house: undefined })) : matches.map(card => ({ ...card, reason: undefined }));
   const shownHouses = matches.filter(card => card.house).length;
-  const noInventory = !onlyHouses && empty && !listings.length && alternatives === null && !walk && !sources && nextOffset === null;
+  const noInventory = !onlyHouses && empty && !listings.length && alternatives === null && !district && !walk && !sources && nextOffset === null;
   const loadMore = nextOffset !== null && !onlyHouses && (
     <div className={empty ? 'text-sm' : 'mt-8 text-center'}>
       {moreError && <p role="alert">Couldn’t load the next listings. Try again.</p>}
@@ -361,6 +363,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
             {empty && !(onlyHouses && houses.failed) && (
               <div className="search-empty" data-testid="dashboard-empty">
                 <h2>{!onlyHouses && (nextOffset !== null || locked) ? 'No exact matches so far' : 'No exact matches'}</h2>
+                {district && !loadMore && !locked && <p>No current homes match in the selected {district.includes(',') ? 'districts' : 'district'}.</p>}
                 {onlyHouses && houses.unknown && !minEnergyClass && !commissionFree && <p>Houses have no score, year built,
                   walking time or district comparison here, so a filter on one of these hides them all.</p>}
                 {loadMore ? loadMore : minEnergyClass || commissionFree ? <>
@@ -396,12 +399,12 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
             )}
           </>
         )}
-        {!onlyHouses && !loading && fetchError && recent.length > 0 && (
+        {!onlyHouses && !loading && fetchError && inDistrict.length > 0 && (
           <section className="mt-6" data-testid="recent-listings" aria-labelledby="recent-listings">
             <h2 id="recent-listings" className="closest-title">Recently loaded homes</h2>
             <p className="mb-4 text-sm">These may not match your current filters.</p>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {recent.slice(0, 40).map(listing => (
+              {inDistrict.slice(0, 40).map(listing => (
                 <ListingCard key={listing._id} listing={listing} profile={profile} onPhotoError={onPhotoError} onClick={openListing} />
               ))}
             </div>

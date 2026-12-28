@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { unstable_cache } from 'next/cache';
 import { NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
-import { warmMarketReport } from '@/lib/market-report';
+import { publishMarketReport, warmMarketReport } from '@/lib/market-report';
 import { GET } from './route';
 
 const mockAccess = jest.fn<() => Promise<unknown>>();
@@ -29,7 +29,9 @@ const now = Date.parse('2026-03-19T13:00Z');
 const ad = { bezirk: '1010', area_m2: 60, price_total: 300000, first_scraped_at: now - 86400000 };
 const aggregate = jest.fn<() => (typeof ad)[] | AsyncIterable<typeof ad>>(() => [ad]);
 const find = jest.fn(() => ({ toArray: async () => [] }));
-const db = { collection: () => ({ aggregate, find }) };
+const findOne = jest.fn<() => Promise<unknown>>(async () => null);
+const replaceOne = jest.fn(async (_query: unknown, _value: unknown) => ({}));
+const db = { collection: () => ({ aggregate, find, findOne, replaceOne }) };
 const request = (query = '') => GET(new NextRequest('http://localhost/api/stats/market' + query));
 
 beforeEach(() => {
@@ -40,6 +42,28 @@ beforeEach(() => {
 });
 
 afterEach(() => { jest.restoreAllMocks(); });
+
+it('serves the completed worker report through the paid route and warm-up without another city scan', async () => {
+  const mongo = db as unknown as Db;
+  expect(await publishMarketReport(mongo)).toBe(1);
+  expect(aggregate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxTimeMS: 210000 }));
+  const saved = replaceOne.mock.calls[0][1];
+  findOne.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+  await warmMarketReport(mongo);
+  expect(await (await request()).json()).toMatchObject({ tracked: 1, asOf: now });
+  expect(aggregate).toHaveBeenCalledTimes(1);
+  expect(findOne).toHaveBeenCalledWith({ _id: 'city-v1', asOf: { $gte: now - 4 * 3600000, $lte: now } });
+  expect(await (await request('?district=1020')).json()).toMatchObject({ tracked: 0 });
+  expect(findOne).toHaveBeenCalledTimes(2);
+  jest.mocked(Date.now).mockReturnValue(now + 86400000);
+  findOne.mockResolvedValueOnce(saved);
+  expect(await (await request()).json()).toMatchObject({ asOf: now + 86400000 });
+  aggregate.mockReturnValueOnce([]);
+  await expect(publishMarketReport(mongo)).rejects.toThrow('Empty Market report');
+  aggregate.mockImplementationOnce(() => { throw new Error('interrupted'); });
+  await expect(publishMarketReport(mongo)).rejects.toThrow('interrupted');
+  expect(replaceOne).toHaveBeenCalledTimes(1);
+});
 
 it('rolls the daily figures over at Vienna midnight even with a recent report', async () => {
   jest.mocked(Date.now).mockReturnValue(Date.parse('2026-03-31T21:59Z'));

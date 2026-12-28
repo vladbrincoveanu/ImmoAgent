@@ -145,7 +145,7 @@ async function getCoopListings(
         id: String(d._id),
         url: '/dashboard/listings/' + d._id,
         mapHref: location.coordinates && monthlyRent(d.price_total) && d.title
-          ? listingMapUrl(String(d._id), new URLSearchParams({ genossenschaft: 'true', district: d.bezirk })) : undefined,
+          ? listingMapUrl(String(d._id), new URLSearchParams({ genossenschaft: 'true', district: d.bezirk as string })) : undefined,
         coordinateSource: location.coordinate_source,
         title: (d.title as string) ?? null,
         address: location.entrance_label ?? location.street_label ?? (d.address as string) ?? null,

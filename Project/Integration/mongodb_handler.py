@@ -1,3 +1,4 @@
+import hashlib
 import html
 import json
 import logging
@@ -7,12 +8,13 @@ import re
 import time
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Dict, Any, Iterator, Optional, List, Tuple
 from urllib.parse import urlsplit
 
 import pymongo
-from bson import ObjectId
+from bson import Decimal128, ObjectId
 from bson.errors import BSONError
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
@@ -28,10 +30,11 @@ from Application.helpers.listing_validator import (
 from Application.helpers.url_hash import url_hash
 from Application.scraping.willhaben_private_coop import TRANSFER_DETAIL, TRANSFER_SLUG, transfer_ad_id
 from Application.scraping.energy_certificate import PURCHASE_DETAIL, Certificate
-from Application.scraping.purchase_identity import property_groups
+from Application.helpers.vienna_addresses import match_address
+from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import (
     AUCTION_TITLE, AUCTION_URL, CLOCK_SKEW_SECONDS, EPOCH_SCALES, PORTALS, auction_ad, detail_link,
-    PURCHASE_SOURCES, distinct_purchases, observation_seconds, retry_detail_url, timestamp_seconds, verified_return,
+    PURCHASE_SOURCES, distinct_purchases, observation_seconds, purchase_tenure_fields, retry_detail_url, timestamp_seconds, verified_return,
 )
 from Application.helpers.mortgage import add_monthly_payment_calculation
 from Application.telegram_delivery import preserve_delivery_state
@@ -43,6 +46,8 @@ from Application.coop_contributions import provider_references
 from Application.purchase_ranking import district_code, rank_purchases, with_verified_living_area
 
 logger = logging.getLogger(__name__)
+
+MAX_DETAIL_REFRESH = 60
 
 # Per-profile precalculation support
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
@@ -61,6 +66,22 @@ NON_EXPIRING_DELIVERY_CHANNELS = {"coop", "private_coop"}
 # Large getMore responses timed out on the scheduled inventory reads. Limit the
 # number of ads per response while still consuming the entire cursor.
 _SNAPSHOT_BATCH_SIZE = 100
+
+
+def _bson_sort_key(value) -> tuple:
+    """Order scalar values as MongoDB does: null or missing, numbers, text, ids, booleans, dates."""
+    if value is None:
+        return (0,)
+    if isinstance(value, bool):  # Before numbers: a bool is an int in Python.
+        return 4, value
+    if isinstance(value, Decimal128):
+        value = value.to_decimal()
+    if isinstance(value, (int, float, Decimal)):
+        return (1, 0) if value != value else (1, 1, value)  # NaN is the lowest number.
+    for rank, kind in ((2, str), (3, ObjectId), (5, datetime)):
+        if isinstance(value, kind):
+            return rank, value
+    return (6,)  # Objects and arrays are never written to the sorted fields.
 
 
 def partial_retry_limit() -> int:
@@ -461,6 +482,26 @@ class WatchQueue:
     def settle(self, account, watch, row, event):
         self.accounts.update_one(self._watch(account, watch), {"$pull": {"watching": {"id": watch["id"]}}} if event == "gone" else {
             "$set": {"watching.$.price": row["price_total"]}, "$unset": {"watching.$.due": "", "watching.$.attempts": ""}})
+
+
+def migration_manifest(db):
+    """Fingerprint every document without decoding BSON or relying on insertion order."""
+    result = {}
+    for info in db.list_collections():
+        name = info["name"]
+        if info["type"] != "collection" or name.startswith("system."):
+            raise ValueError(f"Unsupported namespace for migration: {name}")
+        collection = db[name]
+        digest = hashlib.sha256()
+        for batch in collection.find_raw_batches(sort=[("_id", 1)]):
+            digest.update(batch)
+        result[name] = {
+            "options": info["options"],
+            "indexes": collection.index_information(),
+            "count": collection.count_documents({}),
+            "sha256": digest.hexdigest(),
+        }
+    return result
 
 
 class MongoDBHandler:
@@ -905,9 +946,18 @@ class MongoDBHandler:
 
     def save_homes(self, collection: str, homes: List[Dict]) -> int:
         """Vienna houses and homes outside Vienna stay out of the listings that Vienna prices, rankings and alerts read."""
-        writes = [pymongo.UpdateOne({'_id': home['url']}, {
-            '$set': home, '$setOnInsert': {'first_scraped_at': home['processed_at']}}, upsert=True)
-                  for home in homes if is_valid_listing_data(home, require_purchase_fields=True)[0]]
+        writes = []
+        for home in homes:
+            if not is_valid_listing_data(home, require_purchase_fields=True)[0]:
+                continue
+            # Read the previous observation before overwriting it. Older imports
+            # have no creation date because the URL itself is the document ID.
+            fields = {key: {'$literal': value} for key, value in home.items()}
+            observation = {'$ifNull': ['$processed_at', home['processed_at']]}
+            fields['first_scraped_at'] = {'$ifNull': ['$first_scraped_at', observation]}
+            fields['first_seen_estimated'] = {'$ifNull': [
+                '$first_seen_estimated', {'$and': ['$processed_at', {'$not': ['$first_scraped_at']}]}]}
+            writes.append(pymongo.UpdateOne({'_id': home['url']}, [{'$set': fields}], upsert=True))
         if writes:
             self.db[collection].bulk_write(writes, ordered=False)
         return len(writes)
@@ -1258,6 +1308,76 @@ class MongoDBHandler:
         with pymongo.timeout(5):  # the scan is over; do not hold the job for the client's 30 seconds
             self.db["scan_runs"].insert_one(doc)
 
+    def selected_purchase_snapshots(self, ids: List[ObjectId], *, include_building=False) -> List[Dict]:
+        def individual_sale(row):
+            source, url = row['source_enum'], row.get('url')
+            return isinstance(url, str) and advert_id(source, url) and retry_detail_url(source, url) == url
+
+        if include_building and len(ids) != 1:
+            raise ValueError('A building refresh requires one listing ID')
+        active = {
+            'source_enum': {'$in': ['willhaben', 'immo_kurier', *PORTALS]},
+            'url_is_valid': {'$ne': False}, 'listing_status': {'$ne': 'taken'},
+            'is_genossenschaft': {'$ne': True}, 'coop_kind': {'$ne': 'private_transfer'},
+            'coop_source': {'$ne': 'bautraeger_direct'},
+        }
+        if include_building:
+            active['purchase_reserved'] = {'$ne': True}
+        selected = [row for row in self.collection.find({**active, '_id': {'$in': ids}}) if individual_sale(row)]
+        if not include_building or not selected:
+            return selected
+
+        # A rechecked flat can lose its price points and expose the next stale unit.
+        # Only expand a numbered street address. Each ad must still pass its own checks.
+        seed = selected[0]
+        code = district_code(seed.get('bezirk'))
+        entrance = code and match_address(seed.get('address'), code)
+        if not entrance or entrance[0] != 'exact':
+            return selected
+        number = int(code[1:3])
+        aliases = [int(code), number, re.compile(rf'^\s*({code}|{number}|{number:02d})\s*$')]
+        candidates = {
+            **active, '_id': {'$ne': seed['_id']}, 'source_enum': seed['source_enum'], 'bezirk': {'$in': aliases},
+            '$or': self._observation_windows(time.time() - 7 * 86400),
+        }
+        with self.collection.find(candidates).sort([('processed_at', 1), ('_id', 1)]) as rows:
+            for row in rows:
+                if individual_sale(row) and match_address(row.get('address'), code) == entrance:
+                    selected.append(row)
+                    if len(selected) == MAX_DETAIL_REFRESH:
+                        break
+        return selected
+
+    def refresh_purchase_details(self, row: Dict, ad) -> bool:
+        """Leave repricing, withdrawals and relists to their normal workers."""
+        if (not ad or not is_purchase(vars(ad)) or getattr(ad.source, 'value', ad.source) != row['source_enum']
+                or ad.url != row['url'] or ad.validated_url != ad.url
+                or re.match(r'^\W*(?:reserviert|verkauft)\b', ad.title or '', re.I)
+                or not is_valid_listing_data(vars(ad), require_purchase_fields=True)[0]):
+            return False
+        checked = observation_seconds(ad.processed_at)
+        if (not checked or checked <= max(timestamp_seconds(row.get(k)) or 0 for k in ('processed_at', 'price_checked_at'))
+                or (ad.price_on_request is True) != (row.get('price_on_request') is True)
+                or ad.price_total != row.get('price_total') or ad.area_m2 != row.get('area_m2')
+                or (row.get('bezirk') and ad.bezirk and district_code(row['bezirk']) != district_code(ad.bezirk))
+                or any(row.get(k) and getattr(ad, k) and row[k] != getattr(ad, k) for k in ('rooms', 'unit_number'))):
+            return False
+        body = (ad.purchase_description or ad.description or '').strip()
+        if not body or body == ad.title:
+            return False
+        fields = purchase_tenure_fields(row, vars(ad))
+        fields.update(purchase_description=body, processed_at=checked)
+        if not row.get('first_scraped_at'):
+            fields['first_scraped_at'] = row.get('processed_at') or checked
+            fields['first_seen_estimated'] = True
+        for key in ('monthly_charges_eur', 'ruecklage_eur_month'):
+            if getattr(ad, key) is not None:
+                fields[key] = getattr(ad, key)
+        match = observation_filter(row)
+        match.update({k: row.get(k) for k in ('url', 'source_enum', 'price_total', 'price_on_request', 'area_m2',
+                                             'is_genossenschaft', 'coop_kind', 'coop_source', 'purchase_reserved')})
+        return bool(self.collection.update_one(match, {'$set': fields}).matched_count)
+
     def stale_purchase_urls(self, source: str, seen: set, limit: int = 100) -> Iterator[str]:
         """Revisit older ads before the seven-day cutoff. Attempts never renew a price."""
         now = datetime.now(timezone.utc)
@@ -1606,16 +1726,10 @@ class MongoDBHandler:
             logging.info(f"📋 Found {len(urls)} listings sent to Telegram in last {days} days")
             return urls
             
-        except pymongo.errors.OperationFailure as e:
-            if "authentication" in str(e).lower() or "unauthorized" in str(e).lower():
-                logging.warning(f"⚠️  MongoDB authentication required, returning empty list: {e}")
-                return []
-            else:
-                logging.error(f"MongoDB query error: {e}")
-                return []
         except Exception as e:
+            # An empty answer would let a report repeat homes it has already sent.
             logging.error(f"MongoDB query error: {e}")
-            return []
+            raise
 
     def get_unsent_listings(self):
         try:
@@ -2156,6 +2270,9 @@ class MongoDBHandler:
 
         Returns:
             List of listing dictionaries sorted by score (highest first)
+
+        Raises:
+            PyMongoError: The query failed, which is not the same as finding no listings.
         """
         try:
             if not self.client:
@@ -2186,8 +2303,11 @@ class MongoDBHandler:
                     query["$and"].append({"$or": [{"rooms": {"$gte": min_rooms}}, {"rooms": None}]})
                 cursor = self.db.listings.find(query).sort([("score", -1), ("processed_at", -1)]).limit(limit * 3)
             else:
-                # distinct_purchases sorts by normalised observation time, preserving this tie order.
-                cursor = self.db.listings.find(query).sort([("source_enum", 1), ("price_checked_at", -1), ("_id", -1)])
+                # Whole ads exceed the server's 32 MB sort limit, so order them here. distinct_purchases
+                # sorts by normalised observation time, preserving this tie order.
+                cursor = list(self.db.listings.find(query, batch_size=_SNAPSHOT_BATCH_SIZE))
+                for field, newest_first in (("_id", True), ("price_checked_at", True), ("source_enum", False)):
+                    cursor.sort(key=lambda row: _bson_sort_key(row.get(field)), reverse=newest_first)
             purchases = distinct_purchases(cursor)
             if profile is not None:
                 purchases = map(with_verified_living_area, purchases)
@@ -2227,7 +2347,7 @@ class MongoDBHandler:
             return filtered
         except pymongo.errors.PyMongoError as e:
             logging.error(f"MongoDB error fetching top listings: {e}")
-            return []
+            raise
 
     def _log_top_listings_summary(self, filtered, total_count, min_score, days_old,
                                    excluded_districts, min_rooms,

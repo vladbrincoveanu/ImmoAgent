@@ -1,0 +1,24 @@
+name: Deliver approved social posts
+
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: social-posts
+
+jobs:
+  publish:
+    if: github.repository_id == '1014914884' && github.ref == 'refs/heads/main' && vars.SOCIAL_SCHEDULER == 'enabled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Send due posts
+        env:
+          SOCIAL_CRON_SECRET: ${{ secrets.SOCIAL_CRON_SECRET }}
+        run: |
+          test -n "$SOCIAL_CRON_SECRET"
+          curl --fail --silent --show-error --max-time 65 \
+            -X POST -H "Authorization: Bearer $SOCIAL_CRON_SECRET" \
+            https://immo-wien.xyz/api/social/due

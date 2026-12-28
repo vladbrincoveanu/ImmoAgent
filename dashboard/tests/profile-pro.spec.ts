@@ -175,6 +175,8 @@ test('the linked Google profile can issue and replace its own MCP key without a 
 test('deleting the linked profile revokes the complimentary MCP key', async ({ page, profilePro }) => {
   await profilePro.useSession(profilePro.token);
   await page.goto('/mcp/account');
+  // This account opens Market without a key.
+  await expect(page.getByRole('form', { name: 'Open market dashboard' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Create MCP key' }).click();
   const key = await page.getByText(/^immo_mcp_/).innerText();
   await page.goto('/account');
