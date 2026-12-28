@@ -1,0 +1,10 @@
+[Unit]
+Description=Start "Warm dashboard tabs" every two hours, because GitHub skips many scheduled runs
+
+[Timer]
+# After the quick scan at minute 37.
+OnCalendar=*-*-* 00/2:50:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
