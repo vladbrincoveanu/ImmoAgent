@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Dict, Any, Iterator, Optional, List, Tuple
 from urllib.parse import urlsplit
 
+import bson
 import pymongo
 from bson import Decimal128, ObjectId
 from bson.errors import BSONError
@@ -720,8 +721,7 @@ class MongoDBHandler:
             for field in ('address', 'coordinates', 'coordinate_source'):
                 if field in location:
                     replacement[field] = location[field]
-        replacement['_id'] = existing['_id']
-        return replacement
+        return {'_id': existing['_id'], **replacement}  # MongoDB stores the id first, unchanged_filter compares the order.
 
     def _replace_preserving_state(self, existing: Dict, listing: Dict, *, alias=None) -> bool:
         replacement = self._coop_replacement(existing, listing, alias=alias)
@@ -731,19 +731,16 @@ class MongoDBHandler:
         return bool(matched)
 
     def refresh_coop_listings(self, listings: List[Dict], stored: Dict[str, Dict]) -> set[str]:
-        """Refresh known units in groups, given their whole stored documents by URL.
+        """Refresh a group of known units, given their whole stored documents by URL.
 
         Return the URLs that are certainly saved. The caller saves the others with
         upsert_coop_listing, which rereads each row, so repeating a unit is harmless."""
-        saved = set()
-        for start in range(0, len(listings), COOP_GROUP_SIZE):
-            group = listings[start:start + COOP_GROUP_SIZE]
-            try:
-                saved |= self._refresh_coop_group(group, stored)
-            except Exception as e:
-                logger.warning("Saving %d co-op units one by one, the group write failed (%s)",
-                               len(group), type(e).__name__)
-        return saved
+        try:
+            return self._refresh_coop_group(listings, stored)
+        except Exception as e:
+            logger.warning("Saving %d co-op units one by one, the group write failed (%s)",
+                           len(listings), type(e).__name__)
+            return set()
 
     def _refresh_coop_group(self, listings: List[Dict], stored: Dict[str, Dict]) -> set[str]:
         rows, photos = {}, {}
@@ -752,13 +749,18 @@ class MongoDBHandler:
             url = row['url']
             row.pop('validated_url', None)
             gallery = row.pop('image_urls', None)
-            start_history(row)
-            if not is_valid_listing_data(row)[0]:
-                continue
-            geocode_listing(row)
-            if row.get('is_genossenschaft') and (key := compute_xsrc_fingerprint(SimpleNamespace(**row))):
-                row['content_fingerprint_xsrc'] = key
-            row['content_fingerprint'] = compute_content_fingerprint(row)
+            try:
+                start_history(row)
+                if not is_valid_listing_data(row)[0]:
+                    continue
+                geocode_listing(row)
+                if row.get('is_genossenschaft') and (key := compute_xsrc_fingerprint(SimpleNamespace(**row))):
+                    row['content_fingerprint_xsrc'] = key
+                row['content_fingerprint'] = compute_content_fingerprint(row)
+                row = self._coop_replacement(stored[url], row)
+                bson.encode(row)
+            except Exception:
+                continue  # Only this unit goes one by one, where the error is logged.
             rows[url], photos[url] = row, gallery
 
         # A flat that is also listed under another URL, or that predates its provider
@@ -769,23 +771,26 @@ class MongoDBHandler:
                 {'content_fingerprint_xsrc': {'$in': keys}},
                 {key: 1 for key in ('url', 'builder_url', 'coop_source', 'content_fingerprint_xsrc')})):
             members[row.get('content_fingerprint_xsrc')].append(row)
-        writes = {}
-        for url, row in rows.items():
+        for url, row in list(rows.items()):
             key = row.get('content_fingerprint_xsrc')
             if key and (any(other['url'] != url and same_unit(other, row) for other in members[key])
                         or key.startswith('gesiba:') and stored[url].get('content_fingerprint_xsrc') != key):
-                continue
-            writes[url] = pymongo.ReplaceOne(unchanged_filter(stored[url]), self._coop_replacement(stored[url], row))
-        if not writes:
+                del rows[url]
+        if not rows:
             return set()
-        self.save_photos({url: photos[url] for url in writes})
-        matched = self.collection.bulk_write(list(writes.values()), ordered=False).matched_count
-        if matched < len(writes):
-            # The result does not name the unmatched rows.
-            logger.warning("Saving %d co-op units one by one, %d changed since they were read",
-                           len(writes), len(writes) - matched)
-            return set()
-        return set(writes)
+        self.save_photos({url: photos[url] for url in rows})
+        try:
+            writes = [pymongo.ReplaceOne(unchanged_filter(stored[url]), row) for url, row in rows.items()]
+            if self.collection.bulk_write(writes, ordered=False).matched_count == len(writes):
+                return set(rows)
+        except pymongo.errors.BulkWriteError:
+            pass
+        # Some units were refused or changed since they were read. Only an exact copy proves a save.
+        saved = {row['url'] for row in self.collection.find(
+            {'$or': [unchanged_filter(row) for row in rows.values()]}, {'url': 1})}
+        logger.warning("Saving %d of %d co-op units one by one, refused or changed since they were read",
+                       len(rows) - len(saved), len(rows))
+        return saved
 
     def upsert_coop_listing(self, listing: Dict) -> str:
         """Upsert a co-op listing WITHOUT the price>0 gate (co-op units often

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from bson import Decimal128, Int64, Regex
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -203,8 +204,7 @@ def test_one_refused_flat_does_not_stop_the_group(mongo, caplog):
     mongo.db.command("collMod", "listings", validator={"builder_url": {"$ne": BUILDER + UNITS[2][0]}})
     singles = []
     stored = refresh(mongo, [flat(number, area, rent + 1) for number, area, rent in UNITS], singles)
-    # The rents are applied once although the whole group was repeated.
-    assert len(singles) == 5
+    assert singles == [BUILDER + UNITS[2][0]]
     for number, _, rent in UNITS:
         row = stored[BUILDER + number]
         refused = number == UNITS[2][0]
@@ -231,8 +231,24 @@ def test_a_write_during_the_poll_is_kept(mongo, change):
     singles = []
     with patch.object(mongo, "get_listings_by_urls", side_effect=read_then_change):
         stored = refresh(mongo, building(), singles)
-    assert url in singles
+    assert singles == [url]
     assert {key: stored[url][key] for key in change} == change
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("value", [
+    float("nan"), -0.0, Int64(5), 2 ** 40, Decimal128("1.10"), datetime(2026, 1, 2, 3, 4, 5, 678912), "$price_total", None,
+    {"$price": "$$ROOT", "a.b": 1}, {"b": 1, "a": [{"d": 1, "c": 2.0}, []]}, Regex("^a", "i"), "ß" * 100_000],
+    ids=lambda value: type(value).__name__)
+def test_every_stored_value_can_be_refreshed(mongo, value):
+    """The exact match on the stored document must never lock a flat out of later refreshes."""
+    poll(mongo, building())
+    mongo.collection.update_many({}, [{"$set": {"telegram_delivery": {"$literal": {"coop": value}}}}])
+    higher = [flat(number, area, rent + 1) for number, area, rent in UNITS]
+    singles = []
+    assert {row["price_total"] for row in refresh(mongo, higher, singles).values()} == {unit.price_total for unit in higher}
+    assert singles == []
+    assert mongo.upsert_coop_listing(run_coop._to_doc(building()[0])) == "updated"
 
 
 @pytest.mark.integration
