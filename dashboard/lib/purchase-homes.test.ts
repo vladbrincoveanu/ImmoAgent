@@ -215,6 +215,48 @@ it.each([
   expect(row).toMatchObject({ first_scraped_at: matches ? old : recent, price_total: flat.price_total });
 });
 
+const repost = { ...flat, title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn', area_m2: 60.75 };
+const [withdrawnAt, repostedAt] = [1690000000, 1699000000];
+const repostRows = (past: object[], now: object[]) => mergeCopies(
+  now.map((ad, i) => buyerAd({ ...repost, _id: 'new' + i, first_scraped_at: repostedAt, ...ad })),
+  pastSightings(past.map((ad, i) => ({ ...repost, _id: 'old' + i, price_total: 285000, first_scraped_at: withdrawnAt,
+    lift_present: true, ...ad }))));
+
+it.each([
+  ['the repost adds the floor', {}, { floor: '2. Stock' }],
+  ['the repost omits the floor', { floor: 2 }, {}],
+])('keeps the first sighting but no withdrawn price or fact when %s', (_, past, now) => {
+  const rows = repostRows([past], [now]);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ _id: 'new0', first_scraped_at: withdrawnAt, price_total: 254200 });
+  expect(rows[0].lift_present).toBeUndefined();
+  expect(rows[0].floor).toBe((now as { floor?: string }).floor);
+});
+
+it.each<[string, object[], object[]]>([
+  ['another floor', [{ floor: 3 }], [{ floor: 2 }]],
+  ['another staircase', [{ description: 'Stiege 1' }], [{ floor: 2, description: 'Stiege 2' }]],
+  ['another unit', [{ unit_number: '5' }], [{ floor: 2, unit_number: '6' }]],
+  ['a unit number on one side', [{ unit_number: '5' }], [{ floor: 2 }]],
+  ['two withdrawn floors', [{ floor: 2 }, { floor: 3 }], [{}]],
+  ['a withdrawn ad for a third floor', [{}, { floor: 3 }], [{ floor: 2 }]],
+  ['two withdrawn prices without a floor', [{}, { price_total: 290000 }], [{ floor: 2 }]],
+  ['two current floors', [{}], [{ floor: 2 }, { floor: 3 }]],
+  ['a linked copy on another floor', [{ floor: 2 }], [{ property_id: 'p' }, { property_id: 'p', source: 'other', title: 'Altbau', floor: 3 }]],
+  ['another publisher', [{ source: 'other' }], [{ floor: 2 }]],
+  ['only a district', [{ address: '1100 Wien' }], [{ address: '1100 Wien', floor: 2 }]],
+  ['only a numbered district', [{ address: 'Wien 10' }], [{ address: 'Wien 10', floor: 2 }]],
+  ['a street without a number', [{ address: 'Beispielstraße' }], [{ address: 'Beispielstraße', floor: 2 }]],
+  ['only a round size', [{ area_m2: 60 }], [{ area_m2: 60, floor: 2 }]],
+  ['a generic headline', [{ title: 'Helle Wohnung' }], [{ title: 'Helle Wohnung', floor: 2 }]],
+])('does not date a repost by %s', (_, past, now) => {
+  expect(repostRows(past, now).map(row => row.first_scraped_at)).toEqual(now.map(() => repostedAt));
+});
+
+it('gives the date to the ad that also omits the floor, not to a second current home', () => {
+  expect(repostRows([{}], [{ floor: 2 }, { price_total: 260000 }]).map(row => row.first_scraped_at)).toEqual([repostedAt, withdrawnAt]);
+});
+
 it('shares the oldest date with a second publisher at another price, but not between two homes of one publisher', () => {
   const ad = { ...flat, title: 'Helle Wohnung', area_m2: 60.5 };
   const dates = (source: string) => mergeCopies([buyerAd({ ...ad, first_scraped_at: 1690000000 }),

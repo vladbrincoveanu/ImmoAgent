@@ -4,7 +4,7 @@ import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { listingLocation } from './listing-location';
-import { publishRankings, districtMedians, districtTrend, listingAssessment } from './ranked-purchases';
+import { publishRankings, districtMedians, districtTrend, listingAssessment, rankedPurchases } from './ranked-purchases';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
@@ -360,6 +360,18 @@ describe('location-led purchase search', () => {
     const db = database([], [{ ...ad, ...now }], [{ ...ad, _id: oid(51), price_total: 420000, first_scraped_at: 1760000000, ...past }]);
     const { row } = await listingAssessment(db, { ...ad, ...now });
     expect(row).toMatchObject({ price_total: 400000, first_scraped_at: matches ? 1760000000 : 1780000000 });
+  });
+
+  it.each([['adds', undefined, 2], ['omits', 2, undefined]])('does not call a repost that %s the floor a new home', async (_, before, after) => {
+    const ad = { ...home(50), title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn', rooms: 2, area_m2: 60.75, source_enum: 'willhaben',
+      floor: after, price_total: 254200, first_scraped_at: 1699000000, processed_at: 1700000000 };
+    const old = { ...ad, _id: oid(51), floor: before, price_total: 285000, first_scraped_at: 1690000000 };
+    const find = async (withdrawn: Document[], since: number) => (await rankedPurchases(database([ad], [ad], withdrawn),
+      new URLSearchParams('district=1020'), {}, { since })).homes;
+    // Without the withdrawn ad, the same cutoff finds the repost.
+    expect(await find([], 1695000000)).toHaveLength(1);
+    expect(await find([old], 1695000000)).toEqual([]);
+    expect(await find([old], 1689000000)).toMatchObject([{ _id: ad._id, first_scraped_at: 1690000000, price_total: 254200 }]);
   });
 
   it('uses the comparison price only once, and requires strict evidence for exceptional value', async () => {

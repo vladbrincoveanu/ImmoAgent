@@ -75,12 +75,13 @@ function identify(row: Document, ad: Document) {
 
 export const normalize = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
 
-function streetKey(row: Document) {
-  if (row.entrance) return 'door/' + row.entrance;
+function numberedStreet(row: Document) {
   const address = normalize(row.address).replace(/^1\d{3}\s+wien[, ]+/, '');
   const street = address.match(/^([a-zäöü. -]+?\s+\d{1,3}[a-z]?(?:[-–]\d{1,3})?)(?=\s|,|\/|$)/i);
   return street && row.bezirk ? row.bezirk + '/' + street[1] : null;
 }
+
+const streetKey = (row: Document) => row.entrance ? 'door/' + row.entrance : numberedStreet(row);
 
 export function buildingKey(row: Document) {
   const street = streetKey(row);
@@ -123,17 +124,61 @@ export function relistKey(row: Document) {
     ? titleKey({ ...row, floor }) : null;
 }
 
+const publisherOf = (row: Document) => row.source_enum ?? row.source;
+const level = (row: Document) => normalize(row.floor_level ?? row.floor).replace(/^(\d+)\..*$/, '$1');
+
+// A repost can change the price and add or drop the floor. That needs a long headline, a street number and a precise size.
+function repostKey(row: Document) {
+  const title = normalize(row.title), street = numberedStreet(row);
+  return title.length >= 40 && street && !/\/wien\b/.test(street) && row.rooms && row.area_m2 && !Number.isInteger(row.area_m2)
+    ? JSON.stringify([title, street, row.rooms, row.area_m2]) : null;
+}
+
+const candidate = (row: Document, date?: number | null) => ({ publisher: publisherOf(row), floor: level(row), date,
+  door: JSON.stringify([row.staircase, normalize(row.unit_number)]), price: row.price_total });
+
+type Sightings = Map<string, number> & { reposts?: Map<string, ReturnType<typeof candidate>[]> };
+
 /** When ads we no longer show were first seen, by every key that identifies their home. Their prices stay out. */
-export function pastSightings(ads: Document[]) {
+export function pastSightings(ads: Document[]): Sightings {
   const first = new Map<string, number>();
+  const reposts: NonNullable<Sightings['reposts']> = new Map();
   for (const ad of ads) {
     const date = earliestSeen(ad);
     const row = identify(rankingInput({ ...ad, ...advertisedFacts(ad) }), ad);
     for (const key of [exactKey(row), relistKey(row)]) {
       if (key && date) first.set(key, Math.min(date, first.get(key) ?? Infinity));
     }
+    // An undated ad can still make a match ambiguous.
+    const key = repostKey(row);
+    if (key) reposts.set(key, [...reposts.get(key) ?? [], candidate(row, date)]);
   }
-  return first;
+  return Object.assign(first, { reposts });
+}
+
+// Date a current ad by the publisher's withdrawn ad for the same flat when only one of them states the floor.
+function dateReposts(groups: Map<string, Document[]>, { reposts }: Sightings) {
+  if (!reposts?.size) return;
+  const live = new Map<string, Document[]>();
+  for (const ad of [...groups.values()].flat()) {
+    const key = repostKey(ad);
+    if (key && reposts.has(key)) live.set(key, [...live.get(key) ?? [], ad]);
+  }
+  for (const [key, ads] of live) {
+    const past = reposts.get(key)!;
+    const all = [...past, ...ads.map(ad => candidate(ad))];
+    // Linked copies can state the floor that this ad omits. Any second floor, staircase or unit makes the match ambiguous.
+    const floors = new Set([...all.map(ad => ad.floor), ...ads.flatMap(ad => groups.get(ad.home)!.map(level))].filter(Boolean));
+    if (floors.size !== 1 || new Set(all.map(ad => ad.door)).size > 1) continue;
+    for (const publisher of new Set(ads.map(publisherOf))) {
+      const own = ads.filter(ad => publisherOf(ad) === publisher);
+      // Without a floor, two prices can be two flats. So can two current homes.
+      const unknown = new Set(all.filter(ad => ad.publisher === publisher && !ad.floor).map(ad => ad.price));
+      if (!publisher || unknown.size !== 1 || new Set(own.map(ad => ad.home)).size > 1) continue;
+      const date = earliest(...past.filter(ad => ad.publisher === publisher).map(ad => ad.date));
+      for (const ad of own) ad.first_scraped_at = earliest(ad.first_scraped_at, date);
+    }
+  }
 }
 
 /** Ads for one home at different prices share its earliest date. Two homes from one publisher make the match ambiguous. */
@@ -185,7 +230,6 @@ function linkStreetCopies(ads: Document[], first: Map<string, number>) {
     if (!full.building || short.building || !/\s\d/.test(normalize(full.address).replace(/^1\d{3}\s+wien[, ]+/, '').split(',')[0])) continue;
     const source = full.source_enum ?? full.source, other = short.source_enum ?? short.source;
     if (!source || !other || source === other || full.staircase !== short.staircase) continue;
-    const level = (ad: Document) => normalize(ad.floor_level ?? ad.floor).replace(/^(\d+)\..*$/, '$1');
     if (level(full) && level(short) && level(full) !== level(short)) continue;
     if (full.unit_number && short.unit_number && normalize(full.unit_number) !== normalize(short.unit_number)) continue;
     // A withdrawn copy may be indexed only under the original street-only address.
@@ -200,7 +244,7 @@ function linkStreetCopies(ads: Document[], first: Map<string, number>) {
 
 // Keep one observation per source for source-specific searches. Inherit
 // missing facts from a linked copy.
-export function mergeCopies(ads: Document[], first = new Map<string, number>(), detailId?: string) {
+export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
   linkStreetCopies(ads, first);
   const groups = new Map<string, Document[]>();
   const properties = new Map<string, string | null>();
@@ -222,7 +266,8 @@ export function mergeCopies(ads: Document[], first = new Map<string, number>(), 
   }
   const preferred = (a: Document, b: Document) => Number(a.investor_only) - Number(b.investor_only) ||
     b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id));
-  const matches = shareSightings(groups, first, relistKey, ad => ad.source_enum ?? ad.source, ad => ad.home);
+  dateReposts(groups, first);
+  const matches = shareSightings(groups, first, relistKey, publisherOf, ad => ad.home);
   const rows: Document[] = [];
   for (const [home, copies] of groups) {
     copies.sort(preferred);
