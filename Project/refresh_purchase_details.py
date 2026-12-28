@@ -2,12 +2,13 @@
 import os
 import time
 from collections import Counter
+from datetime import datetime, timezone
 
 import requests
 from bson import ObjectId
 
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
-from Application.scraping.portal_scraper import PortalScraper
+from Application.scraping.portal_scraper import ListingRemoved, PortalScraper
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Integration.mongodb_handler import MAX_DETAIL_REFRESH, MongoDBHandler
 
@@ -43,7 +44,16 @@ def refresh(mongo, ids, *, include_building=False):
         time.sleep(1)
         stats['attempted'] += 1
         try:
-            ad = scraper.scrape_single_listing(url)
+            # Only explicitly selected sale ads can be withdrawn here. Never infer
+            # availability for an expanded building or an alternate provider URL.
+            if (source == 'findmyhome' and not include_building
+                    and not row.get('builder_url') and not row.get('purchase_reserved')):
+                ad = scraper.scrape_single_listing(url, report_removal=True)
+            else:
+                ad = scraper.scrape_single_listing(url)
+        except ListingRemoved:
+            stats['withdrawn'] += mongo.record_availability([(row, 'removed', datetime.now(timezone.utc))])
+            continue
         except requests.RequestException:
             ad = None
         # Some readers return None for an unreachable detail page.
@@ -66,7 +76,7 @@ if __name__ == '__main__':
     try:
         stats = refresh(mongo, selected, include_building=os.getenv('INCLUDE_BUILDING') == 'true')
         print('Purchase detail refresh:', dict(stats))
-        if not stats['updated']:
-            raise SystemExit('No matching active purchase details confirmed')
+        if not (stats['updated'] or stats['withdrawn']):
+            raise SystemExit('No matching purchase details or withdrawals confirmed')
     finally:
         mongo.close()
