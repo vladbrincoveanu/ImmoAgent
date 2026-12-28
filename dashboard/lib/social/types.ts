@@ -1,4 +1,4 @@
-export const channels = ['instagram', 'reddit'] as const;
+export const channels = ['instagram', 'tiktok', 'reddit'] as const;
 export type Channel = typeof channels[number];
 export type Connection = { enabled: boolean; user?: string; name?: string };
 export type Post = {
@@ -7,6 +7,7 @@ export type Post = {
   text: string;
   title?: string;
   alt?: string;
+  video?: string;
   version: number;
   status: 'draft' | 'scheduled' | 'sending' | 'processing' | 'published' | 'failed' | 'uncertain';
   account?: string;
@@ -17,5 +18,7 @@ export type Post = {
   remoteId?: string;
   stats?: { comments: number | null; score?: number | null; likes?: number | null; url: string | null };
 };
-export const labels = { instagram: 'Instagram', reddit: 'Reddit · r/ImmoWien' };
+export const labels = { instagram: 'Instagram', tiktok: 'TikTok', reddit: 'Reddit · r/ImmoWien' };
 export const maxImageBytes = 4_000_000;
+export const maxVideoBytes = 16_000_000;
+export const videoPartBytes = 4_000_000;

@@ -60,3 +60,50 @@ test('a provider rejection before submission can be corrected without risking a 
   await expect(publish(instagram, photo)).rejects.toMatchObject({ uncertain: false });
   expect(request).toHaveBeenCalledTimes(2);
 });
+
+const video = { text: 'Wien & Wohnung', video: 'clip', url: 'https://immo-wien.xyz/social-video/temporary' };
+const tiktok = { channel: 'tiktok' as const, user: 'owner', token: 'private-test' };
+
+test('a Reel uses the video URL and waits for Instagram to finish transcoding', async () => {
+  const request = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce(reply({ id: '601' }))
+    .mockResolvedValueOnce(reply({ status_code: 'IN_PROGRESS' }))
+    .mockResolvedValueOnce(reply({ status_code: 'FINISHED' }))
+    .mockResolvedValueOnce(reply({ id: '901' }));
+  await expect(publish(instagram, video)).resolves.toEqual({ container: '601' });
+  expect(Object.fromEntries(new URLSearchParams(String(request.mock.calls[0][1]?.body)))).toEqual({
+    media_type: 'REELS', video_url: video.url, caption: video.text, share_to_feed: 'true',
+  });
+  await expect(publish(instagram, { ...video, container: '601' })).resolves.toEqual({ remoteId: '901' });
+  expect(request.mock.calls[3][0]).toMatch(/12345\/media_publish$/);
+});
+
+test('TikTok uses the Accounts API and distinguishes a receipt from a public post ID', async () => {
+  const request = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce(reply({ code: 0, data: { share_id: 'accepted/1' } }))
+    .mockResolvedValueOnce(reply({ code: 0, data: { status: 'PUBLISH_COMPLETE' } }))
+    .mockResolvedValueOnce(reply({ code: 0, data: { status: 'PUBLISH_COMPLETE', post_ids: ['7530880807844220000'] } }))
+    .mockResolvedValueOnce(reply({ code: 0, data: { status: 'FAILED' } }));
+  const receipt = { container: 'accepted/1' };
+  await expect(publish(tiktok, video)).resolves.toEqual(receipt);
+  const [url, options] = request.mock.calls[0];
+  expect(url).toBe('https://business-api.tiktok.com/open_api/v1.3/business/video/publish/');
+  expect(options?.headers).toMatchObject({ 'Access-Token': tiktok.token });
+  expect(JSON.parse(String(options?.body))).toEqual({
+    business_id: tiktok.user, video_url: video.url, post_info: { caption: video.text,
+      disable_comment: false, disable_duet: true, disable_stitch: true, is_brand_organic: true, is_branded_content: false },
+  });
+  const pending = { ...receipt, text: video.text };
+  await expect(publish(tiktok, pending)).resolves.toEqual(receipt);
+  await expect(publish(tiktok, pending)).resolves.toEqual({ remoteId: '7530880807844220000' });
+  await expect(publish(tiktok, pending)).resolves.toEqual({ rejected: true });
+  for (const [url, init] of request.mock.calls.slice(1)) {
+    expect(String(url)).toMatch(/\/business\/publish\/status\/\?business_id=owner&publish_id=accepted%2F1$/);
+    expect(init?.method).toBe('GET');
+  }
+});
+
+test('a missing TikTok receipt does not invite a second submission', async () => {
+  jest.spyOn(global, 'fetch').mockResolvedValueOnce(reply({ code: 0, data: {} }));
+  await expect(publish(tiktok, video)).rejects.toMatchObject({ uncertain: true });
+});
