@@ -2574,3 +2574,53 @@ def test_availability_text_keeps_the_year(stated, expected):
     soup = BeautifulSoup(f'<p>Verfügbar ab: {stated}</p><p>Zimmer 3</p>', 'html.parser')
     for scraper in (WillhabenScraper, ImmoKurierScraper):
         assert object.__new__(scraper).extract_available_from(soup) == expected
+
+
+@pytest.mark.parametrize('metro_only', [True, False])
+def test_station_centre_only_replaces_missing_subway_entrances(tmp_path, monkeypatch, metro_only):
+    import importlib.util
+    import json
+    # The map libraries are not installed for tests. These fakes stand in for a small extract.
+    osmium = MagicMock()
+    for name, module in {'osmium': osmium, 'numpy': MagicMock(), 'shapely': MagicMock(),
+                         'scipy': MagicMock(), 'scipy.spatial': MagicMock()}.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    spec = importlib.util.spec_from_file_location('build_purchase_walks', ROOT / 'scripts/build_purchase_walks.py')
+    walks = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(walks)
+
+    entrances = [  # OSM node, station name, lines, street exit
+        (1, 'Wien Zieglergasse', ['U3'], 'Webgasse'), (2, 'Wien Zieglergasse', ['U3'], 'Andreasgasse'),
+        (3, 'Wien Spittelau', ['U4', 'U6'], None), (4, 'Wien Meidling', ['U6'], None),
+        (5, 'Volkstheater', ['U3'], None), (6, 'Wien Frankhplatz', ['U5'], None),
+    ]
+    relations, nodes = [], []
+    for ref, station, lines, street in entrances:
+        stop = MagicMock(type='n', ref=ref + 100, role='stop')
+        relations += [MagicMock(tags={'route': 'subway', 'ref': line}, members=[stop]) for line in lines]
+        relations.append(MagicMock(tags={'public_transport': 'stop_area', 'name': station},
+                                   members=[stop, MagicMock(type='n', ref=ref, role='')]))
+        tags = {'railway': 'subway_entrance', **({'name': street} if street else {})}
+        nodes.append(MagicMock(id=ref, tags=tags, location=MagicMock(lat=48.2, lon=16.35)))
+    osmium.FileProcessor.side_effect = lambda path, *kind: (
+        relations if kind else MagicMock(with_locations=lambda: nodes))
+
+    metro = [[48.19, 16.34, 'Zieglergasse', 'U3'], [48.19, 16.35, 'Zieglergasse', 'U3'],
+             [48.23, 16.35, 'Spittelau', 'U4, U6'], [48.18, 16.33, 'Meidling Hauptstraße', 'U4'],
+             [48.20, 16.35, 'Wien Volkstheater', 'U3'],
+             [48.25, 16.39, 'Floridsdorf', 'U6'], [48.27, 16.41, 'Floridsdorf', 'U6']]
+    (tmp_path / 'vienna-transit.json').write_text(json.dumps({'metro': metro, 'bus': [], 'tram': []}))
+    monkeypatch.setattr(walks, 'DATA', tmp_path)
+    monkeypatch.setattr(walks, 'cache', tmp_path, raising=False)
+    monkeypatch.setattr(walks, 'features', lambda name: [])
+
+    *_, sites = walks.network(metro_only=metro_only)
+
+    assert set(sites['metro']) == {
+        (1, 'U3 Wien Zieglergasse · Webgasse'), (2, 'U3 Wien Zieglergasse · Andreasgasse'),
+        (3, 'U4 Wien Spittelau / U6 Wien Spittelau'), (4, 'U6 Wien Meidling'), (5, 'U3 Volkstheater'),
+        ('Meidling Hauptstraße', 'U4 Meidling Hauptstraße · station centre'),
+        ('Floridsdorf', 'U6 Floridsdorf · station centre'),
+    }
+    [centre] = sites['metro']['Floridsdorf', 'U6 Floridsdorf · station centre']
+    assert [round(value) for value in centre] == [round(value) for value in walks.xy(48.26, 16.40)]
