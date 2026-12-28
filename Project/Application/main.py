@@ -17,7 +17,6 @@ from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.genossenschaft_scraper import scrape_all as scrape_all_genossenschaft
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
-from Integration.mongo_tls import mongo_tls
 from Integration.telegram_bot import TelegramBot
 from Application.helpers.utils import (
     DEFAULT_IMMO_KURIER_SEARCH_URL,
@@ -46,14 +45,6 @@ from Domain.listing import Listing
 import logging
 import logging.handlers
 from bson import ObjectId
-
-# Try to import PIL for image optimization
-try:
-    from PIL import Image
-    PIL_AVAILABLE = True
-except ImportError:
-    PIL_AVAILABLE = False
-
 
 # Ensure log directory exists
 log_dir = 'log'
@@ -176,141 +167,6 @@ def json_serializable(obj):
         return [json_serializable(item) for item in obj]
     else:
         return obj
-
-def download_images_for_listings(mongo_uri: str = "mongodb://localhost:27017/", db_name: str = "immo", collection_name: str = "listings"):
-    """Download images for listings that have image_url but no minio_image_path"""
-    logging.info("📸 Starting image download process...")
-    
-    # MongoDB connection
-    with mongo_tls() as tls:
-        client = pymongo.MongoClient(mongo_uri, **tls)
-    db = client[db_name]
-    collection = db[collection_name]
-    
-    # Initialize MinIO handler
-    try:
-        from integration.minio_handler import MinIOHandler
-        minio_handler = MinIOHandler()
-        logging.info("✅ MinIO handler initialized")
-    except Exception as e:
-        logging.error(f"❌ Failed to initialize MinIO handler: {e}")
-        return 0
-    
-    # Find listings with image_url but no minio_image_path
-    listings_with_images = collection.find({
-        "image_url": {"$exists": True, "$ne": None},
-        "$or": [
-            {"minio_image_path": {"$exists": False}},
-            {"minio_image_path": None}
-        ]
-    })
-    
-    downloaded_count = 0
-    error_count = 0
-    
-    for doc in listings_with_images:
-        image_url = doc["image_url"]
-        property_id = str(doc["_id"])
-        
-        # Skip if already uploaded to MinIO
-        if doc.get("minio_image_path"):
-            continue
-        
-        try:
-            logging.info(f"📥 Downloading and uploading {image_url} to MinIO")
-            
-            # Upload image to MinIO
-            object_name = minio_handler.upload_image_from_url(image_url, f"{property_id}.jpg")
-            
-            if object_name:
-                # Save MinIO path in MongoDB
-                collection.update_one({"_id": doc["_id"]}, {"$set": {"minio_image_path": object_name}})
-                downloaded_count += 1
-                logging.info(f"✅ Uploaded to MinIO: {object_name}")
-            else:
-                error_count += 1
-                logging.error(f"❌ Failed to upload {image_url} to MinIO")
-            
-        except Exception as e:
-            error_count += 1
-            logging.error(f"❌ Failed to process {image_url}: {e}")
-            continue
-    
-    client.close()
-    
-    logging.info(f"📸 Image download complete: {downloaded_count} uploaded to MinIO, {error_count} errors")
-    return downloaded_count
-
-def optimize_images(max_size: tuple = (800, 600), quality: int = 85):
-    """Optimize all images in MinIO"""
-    if not PIL_AVAILABLE:
-        logging.warning("⚠️ PIL/Pillow not available. Install with: pip install Pillow")
-        return 0
-    
-    try:
-        from integration.minio_handler import MinIOHandler
-        minio_handler = MinIOHandler()
-        logging.info("✅ MinIO handler initialized for optimization")
-    except Exception as e:
-        logging.error(f"❌ Failed to initialize MinIO handler: {e}")
-        return 0
-    
-    # List all images in MinIO
-    image_objects = minio_handler.list_images()
-    
-    if not image_objects:
-        logging.info("📭 No images found in MinIO to optimize")
-        return 0
-    
-    logging.info(f"🔧 Optimizing {len(image_objects)} images in MinIO...")
-    
-    optimized_count = 0
-    total_savings = 0
-    
-    for object_name in image_objects:
-        try:
-            # Download image from MinIO
-            temp_path = f"/tmp/{object_name}"
-            if minio_handler.download_image(object_name, temp_path):
-                with Image.open(temp_path) as img:
-                    # Convert to RGB if necessary
-                    if img.mode in ('RGBA', 'LA', 'P'):
-                        img = img.convert('RGB')
-                    
-                    # Resize if larger than max_size
-                    if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
-                        img.thumbnail(max_size, Image.Resampling.LANCZOS)
-                    
-                    # Get original file size
-                    original_size = os.path.getsize(temp_path)
-                    
-                    # Save optimized image
-                    img.save(temp_path, 'JPEG', quality=quality, optimize=True)
-                    
-                    # Get optimized file size
-                    optimized_size = os.path.getsize(temp_path)
-                    savings = ((original_size - optimized_size) / original_size) * 100
-                    total_savings += savings
-                    
-                    # Upload optimized image back to MinIO
-                    if minio_handler.upload_image_from_file(temp_path, object_name):
-                        logging.info(f"✅ {object_name}: {original_size/1024:.1f}KB → {optimized_size/1024:.1f}KB ({savings:.1f}% smaller)")
-                        optimized_count += 1
-                    
-                    # Clean up temp file
-                    os.remove(temp_path)
-                
-        except Exception as e:
-            logging.error(f"❌ Error optimizing {object_name}: {e}")
-            # Clean up temp file if it exists
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
-    
-    if optimized_count > 0:
-        avg_savings = total_savings / optimized_count
-        logging.info(f"🔧 Optimization complete: {optimized_count}/{len(image_objects)} images optimized (avg {avg_savings:.1f}% smaller)")
-    
-    return optimized_count
 
 def print_listing_summary(listing):
     """Print a formatted summary of a listing"""
@@ -748,9 +604,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Vienna real estate scraper")
     parser.add_argument("--require-fresh-purchases", action="store_true", help="Check persisted inventory per publisher")
     parser.add_argument("--purchase-refresh", action="store_true", help="Refresh purchases without cleanup or reports")
-    parser.add_argument("--skip-images", action="store_true")
-    parser.add_argument("--download-only", action="store_true")
-    parser.add_argument("--optimize-only", action="store_true")
+    # Does nothing: images are no longer downloaded, but scheduled jobs still pass it.
+    parser.add_argument("--skip-images", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--send-to-telegram", action="store_true")
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--buyer-profile", default="owner_occupier")
@@ -856,7 +711,6 @@ def main(args=None):
     if mongo.collection is None:
         raise RuntimeError("Scrape could not connect to MongoDB")
 
-    skip_images = args.skip_images or args.quick_scan or recovery
     send_to_telegram = args.send_to_telegram
     run_cleanup = args.cleanup
     from Application.scoring import set_buyer_profile
@@ -1069,11 +923,6 @@ def main(args=None):
             for listing in all_listings:
                 print_listing_summary(asdict(listing))
 
-        # Overall statistics
-        if not skip_images:
-            if download_images_for_listings() > 0:
-                optimize_images()
-        
         # Send filtered Vienna notifications for high-score listings only (if enabled).
         if send_to_telegram and telegram_bot and high_score_listings:
             logging.info(f"📱 Sending {len(high_score_listings)} high-score notifications to Telegram...")
@@ -1108,13 +957,4 @@ def main(args=None):
             logging.warning(f"⚠️ Failed to send rejection rate alert: {e}")
 
 if __name__ == "__main__":
-    args = parse_args()
-    if args.download_only:
-        logging.info("📸 Running image download only...")
-        download_images_for_listings()
-        optimize_images()
-    elif args.optimize_only:
-        logging.info("🔧 Running image optimization only...")
-        optimize_images()
-    else:
-        main(args)
+    main(parse_args())

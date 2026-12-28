@@ -18,10 +18,6 @@ cd ImmoAgent
 pip install -r Project/requirements.txt
 ```
 
-Scheduled workers skip image optimization. Install Pillow separately in your
-maintenance environment if you use the optional MinIO image optimizer.
-Ordinary uploads and image migrations work without Pillow.
-
 ### Configuration
 Copy `config.json.default` to `config.json` and update with your settings:
 
@@ -58,10 +54,6 @@ The purchase jobs need MongoDB. The separate Top 5 reports also need the main Te
 | `OLLAMA_MODEL` | Ollama model name | `llama3.1:8b` |
 | `OPENAI_API_KEY` | OpenAI API key | `null` |
 | `OPENAI_MODEL` | OpenAI model name | `gpt-4o-mini` |
-| `MINIO_ENDPOINT` | MinIO server endpoint | `localhost:9000` |
-| `MINIO_ACCESS_KEY` | MinIO access key | `minioadmin` |
-| `MINIO_SECRET_KEY` | MinIO secret key | `minioadmin` |
-| `MINIO_BUCKET_NAME` | MinIO bucket name | `immo-images` |
 
 ### Vienna purchase websites
 
@@ -219,8 +211,7 @@ Project/
 │   └── scraping/            # Scrapers
 ├── Integration/
 │   ├── mongodb_handler.py   # Database operations
-│   ├── telegram_bot.py      # Telegram integration
-│   └── minio_handler.py     # Image storage
+│   └── telegram_bot.py      # Telegram integration
 ├── Domain/
 │   ├── listing.py           # Data models
 │   └── location.py          # Location utilities
