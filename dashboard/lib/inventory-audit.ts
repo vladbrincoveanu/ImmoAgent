@@ -1,5 +1,6 @@
 import type { Db, Document } from 'mongodb';
 import { coerceDateExpr } from './mongo-date';
+import { date } from './tenure-patterns';
 
 // Read only. Retain the source counts so changes in coverage can be separated
 // from exclusions after the event. Never log listing text or customer data.
@@ -7,10 +8,10 @@ export async function auditInventory(db: Db, now = Date.now()) {
   const count = (test: Document) => ({ $sum: { $cond: [test, 1, 0] } });
   const missing = (field: string) => count({ $in: [{ $ifNull: ['$' + field, null] }, [null, '', 'unknown']] });
   const term = (...statuses: string[]) => ({ $in: ['$availability_status', statuses] });
-  // A known end names a year, as every date from the tenancy reader does. Placeholders do not.
+  // A known end is one whole date as the tenancy reader writes it, or a stored date. Zero days or months are placeholders.
   const knownEnd = { $regexMatch: {
     input: { $convert: { input: '$advertised_lease_end', to: 'string', onError: '', onNull: '' } },
-    regex: /\b20\d\d|\.\s?(?:0?[1-9]|1[0-2])\.\s?\d\d$/,
+    regex: new RegExp(String.raw`^\s*(?!00|.*[-./]\s?00\b)${date}(?:T[\d:.]+Z)?\s*$`, 'i'),
   } };
   const ago = (days: number) => new Date(now - days * 86400000);
   return db.collection('listings').aggregate([

@@ -191,4 +191,4 @@ function tenureFacts(ad, now = Date.now()) {
   };
 }
 
-module.exports = { existingTenant, fixedTerm, indefinitelyRented, leasedLand, restrictedUse, tenureFacts };
+module.exports = { date, existingTenant, fixedTerm, indefinitelyRented, leasedLand, restrictedUse, tenureFacts };
