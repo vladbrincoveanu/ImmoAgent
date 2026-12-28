@@ -463,8 +463,9 @@ class MongoDBHandler:
         self.uri = uri or config.get("mongodb_uri") or os.environ.get("MONGODB_URI", "mongodb://localhost:27017/")
 
         try:
+            # Large replies shrink about four times. A server without zlib still answers uncompressed.
             self.client = MongoClient(self.uri, serverSelectionTimeoutMS=30000,
-                                      connectTimeoutMS=30000, socketTimeoutMS=30000)
+                                      connectTimeoutMS=30000, socketTimeoutMS=30000, compressors='zlib')
             self.db = self.client[db_name]
             self.collection = self.db[collection_name]
             self.metrics_collection = self.db["validation_metrics"]
