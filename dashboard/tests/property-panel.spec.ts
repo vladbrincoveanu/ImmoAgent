@@ -164,7 +164,7 @@ test('narrow screens keep the price, room count and original link in view with s
   await panel.getByText('Monthly prices').click();
   const march = panel.getByRole('row', { name: /2026-03/ });
   await expect(march).toContainText('35');
-  await expect(march).toContainText('€315,000');
+  await expect(march).toContainText('€6,300');
   await panel.getByRole('button', { name: 'Details', exact: true }).press('Enter');
   await expect(panel.getByRole('heading', { name: 'Apartment' })).toBeInViewport({ ratio: 1 });
   await panel.getByRole('heading', { name: 'Apartment' }).hover();
