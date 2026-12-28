@@ -75,9 +75,11 @@ function identify(row: Document, ad: Document) {
 
 export const normalize = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
 
+const streetNumber = /^([a-zäöü. -]+?\s+\d{1,3}[a-z]?(?:[-–]\d{1,3})?)(?=\s|,|\/|$)/i;
+const streetFirst = (row: Document) => normalize(row.address).replace(/^1\d{3}\s+wien[, ]+/, '');
+
 function numberedStreet(row: Document) {
-  const address = normalize(row.address).replace(/^1\d{3}\s+wien[, ]+/, '');
-  const street = address.match(/^([a-zäöü. -]+?\s+\d{1,3}[a-z]?(?:[-–]\d{1,3})?)(?=\s|,|\/|$)/i);
+  const street = streetFirst(row).match(streetNumber);
   return street && row.bezirk ? row.bezirk + '/' + street[1] : null;
 }
 
@@ -134,11 +136,11 @@ function repostKey(row: Document) {
     ? JSON.stringify([title, street, row.rooms, row.area_m2]) : null;
 }
 
-// "Beispielstraße 24/1/5" names a staircase and a unit that the street number leaves out.
-const slashDoor = (row: Document) => normalize(row.address).match(/\d[a-z]?((?:\s*\/\s*\w+)+)/)?.[1].replace(/\s/g, '');
+// "Beispielstraße 24/1/5, 1100 Wien" and "Beispielstraße 24, Top 5" name a door after the street number.
+const addressDoor = (row: Document) => streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b.*$/, '').replace(/[\s,]/g, '');
 
 const candidate = (row: Document, date?: number | null) => ({ publisher: publisherOf(row), floor: level(row), date,
-  door: JSON.stringify([row.staircase, normalize(row.unit_number), slashDoor(row)]) });
+  door: JSON.stringify([row.staircase, normalize(row.unit_number), addressDoor(row)]) });
 
 type Sightings = Map<string, number> & { reposts?: Map<string, ReturnType<typeof candidate>[]> };
 
