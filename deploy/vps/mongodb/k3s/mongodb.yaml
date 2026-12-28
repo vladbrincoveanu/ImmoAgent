@@ -1,0 +1,110 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: immo-db
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: immo-db
+    name: mongodb
+  local:
+    path: /var/lib/immo-db/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [immo-vps]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb
+  namespace: immo-db
+spec:
+  accessModes: [ReadWriteOnce]
+  volumeName: immo-db
+  storageClassName: ""
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb
+  namespace: immo-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+    spec:
+      # Host backups, the TLS proxy and the replica member all use loopback.
+      hostNetwork: true
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 180
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mongodb
+          image: docker.io/library/mongo:8.0.40@sha256:1330e3debc7dd71e268736767218376a66726de6bd8a0c401eaf15291204b181
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              umask 077
+              install -m 0400 /membership/replica.key /tmp/replica.key
+              exec /usr/bin/mongod --dbpath /data/db --bind_ip 127.0.0.1 --port 27018 --nounixsocket \
+                --replSet immo --keyFile /tmp/replica.key --auth --oplogSize 1024 --wiredTigerCacheSizeGB 0.75
+          readinessProbe:
+            tcpSocket:
+              host: 127.0.0.1
+              port: 27018
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: database
+              mountPath: /data/db
+            - name: membership
+              mountPath: /membership
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: database
+          persistentVolumeClaim:
+            claimName: mongodb
+        - name: membership
+          secret:
+            secretName: membership
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi

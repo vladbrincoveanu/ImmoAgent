@@ -1,6 +1,6 @@
 [Unit]
 Description=Back up MongoDB and its oplog to encrypted off-site storage
-After=network-online.target immo-mongod.service
+After=network-online.target immo-mongod.service k3s.service
 
 [Service]
 Type=oneshot
