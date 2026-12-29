@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChoiceButtons, Note, useShortlist } from '@/components/Shortlist';
 import type { ListingDetail } from '@/lib/types';
 import { moveInStatus } from '@/lib/purchase-tenure';
@@ -8,23 +8,33 @@ import { buyerFinancing, eur, financingParams } from '@/lib/financing';
 import { site } from '@/lib/site';
 
 function Home({ id, shared }: { id: string; shared: boolean }) {
-  const [row, set] = useState<ListingDetail | null>();
+  const card = useRef<HTMLElement>(null);
+  const [row, set] = useState<ListingDetail | 'removed' | 'failed'>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/listings/' + id, { signal: controller.signal }).then(r => r.ok ? r.json() : null)
-      .then(data => { if (!controller.signal.aborted) set(data); })
-      .catch(() => { if (!controller.signal.aborted) set(null); });
+    fetch('/api/listings/' + id, { signal: controller.signal })
+      .then(r => r.ok ? r.json() : r.status === 404 ? 'removed' : 'failed')
+      .catch(() => 'failed')
+      .then(result => { if (!controller.signal.aborted) set(result); });
     return () => controller.abort();
-  }, [id]);
-  return <article className="rounded-xl border p-4">
-    {row ? <>
+  }, [id, attempt]);
+  function retry() {
+    card.current?.focus(); // The button disappears while checking, so keep the keyboard position on this card.
+    set(undefined);
+    setAttempt(attempt + 1);
+  }
+  return <article ref={card} tabIndex={-1} className="rounded-xl border p-4">
+    {typeof row === 'object' ? <>
       <a className="line-clamp-2 font-semibold underline" href={'/dashboard/listings/' + id}>{row.title}</a>
       <p className="mt-3 text-lg">{row.price_total ? eur(row.price_total) : 'Price unconfirmed'} · {row.bezirk}</p>
       <Costs row={row} />
       <p>{row.area_m2} m² · {row.rooms ?? 'Unknown'} rooms</p>
       <p>{moveInStatus(row)}</p>
       <p>{row.ubahn_walk_minutes == null ? 'U-Bahn walk unknown' : row.ubahn_walk_minutes + ' min to U-Bahn'}</p>
-    </> : <p>{row === undefined ? 'Checking availability…' : 'Ad no longer available'}</p>}
+    </> : <p role="status">{row === 'removed' ? 'Ad no longer available'
+      : row === 'failed' ? 'We could not check whether this ad is still available.' : 'Checking availability…'}</p>}
+    {row === 'failed' && <button className="mt-3 rounded border px-3 py-2 text-sm" onClick={retry}>Try again</button>}
     <ChoiceButtons id={id} hide={false} />
     {!shared && <Note id={id} />}
   </article>;
