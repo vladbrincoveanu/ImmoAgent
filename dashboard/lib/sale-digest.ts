@@ -30,11 +30,11 @@ function searchLink(params: URLSearchParams, filters: FilterState) {
   if (districts) search.set('district', districts);
   else search.delete('district');
   const noHouses = () => houseQuery(filtersFromParams(search)) == null;
-  const onlyFlats = !filters.homeType && noHouses();
+  const onlyFlats = filters.homeType !== 'house' && noHouses();
   for (const key of ['min_score', 'max_price', 'min_rooms', 'min_area', 'min_year', 'below_avg_pct']) {
     const text = search.get(key);
     // Flats use a score's leading number, but houses ignore a score with text in it.
-    const value = key === 'min_score' && (filters.homeType === 'apartment' || Number(text)) ? validateMinScore(text) : Number(text);
+    const value = key === 'min_score' && onlyFlats ? validateMinScore(text) : Number(text);
     // Matching ignores zero limits. The dashboard would hide homes over €0 or above the district median.
     if (value > 0 && value < Infinity) search.set(key, String(value));
     else search.delete(key);

@@ -126,6 +126,7 @@ test.each([
   ['zero apartment limits', { type: 'apartment', max_price: '0', below_avg_pct: '0' }, { type: 'apartment' }],
   ['a zero discount that kept houses out', { below_avg_pct: '0' }, { type: 'apartment' }],
   ['a score that houses ignore', { min_score: '40synthetic' }, {}],
+  ['a score when a lift requirement already excludes houses', { lift: 'true', min_score: '40synthetic' }, { lift: 'true', min_score: '40' }],
   ['a score that only houses read', { min_score: '0x40' }, { type: 'apartment' }],
   ['a score that houses cannot meet', { min_score: '40' }, { min_score: '40' }],
 ])('the link reads %s as matching did', async (_, saved, linked) => {
