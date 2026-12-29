@@ -95,28 +95,6 @@ const terms = {
 };
 export const termsRevision = { $toString: { $toHashedIndexKey: terms } };
 
-// An isolated lift statement can change without changing the sale. Keep all other
-// prose in the terms check, and the complete original text in copyRevision below.
-const lift = '(?:personen)?(?:lift|aufzug)';
-const withOrWithout = String.raw`(?:kein(?:en)?|ohne|mit(?: dem| einem)?)\s+${lift}(?:\s+vorhanden)?`;
-const liftStatus = String.raw`${lift}\s*(?:(?:ist\s+)?(?:nicht\s+)?(?:vorhanden|verfügbar)(?:\s*(?::\s*)?(?:ja|nein))?|:\s*(?:ja|nein)|nein)`;
-const liftStatement = new RegExp(String.raw`(?:^|(?<=[.!?;|\n]))[ \t]*(?:${withOrWithout}|${liftStatus})[ \t]*(?:[.!?;|](?:[ \t]*\r?\n)?|\r?\n|$)`, 'i');
-const saleText = (field: string) => ({ $cond: [
-  { $eq: [{ $type: field }, 'string'] },
-  { $trim: { input: { $reduce: {
-    input: { $regexFindAll: { input: field, regex: liftStatement } }, initialValue: field,
-    in: { $replaceOne: { input: '$$value', find: '$$this.match', replacement: '' } },
-  } } } },
-  { $ifNull: [field, ''] },
-] });
-// Run packageStages on the original text first. Even a lift line can interrupt
-// a parking clause or replace the description that supplied the package price.
-export const rankingRevision = { $toString: { $toHashedIndexKey: {
-  ...terms, text: saleText(terms.text), body: saleText(terms.body),
-  package: '$package_eur', space: '$parking_eur', treatment: '$parking_treatment',
-  stated: '$stated_package_eur', ownerParking: '$owner_parking_candidate',
-} } };
-
 // Everything that decides which copies link and what each says about a lift. Unlike a change of terms, a change here
 // does not withhold a home. The hash drops decimals, so hash measurements as text.
 const exact = (field: string) => ({ $convert: { input: '$' + field, to: 'string', onNull: null, onError: null } });
@@ -132,7 +110,7 @@ export async function currentListingById(db: Db, _id: ObjectId) {
   // and resolve the ad's availability across all its slugs below.
   const row = await homes.aggregate([
     { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } },
-    ...packageStages(), { $set: { terms_revision: rankingRevision } }, ...livingAreaStages,
+    { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(),
   ]).next();
   if (row?.is_genossenschaft || row?.coop_kind === 'private_transfer') {
     for (const field of ['package_eur', 'parking_eur', 'parking_treatment', 'stated_package_eur']) delete row[field];
