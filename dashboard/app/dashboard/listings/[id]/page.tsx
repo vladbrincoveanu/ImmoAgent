@@ -22,7 +22,7 @@ import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
-import { buyerFinancing, financingParams, financingQuery, percent } from '@/lib/financing'
+import { buyerFinancing, financingParams, financingQuery, percent, runningCosts } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
 import { currentListingById, mapSearchStages, ordinarySale } from '@/lib/purchase-quality'
 import { moveInStatus } from '@/lib/purchase-tenure'
@@ -207,7 +207,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ['Heating', listing.heating || listing.heating_type || 'Not stated'],
     ['Monthly bill', listing.monthly_charges_eur > 0 ? money(listing.monthly_charges_eur) : 'Not stated'],
     ['Operating costs', listing.betriebskosten > 0 && !(listing.monthly_charges_eur && listing.betriebskosten_estimated) &&
-      (listing.betriebskosten_estimated ? 'Est. ' : '') + money(listing.betriebskosten) + ' / month'],
+      (listing.betriebskosten_estimated ? 'Est. ' : '') + money(coop ? listing.betriebskosten : runningCosts(listing)) + ' / month'],
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
     ['Heating demand (HWB)', conflictingHwb(listing) ? 'Conflicting figures in the ad. Check the energy certificate.' :
       listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
@@ -258,7 +258,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <div>
             <dl className={styles.costs}>
               <div>
-                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
+                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : facts.guide_price ? 'Guide price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
                 <dd>{priced ? money(price) : <span>{coop ? 'Rent on request' : 'Price on request'}</span>}</dd>
                 {coop && perMetre && <dd className={styles.note}>{perMetre} per m²</dd>}
                 {facts.commission_free && <dd className={styles.note}>Provisionsfrei</dd>}

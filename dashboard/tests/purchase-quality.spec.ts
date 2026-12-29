@@ -217,3 +217,39 @@ proTest('purchase surfaces use fresh, distinct, non-auction homes and sourced wa
     await client.close();
   }
 });
+
+test('a sale by offers shows a guide price, and stated costs replace estimates on the page', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const homes = client.db('immo').collection('listings');
+  const run = randomBytes(10).toString('hex');
+  const flat = (i: number, extra = {}) => ({ testRun: run, url: `https://fixture.invalid/${run}/${i}`, title: `Flat ${run} ${i}`,
+    property_id: run + i, bezirk: '1180', price_total: 300000, area_m2: 60, rooms: 3, processed_at: Math.floor(Date.now() / 1000),
+    image_url: '/vienna-small.webp', betriebskosten: 309, betriebskosten_estimated: true, ...extra });
+  try {
+    const { insertedIds } = await homes.insertMany([
+      flat(0, { price_total: 200000, purchase_description: 'Der Verkauf wird über das digitale Angebotsverfahren abgewickelt.' }),
+      flat(1, { purchase_description: '- Provisionsfrei - direkt vom Bauträger - Betriebskosten: EUR 159,92 monatlich (inkl. Rücklage EUR 53,01)' }),
+      ...Array.from({ length: 10 }, (_, i) => flat(i + 2)),
+    ]);
+    const overview = page.getByRole('region', { name: 'Listing overview' });
+    const offer = page.getByRole('region', { name: 'Before you make an offer' });
+    const costs = page.getByTestId('financing-estimate');
+    await page.goto('/dashboard/listings/' + insertedIds[0]);
+    await expect(overview).toContainText('Guide price€200,000');
+    await expect(offer).toContainText('Buyers make offers, so the final price can be higher or lower.');
+    await expect(offer).not.toContainText('below district median');
+    // €2.50 and €1.20 per m², not the stored estimate that already contains a reserve.
+    await expect(costs).toContainText('Est. running costs€150');
+    await expect(costs).toContainText('Est. reserve€72');
+    await page.goto('/dashboard/listings/' + insertedIds[1]);
+    await expect(overview).toContainText('Asking price€300,000');
+    await expect(overview).toContainText('Provisionsfrei');
+    await expect(costs).toContainText('Monthly bill incl. reserve€160');
+    await expect(costs).not.toContainText('Est. reserve');
+    await expect(costs).toContainText('no agent fee');
+  } finally {
+    await homes.deleteMany({ testRun: run });
+    await client.close();
+  }
+});

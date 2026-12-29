@@ -42,6 +42,11 @@ type Costs = {
 };
 const rounded = (value: number) => Math.round(value * 100) / 100;
 
+// The scrapers' own estimate already includes a reserve and heating, so it cannot stand in for running costs.
+export function runningCosts({ area_m2, betriebskosten, betriebskosten_estimated }: Costs) {
+  return (betriebskosten_estimated ? null : betriebskosten) ?? rounded((area_m2 ?? 0) * 2.5);
+}
+
 export function financing(price: number, ltv: number, fees?: number, rate = defaultRate, costs: Costs = {}) {
   const down = rounded(price * (100 - ltv) / 100);
   return schedule(price, down, ltv, fees, rate, costs);
@@ -54,7 +59,7 @@ function schedule(price: number, down: number, ltv: number, fees: number | undef
   const size = costs.area_m2 ?? 0;
   // A published complete monthly bill already includes its reserve.
   const bill = costs.monthly_charges_eur;
-  const running = bill ?? costs.betriebskosten ?? rounded(size * 2.5);
+  const running = bill ?? runningCosts(costs);
   const reserve = bill != null ? 0 : costs.ruecklage_eur_month ?? rounded(size * 1.2);
   return {
     ltv_pct: ltv, fees_pct: fees, annual_rate_pct: rate, years: loanYears,

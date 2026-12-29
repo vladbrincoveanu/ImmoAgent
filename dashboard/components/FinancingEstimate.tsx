@@ -24,7 +24,7 @@ export function FinancingEstimate({ plan }: { plan: Financing }) {
       {plan.annual_rate_pct}% interest {plan.annual_rate_pct === defaultRate && '(October 2026 assumption) '}over {plan.years} years.
       {plan.fees_pct == null && <> Upfront fees include 6.6% of the purchase price, {plan.commission_free
         ? 'no agent fee' : 'an assumed 3.6% agent fee'}, 1.44% of the loan and €85.</>}
-      {plan.estimated_running && ' Running costs are estimated at €2.50/m² unless a stored estimate is available.'}
+      {plan.estimated_running && ' Running costs are estimated at €2.50/m².'}
       {plan.estimated_reserve && ' Reserve estimated at €1.20/m².'} Confirm the monthly bill and lending terms.
     </p>
   </section>;

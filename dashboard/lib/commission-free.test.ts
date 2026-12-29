@@ -28,6 +28,10 @@ test.each([
   { description: 'Für den Käufer fällt keine Provision an.' },
   { purchase_description: 'Provision: Provision bezahlt der Abgeber' },
   { description: 'Die Provision übernimmt der Verkäufer.' },
+  { description: 'Photovoltaik am Dach - Provisionsfrei - direkt vom Bauträger - Kaufpreis: 329.900 EUR' },
+  { description: '- Provisionsfrei - direkt vom Bauträger - Lift' },
+  { description: 'Highlights:\n- Lift\n- Provisionsfrei\n- Balkon' },
+  { description: 'Ihre Vorteile: Provisionsfrei direkt vom Bauträger' },
 ])('accepts explicit evidence of no buyer commission %j', row => {
   expect(isCommissionFree(row)).toBe(true);
 });
@@ -38,6 +42,12 @@ test.each([
   { is_provisionsfrei: 'false', maklerprovision_pct: '0' },
   { title: 'Privatverkauf · keine Makleranfragen', seller_type: 'private' },
   { description: 'Auch weitere provisionsfreie Angebote verfügbar.' },
+  { description: 'Lift - Provisionsfrei - für den Verkäufer - Keller' },
+  { description: 'Lift - Provisionsfrei - wenn Sie bis Freitag kaufen' },
+  { description: 'Lift\n- Provisionsfrei für den Verkäufer\n- Balkon' },
+  { description: '- Provisionsfrei direkt vom Bauträger, wenn Sie bis Freitag kaufen.' },
+  { description: 'Lift - Provisionsfrei - Provision: 3 % zzgl. USt.' },
+  { description: 'Weitere Wohnungen, provisionsfrei direkt vom Bauträger, im Nachbarhaus.' },
   { title: 'Nicht provisionsfrei' },
   { title: 'Provisionsfrei', description: 'Käufercourtage: 3 % zzgl. USt.' },
   { title: 'Courtagefrei für den Verkäufer' },
