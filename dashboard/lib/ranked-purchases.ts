@@ -280,6 +280,9 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
     : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
   const row = usePrepared ? { ...current, ...prepared } : current;
+  // Searches leave out some copies, such as investor offers. Their own page still shows the lift reconciled for the flat.
+  const sibling = prepared ? null : market.rows.find(row => row.linked_terms?.some(byId));
+  if (sibling) row.lift_present = sibling.lift_present;
   // An ad refreshed since the last ranking is as old as the home was then.
   row.first_scraped_at = earliest(row.first_scraped_at, known?.first_scraped_at);
   return { row, market, ranking: personalRanking(row, market, preferences), check: priceCheck(market.prices)(row) };
