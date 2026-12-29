@@ -45,6 +45,7 @@ test.each([
   { description: 'Lift - Provisionsfrei - für den Verkäufer - Keller' },
   { description: 'Lift - Provisionsfrei - wenn Sie bis Freitag kaufen' },
   { description: 'Lift\n- Provisionsfrei für den Verkäufer\n- Balkon' },
+  { description: '- Provisionsfrei direkt vom Bauträger, wenn Sie bis Freitag kaufen.' },
   { description: 'Lift - Provisionsfrei - Provision: 3 % zzgl. USt.' },
   { description: 'Weitere Wohnungen, provisionsfrei direkt vom Bauträger, im Nachbarhaus.' },
   { title: 'Nicht provisionsfrei' },

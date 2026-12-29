@@ -12,10 +12,10 @@ const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.sou
 const amount = /^(?:\s|:|derzeit |ca\. |rund |beträgt |monatlich |inkl\.? ust\.?|brutto)*(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)\s*(?:,[-–]+)?\s*(€|eur)?/i;
 
 const vat = String.raw`(?:ust|mwst|umsatzsteuer|mehrwertsteuer)\b\.?`;
-const including = String.raw`(?:inkl\.?|inklusive|samt|mit|und)`;
+const including = String.raw`(?:inkl\.?|inklusive|samt|mit)`;
 const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?rücklagen?|rr)\b`;
 // "Betriebskosten inkl. Rücklage", "Betriebskosten, Steuer und RR" and "Betriebskosten (inkl. USt.)" qualify the amount after them.
-const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?(${including} ${reserve})(?: und ${vat})?\)?)(?=[\s:])`, 'i');
+const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${reserve})(?: und ${vat})?\)?)(?=[\s:])`, 'i');
 const reserveAfter = new RegExp(String.raw`^(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including} ${reserve}`, 'i');
 
 function monthlyCosts(text: string) {

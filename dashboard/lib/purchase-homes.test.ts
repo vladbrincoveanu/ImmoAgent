@@ -144,7 +144,7 @@ it('treats the price of a sale by online offers as a guide price without a barga
     'Der DAVE-Richtpreis beträgt € 269.000,--.']) {
     expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, guide_price: true, price_excluded: true });
   }
-  for (const purchase_description of ['Verkauf zum Fixpreis, kein Angebotsverfahren.', 'Fixpreis, kein digitales Angebotsverfahren.', 'Kreditrate laut Richtpreis der Bank.', 'Wir freuen uns auf Ihr Angebot.']) {
+  for (const purchase_description of ['Verkauf zum Fixpreis, kein Angebotsverfahren.', 'Fixpreis, kein digitales\nAngebotsverfahren.', 'Kreditrate laut Richtpreis der Bank.', 'Wir freuen uns auf Ihr Angebot.']) {
     expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ guide_price: false, price_excluded: false });
   }
   const [offers, copy] = [{ purchase_description: 'Digitales Angebotsverfahren' }, { source_enum: 'wohnnet' }]
@@ -179,6 +179,7 @@ it.each([
   ['Betriebskosten inklusive USt.: 183,84 € Instandhaltungsrücklage: 92,85 €', { betriebskosten: 183.84, monthly_charges_eur: undefined }],
   ['Betriebskosten: ca. € 2,50/m² (exkl. Reparaturrücklage)', { betriebskosten: undefined, monthly_charges_eur: undefined }],
   ['Betriebskosten: € 200 pro Monat (inkl. Rücklage)', { monthly_charges_eur: 200 }],
+  ['Betriebskosten: 200 € und Rücklage: 50 €', { betriebskosten: 200, monthly_charges_eur: undefined }],
   ['Betriebskosten: € 180 monatlich (exkl. Rücklage)', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten und Rücklage: € 3,90/m²', { betriebskosten: undefined, monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
