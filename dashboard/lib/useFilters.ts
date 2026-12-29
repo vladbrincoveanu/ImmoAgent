@@ -6,12 +6,13 @@ import { validateObjectId } from './validators';
 import { filtersFromParams, paramsFromFilters, type FilterState, type Requirements } from './filters';
 
 // Next leaves everything that reads the URL out of a shared page's HTML. The first paint
-// shows the unfiltered page, so it reads this empty search instead.
+// shows the unfiltered page, so it reads this empty search instead. A click from another page can
+// also show the first paint for a moment. There the URL is known, so its links keep the filters.
 export const FirstPaint = createContext(false);
 const unfiltered = new URLSearchParams();
 export function useSearch(): Pick<URLSearchParams, 'get' | 'forEach' | 'size'> {
   // Never changes while mounted, so the order of hooks stays the same.
-  return useContext(FirstPaint) ? unfiltered : useSearchParams();
+  return useContext(FirstPaint) && typeof window === 'undefined' ? unfiltered : useSearchParams();
 }
 
 export function useFilters() {
