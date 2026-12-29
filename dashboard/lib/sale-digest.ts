@@ -1,12 +1,13 @@
 import type { Db, Document } from 'mongodb';
 import { buyerMail } from './buyer-mail';
-import { filtersFromParams } from './filters';
+import { filtersFromParams, listingSearch, paramsFromFilters, setWalkParams, type FilterState } from './filters';
 import { eur } from './financing';
 import { houseQuery } from './house-query';
 import { hash, nonce } from './mcp/access';
 import { moveInStatus } from './purchase-tenure';
 import { groupBuildings, rankedPurchases } from './ranked-purchases';
 import { site, brand } from './site';
+import { validateDistrict, validateMinScore } from './validators';
 import { currentHouses, filterHouses, houseFilters } from './vienna-houses';
 
 const viennaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
@@ -17,12 +18,40 @@ function identities(row: Document) {
     .filter(Boolean).map(hash);
 }
 
+// Mail can be forwarded, so the link leaves out the buyer's cash, loan and travel details.
+function searchLink(params: URLSearchParams, filters: FilterState) {
+  const search = listingSearch(params);
+  const saved = paramsFromFilters(filters);
+  // Matching also accepts a destination without a name.
+  setWalkParams(saved, filters);
+  const omitted = [...saved.keys()].some(key => !search.has(key));
+  // Matching ignores unreadable values, so a saved search can hold any text. Publish only districts and numbers.
+  const districts = filters.district.split(',').map(validateDistrict).filter(Boolean).join(',');
+  if (districts) search.set('district', districts);
+  else search.delete('district');
+  const noHouses = () => houseQuery(filtersFromParams(search)) == null;
+  const onlyFlats = filters.homeType !== 'house' && noHouses();
+  for (const key of ['min_score', 'max_price', 'min_rooms', 'min_area', 'min_year', 'below_avg_pct']) {
+    const text = search.get(key);
+    // Flats use a score's leading number, but houses ignore a score with text in it.
+    const value = key === 'min_score' && onlyFlats ? validateMinScore(text) : Number(text);
+    // Matching ignores zero limits. The dashboard would hide homes over €0 or above the district median.
+    if (value > 0 && value < Infinity) search.set(key, String(value));
+    else search.delete(key);
+  }
+  // Even an ignored limit, such as 0% below average, kept houses out of the digest.
+  if (onlyFlats && !noHouses()) search.set('type', 'apartment');
+  return 'Open this search\n' + site + '/dashboard' + (search.size ? '?' + search : '') +
+    (omitted ? '\nThis link leaves out your private cash, loan or travel settings, so it can show other homes.' : '');
+}
+
 export async function queueDigest(db: Db, search: Document, now: Date) {
   const { sale } = search;
   const day = viennaDay.format(now);
   if (!sale?.start || sale.day === day || sale.mail) return false;
   const params = new URLSearchParams(search.params);
   const filters = filtersFromParams(params);
+  const link = searchLink(params, filters);
   const since = +sale.start / 1000;
   if (!filters.ltv && !filters.showUnfinanceable) params.set('unfinanceable', 'false');
   const matches = filters.homeType === 'house' ? [] : (await rankedPurchases(db, params, {}, { since })).homes;
@@ -48,7 +77,7 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   if (!lines.length) return false;
   const token = nonce();
   const mail = buyerMail(sale.email, brand + ' · New homes for sale',
-    ['New matches for ' + search.name, ...lines, 'Stop this alert\n' + site + '/sale-alert#unsubscribe/' + token].join('\n\n'), now);
+    ['New matches for ' + search.name, ...lines, link, 'Stop this alert\n' + site + '/sale-alert#unsubscribe/' + token].join('\n\n'), now);
   // One document is both outbox and ledger. A retry or competing scheduler
   // cannot create a second message, and deleting the search cancels its mail.
   const result = await db.collection('saved_searches').updateOne({ _id: search._id,
