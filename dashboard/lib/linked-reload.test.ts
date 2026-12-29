@@ -1,7 +1,7 @@
-import { afterAll, beforeEach, expect, it, jest } from '@jest/globals';
+import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { listingAssessment, loadMarket, publishRankings, rankedPurchases } from './ranked-purchases';
-import { buyerAd, earliest } from './purchase-homes';
+import { buyerAd, earliest, reconciledLifts } from './purchase-homes';
 import { preparedMarkets } from './ranking-snapshot';
 
 // An in-memory listings collection that applies the ID, property, district and availability filters
@@ -11,9 +11,10 @@ type Read = { bounded: boolean; comparison?: boolean };
 let ads: Document[], reads: Read[], stored: Map<string, Document>, failReads: boolean;
 
 const revision = (ad: Document) => JSON.stringify([ad.price_total, ad.price_on_request, ad.title, ad.description, ad.purchase_description,
-  ad.availability_status, ad.leasehold, ad.address, ad.unit_number, ad.property_id, ad.bezirk, ad.area_m2, ad.lift_present]);
+  ad.availability_status, ad.leasehold, ad.address, ad.unit_number, ad.property_id, ad.bezirk, ad.area_m2]);
 // The revision covers the published size. Readers get the corrected one.
 const observe = (ad: Document): Document => ({ ...structuredClone({ ...ad, _id: null }), _id: ad._id, terms_revision: revision(ad),
+  copy_revision: JSON.stringify([revision(ad), ad.lift_present, ad.rooms, ad.floor, ad.floor_level, ad.source_enum, ad.parent_project_id, ad.purchase_area]),
   area_m2: ad.purchase_area?.living_m2 ?? ad.area_m2 });
 function matches(ad: Document, only: Document): boolean {
   if (only.$or && !only.$or.some((part: Document) => matches(ad, part))) return false;
@@ -32,7 +33,7 @@ function open(): Db {
       const [first] = stages.map(stage => stage.$match);
       const narrow = !!bounded(first) || !!first.$or?.some?.((part: Document) => part._id);
       const group = stages.at(-1)!.$group;
-      reads.push({ bounded: narrow || !!group, comparison: !narrow && !!group });
+      reads.push({ bounded: narrow || !!group, comparison: !narrow && !!group?.projects });
       // Withdrawn ads only date a home. Only the ranking and the live market read them.
       const past = stages[1]?.$match?.$and;
       const found = () => ads.filter(ad => !ad.withdrawn === !past && (!narrow || matches(ad, first)) &&
@@ -40,7 +41,7 @@ function open(): Db {
         .map(ad => past ? { ...ad, description: [], purchase_description: [ad.purchase_description ?? ''] } : ad);
       return answer(() => group
         ? [{ ids: found().map(ad => ad._id), revisions: found().map(ad => ad.terms_revision),
-          projects: found().map(ad => ad.parent_project_id ?? null) }] : found());
+          projects: found().map(ad => ad.parent_project_id ?? null), copies: found().map(ad => ad.copy_revision) }] : found());
     },
     find(query: Document) {
       reads.push({ bounded: !!bounded(query) });
@@ -75,9 +76,7 @@ const view = (row: Document, db = open()) => listingAssessment(db, observe(row))
 async function viewFull(ad: Document) {
   const [id, district, current] = [String(ad._id), ad.bezirk ?? 'unknown', buyerAd(observe(ad))];
   const market = await loadMarket(open(), district, AbortSignal.timeout(30_000), id);
-  const listed = market.rows.find(row => row._id === id);
-  const sibling = listed ? null : market.rows.find(row => row.linked_terms?.some((copy: Document) => copy._id === id));
-  const row: Document = { ...current, ...listed, ...(sibling && { lift_present: sibling.lift_present }) };
+  const row: Document = { ...current, ...market.rows.find(row => row._id === id), lift_present: reconciledLifts(market.ads!).get(id) };
   // The page never shows a home as newer than the ranking does.
   const [{ rows }] = await preparedMarkets(open(), [district], loadMarket);
   const known = rows.find(row => row._id === id) ?? rows.find(row => row.linked_terms?.some((copy: Document) => copy._id === id))
@@ -117,15 +116,61 @@ it('shows a tenancy that a linked copy has gained', async () => {
   expect((await expectSmall(shown)).row).toMatchObject({ _id: String(shown._id), possession: 'open_ended_tenancy', price_excluded: true });
 });
 
-it('withholds a flat and reads it again when only the lift claim of a linked copy changes', async () => {
-  const [shown, copy] = pair();
-  Object.assign(shown, { lift_present: true, image_url: '/photo.jpg' });
-  await publish(shown, copy, ...others());
-  const search = async () => (await rankedPurchases(open(), new URLSearchParams('district=1020&lift=true&sources=willhaben'))).homes;
-  expect(await search()).toMatchObject([{ _id: String(shown._id) }]);
-  rescrape(copy, { lift_present: false });
-  expect(await search()).toEqual([]);
-  expect((await expectSmall(shown)).row.lift_present).toBeNull();
+describe('a lift claim that changes after the ranking', () => {
+  const search = async (query: string) => (await rankedPurchases(open(), new URLSearchParams('district=1020&' + query))).homes.map(row => row._id);
+  const claims = (shown: Document) => ({ lift_present: true, image_url: '/photo.jpg', ...shown });
+  const door = { title: 'Neu inseriert, Top 7', image_url: '/photo.jpg', source_enum: 'immo_sn' };
+
+  it('keeps the flat listed without the filter when a linked copy now contradicts it', async () => {
+    const [shown, copy] = pair();
+    Object.assign(shown, claims({}));
+    await publish(shown, copy, ...others().map(home => ({ ...home, lift_present: false })));
+    expect(await search('lift=true&sources=willhaben')).toEqual([String(shown._id)]);
+    // The price comparison skips homes that differ on a known lift.
+    expect((await view(shown)).ranking.value.count).toBe(0);
+    rescrape(copy, { lift_present: false });
+    expect((await view(shown)).ranking.value.count).toBe(16);
+    expect(await search('lift=true')).toEqual([]);
+    expect(await search('lift=true&sources=willhaben')).toEqual([]);
+    expect(await search('sources=willhaben')).toContain(String(shown._id));
+    for (const row of [shown, copy]) expect((await view(row)).row.lift_present).toBeNull();
+    // The flat returns once the copies agree again, also after a ranking that saw the conflict.
+    await publish(shown, copy, ...others());
+    rescrape(copy, { lift_present: true });
+    expect(await search('lift=true&sources=willhaben')).toEqual([String(shown._id)]);
+  });
+
+  it.each([['the door', door], ['the property ID', { ...door, title: 'Neu', address: '1020 Wien', property_id: 'p' }]])(
+    'drops the flat from the lift filter when a new copy linked by %s contradicts it', async (_, link) => {
+      const [shown, copy] = pair();
+      Object.assign(shown, claims({}));
+      await publish(shown, copy, ...others());
+      const added = ad({ ...link, _id: at(now), lift_present: false });
+      ads.push(added, ad({ ...door, _id: at(now), title: 'Wohnung Top 100', address: 'Praterstraße 1', lift_present: false }));
+      expect(await search('lift=true')).toEqual([]);
+      expect(await search('lift=true&sources=willhaben')).toEqual([]);
+      expect(await search('sources=willhaben')).toContain(String(shown._id));
+      for (const row of [shown, copy, added]) expect((await view(row)).row.lift_present).toBeNull();
+    });
+
+  it('follows a property ID that only an unlisted duplicate states', async () => {
+    const shown = ad(claims({}));
+    await publish(shown, ad({ property_id: 'p', processed_at: now - 9000 }), ...others());
+    ads.push(ad({ ...door, _id: at(now), title: 'Neu', address: '1020 Wien', property_id: 'p', lift_present: false }));
+    expect(await search('lift=true&sources=willhaben')).toEqual([]);
+    expect((await view(shown)).row.lift_present).toBeNull();
+  });
+
+  it('keeps an earlier conflict when a new copy repeats one side, and a claim when a new copy is blank or a neighbour', async () => {
+    const [shown, copy] = pair();
+    Object.assign(shown, claims({}));
+    const neighbour = ad(claims({ title: 'Wohnung Top 8' }));
+    await publish(shown, { ...copy, lift_present: false }, neighbour, ...others());
+    const added = ad({ ...door, _id: at(now), lift_present: true });
+    ads.push(added, ad({ ...door, _id: at(now), title: 'Neu, Top 8' }), ad({ ...door, _id: at(now), title: 'Neu, Top 9', lift_present: false }));
+    for (const row of [shown, added]) expect((await view(row)).row.lift_present).toBeNull();
+    expect(await search('lift=true')).toEqual([String(neighbour._id)]);
+  });
 });
 
 it('shows contradictory lift claims as unknown on a copy that searches leave out', async () => {
@@ -137,6 +182,41 @@ it('shows contradictory lift claims as unknown on a copy that searches leave out
   const { row, market } = await view(copy);
   expect(market.rows.some(home => home._id === row._id)).toBe(false);
   expect(row.lift_present).toBeNull();
+});
+
+it('shows contradictory lift claims as unknown when searches leave out every copy', async () => {
+  const offers = pair();
+  offers.forEach((offer, i) => Object.assign(offer, { lift_present: !i, purchase_description: 'Nur für Anleger.' }));
+  await publish(...offers, ...others());
+  for (const offer of offers) expect((await view(offer)).row.lift_present).toBeNull();
+  // An edited text can hold the claim too.
+  rescrape(offers[1], { lift_present: undefined, purchase_description: 'Nur für Anleger. Gepflegtes Haus.' });
+  expect((await view(offers[0])).row.lift_present).toBe(true);
+  rescrape(offers[1], { purchase_description: 'Nur für Anleger. Kein Aufzug vorhanden.' });
+  for (const offer of offers) expect((await view(offer)).row.lift_present).toBeNull();
+});
+
+it('drops a flat from the lift filter when a withdrawal links it to a contradicting copy', async () => {
+  const flat = { title: 'Helle Altbauwohnung mit Balkon in ruhiger Lage', area_m2: 71.5, image_url: '/photo.jpg' };
+  const [shown, other, second] = [ad({ ...flat, lift_present: true }), ad({ ...flat, address: 'Taborstraße', source_enum: 'immo_kurier', lift_present: false }),
+    ad({ ...flat, address: 'Taborstraße', source_enum: 'derstandard' })];
+  await publish(shown, other, second, ...others());
+  const search = async () => (await rankedPurchases(open(), new URLSearchParams('district=1020&lift=true'))).homes.map(row => row._id);
+  expect(await search()).toEqual([String(shown._id)]);
+  second.withdrawn = true;
+  expect(await search()).toEqual([]);
+  expect((await view(shown)).row.lift_present).toBeNull();
+});
+
+it('drops a flat from the lift filter when a corrected floor links it to a contradicting copy', async () => {
+  const flat = { title: 'Helle Wohnung', area_m2: 71.5, image_url: '/photo.jpg', floor: '2' };
+  const [shown, other] = [ad({ ...flat, lift_present: true }), ad({ ...flat, title: 'Altbau', source_enum: 'immo_kurier', floor: '3', lift_present: false })];
+  await publish(shown, other, ...others());
+  const search = async () => (await rankedPurchases(open(), new URLSearchParams('district=1020&lift=true'))).homes.map(row => row._id);
+  expect(await search()).toEqual([String(shown._id)]);
+  other.floor = '2';
+  expect(await search()).toEqual([]);
+  for (const row of [shown, other]) expect((await view(row)).row.lift_present).toBeNull();
 });
 
 it('shows a changed price from either copy', async () => {
