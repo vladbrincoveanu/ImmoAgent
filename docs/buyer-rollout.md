@@ -40,6 +40,17 @@ Use the intended inventory when rendering the default pages. In one local check 
     npx ts-node -P tsconfig.worker.json scripts/prepare-purchases.ts
     ```
 
+    The report counts lease ends by the stored `availability_status` and `advertised_lease_end`. Every ad is in exactly one of `fixedTerm`, `endInapplicable` and `termUnknown`.
+
+    | Count | Ads |
+    | --- | --- |
+    | `fixedTerm` | Stored as `rented_befristet` |
+    | `fixedTermMissingEnd` | Those fixed terms without a stored date. Empty values and placeholders count as missing. Divide by `fixedTerm`, not by `ads` |
+    | `endInapplicable` | Stored as `vacant` or `rented_unbefristet` |
+    | `termUnknown` | Any other status, including `rented` without a term, or none |
+
+    These counts show which fields are stored. They do not show what an ad says or that the parser missed a date. The current scans set neither field on a new ad. A refresh can keep an `availability_status` stored earlier. Expect new ads under `termUnknown`, and stored fixed terms mostly without an end. The dashboard also reads the ad text, so it can show a lease end that these counts call missing. A stored end counts only if it is a database date later than the 1 January 1970 zero value, or if the whole text is an existing date from 2000 to 2099 in a form the tenancy reader writes. A year alone is enough. Stored numbers do not count. Reports saved before this change have `missingEnd` instead. It counted every ad whose end was absent, empty or `unknown`, including vacant and open-ended homes, and took other placeholders for dates. Do not compare it with `fixedTermMissingEnd`.
+
 3. Run the same command with `--publish` to record the report in `purchase_inventory_reports` and prepare `purchase_rankings` before switching traffic. The worker requires index and write access. Verify district coverage and the timestamp of the `buyer-v4` generation. Earlier rankings lack the current tenancy and vacancy disclosures. It becomes active after all districts finish. The previous complete generation stays available. A host without a compatible generation can compute the same ranking live. Vercel reads prepared rankings automatically. Use `PREPARED_PURCHASES=1` on other hosts. If the terms of a linked ad change, searches withhold that unit until the next generation. Current eligibility still depends on MongoDB.
 4. Against a stationary staging dataset run `node scripts/check-purchases.mjs https://STAGING-HOST` from the dashboard directory. Verify the default page, dated ads and an opt-in search manually. Grouping uses known entrances, addresses, project and unit identifiers, plus conservative fallbacks. Ads with hidden addresses can remain separate. Shared links omit personal cash limits and commute coordinates. Planned stations are display-only and use the [city project timetable](https://www.wien.gv.at/verkehr/planung-u-bahn-u2u5). The city WFS was unavailable during the rebuild.
 5. The warm-dashboard workflow runs every two hours on main with the MONGODB_URI secret. It adds `--publish --alerts` to the preparation command. Only confirmed searches qualify. The first sighting must be later than confirmation. Each search can queue one nonempty digest per Vienna calendar day. Disabling or deleting a search removes pending mail. The stored identity ledger prevents repeated matches on a retry. SMTP itself cannot guarantee exactly-once delivery if the worker dies after acceptance. Monitor pending mail and scheduler delays.
