@@ -75,7 +75,9 @@ const view = (row: Document, db = open()) => listingAssessment(db, observe(row))
 async function viewFull(ad: Document) {
   const [id, district, current] = [String(ad._id), ad.bezirk ?? 'unknown', buyerAd(observe(ad))];
   const market = await loadMarket(open(), district, AbortSignal.timeout(30_000), id);
-  const row: Document = { ...current, ...market.rows.find(row => row._id === id) };
+  const listed = market.rows.find(row => row._id === id);
+  const sibling = listed ? null : market.rows.find(row => row.linked_terms?.some((copy: Document) => copy._id === id));
+  const row: Document = { ...current, ...listed, ...(sibling && { lift_present: sibling.lift_present }) };
   // The page never shows a home as newer than the ranking does.
   const [{ rows }] = await preparedMarkets(open(), [district], loadMarket);
   const known = rows.find(row => row._id === id) ?? rows.find(row => row.linked_terms?.some((copy: Document) => copy._id === id))
@@ -124,6 +126,17 @@ it('withholds a flat and reads it again when only the lift claim of a linked cop
   rescrape(copy, { lift_present: false });
   expect(await search()).toEqual([]);
   expect((await expectSmall(shown)).row.lift_present).toBeNull();
+});
+
+it('shows contradictory lift claims as unknown on a copy that searches leave out', async () => {
+  const [shown, copy] = pair();
+  Object.assign(shown, { lift_present: false });
+  Object.assign(copy, { lift_present: true, purchase_description: 'Nur für Anleger.' });
+  await publish(shown, copy, ...others());
+  expect((await view(shown)).row.lift_present).toBeNull();
+  const { row, market } = await view(copy);
+  expect(market.rows.some(home => home._id === row._id)).toBe(false);
+  expect(row.lift_present).toBeNull();
 });
 
 it('shows a changed price from either copy', async () => {
