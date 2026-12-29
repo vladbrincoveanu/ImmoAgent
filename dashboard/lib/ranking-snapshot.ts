@@ -7,7 +7,8 @@ import type { PriceContext } from './price-check';
 
 export const UNKNOWN_DISTRICT = 'unknown';
 export const districts = [...Object.keys(DISTRICT_CENTROIDS), UNKNOWN_DISTRICT];
-export type Market = { rows: Document[]; prices: PriceContext };
+// `ads` holds what links each current ad to its copies, and its own lift claim. It includes ads without a row.
+export type Market = { rows: Document[]; prices: PriceContext; ads?: Document[] };
 type Load = (db: Db, district: string, signal: AbortSignal) => Promise<Market>;
 
 // Publish all districts together. A failed scan, a deployment or a missed cron
