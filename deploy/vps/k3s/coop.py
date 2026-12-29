@@ -12,12 +12,12 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import sealed
 from render import job_spec, pod_template
-from units import ALERTS, EXTRA, FEEDS
+from sealed import NAMESPACE, REPO
+from units import FEEDS
 
-NAMESPACE = 'immo-coop'
 UID = 10004
-REPO = 'vladbrincoveanu/ImmoAgent'
 WORKFLOW = 'coop-fast-poll.yml'
 API = f'repos/{REPO}/actions/workflows/{WORKFLOW}'
 CONFIG = Path('/home/factory/.config/immoagent')
@@ -57,11 +57,12 @@ def step(message):
     STATUS.chmod(0o644)
 
 
-def worker(*args):
+def worker(*args, binary=False):
     # The unprivileged operator owns the GitHub session and encrypted settings.
     runtime = '/run/user/' + str(pwd.getpwnam('factory').pw_uid)
-    return subprocess.check_output(['runuser', '-u', 'factory', '--', 'env', 'XDG_RUNTIME_DIR=' + runtime,
-                                    'GH_PROMPT_DISABLED=1', *args], cwd='/', text=True, timeout=60).rstrip('\r\n')
+    output = subprocess.check_output(['runuser', '-u', 'factory', '--', 'env', 'XDG_RUNTIME_DIR=' + runtime,
+                                      'GH_PROMPT_DISABLED=1', *args], cwd='/', timeout=60)
+    return output if binary else output.decode().rstrip('\r\n')
 
 
 def kube(*args, objects=None):
@@ -70,12 +71,15 @@ def kube(*args, objects=None):
                                    input=data, timeout=420).strip()
 
 
-def install_secret():
+def install_secret(settings=None):
     # Keep plaintext off disk, out of arguments and out of kubectl's error output.
     with tempfile.TemporaryDirectory(dir='/run') as temp:
-        for key in sorted(set(ALERTS + EXTRA['mail'])):
-            value = worker('systemd-creds', '--user', 'decrypt', '--name=' + key,
-                           str(CONFIG / 'credentials' / key), '-')
+        for key in sorted(sealed.KEYS):
+            if settings is None:
+                value = worker('systemd-creds', '--user', 'decrypt', '--name=' + key,
+                               str(CONFIG / 'credentials' / key), '-')
+            else:
+                value = settings.pop(key)
             if not value.strip() or any(c in value for c in '\0\n\r'):
                 raise ValueError('Invalid setting ' + key)
             if key == 'MCP_MAIL_QUEUE_KEY' and not re.fullmatch('[0-9a-fA-F]{64}', value):
@@ -129,7 +133,7 @@ def rollback(*, restore=True):
     step('K3s co-op stopped, GitHub co-op active')
 
 
-def activate(version):
+def activate(version, settings=None):
     verify, feeds, schedules = manifests(version)
     if state() != 'active':
         raise RuntimeError('Expected GitHub to own co-op')
@@ -147,7 +151,7 @@ def activate(version):
     kube('create', '-f', '-', objects=[namespace])
     try:
         step('Checking K3s, MongoDB, SMTP and both Telegram channels without sending')
-        install_secret()
+        install_secret(settings)
         kube('create', '--dry-run=server', '-f', '-', objects=feeds + schedules)
         kube('create', '-f', '-', objects=[verify])
         kube('wait', '--for=condition=complete', 'job/verify-coop', '--timeout=200s')
@@ -182,8 +186,18 @@ def main(action):
         if active or (CONFIG / 'live').exists():
             raise SystemExit('Check the existing systemd co-op workers')
         marked = (CONFIG / 'k3s-main').exists()
-        if action == 'activate' and not marked:
-            activate((HERE / 'BASE_REVISION').read_text().strip())
+        if action in ('activate', 'approved') and not marked:
+            version = (HERE / 'BASE_REVISION').read_text().strip()
+            settings = None
+            if action == 'approved':
+                if state() != 'active':
+                    raise RuntimeError('Expected GitHub to own co-op')
+                try:
+                    settings = sealed.provision(worker, version, step)
+                except Exception:
+                    step('Stopped before co-op activation. Check approval and release verification.')
+                    raise
+            activate(version, settings)
         elif action == 'rollback' and marked:
             rollback()
         else:
