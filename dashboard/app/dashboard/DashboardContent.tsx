@@ -23,7 +23,8 @@ import { ListingBase } from '@/lib/types';
 import { buyerFinancing, financingParams } from '@/lib/financing';
 import { paramsFromFilters, setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
-import { initialPurchasePage, observePurchaseInvalidation, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
+import { initialPurchasePage, observePurchaseInvalidation, recallAnswer, rememberAnswer, searchDelay,
+  type DashboardSnapshot, type PurchasePage } from '@/lib/dashboard-snapshot';
 import { mixHomes } from '@/lib/mix-homes';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { validateDistrict } from '@/lib/validators';
@@ -51,6 +52,7 @@ async function loadPurchasePage(url: string, signal: AbortSignal, preferences?: 
       }
       const data = await response.json();
       if (data?.error || !Array.isArray(data?.listings)) throw new Error('Invalid listings response');
+      if (!preferences) rememberAnswer(url.replace('&refresh=1', ''), data, response);
       return data;
     } catch (error) {
       if (signal.aborted || attempt > 0 || !retryable) throw error;
@@ -118,8 +120,27 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
 
   const walk = useMemo(() => walkLimit(maxCommute, destLat, destLon, includeUnknownWalk),
     [maxCommute, destLat, destLon, includeUnknownWalk]);
+  const search = useMemo(() => {
+    const params = new URLSearchParams();
+    if (minScore !== '0') params.set('min_score', minScore);
+    if (district) params.set('district', district);
+    if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
+    if (maxPrice) params.set('max_price', maxPrice);
+    setHomeRequirements(params, requirements);
+    setFinancingParams(params, { maxEquity, ltv, fees });
+    if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
+    // Keep the full set of candidates for filters applied only in the browser.
+    if (walk || showUnfinanceable) params.set('limit', '100');
+    if (showUnfinanceable) params.set('unfinanceable', 'true');
+    if (walk) setWalkParams(params, filters);
+    // Fill the shorter default page with homes the dashboard can display.
+    if (params.toString() === 'ltv=auto' && sortBy === 'score_desc') params.set('unfinanceable', 'false');
+    if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
+    params.set('sort', sortBy);
+    return params.toString();
+  }, [filters, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, walk, showUnfinanceable]);
   const revision = useRef(initial?.revision);
-  const applied = useRef({ profile, preferences });
+  const applied = useRef({ profile, preferences, search });
   const pendingRequest = useRef<AbortController | null>(null);
   const fetchListings = useCallback(async (offset = 0, { refresh = false, quiet = false } = {}) => {
     // Pagination and suggestions belong to the same search. Cancel both only
@@ -134,26 +155,14 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
     setMoreError(false);
     if (!quiet) setFetchError(false);
     try {
-      const params = new URLSearchParams();
-      if (minScore !== '0') params.set('min_score', minScore);
-      if (district) params.set('district', district);
-      if (profile !== DEFAULT_PROFILE) params.set('profile', profile);
-      if (maxPrice) params.set('max_price', maxPrice);
-      setHomeRequirements(params, requirements);
-      setFinancingParams(params, { maxEquity, ltv, fees });
-      if (belowAvgPct) params.set('below_avg_pct', belowAvgPct);
-      // Keep the full set of candidates for filters applied only in the browser.
-      if (walk || showUnfinanceable) params.set('limit', '100');
-      if (showUnfinanceable) params.set('unfinanceable', 'true');
-      if (walk) setWalkParams(params, filters);
-      // Fill the shorter default page with homes the dashboard can display.
-      if (params.toString() === 'ltv=auto' && sortBy === 'score_desc') params.set('unfinanceable', 'false');
-      if (profile === DEFAULT_PROFILE) params.set('ranking', 'location');
-      params.set('sort', sortBy);
+      const params = new URLSearchParams(search);
       if (offset) params.set('offset', String(offset));
       if (refresh) params.set('refresh', '1');
 
-      const data = await loadPurchasePage(`/api/listings/top?${params}`, controller.signal, preferences);
+      const url = `/api/listings/top?${params}`;
+      // A quiet update must reach the server. It may follow a sign-in.
+      const kept = preferences || offset || refresh || quiet ? undefined : recallAnswer<PurchasePage>(url);
+      const data = kept ?? await loadPurchasePage(url, controller.signal, preferences);
       if (controller.signal.aborted) return;
       if (offset && data.revision !== revision.current) {
         void fetchListings(0, { refresh: true });
@@ -196,7 +205,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
         setLoadingMore(false);
       }
     }
-  }, [minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, belowAvgPct, walk, showUnfinanceable, preferences]);
+  }, [search, preferences]);
 
   useEffect(() => {
     // Load immediately on entry. Group rapid changes (especially price digits)
@@ -204,12 +213,17 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Private address corrections reorder the same homes, so keep those on screen.
     const reordered = applied.current.profile === profile && applied.current.preferences !== preferences;
-    applied.current = { profile, preferences };
+    const delay = recallAnswer(`/api/listings/top?${search}`) ? 0 : searchDelay(applied.current.search, search);
+    applied.current = { profile, preferences, search };
     if (reordered) {
       void fetchListings(0, { quiet: true });
     } else if (pendingRequest.current) {
-      setLoading(true);
-      timer = setTimeout(() => fetchListings(), 300);
+      if (delay) {
+        setLoading(true);
+        timer = setTimeout(() => fetchListings(), delay);
+      } else {
+        void fetchListings();
+      }
     } else if (initial) {
       // Load more and cleanup share a controller even for an embedded first page.
       pendingRequest.current = new AbortController();
@@ -221,7 +235,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
       clearTimeout(timer);
       pendingRequest.current?.abort();
     };
-  }, [fetchListings, initial, stale, profile, preferences]);
+  }, [fetchListings, initial, stale, profile, preferences, search]);
 
   // The shared first page holds the free homes. Load the rest once Pro is confirmed.
   useEffect(() => {
