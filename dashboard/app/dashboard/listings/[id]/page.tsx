@@ -138,7 +138,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const moveIn = coop && moveInCosts(listing)
   const checked = coop && lastChecked(listing)
   const unknown = 'Unknown. ' + (transfer ? 'Check the ad.' : 'Ask the provider.')
-  const pin = listingWithArea(listing, { map: true })
+  const pin = listingWithArea(listing, { original: raw })
   const facts = assessment ? { ...buyerFacts(listing), ...assessment.check } : purchaseFacts(listing)
   const estimate = !coop && facts.package_eur && facts.package_eur > 0
     ? buyerFinancing(facts.package_eur, financingParams(search), listing.estimated_down_pct, listing) : undefined
@@ -326,7 +326,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         </div>
         <div className={styles.nearby}>
           <NearbyMap listing={pin} />
-          <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key} detailPage />
+          <Neighbourhood transit={pin.transit} places={pin.places} roadNoise={pin.road_noise_night_db}
+            profile={profile.key} detailPage />
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
             data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"
             aria-label="View entrance on Google Maps">Google Maps</a>}

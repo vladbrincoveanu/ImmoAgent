@@ -22,6 +22,12 @@ A title like `Wohnung in der Florianigasse` can refine a district to a street es
 
 **Map & nearby** opens the embedded map in the listing’s Area section. The full listing page shows the same map. It selects the nearest bus, tram or U-Bahn platform by straight-line distance. Selecting a category or marker changes the destination. Walking directions open Google Maps with the verified entrance or the explicitly labelled approximate publisher pin as the starting point. Only verified entrances support door-to-door commute estimates. Street midpoints show estimates without directions. A district or landmark shows an overview without a home marker or distances.
 
+## Nighttime road noise
+
+Datenquelle: [www.laerminfo.at](https://www.laerminfo.at/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We combined the 2022 Lnight road zones with the Vienna entrance register above to generate `vienna-road-night.json`. See [the sampling method and five address checks](../../docs/adr/0006-night-road-noise.md) for coverage and uncertainty. Only the server uses this index. Listing views make no requests to the noise service.
+
+After updating the entrance register, run `uv run --python 3.11 scripts/build_road_noise.py scratchpad/road-noise-2022` from the repository root. Use an empty cache directory for a fresh download. The December 2026 build read 79,713 zones across 798 pages in EPSG:31256. Shapely repaired 120 invalid geometries before sampling. Commit only the generated index. Keys are entrance latitude and longitude to six decimals, and values are the lowest and highest sampled band limits in dB.
+
 ## Migrating location filters
 
 Willhaben and co-op map pins previously labelled `exact` now use `coordinate_source: "publisher"` unless the address matches a registered entrance. For an entrance-only filter keep using `exact`. For a map that also shows the advertiser’s approximate pin, include `publisher`. The detail API leaves its radius unset. MCP identifies these listings with `precision: "publisher"` and withholds their coordinates.
