@@ -81,10 +81,13 @@ function districtMatch(district: string) {
     : districtStages(district);
 }
 
+// Without this limit, which is never reached, MongoDB can pick the processed_at index and read every ad in Vienna.
+const everyAd = { $limit: 1e6 };
+
 // The full and the small reload both read ads here and link them in linkAds, so their rules cannot differ.
 async function currentAds(db: Db, district: string, signal: AbortSignal, only?: Document) {
-  const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }] : []), ...districtMatch(district),
-    { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
+  const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }, everyAd] : []), ...districtMatch(district),
+    ...(only || district === UNKNOWN_DISTRICT ? [] : [everyAd]), { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
     { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(), listingProjection], { signal, batchSize: 500 }).toArray();
   return ads.map(ad => {
     const row = buyerAd(ad);
@@ -99,7 +102,8 @@ async function linkAds(db: Db, district: string, ads: Document[], signal: AbortS
   const ids = [...new Set(ads.map(ad => ad.property_id).filter(Boolean))];
   // Withdrawn copies can establish age, never current prices or availability.
   // A reload for one home keeps the date from the prepared ranking instead of reading them again.
-  const past = detailId ? [] : await db.collection('listings').aggregate([...districtMatch(district), { $match: { $and: [ordinarySale, { $nor: [currentPurchase()] }],
+  const past = detailId ? [] : await db.collection('listings').aggregate([...districtMatch(district), ...(district === UNKNOWN_DISTRICT ? [] : [everyAd]),
+    { $match: { $and: [ordinarySale, { $nor: [currentPurchase()] }],
     area_m2: { $gt: 0 } } }, ...livingAreaStages, pastProjection], { signal, batchSize: 500 }).toArray();
   const first = pastSightings(past.map(ad => ({ ...ad, description: ad.description?.join('\n'),
     purchase_description: ad.purchase_description?.join('\n') || undefined })));
@@ -139,8 +143,7 @@ const door = (home: string) => home.split('/stiege/')[0];
 // keeps processed_at. For the district, only IDs, revisions and project IDs leave the database, never ad text.
 async function changedAds(db: Db, district: string, market: Market, signal: AbortSignal) {
   const listings = db.collection('listings');
-  // Without the limit, which is never reached, MongoDB can pick the processed_at index and read every ad in Vienna.
-  const [live] = await listings.aggregate([...districtMatch(district), { $limit: 1e6 },
+  const [live] = await listings.aggregate([...districtMatch(district), everyAd,
     { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
     { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision.$toString },
       projects: { $push: { $ifNull: ['$parent_project_id', null] } } } }], { signal }).toArray();

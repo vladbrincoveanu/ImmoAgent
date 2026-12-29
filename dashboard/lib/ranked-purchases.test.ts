@@ -36,7 +36,7 @@ function database(homes: Document[], market: Document[], withdrawn: Document[] =
   const collection = { aggregate: (stages: Document[]) => ({ toArray: async () => {
     const { _id, $or, bezirk } = stages[0].$match;
     // MongoDB returns only the matches of this expression, never the whole text of a withdrawn ad.
-    if (stages[1].$match?.$and) return withdrawn.map(ad => ({ ...ad, ...Object.fromEntries(
+    if (stages.slice(1, 3).some(stage => stage.$match?.$and)) return withdrawn.map(ad => ({ ...ad, ...Object.fromEntries(
       ['description', 'purchase_description'].map(field => [field, [...String(ad[field] ?? '').matchAll(
         new RegExp(stages.at(-1)!.$project[field].$map.input.$regexFindAll.regex, 'gi'))].map(match => match[0])])) }));
     // The market is grouped by home. Later queries look up its homes by ID. None of them has a property ID.
@@ -74,6 +74,18 @@ const evidence = (h: Document, kind: string, level: string) => ({
 const known = (h: Document) => [evidence(h, 'traffic', 'clear'), evidence(h, 'air', 'clear')];
 
 beforeEach(() => mockPlaces.clear());
+
+it('separates the district from the sale rules in every read of its ads, so MongoDB can only use its index', async () => {
+  const db = database([home(9)], [home(9)]);
+  const reads: Document[][] = [];
+  const listings = db.collection('listings');
+  await publishRankings({ collection: (name: string) => name !== 'listings' ? db.collection(name) : {
+    ...listings, aggregate: (stages: Document[]) => { reads.push(stages); return listings.aggregate(stages); },
+  } } as unknown as Db);
+  const district = reads.filter(([first]) => first.$match.bezirk);
+  expect(district).toHaveLength(2 * 23);
+  for (const stages of district) expect(stages[1]).toHaveProperty('$limit');
+});
 
 describe('location-led purchase search', () => {
   it('applies one area preference before paging, with private corrections isolated from the shared home', async () => {
