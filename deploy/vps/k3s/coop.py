@@ -73,7 +73,8 @@ def kube(*args, objects=None):
 
 def install_secret(settings=None):
     # Keep plaintext off disk, out of arguments and out of kubectl's error output.
-    with tempfile.TemporaryDirectory(dir='/run') as temp:
+    directory = '/run' if settings is None else os.environ['RUNTIME_DIRECTORY']
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
         for key in sorted(sealed.KEYS):
             if settings is None:
                 value = worker('systemd-creds', '--user', 'decrypt', '--name=' + key,

@@ -95,7 +95,9 @@ operator on the VPS and the repository owner approves the deployment on GitHub.
 
    ```sh
    bash deploy/vps/k3s/install-kubeseal.sh &&
-   systemd-run --collect --unit=immo-k3s-coop --property=LimitCORE=0 /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" approved
+   systemd-run --collect --unit=immo-k3s-coop --property=LimitCORE=0 \
+     --property=RuntimeDirectory=immo-k3s-coop --property=RuntimeDirectoryMode=0700 \
+     /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" approved
    cat /run/immo-k3s-coop.status
    ```
 
@@ -106,8 +108,9 @@ operator on the VPS and the repository owner approves the deployment on GitHub.
 4. As owner, run **Deploy co-op to K3s** on `main` with the fingerprint
    printed by the VPS. Under **Review deployments**, compare the run's commit
    and fingerprint with the administrator console before approving `coop-k3s`.
-   Only approve a deployment you started. Remove the public variable afterwards.
-5. Follow the operator status and check the workloads below. GitHub success
+   Only approve a deployment you started.
+5. Once the workflow finishes, remove the public variable. Follow the
+   operator status and check the workloads below. GitHub success
    means the sealed manifest was published. Only the VPS can confirm activation.
    If approval times out or validation fails, start again with a fresh certificate
    and a new dispatch. Reruns are rejected.

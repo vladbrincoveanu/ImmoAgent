@@ -60,7 +60,8 @@ def main(version):
     check, feeds, schedules = coop.manifests(version)
     kube = coop.kube
     kube('create', 'namespace', coop.NAMESPACE)
-    coop.install_secret(provision_fixture(version))
+    with tempfile.TemporaryDirectory(dir='/run') as temp, patch.dict('os.environ', RUNTIME_DIRECTORY=temp):
+        coop.install_secret(provision_fixture(version))
     kube('create', '--dry-run=server', '-f', '-', objects=[check, *feeds, *schedules])
     for obj in [check, *feeds]:
         container, = obj['spec']['template']['spec']['containers']

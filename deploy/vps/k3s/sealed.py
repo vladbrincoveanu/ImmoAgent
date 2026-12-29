@@ -110,8 +110,8 @@ def receive(worker, version, fingerprint, key):
 
 
 def provision(worker, version, step):
-    # Fresh key per attempt. No cluster credential, shell or reusable key on the runner.
-    with tempfile.TemporaryDirectory(dir='/run') as temp:
+    # Remove the key immediately on return. systemd also cleans up on forced stop.
+    with tempfile.TemporaryDirectory(dir=os.environ['RUNTIME_DIRECTORY']) as temp:
         key = Path(temp, 'key.pem')
         der = subprocess.check_output(['openssl', 'req', '-newkey', 'rsa:4096', '-noenc', '-x509',
                                        '-days', '1', '-subj', '/CN=immo-coop', '-keyout', key, '-outform', 'DER'],
