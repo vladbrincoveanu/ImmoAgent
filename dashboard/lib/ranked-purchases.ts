@@ -3,7 +3,7 @@ import { ObjectId, type Db, type Document } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore, validateSort } from './validators';
 import { areaPreference, purchaseScorer, total, type RankingPreferences, type Ranking } from './purchase-ranking';
-import { copyRevision, currentPurchase, livingAreaStages, ordinarySale, termsRevision } from './purchase-quality';
+import { copyRevision, currentPurchase, livingAreaStages, ordinarySale, rankingRevision } from './purchase-quality';
 import { plausiblePurchaseRate } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
@@ -85,7 +85,7 @@ function districtMatch(district: string) {
 async function currentAds(db: Db, district: string, signal: AbortSignal, only?: Document, revisions?: Map<string, string>) {
   const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }] : []), ...districtMatch(district),
     { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-    { $set: { terms_revision: termsRevision, ...(revisions && { copy_revision: copyRevision }) } }, ...livingAreaStages, ...packageStages(),
+    ...packageStages(), { $set: { terms_revision: rankingRevision, ...(revisions && { copy_revision: copyRevision }) } }, ...livingAreaStages,
     { $project: { ...listingProjection.$project, ...(revisions && { copy_revision: 1 }) } }], { signal, batchSize: 500 }).toArray();
   return ads.map(ad => {
     const row = buyerAd(ad);
@@ -152,7 +152,8 @@ async function changedAds(db: Db, district: string, market: Market, signal: Abor
   // Without the limit, which is never reached, MongoDB can pick the processed_at index and read every ad in Vienna.
   const [live] = await listings.aggregate([...districtMatch(district), { $limit: 1e6 },
     { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-    { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision.$toString },
+    ...packageStages(),
+    { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: rankingRevision.$toString },
       projects: { $push: { $ifNull: ['$parent_project_id', null] } } } }], { signal }).toArray();
   const known = new Map(market.rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]));
   // The revision omits the project. A copy without a row of its own has no project to compare, so it counts as changed.
@@ -357,7 +358,8 @@ async function currentIds(db: Db, matches: Document[]) {
     const chunk = rows.slice(i, i + size);
     batches.push(db.collection('listings').aggregate<{ ids: ObjectId[]; revisions: string[] }>([
       { $match: { _id: { $in: chunk.map(id => new ObjectId(id)) }, ...currentPurchase() } },
-      { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision } } },
+      ...packageStages(),
+      { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: rankingRevision } } },
     ], { timeoutMS: 15000 }).toArray());
   }
   return new Map((await Promise.all(batches)).flat().flatMap(part =>
