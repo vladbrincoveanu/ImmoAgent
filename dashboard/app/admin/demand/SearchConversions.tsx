@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { channels, landingPages, listingLabels, listingPath } from '@/lib/search-entry';
-import { consoleSources, initialSelection, language, periods, readSelection } from '@/lib/search-report';
+import { consoleSources, initialSelection, landingAudience, language, periods, readSelection } from '@/lib/search-report';
 import { GoogleQueries } from './GoogleQueries';
 import type { conversionReport } from '@/lib/search-conversions';
 
@@ -29,6 +29,7 @@ export function SearchConversions({ days, marker }: { days: Day[]; marker: strin
   const filters = new URLSearchParams({ period, lang, page }).toString();
   const pages = [...landingPages, listingPath].filter(path => lang === 'all' || language(path) === lang);
   const rows = new Map<string, ReturnType<typeof empty>>();
+  const placements = new Map<string, { tag: string; audience: string; visits: number; clicks: number }>();
   const total = empty();
   for (const day of days) {
     if (day.daysAgo < from || day.daysAgo > to || (lang !== 'all' && language(day.path) !== lang)) continue;
@@ -41,6 +42,14 @@ export function SearchConversions({ days, marker }: { days: Day[]; marker: strin
       total[key] += day[key];
     }
     rows.set(day.path, row);
+    if (source === 'campaign' && day.placement) {
+      const audience = landingAudience(day.path);
+      const key = day.placement + '/' + audience;
+      const item = placements.get(key) ?? { tag: day.placement, audience, visits: 0, clicks: 0 };
+      item.visits += day.visits;
+      item.clicks += day.provider;
+      placements.set(key, item);
+    }
   }
   const sorted = [...rows].sort(([, a], [, b]) => b.paid - a.paid || b.provider - a.provider || b.visits - a.visits);
   return <section aria-label="Search conversions" className="mb-10">
@@ -64,6 +73,18 @@ export function SearchConversions({ days, marker }: { days: Day[]; marker: strin
         {pages.map(path => <option key={path} value={path}>{path === listingPath ? 'All listing details' : path}</option>)}
       </select>
     </div>
+    {source === 'campaign' && <div className="mb-6">
+      <h3>Campaign links</h3>
+      <p className="text-base">Audience describes the first page. We count visits with at least one provider click, even if a visitor clicks several ads. Earlier totals without a link tag appear only in the page report.</p>
+      {placements.size ? <div className="report-table"><table aria-label="Campaign links" className="text-sm sm:text-base tabular-nums">
+        <thead><tr><th>Link tag</th><th>Audience</th><th>Visits</th><th>With a click</th><th>Click rate</th></tr></thead>
+        <tbody>{[...placements.entries()].sort(([, a], [, b]) => b.clicks - a.clicks || b.visits - a.visits)
+          .map(([key, item]) => <tr key={key}>
+            <th scope="row" className="font-medium">{item.tag}</th><td>{item.audience}</td>
+            <td>{item.visits}</td><td>{item.clicks}</td><td>{item.visits ? (100 * item.clicks / item.visits).toFixed(1) + '%' : '—'}</td>
+          </tr>)}</tbody>
+      </table></div> : <p className="text-base">Give each link a distinct tag, such as <code>?utm_source=x_kauf_01</code>.</p>}
+    </div>}
     {!sorted.length ? <p role="status">No visits recorded for this selection yet.</p> :
       <div className="report-table mb-4"><table aria-label="Conversions by landing page" className="text-sm sm:text-base tabular-nums">
         <thead className="whitespace-nowrap"><tr><th>Landing page</th><th>Visits</th><th>Ad clicks</th><th>Waitlist</th><th>Checkout</th><th>Paid</th></tr></thead>

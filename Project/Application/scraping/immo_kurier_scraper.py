@@ -767,6 +767,11 @@ class ImmoKurierScraper(PurchaseScraper):
 
     def extract_betriebskosten(self, soup: BeautifulSoup) -> Optional[float]:
         """Extract Betriebskosten from listing page"""
+        for label in soup.find_all('span', string=re.compile(r'^\s*Betriebskosten \(netto\)\s*$')):
+            amount = label.find_next_sibling()
+            net = amount and number(amount.get_text(' ', strip=True))
+            if net:
+                return round(net * 1.1 + 1e-9, 2)  # Residential operating costs carry 10% VAT.
         selectors = [
             '.property-betriebskosten',
             '.listing-betriebskosten',

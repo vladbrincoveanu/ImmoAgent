@@ -6,9 +6,46 @@ const patterns = [
   new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|beträgt|beläuft sich auf|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
   new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
 ];
+// "274.800 – 350.000" is a project range in either order. The dash in "€ 274.800,–" only stands for the cents.
+const net = String.raw`(?:netto|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:\d+\s*%\s*)?(?:ust|mwst|umsatzsteuer)\.?)`;
+const taxNote = String.raw`(?:\s*\(?(${net}|brutto|inkl(?:\.|usive)?\s*(?:\d+\s*%\s*)?(?:ust|mwst|umsatzsteuer)\.?)\)?)?`;
+const dash = String.raw`(?:\s*(?:(?<![-–—])[-–—]{1,3}|(?<=[.,]-)–|(?<=[.,]–)-)\s*|[.,][-–—]+(?=€|eur|\d|$))`;
+const nextAmount = new RegExp('^' + amount + taxNote + dash + amount, 'i');
+const previousAmount = new RegExp(String.raw`(?<![\d.,])${amount}${taxNote}${dash}(?:€|eur(?:o)?)?\s*$`, 'i');
+const brokenRange = new RegExp(String.raw`(?<![\d.,])(?=[€e\d])${amount}${taxNote}[^\S\n]*(?<![.,])[-–—][^\S\n]*\n\s*(?=${amount})`, 'gi');
+// A label may start its own price: "€ 300.000 Eigennutzerpreis: € 274.800".
+const labelAmount = new RegExp(String.raw`^(?:(?!stellplatz|garage|parkplatz)[^,;|]){0,40}?${amount}`, 'i');
+const investorBefore = new RegExp(String.raw`(?:\b(?:anleger|investor)(?:innen|en|in)?(?:kauf)?(?:preis)?|\bnetto[- ]?(?:kauf)?preis|preis\s*\(?${net}\)?)(?:\s*\(?(?:${net}|(?:kauf)?preis|beträgt|ist|von)\)?)*\s*[:=–-]?\s*$`, 'i');
+const investorAfter = new RegExp(String.raw`^\s*\(?(?:(?:für\s+(?:den |die )?|als )?(?:anleger|investor)[a-z]*|${net})`, 'i');
+const withParking = /^\s*\(?(?:inkl\.?|inklusive|mit|samt)\s+(?:[^\s,;]+\s+){0,2}?[^\s,;]*(?:garage|stellplatz|parkplatz)/i;
+const euros = digits => Number(digits.replace(/\D/g, ''));
+const flatPrice = 60000;
+const hasOwnPrice = after => euros(after.match(labelAmount)?.[1] ?? '') >= flatPrice || /^\s*:?\s*auf (?:an|nach)frage/i.test(after);
+
+// True if a dash joins the owner amount to another flat price. A price that names
+// its own investor, parking or tax terms is separate. So is a sum too small for a flat.
+function inRange(part, found, ownerFirst) {
+  const start = found.index + found[0].indexOf(found[1]);
+  const price = euros(found[1]);
+  if (ownerFirst) {
+    const pair = part.slice(start).match(nextAmount);
+    if (!pair) return false;
+    const other = euros(pair[4]), after = part.slice(start + pair[0].length);
+    const label = after.match(investorAfter);
+    const investor = label && other < price && !hasOwnPrice(after.slice(label[0].length));
+    return other >= flatPrice && !investor && !(other > price && other - price <= 40000 && withParking.test(after));
+  }
+  const before = part.slice(Math.max(0, start - 200), start);
+  const pair = before.match(previousAmount);
+  if (!pair) return false;
+  const investor = investorBefore.test(before.slice(0, pair.index)) || new RegExp(net, 'i').test(pair[3] ?? '');
+  return euros(pair[1]) >= flatPrice && !(investor && !hasOwnPrice(part.slice(found.index + found[0].length)));
+}
 const investorAd = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren)\b/i;
 const netPrice = /\b(?:netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
+// Buyers make offers above or below the printed amount, as in RE/MAX's "DAVE".
+const offers = /(?<!\b(?:kein|ohne)\s+(?:digitales?\s+)?)\bangebotsverfahren\b|\bdave[- ]richtpreis\b|\bpreis\b[^.;!?\n]{0,40}\bum einen (?:richt|start)preis\b/i;
 // Stop at the end of a sentence, or a ban on pets could read as a ban on living there.
 const residence = String.raw`(?:(?:haupt|dauer)wohnsitz(?:e?s|meldung|nahme)?|wohnsitz(?:meldung|nahme)|ganzjährige[mnrs]?\s+(?:be)?(?:wohnen|wohnung|nutzung|wohnnutzung)|ganzjahreswohnen|dauer(?:haftes?n?\s+)?wohnen|(?:main|permanent|full-time) residence)`;
 const banned = String.raw`(?:(?:nicht|not)\s+(?:gestattet|erlaubt|zulässig|möglich|genehmigt|begründet|angemeldet|allowed|permitted|possible)|ausgeschlossen|untersagt|unzulässig|verboten|prohibited)`;
@@ -40,7 +77,8 @@ function ownerTerms(ad) {
     .replace(/(?:stellplatz|garage)\w*\s*(?:für|:)\s*(?:die |den )?(?:anleger|kaufpreis netto)\w*/gi, '') : '';
   let investor = investorAd.test(headline) || /\bkaufpreis\s+netto\b/i.test(headline);
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
-    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ');
+    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ')
+    .replace(brokenRange, start => start.trimEnd() + ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
     const priced = withoutMarketing(part);
@@ -50,6 +88,7 @@ function ownerTerms(ad) {
     for (const pattern of patterns) {
       for (const found of part.matchAll(pattern)) {
         const before = part.slice(0, found.index);
+        if (inRange(part, found, pattern === patterns[0])) continue;
         if (/(?:garage|stellplatz|parkplatz|\bab\b|\bbis\b)[^.;]{0,40}$/i.test(before)
             || (/anleger(?:kauf)?preis\s*:?\s*$/i.test(before) && !/^\s*(?:kaufpreis|end|eigen|selbst)/i.test(found[0]))
             || /^(?:\s*bis\b|\s*\/m²)/i.test(part.slice(found.index + found[0].length))) continue;
@@ -61,7 +100,7 @@ function ownerTerms(ad) {
   const owner_price = values.size === 1 ? [...values][0] : null;
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, restricted_use: restrictedUse.test(text),
+    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text),
     needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
 module.exports = { ownerTerms, restrictedUse };

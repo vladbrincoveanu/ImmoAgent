@@ -56,6 +56,10 @@ function tabCache(tag: string, seconds = 60, maxAge = MAX_PURCHASE_AGE_MS) {
 export const purchaseTabs = tabCache('first-purchase-page');
 // The homepage map keeps its last counts when a visitor refreshes a search.
 export const budgetMap = tabCache('budget-map');
+// Used by lib/landing-details.ts, which checks each home again before showing it.
+export const landingPage = tabCache('landing-page', 300, 15 * 60_000);
 export const developerOffers = tabCache('coop-offers');
 // Tenant handovers are first come, first served. Keep the oldest usable result under 30 seconds.
 export const privateTransfers = tabCache('coop-transfers', 15, 30_000);
+// Which ads changed since the ranking. Every search checks the homes it shows, so an older result can only affect the count.
+export const purchaseChecks = tabCache('purchase-checks', 60, 2 * 3600_000);

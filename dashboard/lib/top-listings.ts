@@ -13,10 +13,10 @@ import type { PurchasePage } from './dashboard-snapshot';
 
 export function buyerFacts(row: Document): PurchaseFacts {
   const { possession, possession_source, vacancy_disclosed, advertised_lease_end, advertised_handover, leasehold_disclosed,
-    leasehold_source, owner_price, investor_only, is_auction, restricted_use, needs_work, completion,
+    leasehold_source, owner_price, investor_only, is_auction, guide_price, restricted_use, needs_work, completion,
     betriebskosten, betriebskosten_estimated, ruecklage_eur_month, monthly_charges_eur } = row;
   return { ...purchaseFacts(row), possession, possession_source, vacancy_disclosed, advertised_lease_end, advertised_handover,
-    leasehold_disclosed, leasehold_source, owner_price, investor_only, is_auction, restricted_use, needs_work, completion,
+    leasehold_disclosed, leasehold_source, owner_price, investor_only, is_auction, guide_price, restricted_use, needs_work, completion,
     commission_free: row.commission_free || null, betriebskosten, betriebskosten_estimated, ruecklage_eur_month, monthly_charges_eur };
 }
 
@@ -51,10 +51,11 @@ export async function topListings(db: Db, params: URLSearchParams, preferences?:
     }
     const box = params.get('bounds')?.split(',').map(Number);
     const bounds = box?.length === 4 && box.every(Number.isFinite) && box[0] < box[2] && box[1] < box[3] ? box : undefined;
-    const { rows, revision } = await rankedPurchases(db, params, preferences, { bounds, focus: params.get('focus') ?? '' });
-    const listings = rows.slice(offset, offset + limit).map(publicListing);
-    return { revision, listings, total: listings.length, inventoryTotal: rows.length,
-      nextOffset: offset + limit < rows.length ? offset + limit : null };
+    const { rows, revision, page } = await rankedPurchases(db, params, preferences,
+      { bounds, focus: params.get('focus') ?? '', page: { offset, limit } });
+    const listings = (page?.rows ?? rows.slice(offset, offset + limit)).map(publicListing);
+    return { revision, listings, total: listings.length, inventoryTotal: page?.total ?? rows.length,
+      nextOffset: page ? page.next : offset + limit < rows.length ? offset + limit : null };
   }
   if (first && !preferences && !params.has('refresh')) {
     return firstPurchasePage(limit, params.get('unfinanceable') === 'false', AsyncResource.bind(loadPage), true);

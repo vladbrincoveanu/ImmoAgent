@@ -1,5 +1,6 @@
 """Use the dashboard's offline scorer for the location-led Top 5. No delivery here."""
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -29,6 +30,36 @@ def district_code(value):
     if text.isdigit() and len(text) <= 2 and 1 <= int(text) <= 23:
         return str(1000 + int(text) * 10)
     return text
+
+
+def advert_key(row):
+    """What the ads of one home share on every portal. None if a fact is missing or the title is too short to tell."""
+    title = ' '.join(re.findall(r'\w+', str(row.get('title') or '').casefold()))
+    facts = (district_code(row.get('bezirk')), row.get('price_total'), row.get('area_m2'), row.get('rooms'))
+    return (title, *facts) if len(title) >= 30 and all(facts) else None
+
+
+def without_repeated_homes(rows, sent, key=advert_key):
+    """Leave out homes that another portal's ad already covers, in the sent ads or earlier in the rows.
+
+    Two such ads on one portal are usually two similar flats in a new building, so keep both.
+    """
+    covered = {}
+
+    def advert(row):
+        return row.get('source_enum') or row.get('source'), str(row.get('unit_number') or '').strip().casefold()
+
+    for row in sent:
+        covered.setdefault(advert_key(row), []).append(advert(row))
+    kept = []
+    for row in rows:
+        home, (portal, unit) = key(row), advert(row)
+        if home and portal and any(other and other != portal and (not unit or not number or unit == number)
+                                   for other, number in covered.get(home, [])):
+            continue
+        covered.setdefault(home, []).append((portal, unit))
+        kept.append(row)
+    return kept
 
 
 def _evidence(row, index):
