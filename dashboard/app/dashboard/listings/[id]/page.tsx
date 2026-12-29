@@ -258,7 +258,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <div>
             <dl className={styles.costs}>
               <div>
-                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
+                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : facts.guide_price ? 'Guide price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
                 <dd>{priced ? money(price) : <span>{coop ? 'Rent on request' : 'Price on request'}</span>}</dd>
                 {coop && perMetre && <dd className={styles.note}>{perMetre} per m²</dd>}
                 {facts.commission_free && <dd className={styles.note}>Provisionsfrei</dd>}

@@ -78,6 +78,7 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
           <strong>{priced ? formatPrice(price) : rental ? 'Rent on request' : 'Price on request'}</strong>
           {priced && rental && <span>/ month</span>}
           {listing.price_is_estimated && priced && <span>Estimated</span>}
+          {listing.guide_price && priced && <span>Guide price</span>}
           {priced && !rental && area != null && area > 0 && <span>{eur(price / area)} / m²</span>}
           {priced && !rental && <PriceDropBadge priceHistory={listing.price_history} currentPrice={price} />}
         </div>

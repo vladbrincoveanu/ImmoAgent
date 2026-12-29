@@ -137,6 +137,21 @@ it('reads an investor headline that also lists a garage, without hiding homes ov
   }
 });
 
+it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {
+  for (const purchase_description of [
+    'Der Verkauf wird über das *) digitale Angebotsverfahren / DAVE abgewickelt.',
+    'Beim angegebenen Preis handelt es sich um einen Richtpreis, da der Preis vom Interessenten mit einem Anbot definiert wird.',
+    'Der DAVE-Richtpreis beträgt € 269.000,--.']) {
+    expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, guide_price: true, price_excluded: true });
+  }
+  for (const purchase_description of ['Verkauf zum Fixpreis, kein Angebotsverfahren.', 'Fixpreis, kein digitales Angebotsverfahren.', 'Kreditrate laut Richtpreis der Bank.', 'Wir freuen uns auf Ihr Angebot.']) {
+    expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ guide_price: false, price_excluded: false });
+  }
+  const [offers, copy] = [{ purchase_description: 'Digitales Angebotsverfahren' }, { source_enum: 'wohnnet' }]
+    .map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, _id: String(i) }));
+  expect(mergeCopies([offers, copy]).map(row => [row.guide_price, row.price_excluded])).toEqual([[true, true], [true, true]]);
+});
+
 it('keeps VAT on monthly costs and contract expenses separate from VAT on the asking price', () => {
   const costs = 'Vertragserrichtung: 1,5% + Barauslagen + 20 % USt.\nMonatliche Kosten (exkl. MWSt): 376,43 EUR\nSonstige Kosten (exkl. MWSt): 145,57 EUR';
   const ad = { ...flat, price_total: 319000, purchase_description: costs };

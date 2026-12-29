@@ -41,6 +41,7 @@ export function mergeTenure(row: Document, copy: Document) {
     row.leasehold_source = copy.leasehold_source;
   }
   if (copy.restricted_use) row.restricted_use = true;
+  if (copy.guide_price) row.guide_price = true;
 }
 
 // A tenancy and leased land can apply to the same home. Name both.

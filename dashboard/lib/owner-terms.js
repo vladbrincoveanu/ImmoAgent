@@ -9,6 +9,8 @@ const patterns = [
 const investorAd = /\b(?:anleger(?:innen?|wohnung(?:en)?|objekt|hit|kaufpreis|preis)?|vorsorgewohnung(?:en)?|anlagewohnung(?:en)?|(?:wohn)?investment(?:wohnung|objekt|möglichkeit)?|jetzt investieren)\b/i;
 const netPrice = /\b(?:netto[- ]?(?:kauf)?preis|(?:kauf)?preis\s+netto|nettokaufpreis)\b|(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:u\.?\s*st|mwst|umsatzsteuer|vat)\b/i;
 const auction = /\b(?:zwangsversteigerung|versteigerung(?:stermin|sobjekt)?|bieterverfahren|geringstes gebot|wird versteigert|schätzwert\s*[:€]|gerichtlicher schätzwert)/i;
+// Buyers make offers above or below the printed amount, as in RE/MAX's "DAVE".
+const offers = /(?<!\b(?:kein|ohne) (?:digitales? )?)\bangebotsverfahren\b|\bdave[- ]richtpreis\b|\bpreis\b[^.;!?\n]{0,40}\bum einen (?:richt|start)preis\b/i;
 // Stop at the end of a sentence, or a ban on pets could read as a ban on living there.
 const residence = String.raw`(?:(?:haupt|dauer)wohnsitz(?:e?s|meldung|nahme)?|wohnsitz(?:meldung|nahme)|ganzjährige[mnrs]?\s+(?:be)?(?:wohnen|wohnung|nutzung|wohnnutzung)|ganzjahreswohnen|dauer(?:haftes?n?\s+)?wohnen|(?:main|permanent|full-time) residence)`;
 const banned = String.raw`(?:(?:nicht|not)\s+(?:gestattet|erlaubt|zulässig|möglich|genehmigt|begründet|angemeldet|allowed|permitted|possible)|ausgeschlossen|untersagt|unzulässig|verboten|prohibited)`;
@@ -61,7 +63,7 @@ function ownerTerms(ad) {
   const owner_price = values.size === 1 ? [...values][0] : null;
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, restricted_use: restrictedUse.test(text),
+    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text),
     needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
 module.exports = { ownerTerms, restrictedUse };

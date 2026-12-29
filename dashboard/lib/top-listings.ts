@@ -13,10 +13,10 @@ import type { PurchasePage } from './dashboard-snapshot';
 
 export function buyerFacts(row: Document): PurchaseFacts {
   const { possession, possession_source, vacancy_disclosed, advertised_lease_end, advertised_handover, leasehold_disclosed,
-    leasehold_source, owner_price, investor_only, is_auction, restricted_use, needs_work, completion,
+    leasehold_source, owner_price, investor_only, is_auction, guide_price, restricted_use, needs_work, completion,
     betriebskosten, betriebskosten_estimated, ruecklage_eur_month, monthly_charges_eur } = row;
   return { ...purchaseFacts(row), possession, possession_source, vacancy_disclosed, advertised_lease_end, advertised_handover,
-    leasehold_disclosed, leasehold_source, owner_price, investor_only, is_auction, restricted_use, needs_work, completion,
+    leasehold_disclosed, leasehold_source, owner_price, investor_only, is_auction, guide_price, restricted_use, needs_work, completion,
     commission_free: row.commission_free || null, betriebskosten, betriebskosten_estimated, ruecklage_eur_month, monthly_charges_eur };
 }
 
