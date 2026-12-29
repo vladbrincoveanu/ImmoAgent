@@ -2127,6 +2127,103 @@ def test_top5_fails_when_the_query_fails_but_not_when_nothing_matches(monkeypatc
     assert [call[0] for call in bot.return_value.method_calls] == ['test_connection']
 
 
+@pytest.mark.parametrize('case, code, events', [
+    ('works', 0, ['mark', 'send']),
+    ('weekly', 0, ['send']),  # It may repeat homes, so it leaves the markers alone.
+    ('weekly, not sent', 1, ['send']),
+    ('no writes', 1, ['mark', 'restore']),
+    ('writes stop after sending', 0, ['mark', 'send']),
+    ('not sent', 1, ['mark', 'send', 'restore']),
+    ('not sent, writes stop', 1, ['mark', 'send', 'restore']),
+])
+def test_top5_marks_homes_before_sending_them(monkeypatch, tmp_path, case, code, events):
+    from pymongo.errors import OperationFailure
+
+    blocked = OperationFailure('you are over your space quota', 8000)
+    home = dict(url='https://example.test/1', title='Wohnung', bezirk='1220', area_m2=80, rooms=3, score=75,
+                price_total=360000, source_enum='willhaben', processed_at=time.time(), sent_to_telegram_at=5.0)
+    seen = []
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    handler.collection = MagicMock()
+    handler.get_top_listings = MagicMock(return_value=[home])
+
+    def write(event, stopped):
+        def run(*args, **kwargs):
+            seen.append(event)
+            if stopped:
+                raise blocked
+            return MagicMock(matched_count=1)
+        return run
+
+    def send(**kwargs):
+        seen.append('send')
+        assert [row['url'] for row in kwargs['listings']] == [home['url']]
+        if case.endswith('stop after sending'):
+            handler.collection.update_many.side_effect = write('late write', True)
+        return 'not sent' not in case
+
+    handler.collection.update_many.side_effect = write('mark', case == 'no writes')
+    handler.collection.bulk_write.side_effect = write('restore', case in ('no writes', 'not sent, writes stop'))
+    config = {'telegram': {'telegram_main': {'bot_token': 'test', 'chat_id': 'test'}}}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['run_top5.py'] + ['--weekly'] * case.startswith('weekly'))
+    with (patch('Application.helpers.utils.load_config', return_value=config),
+          patch('Application.scoring.set_buyer_profile'),
+          patch('Application.helpers.listing_validator.validate_url', return_value=True),
+          patch('Integration.mongodb_handler.MongoDBHandler', return_value=handler),
+          patch('Integration.telegram_bot.TelegramBot') as bot,
+          pytest.raises(SystemExit) as stopped):
+        bot.return_value.send_top_listings.side_effect = send
+        runpy.run_path(str(ROOT / 'Project/run_top5.py'), run_name='__main__')
+    assert (stopped.value.code, seen) == (code, events)
+    if 'restore' in events:
+        undo = handler.collection.bulk_write.call_args.args[0][0]
+        marked_at = handler.collection.update_many.call_args.args[1]['$set']['sent_to_telegram_at']
+        assert undo._filter == {'url': home['url'], 'sent_to_telegram_at': marked_at}
+        assert undo._doc == {'$set': {'sent_to_telegram_at': 5.0}, '$unset': {'sent_to_telegram': ''}}
+
+
+@pytest.mark.integration
+def test_restoring_sent_markers_puts_back_what_was_read():
+    from pymongo.errors import AutoReconnect
+    from uuid import uuid4
+
+    before = [dict(_id=1, url='a', sent_to_telegram=True, sent_to_telegram_at=5.0), dict(_id=2, url='b'),
+              dict(_id=3, url='c', sent_to_telegram=False, sent_to_telegram_at=None)]
+    with _local_mongo() as client:
+        handler = object.__new__(MongoDBHandler)
+        db = client['immo_ci_' + uuid4().hex]
+        handler.collection = db.listings
+        try:
+            db.listings.insert_many([dict(row) for row in before])
+            marked_at = handler.mark_listings_sent(before)
+            assert db.listings.count_documents({'sent_to_telegram': True, 'sent_to_telegram_at': marked_at}) == 3
+            handler.restore_sent_markers(before, marked_at)
+            assert list(db.listings.find().sort('_id', 1)) == before
+
+            # Another process marked one of them in the meantime. That marker stays.
+            marked_at = handler.mark_listings_sent(before)
+            db.listings.update_one({'_id': 2}, {'$set': {'sent_to_telegram_at': marked_at + 1}})
+            handler.restore_sent_markers(before, marked_at)
+            assert db.listings.find_one({'_id': 2})['sent_to_telegram_at'] == marked_at + 1
+            db.listings.update_one({'_id': 2}, {'$unset': {'sent_to_telegram': '', 'sent_to_telegram_at': ''}})
+
+            # The marker was saved but the answer got lost: the homes must not stay hidden.
+            update = handler.collection.update_many
+
+            def lose_answer(*args):
+                update(*args)
+                raise AutoReconnect('connection closed')
+
+            handler.collection = MagicMock(update_many=lose_answer, bulk_write=db.listings.bulk_write)
+            with pytest.raises(AutoReconnect):
+                handler.mark_listings_sent(before)
+            assert list(db.listings.find().sort('_id', 1)) == before
+        finally:
+            client.drop_database(db.name)
+
+
 def test_report_stops_when_it_cannot_tell_what_was_already_sent():
     from pymongo.errors import OperationFailure
 
@@ -2575,3 +2672,53 @@ def test_availability_text_keeps_the_year(stated, expected):
     soup = BeautifulSoup(f'<p>Verfügbar ab: {stated}</p><p>Zimmer 3</p>', 'html.parser')
     for scraper in (WillhabenScraper, ImmoKurierScraper):
         assert object.__new__(scraper).extract_available_from(soup) == expected
+
+
+@pytest.mark.parametrize('metro_only', [True, False])
+def test_station_centre_only_replaces_missing_subway_entrances(tmp_path, monkeypatch, metro_only):
+    import importlib.util
+    import json
+    # The map libraries are not installed for tests. These fakes stand in for a small extract.
+    osmium = MagicMock()
+    for name, module in {'osmium': osmium, 'numpy': MagicMock(), 'shapely': MagicMock(),
+                         'scipy': MagicMock(), 'scipy.spatial': MagicMock()}.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    spec = importlib.util.spec_from_file_location('build_purchase_walks', ROOT / 'scripts/build_purchase_walks.py')
+    walks = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(walks)
+
+    entrances = [  # OSM node, station name, lines, street exit
+        (1, 'Wien Zieglergasse', ['U3'], 'Webgasse'), (2, 'Wien Zieglergasse', ['U3'], 'Andreasgasse'),
+        (3, 'Wien Spittelau', ['U4', 'U6'], None), (4, 'Wien Meidling', ['U6'], None),
+        (5, 'Volkstheater', ['U3'], None), (6, 'Wien Frankhplatz', ['U5'], None),
+    ]
+    relations, nodes = [], []
+    for ref, station, lines, street in entrances:
+        stop = MagicMock(type='n', ref=ref + 100, role='stop')
+        relations += [MagicMock(tags={'route': 'subway', 'ref': line}, members=[stop]) for line in lines]
+        relations.append(MagicMock(tags={'public_transport': 'stop_area', 'name': station},
+                                   members=[stop, MagicMock(type='n', ref=ref, role='')]))
+        tags = {'railway': 'subway_entrance', **({'name': street} if street else {})}
+        nodes.append(MagicMock(id=ref, tags=tags, location=MagicMock(lat=48.2, lon=16.35)))
+    osmium.FileProcessor.side_effect = lambda path, *kind: (
+        relations if kind else MagicMock(with_locations=lambda: nodes))
+
+    metro = [[48.19, 16.34, 'Zieglergasse', 'U3'], [48.19, 16.35, 'Zieglergasse', 'U3'],
+             [48.23, 16.35, 'Spittelau', 'U4, U6'], [48.18, 16.33, 'Meidling Hauptstraße', 'U4'],
+             [48.20, 16.35, 'Wien Volkstheater', 'U3'],
+             [48.25, 16.39, 'Floridsdorf', 'U6'], [48.27, 16.41, 'Floridsdorf', 'U6']]
+    (tmp_path / 'vienna-transit.json').write_text(json.dumps({'metro': metro, 'bus': [], 'tram': []}))
+    monkeypatch.setattr(walks, 'DATA', tmp_path)
+    monkeypatch.setattr(walks, 'cache', tmp_path, raising=False)
+    monkeypatch.setattr(walks, 'features', lambda name: [])
+
+    *_, sites = walks.network(metro_only=metro_only)
+
+    assert set(sites['metro']) == {
+        (1, 'U3 Wien Zieglergasse · Webgasse'), (2, 'U3 Wien Zieglergasse · Andreasgasse'),
+        (3, 'U4 Wien Spittelau / U6 Wien Spittelau'), (4, 'U6 Wien Meidling'), (5, 'U3 Volkstheater'),
+        ('Meidling Hauptstraße', 'U4 Meidling Hauptstraße · station centre'),
+        ('Floridsdorf', 'U6 Floridsdorf · station centre'),
+    }
+    [centre] = sites['metro']['Floridsdorf', 'U6 Floridsdorf · station centre']
+    assert [round(value) for value in centre] == [round(value) for value in walks.xy(48.26, 16.40)]

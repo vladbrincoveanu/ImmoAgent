@@ -34,4 +34,5 @@ jobs:
         working-directory: Project
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
         run: python -m Application.scraping.${{ matrix.scan }}

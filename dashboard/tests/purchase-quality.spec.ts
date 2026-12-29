@@ -174,8 +174,11 @@ proTest('purchase surfaces use fresh, distinct, non-auction homes and sourced wa
       expect((await request.get('/api/listings/' + id)).status()).toBe(404);
       const html = await (await request.get('/dashboard/listings/' + id)).text();
       expect(html).toContain('Ad taken down or no longer available');
+      expect(html).not.toContain('Back to your search');
       expect(html).not.toContain('/dashboard/listings/' + id + '?');
     }
+    const taken = await (await request.get('/dashboard/listings/' + ids[6] + '?max_price=390000&min_rooms=2&ltv=90&max_ltv=80&max_equity=90000')).text();
+    expect(taken).toContain('href="/dashboard?max_price=390000&amp;min_rooms=2&amp;max_equity=90000&amp;ltv=80">Back to your search');
     const insight = await (await request.get('/api/insights?district=1010&max_price=400000')).json();
     expect(insight).toMatchObject({ total: 2, avg_price: 310000, good_transit_count: 0, reported_walk_count: 1 });
     const filtered = await (await request.get('/api/insights?district=1010&max_price=400000&min_year=2000&min_area=76&min_rooms=3.5')).json();

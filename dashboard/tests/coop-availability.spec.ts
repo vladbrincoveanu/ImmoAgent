@@ -129,6 +129,8 @@ test('a reservation only hides private transfers on shared listing routes', asyn
 });
 
 test('the Pro example never presents a private transfer fee as rent', async ({ page }) => {
+  // An earlier spec may have left the shared homepage details without co-op flats.
+  expect((await page.request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
   await page.goto('/');
   const examples = page.getByRole('group', { name: 'Pro examples' });
   await examples.getByRole('button', { name: 'Co-op alert' }).click();

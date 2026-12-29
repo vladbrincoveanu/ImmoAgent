@@ -4,7 +4,9 @@
 import json
 import os
 import re
+import subprocess
 import sys
+import urllib.request
 from typing import Any
 
 
@@ -31,6 +33,14 @@ HIGH_RISK_PATTERN = re.compile(
     r"|duplicate\s+(?:send|notification|charge|payment)",
     re.I,
 )
+
+
+# This step runs only when PR-Agent returned a review, so its result is the result of a real review.
+# GitHub records it. A comment or commit message cannot fake it.
+REVIEW_WORKFLOW = "main.yml"
+REVIEW_JOB = "pr_agent_job"
+REVIEW_STEP = "Enforce PR Agent findings"
+MAX_BASE_MERGES = 50
 
 
 def _workflow_message(message: str) -> str:
@@ -75,7 +85,87 @@ def _has_no_security_concerns(value: str) -> bool:
     return normalized in NO_SECURITY_CONCERNS
 
 
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+
+
+def _reviewable_parent(commit: str, base: str) -> str | None:
+    """Return the pull request side of a merge that only brought in the base branch, else None."""
+    parents = _git("rev-list", "--parents", "-n", "1", commit).stdout.split()[1:]
+    if len(parents) != 2 or _git("merge-base", "--is-ancestor", parents[1], base).returncode:
+        return None
+    # A conflict fix, or any other edit made inside the merge, has not been reviewed.
+    clean = _git("merge-tree", "--write-tree", *parents)
+    tree = _git("rev-parse", f"{commit}^{{tree}}").stdout.strip()
+    if clean.returncode or not tree or clean.stdout.strip() != tree:
+        return None
+    return parents[0]
+
+
+def _api(path: str) -> dict[str, Any]:
+    request = urllib.request.Request(
+        f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
+        headers={"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def _review_result(commit: str) -> str | None:
+    """Return success, failure or pending for the newest real review of a commit, else None."""
+    runs = _api(f"actions/workflows/{REVIEW_WORKFLOW}/runs?event=pull_request&head_sha={commit}&per_page=100")
+    pending = False
+    for run in sorted(runs["workflow_runs"], key=lambda item: item["run_number"], reverse=True):
+        # The same commit can also belong to a pull request from another branch or fork.
+        if run["head_branch"] != os.environ["PR_HEAD_REF"] or \
+                (run.get("head_repository") or {}).get("full_name") != os.environ["PR_HEAD_REPOSITORY"]:
+            continue
+        for job in _api(f"actions/runs/{run['id']}/jobs")["jobs"]:
+            if job["name"] != REVIEW_JOB:
+                continue
+            if job["status"] != "completed":
+                pending = True
+            for step in job.get("steps") or []:
+                if step["name"] == REVIEW_STEP and step["conclusion"] in {"success", "failure"}:
+                    return step["conclusion"]
+    return "pending" if pending else None
+
+
+def reuse_last_review() -> int:
+    """Pass a push that only merged the base branch if the last real review passed."""
+    commit, base = os.environ["PR_HEAD_SHA"], os.environ["PR_BASE"]
+    for _ in range(MAX_BASE_MERGES):
+        parent = _reviewable_parent(commit, base)
+        if parent is None and commit == os.environ["PR_HEAD_SHA"]:
+            _error(f"PR-Agent returned no review, and {commit[:8]} is more than a clean merge of the base "
+                   "branch. Re-run this check, or push a commit to get a review.")
+            return 1
+        if parent is None:
+            break
+        commit = parent
+        result = _review_result(commit)
+        if result == "success":
+            print(f"This push only merged the base branch. The last review covered {commit} and passed.")
+            return 0
+        if result == "failure":
+            _error(f"This push only merged the base branch, and the last review, of {commit[:8]}, did not pass.")
+            return 1
+        if result == "pending":
+            _error(f"The review of {commit[:8]} has not finished. Re-run this check when it has.")
+            return 1
+    _error(f"This push only merged the base branch, but no review of {commit[:8]} was found. "
+           "Push a commit to get one.")
+    return 1
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--reuse-last-review"]:
+        try:
+            return reuse_last_review()
+        except (OSError, KeyError, ValueError) as exc:
+            _error(f"Could not look up the last review: {type(exc).__name__}.")
+            return 1
+
     review = _load_review()
     if review is None:
         return 1

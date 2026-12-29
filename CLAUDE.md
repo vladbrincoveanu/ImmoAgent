@@ -2,8 +2,11 @@
 
 Vienna real-estate scraper/scorer (Willhaben, ImmoKurier, DerStandard) + Telegram notify + Next.js dashboard. Bias: caution over speed on non-trivial work.
 
-## Rules
-Follow `~/.claude/rules/12-rule-template.md`.
+## Who it is for
+People buying a home in Vienna come first; co-op rentals come second (PRODUCT.md). Unless the task is about co-ops, lead with buying in product copy, defaults, examples and new features, even where older files lead with rentals.
+
+## Final message
+Start with whether the request is finished. Then say whether the change is live (deployed, or picked up by the next scheduled run) and whether you checked that. Give full URLs.
 
 ## Commands (run from Project/)
 - Scrape: `python run.py` [--send-to-telegram | --deep-scan | --quick-scan | --willhaben-only | --buyer-profile=X]
@@ -37,13 +40,3 @@ Follow `~/.claude/rules/12-rule-template.md`.
 - New scraper: Application/scraping/<src>_scraper.py → wire into Application/main.py → add --<src>-only flag.
 - Dashboard changes: `.claude/rules/ui-testing.md` applies (targeted spec per iteration, full suite as final gate).
 - Logs: Project/log/. Temp files: scratchpad, not /tmp. Data: Project/data/.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).

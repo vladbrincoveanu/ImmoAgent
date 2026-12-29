@@ -1,4 +1,4 @@
-"""Private systemd entry points. Run from a writable state directory with python -I."""
+"""Worker entry points. Run from a writable state directory with python -I."""
 import fcntl
 import json
 import os
@@ -10,9 +10,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'Project'))
 
-# Keep discovery consistent with purchase-scan.yml. The deeper scan includes
-# DerStandard. Its explicit purchase list leaves co-ops to the alert worker.
-QUICK = 'willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler'
+# Both schedules use the enabled purchase publishers. DerStandard is opt-in
+# and co-ops have their own alert workers.
+SCHEDULED_SOURCES = 'willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler'
 JOBS = {
     'mygewo': ('coop_worker', 'mygewo'),
     'willhaben': ('coop_worker', 'willhaben'),
@@ -36,7 +36,6 @@ def credentials(directory):
 
 def purchases(job):
     from Application.main import main, parse_args
-    from Application.scraping.purchase_quality import PURCHASE_SOURCES
 
     with open('purchase.lock', 'a') as lock:
         try:
@@ -48,7 +47,7 @@ def purchases(job):
             return
         stamp = Path('last-full-scan')
         if job == 'quick':
-            main(parse_args(['--purchase-refresh', '--quick-scan', '--sources', QUICK]))
+            main(parse_args(['--purchase-refresh', '--quick-scan', '--sources', SCHEDULED_SOURCES]))
             return
         if job == 'recovery':
             # Mirrors refresh-guard.py without giving this host an Actions token.
@@ -57,7 +56,7 @@ def purchases(job):
             main(parse_args(['--purchase-refresh']))
         else:
             main(parse_args(['--require-fresh-purchases', '--skip-images',
-                             '--sources', ','.join(PURCHASE_SOURCES)]))
+                             '--sources', SCHEDULED_SOURCES]))
         stamp.touch()
 
 
@@ -132,7 +131,7 @@ def check_providers():
             raise SystemExit(f'Telegram bot cannot post to {key}')
 
 
-def check(online):
+def check(online, *, providers=True):
     import subprocess
     import coop_worker
     import run_top5
@@ -155,9 +154,18 @@ def check(online):
             # indexes, save a test listing or send a test notification.
             if db.get_listings_by_urls(['https://example.invalid/preflight']) is None:
                 raise SystemExit('Cannot read immo.listings')
+            if not providers:
+                # Check the image's browser for opt-in scans without loading any ads.
+                from Application.scraping.derstandard_scraper import DerStandardScraper
+                browser = DerStandardScraper(config={}, mongo=db)
+                if not browser.driver:
+                    raise SystemExit('Cannot launch the deep scan browser')
+                browser.driver.quit()
+                browser.driver = None
         finally:
             db.close()
-        check_providers()
+        if providers:
+            check_providers()
     print('Worker checks passed' if online else 'Offline worker checks passed')
 
 
@@ -168,8 +176,16 @@ def main(job):
     credentials(Path(os.environ['CREDENTIALS_DIRECTORY']))
     if job == 'check':
         check(True)
+    elif job == 'dbcheck':
+        import socket
+        # K3s has no CoreDNS. Verify the worker can resolve a real scan source.
+        socket.getaddrinfo('www.willhaben.at', 443)
+        check(True, providers=False)
     elif job in ('quick', 'deep', 'recovery'):
         purchases(job)
+        if job == 'deep' and os.environ.get('IMMO_REPORT_TRIGGER') == '1':
+            # Only the host dispatcher has GitHub access. Never replay a send.
+            Path('top5.pending').touch(exist_ok=False)
     elif job in ('availability', 'availability-recovery'):
         revalidate(job)
     elif job == 'reports':

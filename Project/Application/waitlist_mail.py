@@ -24,6 +24,7 @@ from pymongo.uri_parser import parse_uri
 from Application.helpers.listing_validator import validate_url
 from Domain.brand import BRAND, SITE
 from Integration.mongodb_handler import KeyMailQueue, WatchQueue, observation_seconds
+from Integration.mongo_tls import mongo_tls
 
 CONTACT = json.loads(
     (Path(__file__).resolve().parents[2] / "dashboard/lib/contact.json").read_text(encoding="utf-8")
@@ -365,7 +366,9 @@ def mail_client(uri):
         parsed = parse_uri(uri)
         if parsed["options"].get("tls") is False and all(host == "127.0.0.1" for host, _ in parsed["nodelist"]):
             ca = None
-    return MongoClient(uri, serverSelectionTimeoutMS=8000, tlsCAFile=ca)
+    with mongo_tls() as tls:
+        tls.setdefault("tlsCAFile", ca)
+        return MongoClient(uri, serverSelectionTimeoutMS=8000, **tls)
 
 
 if __name__ == "__main__":

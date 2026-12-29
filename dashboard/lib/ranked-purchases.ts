@@ -8,9 +8,11 @@ import { plausiblePurchaseRate } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
-import { distribution, type DistrictPrices } from './market-history';
+import { dayOf, distribution, type DistrictPrices } from './market-history';
 import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, relistKey } from './purchase-homes';
 import { listingPhoto } from './listing-photo';
+import { purchaseChecks } from './default-tab-cache';
+import { BUYER_VERSION } from './dashboard-snapshot';
 import { filtersFromParams } from './filters';
 import { selectedSources } from './utils';
 import { energyGrade, ENERGY_GRADES, energyGradeParam } from './energy-grade';
@@ -37,7 +39,7 @@ export function districtStages(postcode: string | null) {
 }
 
 // Withdrawn ads only date a home. Read the parts of their text that name a unit or a floor, not the whole ad.
-const unitMentions = new RegExp(String.raw`(?:(?:ab dem |ab |bis zum |vom )?\b\d{1,2}\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b` +
+const unitMentions = new RegExp(String.raw`(?:(?:ab dem |ab |bis zum |vom )?\b(?:\d{1,2}\.\s*(?:und|bis|oder|[-–/&+])\s*)?\d{1,2}\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b` +
   String.raw`|\bEG\s*\+\s*\d{1,2}\.\s*OG\b|\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)` +
   String.raw`|\b(?:top|stiege|stg|trakt|flügel)\.?\s*(?:nr\.?\s*)?[:.-]?\s*\w+(?:\s*-?\s*zi\w*)?)`, 'i');
 const mentions = (field: string) => ({ $map: { in: '$$this.match', input: { $regexFindAll: { regex: unitMentions,
@@ -47,8 +49,11 @@ const pastProjection = { $project: { ...Object.fromEntries(('unit_number title a
   'price_history.date price_history.recorded_at').split(' ').map(field => [field, 1])),
   description: mentions('description'), purchase_description: mentions('purchase_description') } };
 
+// The homes behind every district price: the cards, the detail page, the map and the trend.
+const comparable = (row: Document) => !row.price_on_request && row.price_total > 0 && !row.price_excluded && row.bezirk;
+
 function marketPrices(rows: Document[]): PriceContext {
-  const valid = rows.filter(r => !r.price_on_request && r.price_total > 0 && !r.price_excluded && r.bezirk);
+  const valid = rows.filter(comparable);
   const projects = new Map<string, Document[]>();
   // A repeated project ask is a warning even if the second flat is let.
   // Exclude such flats from the numerical reference distribution below.
@@ -228,6 +233,20 @@ export async function districtMedians(db: Db): Promise<DistrictPrices | undefine
   });
 }
 
+/** Median asking price per m² of today's homes, by the month each was first advertised, over the last year. */
+export async function districtTrend(db: Db, district: string) {
+  const [market] = await preparedMarkets(db, [district], loadMarket);
+  const since = Date.now() - 365 * 86400000;
+  const months = new Map<string, number[]>();
+  for (const home of distinctHomes(market.rows)) {
+    const seen = home.first_scraped_at * 1000;
+    if (!comparable(home) || !(seen >= since)) continue;
+    const month = dayOf(seen).slice(0, 7);
+    months.set(month, [...months.get(month) ?? [], home.price_total / home.area_m2]);
+  }
+  return [...months].sort().map(([ym, rates]) => ({ ym, median_per_m2: Math.round(distribution(rates).median!), count: rates.length }));
+}
+
 function personalRanking(row: Document, market: Market, preferences: RankingPreferences): Ranking {
   const address = preferences.addresses?.[row._id];
   const base: Ranking = row.ranking;
@@ -303,6 +322,28 @@ async function currentIds(db: Db, matches: Document[]) {
     part.ids.map((id, i) => [String(id), part.revisions[i]] as const)));
 }
 
+async function changedIds(db: Db, rows: Document[]) {
+  const live = await currentIds(db, rows);
+  return new Set(rows.filter(row => !unchanged(row, live)).map(row => row._id as string));
+}
+
+const generations = new WeakMap<Market, string>();
+// Checking the city reads the full text of every ad. Share that result between searches for a minute, by published ranking.
+// It decides the count and the order. A search still checks the homes on its own page.
+async function sharedChanges(db: Db) {
+  const markets = await preparedMarkets(db, districts, loadMarket);
+  const rows = markets.flatMap(market => market.rows);
+  let generation = generations.get(markets[0]);
+  if (!generation) {
+    generation = createHash('sha256').update(JSON.stringify(rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]))).digest('hex');
+    generations.set(markets[0], generation);
+  }
+  const { page } = await purchaseChecks.read(BUYER_VERSION + '-' + generation, async () => [...await changedIds(db, rows)]);
+  return new Set(page);
+}
+// Below this, which covers any one district, a search's own homes take less work than the whole city.
+const sharedFrom = 1000;
+
 export function groupBuildings(rows: Document[]) {
   const buildings = new Map<string, Document>();
   for (const row of rows) {
@@ -319,7 +360,8 @@ export function groupBuildings(rows: Document[]) {
 }
 
 export async function rankedPurchases(db: Db, params: URLSearchParams, preferences: RankingPreferences = {},
-  { since = 0, focus = '', bounds }: { since?: number; focus?: string; bounds?: number[] } = {}) {
+  { since = 0, focus = '', bounds, page }: { since?: number; focus?: string; bounds?: number[];
+    page?: { offset: number; limit: number } } = {}) {
   const f = filtersFromParams(params);
   const selected = [...new Set(f.district.split(',').map(validateDistrict).filter((d): d is string => !!d))];
   const names = selected.length ? selected : districts;
@@ -330,6 +372,10 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const plan = financingParams(params);
   const cash = f.maxEquity ? Number(f.maxEquity) : Infinity;
   const walk = walkLimit(f.maxCommute, f.destLat, f.destLon, f.includeUnknownWalk);
+  // A linked home stays selected while the buyer moves the map around it. Every other filter still applies.
+  const linked = bounds && focus ? markets.flatMap(market => market.rows).find(row => row._id === focus) : undefined;
+  const pinned = linked && (linked.building ?? linked.home);
+  const elsewhere = new Set<string>();
   const matches: Document[] = [];
   for (const market of markets) {
     const check = priceCheck(market.prices);
@@ -370,21 +416,29 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
         const pin = listingLocation(ad);
         if (walk && !walk.matches(pin)) continue;
         const p = pin.coordinates;
-        if (bounds && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) continue;
+        if (bounds && (!p || p.lat < bounds[0] || p.lon < bounds[1] || p.lat > bounds[2] || p.lon > bounds[3])) {
+          if ((ad.building ?? ad.home) !== pinned) continue;
+          elsewhere.add(ad._id);
+        }
       }
       matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
     }
   }
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.
-  const live = await currentIds(db, matches);
-  const rows = distinctHomes(matches.filter(row => unchanged(row, live)));
+  const shared = page && matches.length > sharedFrom && (process.env.VERCEL || process.env.PREPARED_PURCHASES);
+  const changed = shared ? await sharedChanges(db) : await changedIds(db, matches);
+  const current = matches.filter(row => !changed.has(row._id));
+  let rows = distinctHomes(current);
+  // Without the linked home, its neighbours outside the area have no reason to stay.
+  if (elsewhere.size && !rows.some(row => row._id === focus)) rows = rows.filter(row => !elsewhere.has(row._id));
   const sort = validateSort(f.sortBy);
   const by = (row: Document) => sort === 'price_asc' ? -(row.package_eur ?? Infinity)
     : sort === 'price_desc' ? row.package_eur ?? -Infinity
     : sort === 'area_desc' ? row.area_m2 : sort === 'date_desc' ? row.first_scraped_at ?? 0 : row.score ?? -1;
-  rows.sort((a, b) => by(b) - by(a) ||
-    b.first_scraped_at - a.first_scraped_at || a._id.localeCompare(b._id));
+  const order = (a: Document, b: Document) => by(b) - by(a) ||
+    b.first_scraped_at - a.first_scraped_at || a._id.localeCompare(b._id);
+  rows.sort(order);
   const groups = groupBuildings(rows);
   // A deep link highlights its matching unit within a building. Never shift
   // a result already on screen to the top or bypass the buyer's filters.
@@ -399,5 +453,35 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   }
   const revision = createHash('sha256').update(JSON.stringify(groups.map(r =>
     [r._id, r.score, r.ranking?.preference, r.ranking?.graetzlId, r.ubahn_walk_minutes, r.price_total, r.first_scraped_at, r.unit_count, r.lowest_owner_price]))).digest('hex');
-  return { rows: groups, revision, homes: rows };
+  if (!shared) return { rows: groups, revision, homes: rows };
+
+  // Fill the page with homes that are still current. Offsets count the shared order, so no home is skipped or repeated.
+  const units = new Map<string, Document[]>();
+  for (const row of current) {
+    const key = row.building ?? row.home;
+    const unit = units.get(key);
+    if (unit) unit.push(row);
+    else units.set(key, [row]);
+  }
+  const shown: Document[] = [];
+  let next = page.offset;
+  let total = groups.length;
+  while (shown.length < page.limit && next < groups.length) {
+    // Many sold homes in a row must not take a query each.
+    const batch = groups.slice(next, next + Math.max(20, page.limit - shown.length)).map(row => ({ row, all: units.get(row.building ?? row.home)! }));
+    const gone = await changedIds(db, batch.flatMap(({ all }) => all));
+    for (const { row, all } of batch) {
+      if (shown.length === page.limit) break;
+      next++;
+      // Without the linked home, its neighbours outside the area have no reason to stay.
+      const left = all.filter(unit => !gone.has(unit._id) && !(gone.has(focus) && elsewhere.has(unit._id)));
+      if (!left.length) total--;
+      else if (left.length === all.length) shown.push(row);
+      else {
+        const homes = distinctHomes(left).sort(order);
+        shown.push({ ...groupBuildings(homes)[0], ...homes.find(unit => unit._id === focus) });
+      }
+    }
+  }
+  return { rows: groups, revision, homes: rows, page: { rows: shown, total, next: next < groups.length ? next : null } };
 }

@@ -1,5 +1,6 @@
 // Offline only. A Google profile's immutable ID is the sole grant target.
 import { MongoClient } from 'mongodb';
+import { mongoTls } from '../lib/mongo-tls.cjs';
 
 async function main() {
   const [action, id, ...extra] = process.argv.slice(2);
@@ -9,7 +10,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000, ...mongoTls() });
   try {
     const result = await client.db('immo').collection('web_accounts').updateOne({ _id: id },
       action === 'grant' ? { $set: { admin: true } } : { $unset: { admin: '' } });

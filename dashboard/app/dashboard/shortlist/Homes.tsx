@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChoiceButtons, Note, useShortlist } from '@/components/Shortlist';
 import type { ListingDetail } from '@/lib/types';
 import { moveInStatus } from '@/lib/purchase-tenure';
-import { eur } from '@/lib/financing';
+import { buyerFinancing, eur, financingParams } from '@/lib/financing';
 import { site } from '@/lib/site';
 
 function Home({ id, shared }: { id: string; shared: boolean }) {
@@ -20,6 +20,7 @@ function Home({ id, shared }: { id: string; shared: boolean }) {
     {row ? <>
       <a className="line-clamp-2 font-semibold underline" href={'/dashboard/listings/' + id}>{row.title}</a>
       <p className="mt-3 text-lg">{row.price_total ? eur(row.price_total) : 'Price unconfirmed'} · {row.bezirk}</p>
+      <Costs row={row} />
       <p>{row.area_m2} m² · {row.rooms ?? 'Unknown'} rooms</p>
       <p>{moveInStatus(row)}</p>
       <p>{row.ubahn_walk_minutes == null ? 'U-Bahn walk unknown' : row.ubahn_walk_minutes + ' min to U-Bahn'}</p>
@@ -27,6 +28,26 @@ function Home({ id, shared }: { id: string; shared: boolean }) {
     <ChoiceButtons id={id} hide={false} />
     {!shared && <Note id={id} />}
   </article>;
+}
+
+// The same default estimate as a plain detail link. It never reads this device's cash settings.
+function Costs({ row }: { row: ListingDetail }) {
+  if (row.is_genossenschaft || row.coop_kind === 'private_transfer') return null;
+  const total = row.package_eur;
+  if (!total || total <= 0) return <p className="my-2 text-sm">Cash and monthly cost unavailable. The total price is not confirmed.</p>;
+  const plan = buyerFinancing(total, financingParams(new URLSearchParams()), row.estimated_down_pct ?? undefined, row);
+  const running = plan.complete_bill ? 'the advertised monthly bill'
+    : (plan.estimated_running ? 'estimated running costs' : 'advertised running costs')
+      + (plan.estimated_reserve ? ' and an estimated reserve' : ' and the advertised reserve');
+  return <div className="my-2 tabular-nums">
+    <p className="font-medium">Est. cash needed: {eur(plan.cash_needed_eur)}</p>
+    <p className="font-medium">Est. monthly cost: {eur(plan.monthly_total_eur)}</p>
+    <p className="text-xs text-neutral-600">
+      {total !== row.price_total && eur(total) + ' with required extras. '}
+      {plan.ltv_pct}% loan at {plan.annual_rate_pct}% over {plan.years} years. Cash includes fees and {plan.commission_free
+        ? 'no agent commission' : 'an assumed 3.6% agent commission'}. Monthly cost includes {running}.
+    </p>
+  </div>;
 }
 
 export default function Shortlist() {

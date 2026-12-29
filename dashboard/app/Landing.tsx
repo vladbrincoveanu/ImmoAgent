@@ -13,10 +13,8 @@ import { HomeCoopSearch } from '@/components/HomeCoopSearch';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
-import { builderOfferStages } from '@/lib/coop-query';
 import { budgetCounts } from '@/lib/landing-budget';
-import { landingSale } from '@/lib/landing-sale';
-import { COLLECTIONS } from '@/lib/listing-queries';
+import { landingDetails } from '@/lib/landing-details';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
@@ -42,30 +40,6 @@ export function landingMetadata(de: boolean) {
     openGraph: { ...meta.openGraph, locale: de ? 'de_AT' : 'en_GB', images: [image] },
     twitter: { card: 'summary_large_image' as const, images: [image] },
   };
-}
-
-async function inventoryPreview() {
-  const db = getDb();
-  if (!db) return { flats: [], updated: undefined, home: undefined };
-  const listings = db.collection(COLLECTIONS.LISTINGS);
-  const [home, rows, scan] = await Promise.all([
-    landingSale(listings),
-    listings.aggregate([...builderOfferStages(),
-      { $match: { price_total: { $gt: 0 }, own_funds: { $gte: 0 }, rooms: { $gt: 0 }, area_m2: { $gt: 0 } } },
-      { $sort: { processed_at: -1, _id: -1 } }, { $limit: 24 },
-      { $project: { bezirk: 1, price_total: 1, own_funds: 1, rooms: 1, area_m2: 1, bautraeger: 1 } },
-    ], { timeoutMS: 2000 }).toArray().catch(() => []),
-    db.collection('scan_runs').find({ ok: true, finished_at: { $type: 'date' } },
-      { sort: { finished_at: -1 }, limit: 1, projection: { _id: 0, finished_at: 1 }, timeoutMS: 2000 })
-      .next().catch(() => null),
-  ]);
-  const flats = rows.filter(row => /^1(0[1-9]|1\d|2[0-3])0$/.test(row.bezirk)
-    && /^[a-f0-9]{24}$/.test(String(row._id))
-    && [row.price_total, row.own_funds, row.rooms, row.area_m2].every(Number.isFinite))
-    .map(row => ({ postcode: String(row.bezirk), rent: row.price_total, funds: row.own_funds,
-      rooms: row.rooms, area: row.area_m2, id: String(row._id),
-      provider: typeof row.bautraeger === 'string' ? row.bautraeger.trim() : '' }));
-  return { flats, updated: scan?.finished_at as Date | undefined, home };
 }
 
 export type LandingProps = {
@@ -114,12 +88,13 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
 async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lang: string; mcpLink: string; contact: string }) {
   const db = getDb();
   const [{ flats, updated, home }, member, availability] = await Promise.all([
-    inventoryPreview(), db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
+    db ? landingDetails(db) : { flats: [], updated: undefined, home: undefined },
+    db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
   ]);
   const sourceLabel = de ? 'Nach Quelle suchen' : 'Browse by source';
   // A scan looks for new listings; it does not refresh every one, so the label names the scan.
   // A scan older than a day is no proof of freshness, so the page says nothing.
-  const minutes = updated ? (Date.now() - updated.getTime()) / 60000 : Infinity;
+  const minutes = updated ? (Date.now() - updated) / 60000 : Infinity;
   const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'always' });
   const ago = minutes < 59.5 ? relative.format(-Math.max(1, Math.round(minutes)), 'minute')
     : minutes < 1440 && relative.format(-Math.round(minutes / 60), 'hour');
@@ -152,7 +127,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
         ],
       }) }} />
         <nav className="wrap listing-sources" aria-label={sourceLabel}>
-          {ago && <time dateTime={updated!.toISOString()}>{de ? 'Letzte Suche nach neuen Angeboten ' : 'Last scan for new listings '}{ago}</time>}
+          {ago && <time dateTime={new Date(updated!).toISOString()}>{de ? 'Letzte Suche nach neuen Angeboten ' : 'Last scan for new listings '}{ago}</time>}
           <span>{sourceLabel}</span>
           {['willhaben', 'immo_kurier', 'wohnnet', 'findmyhome'].map(source =>
             <a key={source} href={'/dashboard?sources=' + source}>{SOURCE_LABELS[source]} <Arrow /></a>)}
@@ -164,8 +139,8 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
             <h2>{de ? 'Was kostet dich der Kauf?' : 'What would it cost to buy?'}</h2>
             <div>
               <p>{de
-                ? 'Öffne ein Kaufangebot und prüf den Preisverlauf. Vergleiche den Preis pro m² mit dem Bezirk und berechne, wie viel Eigenmittel du für Kauf und Nebenkosten brauchst.'
-                : 'Open a home for sale to check its asking price history. Compare the price per m² with the district median and estimate how much cash you’ll need for the down payment and fees.'}</p>
+                ? 'Öffne ein Kaufangebot und prüf den Preisverlauf. Vergleiche den Angebotspreis pro m² mit dem mittleren Angebotspreis (Median) im Bezirk und berechne, wie viel Eigenmittel du für Kauf und Nebenkosten brauchst.'
+                : 'Open a home for sale to check its asking price history. Compare the price per m² with the district median asking price and estimate how much cash you’ll need for the down payment and fees.'}</p>
               <a href="/buyer-check">{de ? 'Kaufkosten berechnen' : 'Try the buyer calculator'}</a>
             </div>
           </section>

@@ -116,6 +116,27 @@ it('distinguishes audience descriptions and VAT on contract costs from the price
   expect(buyerAd({ ...flat, purchase_description: 'Anlegerpreis 254200 EUR, Eigennutzerpreis 274800 EUR' }).price_total).toBe(274800);
 });
 
+it('reads an investor headline that also lists a garage, without hiding homes over a parking price', () => {
+  const title = 'DANUBE FIELDS – INVESTMENT AUF EIGENGRUND - WÄRMEPUMPE – GARAGE – U1!';
+  expect(buyerAd({ ...flat, title })).toMatchObject({ price_total: null, investor_only: true });
+  for (const ad of [{ title: 'Wohnung mit Garage + Kaufpreis netto 399.000 €' },
+    { purchase_description: 'Notar frei wählbar, Nettopreis € 254.200 zzgl. 20 % USt.' },
+    { purchase_description: 'Notar: Mag. Muster, Kaufpreis € 254.200 zzgl. 20 % USt.' }]) {
+    expect(buyerAd({ ...flat, ...ad }).investor_only).toBe(true);
+  }
+  expect(buyerAd({ ...flat, title, purchase_description: 'Kaufpreis für Eigennutzer: € 274.800.-' }))
+    .toMatchObject({ price_total: 274800, investor_only: false });
+  for (const ad of [{ title: title.replace('INVESTMENT', 'WOHNEN') }, { title: 'Ideal für Anleger und Singles, mit Garage' },
+    { title: 'Wohnung, Stellplatz € 25.000 zzgl. USt.' }, { title: 'Wohnung mit Balkon – Stellplatz für Anleger: € 25.000' },
+    { purchase_description: 'Vertragserrichtung: 1,5 % des Kaufpreises netto zzgl. 20 % USt.' },
+    { title: 'Wohnung am Park, Garage: Kaufpreis netto 25.000 €' },
+    { purchase_description: 'Vertragserrichtung: 1,5 % vom Kaufpreis netto zzgl. 20 % USt.' },
+    { purchase_description: 'Notarhonorar: € 2.000 netto zzgl. 20 % USt.' },
+    { purchase_description: 'Vertragserrichtungshonorar: 1,5% netto des Kaufpreises zzgl. 20% USt. und Barauslagen' }, { purchase_description: 'Stellplatz für Anleger: € 25.000' }]) {
+    expect(buyerAd({ ...flat, ...ad })).toMatchObject({ price_total: flat.price_total, investor_only: false });
+  }
+});
+
 it('keeps VAT on monthly costs and contract expenses separate from VAT on the asking price', () => {
   const costs = 'Vertragserrichtung: 1,5% + Barauslagen + 20 % USt.\nMonatliche Kosten (exkl. MWSt): 376,43 EUR\nSonstige Kosten (exkl. MWSt): 145,57 EUR';
   const ad = { ...flat, price_total: 319000, purchase_description: costs };
@@ -146,6 +167,27 @@ it('does not present project floors, reserve balances, operating rates or numeri
   expect(ad.betriebskosten).toBeUndefined();
   expect(ad.ruecklage_eur_month).toBeUndefined();
   expect(ad.heating).toBeNull();
+});
+
+it.each([
+  ['Lift: ja, Balkon: nein', { lift_present: true }],
+  ['Lift: ja Balkon: nein', { lift_present: true }],
+  ['Lift vorhanden, Keller nicht vorhanden', { lift_present: true }],
+  ['Das Haus verfügt über einen Aufzug.', { lift_present: true }],
+  ['Das Haus verfügt über keinen Aufzug.', { lift_present: false }],
+  ['Aufzug: nein', { lift_present: false }],
+  ['Lift vorhanden: nein', { lift_present: false }],
+  ['Lift verfügbar Balkon: nein', { lift_present: true }],
+  ['Fernwärme und Fußbodenheizung sind geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
+  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme' }],
+  ['Die Wohnung ist nicht mit dem Lift erreichbar.', { lift_present: undefined }],
+  ['Keine Fußbodenheizung, geheizt wird mit Fernwärme.', { heating: 'Fernwärme' }],
+  ['Ein Anschluss an die Fernwärme ist geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
+  ['Maisonette im 2. und 3. Stock.', { floor: undefined }],
+  ['Im 3. Stock, 2. Zimmer hofseitig.', { floor: 3 }],
+])('reads "%s" without mixing up neighbouring facts', (purchase_description, facts) => {
+  const { lift_present, heating, floor } = buyerAd({ ...flat, purchase_description });
+  expect({ lift_present, heating, floor }).toEqual({ lift_present: undefined, heating: undefined, floor: undefined, ...facts });
 });
 
 it('dates a home by its first sighting or a past price, never by its last refresh alone', () => {

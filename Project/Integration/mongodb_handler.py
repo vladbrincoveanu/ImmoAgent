@@ -20,6 +20,7 @@ from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure, PyMongoError
 
 from Application.helpers.utils import load_config
+from Integration.mongo_tls import mongo_tls
 from Application.helpers.geocoding import geocode_listing
 from Application.helpers.listing_validator import (
     is_valid_listing,
@@ -511,8 +512,9 @@ class MongoDBHandler:
         self.uri = uri or config.get("mongodb_uri") or os.environ.get("MONGODB_URI", "mongodb://localhost:27017/")
 
         try:
-            self.client = MongoClient(self.uri, serverSelectionTimeoutMS=30000,
-                                      connectTimeoutMS=30000, socketTimeoutMS=30000)
+            with mongo_tls() as tls:
+                self.client = MongoClient(self.uri, serverSelectionTimeoutMS=30000,
+                                          connectTimeoutMS=30000, socketTimeoutMS=30000, **tls)
             self.db = self.client[db_name]
             self.collection = self.db[collection_name]
             self.metrics_collection = self.db["validation_metrics"]
@@ -1628,38 +1630,44 @@ class MongoDBHandler:
             )
             return False
 
-    def mark_listings_sent(self, listings: List[Dict]):
-        """Mark multiple listings as sent to Telegram"""
+    def mark_listings_sent(self, listings: List[Dict]) -> float:
+        """Mark listings as sent to Telegram before sending them. Return the time used as marker.
+
+        Raises:
+            PyMongoError: The marker was not saved, so a later report could repeat these homes.
+        """
+        marked_at = time.time()
+        urls = [listing['url'] for listing in listings if listing.get('url')]
+        if not urls:
+            return marked_at
         try:
-            from datetime import datetime
-            sent_timestamp = datetime.now().timestamp()
-
-            urls = [listing.get('url') for listing in listings if listing.get('url')]
-            if not urls:
-                return
-
-            # Update all listings at once
-            result = self.collection.update_many(
+            marked = self.collection.update_many(
                 {"url": {"$in": urls}},
-                {"$set": {
-                    "sent_to_telegram": True,
-                    "sent_to_telegram_at": sent_timestamp
-                }}
-            )
+                {"$set": {"sent_to_telegram": True, "sent_to_telegram_at": marked_at}},
+            ).matched_count
+        except Exception:
+            # Only the answer may have been lost. Undo the marker, or these homes would be skipped unseen.
+            try:
+                self.restore_sent_markers(listings, marked_at)
+            except Exception as e:
+                logging.error(f"Could not undo the sent marker of {urls}: {e}")
+            raise
+        logging.info(f"✅ Marked {marked} listings as sent to Telegram")
+        if marked < len(urls):
+            logging.warning(f"⚠️ Only {marked}/{len(urls)} listings marked as sent (some may not exist)")
+        return marked_at
 
-            logging.info(f"✅ Marked {result.modified_count} listings as sent to Telegram")
-            
-            expected_count = len(urls)
-            if result.modified_count < expected_count:
-                logging.warning(f"⚠️ Only {result.modified_count}/{expected_count} listings marked as sent (some may not exist)")
-
-        except pymongo.errors.OperationFailure as e:
-            if "authentication" in str(e).lower() or "unauthorized" in str(e).lower():
-                logging.warning(f"⚠️  MongoDB authentication required, skipping update: {e}")
-            else:
-                logging.error(f"MongoDB update error: {e}")
-        except Exception as e:
-            logging.error(f"MongoDB update error: {e}")
+    def restore_sent_markers(self, listings: List[Dict], marked_at: float) -> None:
+        """Put back the markers these listings were read with, unless another process has marked them since."""
+        fields = ('sent_to_telegram', 'sent_to_telegram_at')
+        writes = []
+        for listing in listings:
+            kept = {field: listing[field] for field in fields if field in listing}
+            gone = {field: '' for field in fields if field not in listing}
+            writes.append(pymongo.UpdateOne({'url': listing.get('url'), 'sent_to_telegram_at': marked_at}, {
+                **({'$set': kept} if kept else {}), **({'$unset': gone} if gone else {})}))
+        if writes:
+            self.collection.bulk_write(writes, ordered=False)
 
     def mark_url_invalid(self, url: str) -> None:
         """Mark a listing URL as invalid/broken so future runs skip it."""

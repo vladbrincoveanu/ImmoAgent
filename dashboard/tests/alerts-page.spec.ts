@@ -335,13 +335,26 @@ test('the empty state shows when there are no alerts', async ({ page }) => {
 });
 
 test('entitlement failure shows retry without exposing the create form', async ({ page }) => {
-  await page.route('**/api/me', route => route.fulfill({ status: 503, json: {} }));
+  await page.route(ALERT_API, route => route.fulfill({ status: 503, json: {} }));
   await page.goto('/alerts');
   await expect(page.locator('main').getByRole('alert')).toContainText('Could not load');
   await expect(page.getByTestId('alert-form')).toHaveCount(0);
-  await page.unroute('**/api/me');
+  await page.unroute(ALERT_API);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('alerts-page')).toBeVisible();
+});
+
+test('a membership that ends before the first load locks the page after one check', async ({ page }) => {
+  let checks = 0;
+  await page.route(ALERT_API, route => {
+    checks++;
+    return route.fulfill({ status: 402, json: { error: 'Pro required' } });
+  });
+  await page.route('**/api/me', route => { checks++; return route.continue(); });
+  await page.goto('/alerts');
+  await expect(page.getByTestId('alerts-locked')).toBeVisible();
+  await expect(page.getByTestId('alert-form')).toHaveCount(0);
+  expect(checks).toBe(1);
 });
 
 test('the alerts page logs no console errors', async ({ page }) => {

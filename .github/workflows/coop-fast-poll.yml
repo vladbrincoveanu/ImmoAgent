@@ -117,6 +117,7 @@ jobs:
         timeout-minutes: 2
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           SMTP_USER: ${{ secrets.WAITLIST_SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.WAITLIST_SMTP_PASSWORD }}
           MCP_MAIL_QUEUE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.MCP_MAIL_QUEUE_KEY || '' }}
@@ -131,6 +132,7 @@ jobs:
         working-directory: Project
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
           TELEGRAM_MAIN_BOT_TOKEN: ${{ secrets.TELEGRAM_MAIN_BOT_TOKEN }}
           TELEGRAM_COOP_CHANNEL_ID: ${{ secrets.TELEGRAM_COOP_CHANNEL_ID }}
           # Separate channel for private Ablöse hits — see Application/coop_alert_router.py

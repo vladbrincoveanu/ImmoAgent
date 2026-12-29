@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { dayOf, monthOffset } from '../lib/market-history';
 
 const home = {
   _id: '111111111111111111111112', url: 'https://fixture.invalid/flat', source_enum: 'willhaben',
@@ -12,6 +13,8 @@ const home = {
   score_breakdown: { public_transport: { normalized_score: 83.5, weight: 0.1 }, condition: 61, other: {} },
 };
 const path = '**/api/listings/' + home._id;
+// The trend ends with the last complete month.
+const ago = (months: number) => monthOffset(dayOf(Date.now()).slice(0, 7), -months);
 
 async function fixtures(page: Page) {
   for (const feed of ['top', 'map']) {
@@ -24,7 +27,7 @@ async function fixtures(page: Page) {
     matching_budget: 7,
   } }));
   await page.route('**/api/district-trend/1010', r => r.fulfill({ json: { months: [
-    { ym: '2026-03', count: 35, avg_price: 315000 }, { ym: '2026-04', count: 38, avg_price: 335000 },
+    { ym: ago(2), count: 35, median_per_m2: 6300 }, { ym: ago(1), count: 38, median_per_m2: 6700 },
   ] } }));
   await page.route(new RegExp('/api/listings/' + home._id + '(?:\\?.*)?$'), r => {
     const family = new URL(r.request().url()).searchParams.get('profile') === 'growing_family';
@@ -160,11 +163,11 @@ test('narrow screens keep the price, room count and original link in view with s
     ).map(node => node.tagName))).toEqual([]);
   }
   const comparison = panel.getByRole('region', { name: 'Market' }).getByTestId('price-comparison');
-  await expect(comparison).toContainText('25% below district median per m²');
+  await expect(comparison).toContainText('25% below district median asking price per m²');
   await panel.getByText('Monthly prices').click();
-  const march = panel.getByRole('row', { name: /2026-03/ });
+  const march = panel.getByRole('row', { name: ago(2) });
   await expect(march).toContainText('35');
-  await expect(march).toContainText('€315,000');
+  await expect(march).toContainText('€6,300');
   await panel.getByRole('button', { name: 'Details', exact: true }).press('Enter');
   await expect(panel.getByRole('heading', { name: 'Apartment' })).toBeInViewport({ ratio: 1 });
   await panel.getByRole('heading', { name: 'Apartment' }).hover();
@@ -176,15 +179,15 @@ test('narrow screens keep the price, room count and original link in view with s
   await expect(panel).toHaveCount(0);
 });
 
-test('district trends need at least two months with 30 priced homes', async ({ page }) => {
+test('district trends need at least two months in a row with 30 priced homes', async ({ page }) => {
   await fixtures(page);
   const trend = '**/api/district-trend/1010';
-  const zero = { ym: '2026-02', count: 29, avg_price: 300000 };
+  const zero = { ym: ago(3), count: 29, median_per_m2: 6000 };
   await page.route(trend, route => route.fulfill({ json: { months: [
-    zero, { ym: '2026-03', count: 30, avg_price: 320000 }, { ym: '2026-04', count: 31, avg_price: 400000 },
+    zero, { ym: ago(2), count: 30, median_per_m2: 6400 }, { ym: ago(1), count: 31, median_per_m2: 8000 },
   ] } }));
   await page.route(trend, route => route.fulfill({ json: { months: [
-    zero, ...[3, 1, 1, 799].map((count, i) => ({ ...zero, ym: '2026-0' + (i + 3), count })),
+    { ...zero, ym: ago(5), count: 30 }, ...[3, 1, 1, 799].map((count, i) => ({ ...zero, ym: ago(4 - i), count })),
   ] } }), { times: 1 });
   await page.goto('/dashboard?sort=score_desc');
   const card = page.getByRole('link', { name: home.title });
@@ -198,7 +201,7 @@ test('district trends need at least two months with 30 priced homes', async ({ p
   await page.keyboard.press('Escape');
   await card.click();
   await expect(panel.getByTestId('district-trend-pct')).toContainText('+25.0%');
-  await expect(panel.getByTestId('bar-2026-02')).toHaveCount(0);
+  await expect(panel.getByTestId('bar-' + ago(3))).toHaveCount(0);
 });
 
 test('map details return to the selected home, even with missing photos or an inconclusive availability check', async ({ page }) => {
@@ -314,17 +317,19 @@ test('removed properties and failed availability checks have distinct messages',
   await fixtures(page);
   await page.route(path, r => r.fulfill({ status: 404, json: { error: 'Not found' } }), { times: 1 });
   await page.route(path + '/check', r => r.fulfill({ json: { url_is_valid: false } }));
-  await page.goto('/dashboard?sort=score_desc');
+  await page.goto('/dashboard?max_equity=200000');
   const card = page.getByRole('link', { name: home.title });
   await card.click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByRole('alert')).toContainText('no longer available');
+  await expect(panel.getByRole('link', { name: 'See similar homes' })).toHaveAttribute('href', '/dashboard/listings/' + home._id + '?max_equity=200000');
   await page.keyboard.press('Escape');
   await card.click();
   await panel.getByRole('button', { name: 'Check availability' }).click();
   await expect(panel.getByText('Original listing unavailable')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'Original listing' })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'See similar homes' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Check again' })).toHaveCount(0);
 });
 
