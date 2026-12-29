@@ -63,7 +63,7 @@ const immediate = disclosure([
 
 // Only return known date tokens through the public MCP, never arbitrary words from the ad.
 const month = String.raw`(?:jan(?:uar|uary)?|jän(?:ner)?|feb(?:ruar|ruary)?|märz?|mar(?:ch)?|apr(?:il)?|mai|may|june?|juni|july?|juli|aug(?:ust)?|sept?(?:ember)?|okt(?:ober)?|oct(?:ober)?|nov(?:ember)?|dez(?:ember)?|dec(?:ember)?)`;
-const quarter = String.raw`(?:(?:Anfang|Mitte|Ende)\s+)?(?:(?:Q\s?[1-4]\s*[/–-]\s*)?Q\s?[1-4]|(?:[1-4]|IV|I{1,3})\.?\s*Quartal)`;
+const quarter = String.raw`(?:(?:Anfang|Mitte|Ende)\s+)?(?:(?:Q\s?[1-4]\s*[/–-]\s*)?Q\s?[1-4]|(?:(?:[1-4]|IV|I{1,3})\.?|(?:erste|zweite|dritte|vierte)[nrs]?)\s*Quartal)`;
 const date = String.raw`(?:${[
   String.raw`${quarter}(?:[\s/.,-]*(?:des Jahres\s+)?20\d\d|\s?[/']\s?\d\d)`,
   String.raw`20\d\d[\s/-]*Q[1-4]`,
@@ -83,7 +83,7 @@ const leaseEnd = new RegExp(String.raw`(?:\b(?:bis|until)\b(?:\s+(?:zum|einschli
 // In "Mietvertrag der Baurechtswohnung läuft bis ...", the contract is the subject.
 const rentalSubject = new RegExp(String.raw`\b${lease}\s+(?:(?!\bund\b)[^.;,]){0,30}$`, 'i');
 const landEnd = new RegExp(leasedLand.source + String.raw`[\s:,-]*(?:(?:läuft|gilt|besteht)\s+(?:noch\s+)?)?` + leaseEnd.source, 'gi');
-const built = String.raw`(?:bau|gesamt)?fertigstellung(?:stermin|sdatum)?|bezugsfertig|fertiggestellt|completion`;
+const built = String.raw`(?:bau|gesamt)?fertigstellung(?:stermin|sdatum)?|bezugsfertig|fertig(?:gestellt|\s+werdende[mnrs]?)|completion`;
 const moveIn = String.raw`(?:wohnungs|schlüssel)?übergabe(?:termin|datum)?|beziehbar|bezugsbereit|bezugsfrei|bestands?frei|mieterfrei|leerstehend|frei(?=\s+ab\b)|verfügbar|(?:erst)?bezug(?:stermin)?|handover|available`;
 const filler = String.raw`(?:[\s:,(–-]|(?:ca|vorauss)\.|(?:ca|geplant(?:e[mnrs]?)?|voraussichtlich(?:e[mnrs]?)?|erfolgt|ist|sind|wird|im|in|für|de[mnrs]|das|die|mit|ab|am|per|zum|bis|spätestens|etwa|frühestens|wohnung(?:en)?|projekt(?:e?s)?|gebäudes|from|by|for|the|is|expected|planned)\b){0,12}`;
 // A new underground station also has a completion date.
@@ -94,8 +94,8 @@ function shown(token) {
   const year = token.match(/20\d\d/)?.[0] ?? '20' + token.slice(-2);
   const range = token.match(/Q\s?[1-4]/gi)?.map(q => q.toUpperCase().replace(' ', ''));
   if (range) return range.join('–') + ' ' + year;
-  const q = token.match(/([1-4]|IV|I{1,3})\.?\s*Quartal/i)?.[1];
-  if (q) return 'Q' + ({ I: 1, II: 2, III: 3, IV: 4 }[q.toUpperCase()] ?? q) + ' ' + year;
+  const q = token.match(/([1-4]|IV|I{1,3}|(?:er|zwei|drit|vier)(?=s?te))(?:s?te[nrs]?)?\.?\s*Quartal/i)?.[1];
+  if (q) return 'Q' + ({ I: 1, II: 2, III: 3, IV: 4, ER: 1, ZWEI: 2, DRIT: 3, VIER: 4 }[q.toUpperCase()] ?? q) + ' ' + year;
   return token.trim().replace(/\s+/g, ' ');
 }
 
@@ -192,6 +192,12 @@ function tenureFacts(ad, now = Date.now()) {
   const past = handover && over(handover, now);
   if (past && (explicit || immediately)) handover = null;
   const available = explicit || immediately;
+  // A building dated to a later year does not exist yet, and in the first half of a year hardly any of that year do.
+  // Old buildings can carry the year of their renovation.
+  const halfYearAgo = new Date(now - 183 * 86400000).getUTCFullYear();
+  if (!completion && !available && ad.year_built > halfYearAgo && !/altbau/i.test(ad.title ?? '')) {
+    completion = handover && !past ? handover : String(ad.year_built);
+  }
   return {
     ...ownerTerms(ad),
     completion,

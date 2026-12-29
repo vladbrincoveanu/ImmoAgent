@@ -204,6 +204,10 @@ it.each([
   ['Die monatliche Vorschreibung für Betriebskosten und Rücklage beträgt derzeit ca. € 290,–.', { monthly_charges_eur: 290 }],
   ['Betriebskosten, Steuer und RR ca. € 220,00', { monthly_charges_eur: 220 }],
   ['Betriebskosten inklusive USt.: 183,84 € Instandhaltungsrücklage: 92,85 €', { betriebskosten: 183.84, monthly_charges_eur: undefined }],
+  ['Betriebskosten netto: 143,53 €\n10 % Umsatzsteuer auf die Betriebskosten: 14,35 €\nGesamt: 273,51 € monatlich inklusive Rücklage und Umsatzsteuer.',
+    { betriebskosten: undefined, monthly_charges_eur: 273.51 }],
+  ['EUR 9,89 Reparaturrücklage EUR 264,60 Betriebskosten EUR 25,47 Betriebskosten Lift EUR 29,01 USt.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Kaufpreis: € 200.000 Betriebskosten € 120,50 Heizkosten € 60', { betriebskosten: 120.5, monthly_charges_eur: undefined }],
   ['Betriebskosten: ca. € 2,50/m² (exkl. Reparaturrücklage)', { betriebskosten: undefined, monthly_charges_eur: undefined }],
   ['Betriebskosten: € 200 pro Monat (inkl. Rücklage)', { monthly_charges_eur: 200 }],
   ['Betriebskosten: 200 € und Rücklage: 50 €', { betriebskosten: 200, monthly_charges_eur: undefined }],
@@ -374,4 +378,47 @@ it('keeps archive dates for the same staircase and unit on street-only ads', () 
   expect(seen('Stiege 1, Top 7', 265000)).toEqual([1600000000, 1600000000]);
   expect(seen('Stiege 2, Top 7', flat.price_total)).toEqual([1700000000, 1700000000]);
   expect(seen('Stiege 1, Top 8', 265000)).toEqual([1700000000, 1700000000]);
+});
+
+const shared = { ...flat, title: 'Altbauflair zum Einziehen – 3 Zimmer nahe Park', area_m2: 66 };
+const portals = [
+  { ...shared, _id: 'a', source: 'willhaben', address: 'Wien, 10. Bezirk, Favoriten' },
+  { ...shared, _id: 'b', source: 'findmyhome', address: 'Beispielgasse 24/7 1100 Wien', title: 'Altbauflair zum Einziehen - 3 Zimmer nahe Park - Objektnr. 5807016' },
+  { ...shared, _id: 'c', source: 'immo_kurier', address: 'Beispielgasse, 1100 Wien', first_scraped_at: 1600000000 },
+  { ...shared, _id: 'd', source: 'wohnnet', address: '1100 Wien, Favoriten' },
+];
+const homesOf = (...ads: object[]) => distinctHomes(mergeCopies(ads.map(ad => buyerAd(ad)))).length;
+
+it('shows one home when four portals print its headline and address differently', () => {
+  const rows = mergeCopies(portals.map(ad => buyerAd(ad)));
+  expect(new Set(rows.map(row => row.building)).size).toBe(1);
+  expect(distinctHomes(rows)).toHaveLength(1);
+  for (const row of rows) expect(row).toMatchObject({ address: portals[1].address, first_scraped_at: 1600000000 });
+  // No portal needs to name the street.
+  expect(homesOf(portals[0], portals[3])).toBe(1);
+});
+
+it.each([
+  ['another street', { address: 'Andere Gasse, 1100 Wien' }], ['another price', { price_total: 255000 }], ['another size', { area_m2: 67 }],
+  ['a second home of one publisher', { source: 'findmyhome', address: '1100 Wien' }],
+  ['a short headline', { title: 'Altbauwohnung' }],
+])('keeps %s apart', (_, change) => {
+  expect(homesOf(portals[1], { ...portals[3], ...change })).toBe(2);
+});
+
+it('keeps copies that name different floors, staircases or doors apart', () => {
+  for (const [one, two] of [['1. Stock', '2. Stock'], ['Stiege 1', 'Stiege 2'], ['Top 4', 'Top 5']])
+    expect(homesOf({ ...portals[0], purchase_description: one }, { ...portals[3], purchase_description: two })).toBe(2);
+});
+
+it.each(['Baugenehmigter Rohdachboden! Traumblick!', 'Baubewilligter DG-Ausbau | 5 Wohnungen', 'Aufstockung und Dachgeschoß-Ausbau',
+  'GESCHÄFTSLOKAL ODER BÜRO IM SOUTERRAIN - Objektnr. 5815496'])('makes no price claim for %s', title => {
+  const ad = buyerAd({ ...flat, title, rooms: null });
+  expect(ad).toMatchObject({ not_a_home: expect.stringMatching(/^(Attic to convert|Business premises)$/), price_excluded: true });
+  expect(moveInStatus(ad)).toContain(ad.not_a_home);
+});
+
+it.each(['Dachgeschossausbau im Erstbezug', '3 Zimmer mit bewilligter Dachterrasse', 'Zwei Wohnungen plus Rohdachboden',
+  'WOHNEN / BÜRO / PRAXIS', 'Büro oder Wohnung in Toplage', 'Altbau nahe Bürozentrum'])('still treats %s as a home', title => {
+  expect(buyerAd({ ...flat, title })).toMatchObject({ not_a_home: null, price_excluded: false });
 });

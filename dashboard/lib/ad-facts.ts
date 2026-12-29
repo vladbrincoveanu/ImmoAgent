@@ -20,11 +20,21 @@ const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?rücklagen?
 const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${reserve})(?: und ${vat})?\)?)(?=[\s:])`, 'i');
 const reserveAfter = new RegExp(String.raw`^(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including} ${reserve}`, 'i');
 
+// "10 % Umsatzsteuer auf die Betriebskosten: 14,35 €" states the tax alone.
+const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 'i');
+// In "EUR 264,60 Betriebskosten EUR 25,47 Betriebskosten Lift" each amount belongs to the label behind it.
+const amountFirst = /(?:€|eur)\s*\d{1,4}(?:,\d{1,2})?\s*$/i;
+const nextLabel = new RegExp(String.raw`^(?:betriebskosten\b|${vat})`, 'i');
+// "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill.
+const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*(?:€|eur)\s+(?:monatlich|pro monat) ${including} ${reserve}`, 'gi');
+
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
-  const bill = new Set<number>();
+  const bill = new Set<number>([...text.matchAll(totalBill)].map(m => Number(m[1].replace(',', '.'))));
   const costs = new Set<number>();
   for (const match of text.matchAll(/\b(monatliche (?:gesamt)?(?:vorschreibung|belastung|kosten)|betriebskosten)(?=[\s:,€\d])/gi)) {
+    const before = text.slice(Math.max(0, match.index! - 40), match.index);
+    if (taxOn.test(before)) continue;
     const rest = text.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
     const qualified = rest.match(qualifier);
     const labelled = qualified ? rest.slice(qualified[0].length)
@@ -33,6 +43,7 @@ function monthlyCosts(text: string) {
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
     const euros = Number(value[1].replace(',', '.'));
     const after = labelled.slice(value[0].length).trimStart();
+    if (amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
     if (/^monatliche/i.test(match[1]) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);

@@ -59,6 +59,21 @@ const restrictedUse = new RegExp([
 ].join('|'), 'i');
 const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig/i;
 
+// Nobody can live in a raw attic or a shop yet, so its low price per m² is no bargain. A flat can be sold together
+// with an attic, and "Dachgeschossausbau" with a room count can be a finished home.
+const rawAttic = /\brohdach(?:boden|böden|gescho)/i;
+const project = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
+const premises = /^[^\p{L}]*(?:geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
+const dwelling = /wohn|zimmer|apartment|gar[cç]onni|penthouse|maisonette/i;
+
+function unready({ title, property_type, rooms }) {
+  const text = typeof title === 'string' ? title : '';
+  const attic = text.search(rawAttic);
+  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : property_type === 'Rohdachboden' || (!(rooms > 0) && project.test(text)))
+    return 'Attic to convert';
+  return premises.test(text) && !dwelling.test(text) ? 'Business premises' : null;
+}
+
 // A marketing audience or VAT on legal fees does not identify a net ask.
 function withoutMarketing(text) {
   return text.replace(/\b(?:vertragserrichtung|notar|treuhand)\w*(?:(?!(?<!des |vom )\b(?:netto)?(?:kauf)?preis)[^|;\n]){0,80}?(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '')
@@ -100,7 +115,7 @@ function ownerTerms(ad) {
   const owner_price = values.size === 1 ? [...values][0] : null;
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text),
+    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad),
     needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
 module.exports = { ownerTerms, restrictedUse };

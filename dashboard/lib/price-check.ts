@@ -65,7 +65,8 @@ export function priceCheck(context?: PriceContext) {
       price_warning: repeated.has(String(ad._id)) ? 'project' : low ? 'low' : undefined,
       // Per m², because a small home always costs less in total than the average.
       // A let, leasehold or unfinished home is cheaper for a reason, so it is no discount on the median.
-      price_vs_avg_pct: zone && zone.n >= 10 && rate && !ad.price_excluded ? Math.round((rate / zone.median_m2 - 1) * 100) : null,
+      // So is a home that still needs renovation. Its score compares it with others that do.
+      price_vs_avg_pct: zone && zone.n >= 10 && rate && !ad.price_excluded && !ad.needs_work ? Math.round((rate / zone.median_m2 - 1) * 100) : null,
       price_sample: zone ? { n: zone.n, median: zone.median_m2, lower: zone.lower, upper: zone.upper } : undefined,
     };
   };

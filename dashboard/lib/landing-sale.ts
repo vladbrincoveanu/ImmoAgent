@@ -47,7 +47,7 @@ function example(rows: Document[], requireChange = false) {
     const { transit, places } = surroundings(pin, true);
     if (!transit || !places?.supermarket) continue;
     const facts = purchaseFacts(row);
-    if (facts.is_auction || facts.investor_only || facts.guide_price || facts.restricted_use || facts.leasehold_disclosed ||
+    if (facts.is_auction || facts.investor_only || facts.guide_price || facts.not_a_home || facts.restricted_use || facts.leasehold_disclosed ||
         facts.possession?.endsWith('tenancy') || (facts.owner_price && facts.owner_price !== row.price_total)) continue;
     const home = {
       sale: {

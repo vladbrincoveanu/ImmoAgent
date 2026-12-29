@@ -218,6 +218,37 @@ proTest('purchase surfaces use fresh, distinct, non-auction homes and sourced wa
   }
 });
 
+test('an attic, a flat to renovate and an unbuilt flat make no bargain claim', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const homes = client.db('immo').collection('listings');
+  const run = randomBytes(10).toString('hex');
+  const flat = (i: number, extra = {}) => ({ testRun: run, url: `https://fixture.invalid/${run}/${i}`, title: `Flat ${run} ${i}`,
+    property_id: run + i, bezirk: '1170', price_total: 300000, area_m2: 60, rooms: 3, processed_at: Math.floor(Date.now() / 1000),
+    image_url: '/vienna-small.webp', ...extra });
+  const year = new Date().getUTCFullYear() + 2;
+  try {
+    const { insertedIds } = await homes.insertMany([
+      flat(0, { title: 'Baugenehmigter Rohdachboden ' + run, price_total: 240000, rooms: null }),
+      flat(1, { purchase_description: 'Die Wohnung ist sanierungsbedürftig.', price_total: 240000 }),
+      flat(2, { year_built: year, price_total: 240000 }),
+      flat(3, { price_total: 240000 }),
+      ...Array.from({ length: 10 }, (_, i) => flat(i + 4)),
+    ]);
+    const offer = page.getByRole('region', { name: 'Before you make an offer' });
+    for (const [i, text] of ['Attic to convert', 'Needs renovation, so not compared with the district median', 'Planned handover · ' + year].entries()) {
+      await page.goto('/dashboard/listings/' + insertedIds[i]);
+      await expect(offer).toContainText(text);
+      await expect(offer).not.toContainText('below district median');
+    }
+    await page.goto('/dashboard/listings/' + insertedIds[3]);
+    await expect(offer).toContainText('20% below district median');
+  } finally {
+    await homes.deleteMany({ testRun: run });
+    await client.close();
+  }
+});
+
 test('a sale by offers shows a guide price, and stated costs replace estimates on the page', async ({ page, baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');

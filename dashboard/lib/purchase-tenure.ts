@@ -42,11 +42,12 @@ export function mergeTenure(row: Document, copy: Document) {
   }
   if (copy.restricted_use) row.restricted_use = true;
   if (copy.guide_price) row.guide_price = true;
+  row.not_a_home ??= copy.not_a_home;
 }
 
 // A tenancy and leased land can apply to the same home. Name both.
 export function moveInStatus(facts: Partial<ReturnType<typeof tenureFacts>>) {
-  return [facts.restricted_use && 'No full-time residence', facts.leasehold_disclosed && 'Leased land', possessionStatus(facts)]
+  return [facts.not_a_home, facts.restricted_use && 'No full-time residence', facts.leasehold_disclosed && 'Leased land', possessionStatus(facts)]
     .filter(Boolean).join(' · ');
 }
 

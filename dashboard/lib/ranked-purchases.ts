@@ -9,7 +9,7 @@ import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
 import { dayOf, distribution, type DistrictPrices } from './market-history';
-import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, relistKey } from './purchase-homes';
+import { buildingKey, buyerAd, distinctHomes, distinctiveHeadline, earliest, earliestSeen, headline, mergeCopies, pastSightings, rankingInput, relistKey } from './purchase-homes';
 import { floorWords } from './ad-facts';
 import { listingPhoto } from './listing-photo';
 import { purchaseChecks } from './default-tab-cache';
@@ -154,8 +154,8 @@ async function changedAds(db: Db, district: string, market: Market, signal: Abor
 
 // A shared headline can date a relisted home, or link an ad that omits the house number. Every such rule in
 // mergeCopies also needs the same rooms and size. Two more ads can make a match ambiguous, so read all of them.
-const headlineKey = (ad: Document) => relistKey(ad) || normalize(ad.title).length >= 40
-  ? JSON.stringify([normalize(ad.title), ad.rooms, ad.area_m2]) : null;
+const headlineKey = (ad: Document) => relistKey(ad) || distinctiveHeadline(ad.title)
+  ? JSON.stringify([headline(ad.title), ad.rooms, ad.area_m2]) : null;
 
 // Read again only the ads that can describe the opened home: its linked copies, ads with the same property ID,
 // and changed or prepared ads that share its door, building or title. The other homes stay as prepared.
@@ -189,9 +189,9 @@ async function reloadLinked(db: Db, district: string, market: Market, opened: Do
     for (let size = 0; size !== ids.size + properties.size + homes.size + headlines.size;) {
       size = ids.size + properties.size + homes.size + headlines.size;
       for (const ad of ads.values()) {
-        const headline = headlineKey(ad);
-        if (!ids.has(ad._id) && !properties.has(ad.property_id) && !homes.has(door(ad.home)) && !headlines.has(headline)) continue;
-        if (headline) headlines.add(headline);
+        const key = headlineKey(ad);
+        if (!ids.has(ad._id) && !properties.has(ad.property_id) && !homes.has(door(ad.home)) && !headlines.has(key)) continue;
+        if (key) headlines.add(key);
         ids.add(ad._id);
         homes.add(door(ad.home));
         if (ad.property_id) properties.add(ad.property_id);
@@ -203,14 +203,14 @@ async function reloadLinked(db: Db, district: string, market: Market, opened: Do
     // Without a shared property ID, only ads in the same building or with the same title can link.
     const own = [...ads.values()].filter(ad => ids.has(ad._id));
     const buildings = new Set(own.map(ad => ad.building).filter(Boolean));
-    const titles = new Set(own.map(ad => normalize(ad.title)));
+    const titles = new Set(own.map(ad => headline(ad.title)));
     const areas = new Set(own.map(ad => ad.area_m2));
     for (const ad of changed) {
-      if (buildings.has(buildingKey(rankingInput(ad))) || titles.has(normalize(ad.title))) candidates.add(String(ad._id));
+      if (buildings.has(buildingKey(rankingInput(ad))) || titles.has(headline(ad.title))) candidates.add(String(ad._id));
     }
     // The revision omits rooms, floor and corrections to the size. The first two only link ads of the same size,
     // so read the current sizes first. A large building has too many ads to read them all in full.
-    const near = market.rows.filter(row => buildings.has(row.building) || titles.has(normalize(row.title)))
+    const near = market.rows.filter(row => buildings.has(row.building) || titles.has(headline(row.title)))
       .flatMap(copies).map(copy => copy._id).filter(x => !ads.has(x) && !candidates.has(x) && !sized.has(x));
     near.forEach(x => sized.add(x));
     if (near.length) sizes.push(...await db.collection('listings').aggregate([{ $match: { _id: { $in: near.map(x => new ObjectId(x)) } } },
