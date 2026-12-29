@@ -93,7 +93,24 @@ const terms = {
   address: '$address', unit: '$unit_number', property: '$property_id', district: '$bezirk',
   area: '$area_m2', parking: '$compulsory_parking_eur', included: '$parking_included',
 };
-export const termsRevision = { $toString: { $toHashedIndexKey: terms } };
+// An isolated lift statement can change without changing the sale. Keep all other
+// prose in the terms check, and the complete original text in copyRevision below.
+const liftStatement = /(?:^|(?<=[.!?;|\n]))[ \t]*(?:(?:kein(?:en)?|ohne|mit)\s+(?:personen)?(?:lift|aufzug)(?:\s+vorhanden)?|(?:personen)?(?:lift|aufzug)\s*(?::\s*(?:ja|nein)|(?:ist\s+)?(?:nicht\s+)?(?:vorhanden|verfügbar)))[ \t]*(?:[.!?;|](?:[ \t]*\r?\n)?|\r?\n|$)/i;
+const saleText = (field: string) => ({ $cond: [
+  { $eq: [{ $type: field }, 'string'] },
+  { $trim: { input: { $reduce: {
+    input: { $regexFindAll: { input: field, regex: liftStatement } }, initialValue: field,
+    in: { $replaceOne: { input: '$$value', find: '$$this.match', replacement: '' } },
+  } } } },
+  { $ifNull: [field, ''] },
+] });
+// packageStages prefers purchase_description even when it contains only a lift
+// statement. Detect when that switch hides or reveals other terms in description.
+export const termsRevision = { $toString: { $toHashedIndexKey: { $let: {
+  vars: { text: saleText(terms.text), body: saleText(terms.body) },
+  in: { ...terms, text: '$$text', body: '$$body',
+    packageText: { $cond: [{ $eq: [{ $ifNull: [terms.body, null] }, null] }, '$$text', '$$body'] } },
+} } } };
 
 // Everything that decides which copies link and what each says about a lift. Unlike a change of terms, a change here
 // does not withhold a home. The hash drops decimals, so hash measurements as text.
