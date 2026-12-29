@@ -24,9 +24,13 @@ CONFIG = Path('/home/factory/.config/immoagent')
 STATUS = Path('/run/immo-k3s-coop.status')
 
 
-def manifests(version):
+def check_revision(version):
     if not re.fullmatch('[a-f0-9]{40}', version):
-        raise ValueError('Expected a release SHA')
+        raise ValueError('Expected a 40-character release SHA in BASE_REVISION')
+
+
+def manifests(version):
+    check_revision(version)
     verify = {'apiVersion': 'batch/v1', 'kind': 'Job', 'metadata': {'name': 'verify-coop'},
               'spec': job_spec('coopcheck', version, UID)}
     feeds, schedules = [], []
@@ -188,7 +192,9 @@ def main(action):
             raise SystemExit('Check the existing systemd co-op workers')
         marked = (CONFIG / 'k3s-main').exists()
         if action in ('activate', 'approved') and not marked:
-            version = (HERE / 'BASE_REVISION').read_text().strip()
+            revision = HERE / 'BASE_REVISION'
+            version = revision.read_text().strip() if revision.is_file() else ''
+            check_revision(version)
             settings = None
             if action == 'approved':
                 if state() != 'active':
