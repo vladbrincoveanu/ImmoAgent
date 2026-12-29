@@ -111,13 +111,18 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
 
 _ENERGY_FIGURE = re.compile(
     r'\b(HWB|\w*(?:bedarf|verbrauch)|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))', re.I)
+_ANNUAL_UNIT = r'kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?'
 # Signs and words that turn a figure into a limit or an estimate.
 _LIMIT = r'(?:[\s:<>≤≥~≈-]|[–—−]|(?:ca|circa|zirka|rund|etwa|max|maximal|höchstens|min|mind|mindestens|unter|über|ab|bis|zu)\b\.?)*'
+# Text after a figure that makes it one end of a range or one of several values.
+MORE_FIGURES = (r'(?:\s*' + _ANNUAL_UNIT + r')?[\s,;()]*(?:(?:[-–—−/]|und\b|sowie\b)' + _LIMIT
+                + r'\d|(?:bis|bzw|beziehungsweise|oder)\b)')
 # "90.375" could be a thousands separator, so only a comma may carry three decimals.
 _DESCRIBED_HWB = re.compile(
-    r'(?:[\s-]*Wert)?\)?\s*:?\s*(?!\d+\.\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,]?\d)'
-    r'(\s*kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?)?'
-    r'(?!\)?\s*(?:[-–—−/]' + _LIMIT + r'\d|bis\b|bzw\b))', re.I)
+    r'(?:[\s-]*Wert)?\)?(\s*(?:in\s*)?[(\[]?' + _ANNUAL_UNIT + r'[)\]]?)?\s*:?\s*'
+    r'(?!\d+\.\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,]?\d)(?!' + MORE_FIGURES + r')(\s*' + _ANNUAL_UNIT + ')?', re.I)
+# A figure in the same clause that is not a plain reading, unless a class letter comes first.
+_UNCLEAR_FIGURE = re.compile(r'(?:\b(?i:ca|max|min|mind)\.|(?!\b[A-G]\b)[^\d.,;])*\d')
 
 
 def described_hwb(description: str) -> Optional[float]:
@@ -128,13 +133,13 @@ def described_hwb(description: str) -> Optional[float]:
         if label.lower() not in ('hwb', 'heizwärmebedarf'):
             continue
         reading = _DESCRIBED_HWB.match(rest)
-        with_unit = bool(reading and reading[2])
+        units = sum(map(bool, reading.group(1, 3))) if reading else 0
         # A further or unread figure per m² belongs to a range or to another home.
-        if len(re.findall(r'kWh\s*/\s*\(?(?:m|qm)', rest, re.I)) != with_unit:
+        if len(re.findall(r'kWh\s*/\s*\(?(?:m|qm)', rest, re.I)) != units:
             return None
         if reading:
-            readings.append(reading[1])
-            has_unit |= with_unit
-        elif re.match(_LIMIT + r'\d', rest, re.I):
+            readings.append(reading[2])
+            has_unit |= units > 0
+        elif _UNCLEAR_FIGURE.match(rest):
             return None
     return _number(readings, 1000) if has_unit else None

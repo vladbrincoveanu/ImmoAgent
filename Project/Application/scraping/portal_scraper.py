@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
 from Application.scraping.ad_photos import ad_photos, secure
-from Application.scraping.energy_certificate import described_hwb, verified_certificate
+from Application.scraping.energy_certificate import MORE_FIGURES, described_hwb, verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
 from Application.scraping.purchase_quality import (
     NEWSPAPERS, PORTALS, advertised_agency, auction_ad, detail_link, set_advertised_walk,
@@ -95,7 +95,9 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     description = text(soup.select_one('#description-text, #show_1_desc, #eac-data-descriptions, #beschreibung'))
     if source == 'findmyhome':
         energy = text(soup.select_one('#energieausweis2, #energy_certif'))
-        hwb = re.search(r'Heizwärmebedarf(?: in kWh/m[²2]/Jahr)?\s*:\s*(\d+(?:[.,]\d+)?)', energy, re.I)
+        # Keep the rest of a range, so that its first figure does not pass as a reading.
+        hwb = re.search(r'Heizwärmebedarf(?: in kWh/m[²2]/Jahr)?\s*:\s*(\d+(?:[.,]\d+)?(?:' + MORE_FIGURES + ')?)',
+                        energy, re.I)
         if hwb:
             fields['HWB'] = hwb[1]
     fee = fields.get('Provision', fields.get('Provision für Käufer', ''))
@@ -103,17 +105,16 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     hwb_values = [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
                   for key in ('Heizwärmebedarf', 'HWB') if key in fields]
     usable_hwb = [value for value in hwb_values if verified_certificate([], [value], []).hwb_value]
-    reads_description = source in ('findmyhome', 'immo_sn')
-    if reads_description and usable_hwb:  # A placeholder such as "0" does not contradict a valid reading.
-        hwb_values = usable_hwb
+    if source in ('findmyhome', 'immo_sn'):
+        # Conflicting structured readings stay unknown. The description must not pick one of them.
+        described = None if usable_hwb else described_hwb(description)
+        # A placeholder such as "0" does not contradict a valid reading.
+        hwb_values = usable_hwb or ([described] if described else hwb_values)
     certificate = verified_certificate(
         [fields[key] for key in ('Klasse Heizwärmebedarf', 'HWB-Energieeffizienzklasse') if key in fields],
         hwb_values,
         [fields[key] for key in ('Gesamtenergieeffizienz-Faktor', 'fGEE') if key in fields],
     )
-    # Conflicting structured readings stay unknown. The description must not pick one of them.
-    if reads_description and not usable_hwb:
-        certificate = certificate._replace(hwb_value=described_hwb(description))
     listing = Listing(
         url=url, source=Source(source), title=title, bezirk=district[1], address=location,
         agency_name=advertised_agency(soup),
