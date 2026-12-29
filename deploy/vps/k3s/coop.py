@@ -33,6 +33,9 @@ def manifests(version):
     for feed in FEEDS:
         labels = {'app': feed}
         template = pod_template(feed, version, UID)
+        override = 'MYGEWO_SEARCH_URL' if feed == 'mygewo' else 'WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS'
+        if value := os.environ.get(override):
+            template['spec']['containers'][0]['env'].append({'name': override, 'value': value})
         template['metadata'] = {'labels': labels}
         feeds.append({'apiVersion': 'apps/v1', 'kind': 'Deployment', 'metadata': {'name': feed},
                       'spec': {'replicas': 1, 'strategy': {'type': 'Recreate'},
@@ -111,9 +114,13 @@ def drain():
 def rollback(*, restore=True):
     step('Stopping K3s co-op workers before restoring GitHub')
     # Never enable a second sender after a failed or uncertain shutdown.
-    if kube('get', 'namespace', NAMESPACE, '-o', 'jsonpath={.metadata.labels.immo-owner}') != 'coop':
-        raise RuntimeError('Unrecognized co-op namespace')
-    kube('delete', 'namespace', NAMESPACE, '--wait=true', '--timeout=6m', '--ignore-not-found=false')
+    namespace = kube('get', 'namespace', NAMESPACE, '--ignore-not-found', '-o', 'json')
+    if namespace:
+        if json.loads(namespace)['metadata'].get('labels', {}).get('immo-owner') != 'coop':
+            raise RuntimeError('Unrecognized co-op namespace')
+        kube('delete', 'namespace', NAMESPACE, '--wait=true', '--timeout=6m', '--ignore-not-found=false')
+    elif not (CONFIG / 'k3s-main').exists():
+        raise RuntimeError('No co-op handoff to restore')
     if restore and state() != 'active':
         worker('gh', 'workflow', 'enable', WORKFLOW, '--repo', REPO)
     if state() != 'active':
@@ -165,7 +172,9 @@ def main(action):
     os.environ['PATH'] = '/usr/local/bin:/usr/sbin:/usr/bin:/bin'
     os.environ['KUBECONFIG'] = '/etc/rancher/k3s/k3s.yaml'
     runtime = Path('/run/user', str(pwd.getpwnam('factory').pw_uid))
-    with (runtime / 'immoagent-cutover.lock').open() as lock:
+    lockfile = runtime / 'immoagent-cutover.lock'
+    worker('touch', str(lockfile))  # The runtime directory is empty after reboot.
+    with lockfile.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         active = worker('systemctl', '--user', 'list-units', '--no-legend', '--no-pager',
                         '--state=active,activating,deactivating', 'immoagent.target',

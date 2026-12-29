@@ -83,7 +83,11 @@ on stdin. Keep values out of the command line. Use the existing settings.
   mailbox. Only mail gets `WAITLIST_OWNER_EMAIL` and the dashboard's current
   `MCP_MAIL_QUEUE_KEY`. A different key can strand existing mail.
 
-As administrator, run once from the verified release root.
+Both feeds use their default searches unless configured. If the GitHub workflow
+uses a repository variable for `MYGEWO_SEARCH_URL` or
+`WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS`, pass its current value with
+`--setenv=NAME=VALUE` to `systemd-run`. As administrator, run once from the
+verified release root.
 
 ```sh
 systemd-run --unit=immo-k3s-coop /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" activate
@@ -119,8 +123,8 @@ systemd-run --unit=immo-coop-rollback /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s
 After an interruption check the namespace, operator marker
 `~/.config/immoagent/k3s-main`, service journal and GitHub workflow. If namespace
 deletion failed or timed out, confirm all co-op workloads have stopped before
-enabling GitHub. If the namespace is already gone, restore the workflow and
-remove the marker as the operator. Verify the next dispatch and mail run.
+enabling GitHub. If GitHub failed after namespace deletion, repeat the K3s
+rollback with the marker intact. Verify the next dispatch and mail run.
 
 ## Dashboard warm-up timer
 

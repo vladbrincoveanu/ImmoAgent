@@ -8,6 +8,10 @@ dir=/opt/immoagent/current/deploy/vps
 cd /
 exec 9>"${XDG_RUNTIME_DIR:?}/immoagent-cutover.lock"
 flock -n 9 || exit 1
+if [[ -e "$HOME/.config/immoagent/k3s-main" ]]; then
+    echo 'K3s owns co-op delivery. Use the K3s coop.py rollback command first.' >&2
+    exit 1
+fi
 
 # A temporary release-specific helper can restrict sudo to these operations.
 operator_admin() {

@@ -13,7 +13,8 @@ import coop
 from units import ALERTS, EXTRA
 
 
-def test_coop_workloads_share_no_host_files_or_unrelated_credentials():
+def test_coop_workloads_share_no_host_files_or_unrelated_credentials(monkeypatch):
+    monkeypatch.setenv('WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS', '15')
     verify, feeds, schedules = coop.manifests('a' * 40)
     assert verify['kind'] == 'Job'
     assert [feed['metadata']['name'] for feed in feeds] == ['mygewo', 'willhaben']
@@ -29,6 +30,8 @@ def test_coop_workloads_share_no_host_files_or_unrelated_credentials():
         pod = spec['template']['spec']
         c, = pod['containers']
         task, = c['args']
+        env = {setting['name']: setting['value'] for setting in c['env']}
+        assert env.get('WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS') == ('15' if task == 'willhaben' else None)
         assert pod['hostNetwork'] and not pod['automountServiceAccountToken']
         assert not any('hostPath' in volume for volume in pod['volumes'])
         assert pod['securityContext']['runAsNonRoot']
@@ -65,10 +68,11 @@ def test_provider_check_does_not_require_top5_chat(monkeypatch):
         'getMe', 'getChatMember', 'getChatMember']
 
 
-@pytest.mark.parametrize('failure', [None, 'preflight', 'disable', 'readiness', 'shutdown'])
+@pytest.mark.parametrize('failure', [None, 'preflight', 'disable', 'readiness', 'shutdown', 'enable'])
 def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_path, monkeypatch, failure):
     events = []
     state = 'active'
+    monkeypatch.setattr(coop, 'CONFIG', tmp_path)
     monkeypatch.setattr(coop, 'STATUS', tmp_path / 'status')
     monkeypatch.setattr(subprocess, 'run', Mock())
     monkeypatch.setattr(coop.time, 'sleep', lambda delay: events.append('wait'))
@@ -76,9 +80,13 @@ def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_pa
 
     def worker(*args):
         nonlocal state
+        if args[0] == 'touch':
+            Path(args[1]).touch()
         if args[:2] == ('gh', 'workflow'):
             assert args[3] == 'coop-fast-poll.yml'
             events.append(args[2])
+            if args[2] == 'enable' and failure == 'enable' and events.count('enable') == 1:
+                raise TimeoutError
             state = 'active' if args[2] == 'enable' else 'disabled_manually'
             if args[2] == 'disable' and failure == 'disable':
                 raise TimeoutError
@@ -96,7 +104,12 @@ def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_pa
             if stage == failure or (stage == 'readiness' and failure == 'shutdown'):
                 raise TimeoutError
         elif args[0] == 'get':
-            return 'False' if args[1] == 'node' else 'coop'
+            if args[1] == 'node':
+                return 'False'
+            if 'stop' in events:
+                assert '--ignore-not-found' in args
+                return ''
+            return '{"metadata":{"labels":{"immo-owner":"coop"}}}'
         elif args[0] == 'delete':
             events.append('stop')
             if failure == 'shutdown':
@@ -106,12 +119,15 @@ def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_pa
 
     monkeypatch.setattr(coop, 'worker', worker)
     monkeypatch.setattr(coop, 'kube', kube)
-    if not failure:
+    if failure in (None, 'enable'):
         coop.activate('b' * 40)
         assert events[:4] == ['Namespace', 'Job', 'preflight', 'disable']
         assert events[events.index('wait') + 1:] == [
             'requested', 'waiting', 'pending', 'queued', 'in_progress', 'Deployment', 'readiness', 'CronJob']
         assert state == 'disabled_manually'
+        if failure == 'enable':
+            with pytest.raises(TimeoutError):
+                coop.rollback()
         coop.rollback()
     else:
         with pytest.raises(TimeoutError):
@@ -121,5 +137,7 @@ def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_pa
         assert 'disable' not in events and 'enable' not in events
     elif failure == 'shutdown':
         assert 'enable' not in events and state == 'disabled_manually'
+    elif failure == 'enable':
+        assert events[-3:] == ['stop', 'enable', 'enable'] and state == 'active'
     else:
         assert events[-2:] == ['stop', 'enable'] and state == 'active'

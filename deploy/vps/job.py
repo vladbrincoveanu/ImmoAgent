@@ -132,18 +132,21 @@ def check_providers(*, reports=True):
 
 
 def check(online, *, providers=True, reports=True):
-    import subprocess
     import coop_worker
-    import run_top5
-    import refresh_transfer_rents
-    from Application import main, waitlist_mail
+    from Application import waitlist_mail
     from Application.helpers.vienna_addresses import load_address_index
-    from Application.scraping import umland, vienna_houses
     from Integration.mongodb_handler import MongoDBHandler
 
     load_address_index()
-    subprocess.run(['node', 'scripts/score-purchases.cjs'], cwd=ROOT / 'dashboard',
-                   input=json.dumps({'market': [], 'preferences': {}}), text=True, check=True)
+    if reports:
+        import subprocess
+        import run_top5
+        import refresh_transfer_rents
+        from Application import main
+        from Application.scraping import umland, vienna_houses
+
+        subprocess.run(['node', 'scripts/score-purchases.cjs'], cwd=ROOT / 'dashboard',
+                       input=json.dumps({'market': [], 'preferences': {}}), text=True, check=True)
     if online:
         db = MongoDBHandler(uri=os.environ['MONGODB_URI'], maintain_indexes=False)
         try:
