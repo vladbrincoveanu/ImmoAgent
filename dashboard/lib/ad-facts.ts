@@ -135,6 +135,11 @@ function buildingLoan(text: string, bill?: number | null) {
   }
 }
 
+export function statedLift(text: string) {
+  if (noLift.test(text)) return false;
+  if (lift.test(text)) return true;
+}
+
 export function advertisedFacts(ad: Document, unfinished = false) {
   const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
   const row: Document = {};
