@@ -477,11 +477,26 @@ def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
     if source == 'findmyhome':
         assert _ad_with_description(source, text, '45,2 fGEE: 1,45').hwb_value == 45.2
         assert _ad_with_description(source, text, '45,2 Klasse Heizwärmebedarf: C fGEE: 1,45').hwb_value == 45.2
+        assert _ad_with_description(source, text, '45,2 Energieeffizienzklasse: C').hwb_value == 45.2
     for unusable in ('0', '30 - 50', '30 bis 50', '1.200', '1.200,50', '30 … 50', '30 beziehungsweise 50', '30 €/m²'):
         ad = _ad_with_description(source, text, unusable)
         assert (ad.hwb_value, ad.energy_class, ad.hwb_class_verified) == (90.3, 'C', True)
         assert _ad_with_description(source, 'Ruhige Lage.', unusable).hwb_value is None
     assert _ad_with_description(source, text, grade='H').energy_class is None
+
+
+@pytest.mark.parametrize('source', ['findmyhome', 'immo_sn'])
+def test_annual_unit_does_not_disambiguate_a_thousands_separator(source):
+    if source == 'findmyhome':
+        html = FMH.replace('</table>', '<tr><td>HWB:</td><td>1.200 kWh/m²/Jahr</td></tr></table>')
+        html += '<div id="show_1_desc">HWB: 90,3 kWh/m²a</div>'
+        path = '/1234567'
+    else:
+        html = NEWS.replace('30.5 kWh/m<sup>2</sup>a', '1.200 kWh/m²/Jahr')
+        html += '<div id="eac-data-descriptions">HWB: 90,3 kWh/m²a</div>'
+        path = AD
+    ad = parse_ad(source, detail_link(source, path), BeautifulSoup(html, 'html.parser'))
+    assert ad.hwb_value == 90.3
 
 
 @pytest.mark.parametrize('block,expected', [

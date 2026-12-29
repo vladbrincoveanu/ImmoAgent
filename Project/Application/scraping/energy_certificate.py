@@ -110,7 +110,8 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
 
 
 _ENERGY_FIGURE = re.compile(
-    r'\b(Klasse\s+(?:Heizwärmebedarf|HWB)|HWB|\w*(?:bedarf|verbrauch)|Warmwasser\w*|Gesamtenergieeffizienz[\w-]*'
+    r'\b(Klasse\s+(?:Heizwärmebedarf|HWB|fGEE)|Energie(?:effizienz)?klasse|HWB|\w*(?:bedarf|verbrauch)'
+    r'|Warmwasser\w*|Gesamtenergieeffizienz[\w-]*'
     r'|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))',
     re.I)
 _ANNUAL_UNIT = r'kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?'
