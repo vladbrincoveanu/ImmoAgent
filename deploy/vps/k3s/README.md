@@ -66,6 +66,12 @@ This is a separate handoff. Keep the external dispatch trigger available for
 rollback. Leave the listing schedules and Top 5 reports alone. Wait for any
 listing migration to finish. Both operators use the same lock.
 
+Before activation, check for `/opt/immoagent/current/deploy/vps/handoff.sh`.
+If installed, retire this older systemd entry point or update it from the
+reviewed release. Confirm the operator refuses legacy rollback when
+`~/.config/immoagent/k3s-main` exists. Older copies can re-enable GitHub
+while K3s is sending.
+
 Use the reviewed main-branch image and scripts as above, including `units.py`.
 Place `worker.tar.gz` and `BASE_REVISION` beside `coop.py` in the verified
 administrator release. Check the node has room for the image. Only the operator
@@ -90,7 +96,7 @@ uses a repository variable for `MYGEWO_SEARCH_URL` or
 verified release root.
 
 ```sh
-systemd-run --unit=immo-k3s-coop /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" activate
+systemd-run --collect --unit=immo-k3s-coop /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" activate
 cat /run/immo-k3s-coop.status
 journalctl -fu immo-k3s-coop
 ```
@@ -117,7 +123,7 @@ installer removes it and waits for shutdown before restoring GitHub. For a
 manual rollback after a successful switch, run from the same directory.
 
 ```sh
-systemd-run --unit=immo-coop-rollback /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" rollback
+systemd-run --collect --unit=immo-coop-rollback /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" rollback
 ```
 
 After an interruption check the namespace, operator marker
