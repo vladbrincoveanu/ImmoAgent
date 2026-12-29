@@ -292,9 +292,8 @@ function buildingLoan(row: Document, copies: Document[]): number | undefined {
   return fits ? 0 : loan;
 }
 
-// Keep one observation per source for source-specific searches. Inherit
-// missing facts from a linked copy.
-export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
+/** Group the ads of each home, and find every ad related to it, including one relisted at another price. */
+function linkCopies(ads: Document[], first: Sightings) {
   // Linking can lend an ad another publisher's street number. A repost must state its own.
   const stated = new Map(ads.map(ad => [ad, candidate(ad)]));
   linkPortalCopies(ads, first);
@@ -316,15 +315,32 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
     if (!groups.has(ad.home)) groups.set(ad.home, []);
     groups.get(ad.home)!.push(ad);
   }
+  dateReposts(groups, first, stated);
+  return { groups, matches: shareSightings(groups, first, relistKey, publisherOf, ad => ad.home) };
+}
+
+// Read every copy's own claim before filling gaps. Yes against no stays unknown, whichever copy comes first.
+function agreedLift(related: Document[]): boolean | null {
+  const claims = new Set(related.map(ad => ad.lift_present).filter(claim => claim != null));
+  return claims.size === 1 ? [...claims][0] : null;
+}
+
+/** The lift that all copies of each ad's home agree on, by ad ID. */
+export function reconciledLifts(ads: Document[]) {
+  const { groups, matches } = linkCopies(ads.map(ad => ({ ...ad })), new Map<string, number>());
+  return new Map([...groups].flatMap(([home, copies]) => {
+    const lift = agreedLift(matches.get(home)!);
+    return copies.map(ad => [ad._id as string, lift] as const);
+  }));
+}
+
+// Keep one observation per source for source-specific searches. Inherit
+// missing facts from a linked copy.
+export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
+  const { groups, matches } = linkCopies(ads, first);
+  const lifts = new Map([...matches].map(([home, related]) => [home, agreedLift(related)]));
   const preferred = (a: Document, b: Document) => Number(a.investor_only) - Number(b.investor_only) ||
     b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id));
-  dateReposts(groups, first, stated);
-  const matches = shareSightings(groups, first, relistKey, publisherOf, ad => ad.home);
-  // Read every copy's own claim before filling gaps. Yes against no stays unknown, whichever copy comes first.
-  const lifts = new Map([...matches].map(([home, related]) => {
-    const claims = new Set(related.map(ad => ad.lift_present).filter(claim => claim != null));
-    return [home, claims.size === 1 ? [...claims][0] : null];
-  }));
   const rows: Document[] = [];
   for (const [home, copies] of groups) {
     copies.sort(preferred);
