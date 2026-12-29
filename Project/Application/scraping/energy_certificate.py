@@ -119,12 +119,13 @@ _CERTIFICATE_HWB = re.compile(
     r'\s*(?:in\s*' + _ANNUAL_UNIT + r')?\s*:\s*(\d+(?:[.,]\d+)?)(?:\s*' + _ANNUAL_UNIT + r')?\s*[;,.]?\s*', re.I)
 # Optional "Ref,SK", unit, class letter and verb between the label and the figure. "1.200" and "1 200"
 # could be thousands. A price, area or room count is not an HWB.
+_NOT_SALE_FACT = r'(?!\s*(?:[.,]\s*[-–—]|€|EUR|%|m\s*[²2]|qm|k?Wh|Prozent|Zimmer|Räume|\w*Minuten))'
 _DESCRIBED_HWB = re.compile(
     r'(?:[\s-]*Wert)?\)?(?:[\s_,-]*(?:Ref|SK|RK)\b\.?)*(\s*(?:in\s*)?[(\[]?' + _ANNUAL_UNIT + r'[)\]]?)?'
     r'(?:[\s:(-]*(?:Klasse[\s:]*)?[A-G]\+{0,2}(?:\s*[,;:/()-]|\s+))?'
     r'\s*(?:[:=]|(?:beträgt|lautet|liegt\s+bei|ist|von)\b)?\s*'
     r'(?!\d\.\d{3}(?!\d)|\d{1,3}\s\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,\'’]?\d)(\s*' + _ANNUAL_UNIT + r')?'
-    r'(?!\s*(?:[.,]\s*[-–—]|€|EUR|%|m\s*[²2]|qm|k?Wh|Prozent|Zimmer|Räume|\w*Minuten))', re.I)
+    + _NOT_SALE_FACT, re.I)
 # A figure in the same clause that is not a plain reading, unless a class letter comes first.
 _UNCLEAR_FIGURE = re.compile(r'(?:\b(?i:ca|max|min|mind)\.|(?!\b[A-G]\b)[^\d.,;])*\d')
 # A new sentence may still be a second unit's reading, e.g. "Top 2: 50".
@@ -137,7 +138,8 @@ _OTHER_FACT = re.compile(
 # Range endpoints and other units' readings stay ambiguous even when followed by prose.
 _SECOND_READING = re.compile(
     r'[\s,;).]*(?:\([^()]*\)\s*)?(?:[-–—−/…]|bis|oder|beziehungsweise|bzw\.?|\.{3}'
-    r'|(?:Top|Tür|Haus|Stiege|Block|Bauteil)\s*\d+\s*:)\s*(?:(?:bis|ca|max|zu)\.?\s*){0,2}\d', re.I)
+    r'|(?:Top|Tür|Haus|Stiege|Block|Bauteil)\s*\d+\s*:)\s*(?:(?:bis|ca|max|zu)\.?\s*){0,2}'
+    r'\d+(?:[.,]\d+)*(?![.,]?\d)' + _NOT_SALE_FACT, re.I)
 # A number with no noun or other unit after it may be another home's HWB.
 _BARE_FIGURE = re.compile(
     r'(?<![\d.,])\d+(?:[.,]\d+)*(?![.,]?\d)(?!\s*%|[-.]?\s*(?!(?:im|in|bei|für|nach|mit|am|ab|vor|kWh|Haus|Top|Altbau|Neubau)\b)[^\W\d_])', re.I)

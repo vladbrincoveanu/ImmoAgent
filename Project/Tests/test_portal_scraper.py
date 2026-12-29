@@ -419,6 +419,9 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB: 90,3 kWh/m²a HWB-Klasse C 3 Zimmer', 90.3),
     ('HWB beträgt 90,3 kWh/m²a', 90.3),
     ('HWB: 90.3 kWh/m²/Jahr. Warmwasser: 15 kWh/m²a.', 90.3),
+    ('HWB: 30 kWh/m²a – 2 Zimmer', 30),
+    ('HWB: 30 kWh/m²a. Top 2: 50 m² Wohnfläche', 30),
+    ('HWB: 30 kWh/m²a – 350.000 €', 30),
     ('HWB Ref,SK: C, 90,3 kWh/m²a, Top 5, 3. Stock, Zimmer: 3, Baujahr 1990, 450.000 €', 90.3),
     # Another figure, a missing unit or a bare class is not a heating demand.
     ('HWB: C, fGEE: 1,45, EEB: 120 kWh/m²a', None),
