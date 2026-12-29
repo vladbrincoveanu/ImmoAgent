@@ -110,7 +110,8 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
 
 
 _ENERGY_FIGURE = re.compile(
-    r'\b(HWB|\w*(?:bedarf|verbrauch)|Warmwasser\w*|Gesamtenergieeffizienz[\w-]*|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))',
+    r'\b(Klasse\s+(?:Heizwärmebedarf|HWB)|HWB|\w*(?:bedarf|verbrauch)|Warmwasser\w*|Gesamtenergieeffizienz[\w-]*'
+    r'|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))',
     re.I)
 _ANNUAL_UNIT = r'kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?'
 # Match the entire field up to the next certificate label. Never take the numeric prefix of a price or range.
@@ -120,7 +121,7 @@ _CERTIFICATE_HWB = re.compile(
 # could be thousands. A price, area or room count is not an HWB.
 _DESCRIBED_HWB = re.compile(
     r'(?:[\s-]*Wert)?\)?(?:[\s_,-]*(?:Ref|SK|RK)\b\.?)*(\s*(?:in\s*)?[(\[]?' + _ANNUAL_UNIT + r'[)\]]?)?'
-    r'(?:[\s:(-]*(?:Klasse[\s:]*)?[A-G]\+{0,2}(?:\s*[,;:/()-]\s*|\s+(?=\d+(?:[.,]\d+)?\s*' + _ANNUAL_UNIT + r')))?'
+    r'(?:[\s:(-]*(?:Klasse[\s:]*)?[A-G]\+{0,2}(?:\s*[,;:/()-]|\s+))?'
     r'\s*(?:[:=]|(?:beträgt|lautet|liegt\s+bei|ist|von)\b)?\s*'
     r'(?!\d\.\d{3}(?!\d)|\d{1,3}\s\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,\'’]?\d)(\s*' + _ANNUAL_UNIT + r')?'
     r'(?!\s*(?:[.,]\s*[-–—]|€|EUR|%|m\s*[²2]|qm|k?Wh|Prozent|Zimmer|Räume|\w*Minuten))', re.I)
@@ -133,8 +134,10 @@ _OTHER_FACT = re.compile(
     r'(?:€|EUR\b)\s*\d[\d.,]*|(?<![\d.,])\d[\d.,]*[\s-]*(?:€|EUR\b)|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|\b(?:1[5-9]|20)\d\d\b'
     r'|\b(?:Top|Tür|Stiege|Haus|Block|Bauteil|Nr|Stock|Stockwerk|Etage|Zimmer|Räume|Bäder|Badezimmer|WCs?|Balkone?'
     r'|Terrassen?|Stellplätze|Kaufpreis|Preis)\b\.?[\s:]*\d+(?:[.,]\d+)*', re.I)
-# A range endpoint stays ambiguous even if more prose follows it.
-_RANGE_TAIL = re.compile(r'[\s,;)]*(?:bis|oder|beziehungsweise|bzw\.?|…|\.{3})\s*(?:(?:ca|max|zu)\.?\s*)?\d', re.I)
+# Range endpoints and other units' readings stay ambiguous even when followed by prose.
+_SECOND_READING = re.compile(
+    r'[\s,;).]*(?:\([^()]*\)\s*)?(?:[-–—−/…]|bis|oder|beziehungsweise|bzw\.?|\.{3}'
+    r'|(?:Top|Tür|Haus|Stiege|Block|Bauteil)\s*\d+\s*:)\s*(?:(?:bis|ca|max|zu)\.?\s*){0,2}\d', re.I)
 # A number with no noun or other unit after it may be another home's HWB.
 _BARE_FIGURE = re.compile(
     r'(?<![\d.,])\d+(?:[.,]\d+)*(?![.,]?\d)(?!\s*%|[-.]?\s*(?!(?:im|in|bei|für|nach|mit|am|ab|vor|kWh|Haus|Top|Altbau|Neubau)\b)[^\W\d_])', re.I)
@@ -163,7 +166,7 @@ def described_hwb(description: str) -> Optional[float]:
             return None
         if reading:
             clause = _CLAUSE_END.split(rest[reading.end():], maxsplit=1)[0]
-            if _RANGE_TAIL.match(clause) or _BARE_FIGURE.search(_OTHER_FACT.sub(' ', clause)):
+            if _SECOND_READING.match(clause) or _BARE_FIGURE.search(_OTHER_FACT.sub(' ', clause)):
                 return None
             readings.append(reading[2])
             has_unit |= units > 0

@@ -445,8 +445,12 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB: 30 kWh/m²a (Top 1) / 50 (Top 2)', None),
     ('HWB: 30 kWh/m²a, Top 2: 50', None),
     ('HWB: 30 kWh/m²a. Top 2: 50', None),
+    ('HWB: 30 kWh/m²a. Top 2: 50 laut Energieausweis', None),
     ('HWB: 30 kWh/m²a bis 50 laut Energieausweis', None),
+    ('HWB: 30 kWh/m²a – 50 laut Energieausweis', None),
+    ('HWB: 30 kWh/m²a (Bestand) bis 50 laut Energieausweis', None),
     ('HWB: 90,3 kWh/m²a. HWB: Klasse C, 40', None),
+    ('HWB: 30 kWh/m²a. HWB: Klasse C 40', None),
     ('HWB (kWh/m²/Jahr): 1 200', None),
     ('HWB (kWh/m²/Jahr): 90 €', None),
     ('HWB (kWh/m²a): 30,- EUR', None),
@@ -469,6 +473,7 @@ def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
     assert _ad_with_description(source, text, '45.250').hwb_value == 45.25
     if source == 'findmyhome':
         assert _ad_with_description(source, text, '45,2 fGEE: 1,45').hwb_value == 45.2
+        assert _ad_with_description(source, text, '45,2 Klasse Heizwärmebedarf: C fGEE: 1,45').hwb_value == 45.2
     for unusable in ('0', '30 - 50', '30 bis 50', '1.200', '1.200,50', '30 … 50', '30 beziehungsweise 50', '30 €/m²'):
         ad = _ad_with_description(source, text, unusable)
         assert (ad.hwb_value, ad.energy_class, ad.hwb_class_verified) == (90.3, 'C', True)
