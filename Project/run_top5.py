@@ -717,6 +717,10 @@ def main(argv: Optional[List[str]] = None):
         else:
             title = f"🏆 Top {len(listings_to_send)} Properties Report (Randomized)"
         
+        # Mark the listings first. If the database takes no writes, this raises and nothing is sent,
+        # because the next report would repeat the same homes. Weekly reports may repeat homes.
+        marked_at = None if is_weekly else mongo.mark_listings_sent(listings_to_send)
+
         # Send to Telegram
         success = telegram_bot.send_top_listings(
             listings=listings_to_send,
@@ -726,10 +730,6 @@ def main(argv: Optional[List[str]] = None):
         
         if success:
             print(f"✅ Successfully sent top {len(listings_to_send)} listings to Telegram")
-            
-            # Mark listings as sent to prevent duplicates (skip in weekly mode)
-            if not is_weekly:
-                mongo.mark_listings_sent(listings_to_send)
             
             # Print summary
             print("\n📊 Summary:")
@@ -763,6 +763,8 @@ def main(argv: Optional[List[str]] = None):
             return True
         else:
             logging.error("❌ Failed to send listings to Telegram")
+            if marked_at:
+                mongo.restore_sent_markers(listings_to_send, marked_at)
             return False
             
     except Exception as e:

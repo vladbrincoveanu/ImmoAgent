@@ -2126,6 +2126,103 @@ def test_top5_fails_when_the_query_fails_but_not_when_nothing_matches(monkeypatc
     assert [call[0] for call in bot.return_value.method_calls] == ['test_connection']
 
 
+@pytest.mark.parametrize('case, code, events', [
+    ('works', 0, ['mark', 'send']),
+    ('weekly', 0, ['send']),  # It may repeat homes, so it leaves the markers alone.
+    ('weekly, not sent', 1, ['send']),
+    ('no writes', 1, ['mark', 'restore']),
+    ('writes stop after sending', 0, ['mark', 'send']),
+    ('not sent', 1, ['mark', 'send', 'restore']),
+    ('not sent, writes stop', 1, ['mark', 'send', 'restore']),
+])
+def test_top5_marks_homes_before_sending_them(monkeypatch, tmp_path, case, code, events):
+    from pymongo.errors import OperationFailure
+
+    blocked = OperationFailure('you are over your space quota', 8000)
+    home = dict(url='https://example.test/1', title='Wohnung', bezirk='1220', area_m2=80, rooms=3, score=75,
+                price_total=360000, source_enum='willhaben', processed_at=time.time(), sent_to_telegram_at=5.0)
+    seen = []
+    handler = object.__new__(MongoDBHandler)
+    handler.client = handler.db = MagicMock()
+    handler.collection = MagicMock()
+    handler.get_top_listings = MagicMock(return_value=[home])
+
+    def write(event, stopped):
+        def run(*args, **kwargs):
+            seen.append(event)
+            if stopped:
+                raise blocked
+            return MagicMock(matched_count=1)
+        return run
+
+    def send(**kwargs):
+        seen.append('send')
+        assert [row['url'] for row in kwargs['listings']] == [home['url']]
+        if case.endswith('stop after sending'):
+            handler.collection.update_many.side_effect = write('late write', True)
+        return 'not sent' not in case
+
+    handler.collection.update_many.side_effect = write('mark', case == 'no writes')
+    handler.collection.bulk_write.side_effect = write('restore', case in ('no writes', 'not sent, writes stop'))
+    config = {'telegram': {'telegram_main': {'bot_token': 'test', 'chat_id': 'test'}}}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['run_top5.py'] + ['--weekly'] * case.startswith('weekly'))
+    with (patch('Application.helpers.utils.load_config', return_value=config),
+          patch('Application.scoring.set_buyer_profile'),
+          patch('Application.helpers.listing_validator.validate_url', return_value=True),
+          patch('Integration.mongodb_handler.MongoDBHandler', return_value=handler),
+          patch('Integration.telegram_bot.TelegramBot') as bot,
+          pytest.raises(SystemExit) as stopped):
+        bot.return_value.send_top_listings.side_effect = send
+        runpy.run_path(str(ROOT / 'Project/run_top5.py'), run_name='__main__')
+    assert (stopped.value.code, seen) == (code, events)
+    if 'restore' in events:
+        undo = handler.collection.bulk_write.call_args.args[0][0]
+        marked_at = handler.collection.update_many.call_args.args[1]['$set']['sent_to_telegram_at']
+        assert undo._filter == {'url': home['url'], 'sent_to_telegram_at': marked_at}
+        assert undo._doc == {'$set': {'sent_to_telegram_at': 5.0}, '$unset': {'sent_to_telegram': ''}}
+
+
+@pytest.mark.integration
+def test_restoring_sent_markers_puts_back_what_was_read():
+    from pymongo.errors import AutoReconnect
+    from uuid import uuid4
+
+    before = [dict(_id=1, url='a', sent_to_telegram=True, sent_to_telegram_at=5.0), dict(_id=2, url='b'),
+              dict(_id=3, url='c', sent_to_telegram=False, sent_to_telegram_at=None)]
+    with _local_mongo() as client:
+        handler = object.__new__(MongoDBHandler)
+        db = client['immo_ci_' + uuid4().hex]
+        handler.collection = db.listings
+        try:
+            db.listings.insert_many([dict(row) for row in before])
+            marked_at = handler.mark_listings_sent(before)
+            assert db.listings.count_documents({'sent_to_telegram': True, 'sent_to_telegram_at': marked_at}) == 3
+            handler.restore_sent_markers(before, marked_at)
+            assert list(db.listings.find().sort('_id', 1)) == before
+
+            # Another process marked one of them in the meantime. That marker stays.
+            marked_at = handler.mark_listings_sent(before)
+            db.listings.update_one({'_id': 2}, {'$set': {'sent_to_telegram_at': marked_at + 1}})
+            handler.restore_sent_markers(before, marked_at)
+            assert db.listings.find_one({'_id': 2})['sent_to_telegram_at'] == marked_at + 1
+            db.listings.update_one({'_id': 2}, {'$unset': {'sent_to_telegram': '', 'sent_to_telegram_at': ''}})
+
+            # The marker was saved but the answer got lost: the homes must not stay hidden.
+            update = handler.collection.update_many
+
+            def lose_answer(*args):
+                update(*args)
+                raise AutoReconnect('connection closed')
+
+            handler.collection = MagicMock(update_many=lose_answer, bulk_write=db.listings.bulk_write)
+            with pytest.raises(AutoReconnect):
+                handler.mark_listings_sent(before)
+            assert list(db.listings.find().sort('_id', 1)) == before
+        finally:
+            client.drop_database(db.name)
+
+
 def test_report_stops_when_it_cannot_tell_what_was_already_sent():
     from pymongo.errors import OperationFailure
 
