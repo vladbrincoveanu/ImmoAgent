@@ -50,12 +50,22 @@ def checkout(tmp_path):
     return linked
 
 
-def test_preview_then_clean_only_generated_folders_on_an_unmerged_branch(tmp_path, checkout):
+@pytest.mark.parametrize('interrupted', [False, True])
+def test_preview_then_clean_only_generated_folders_on_an_unmerged_branch(tmp_path, checkout, interrupted):
     (checkout / 'work').write_text('not on main')
     git(checkout, 'add', 'work')
     git(checkout, 'commit', '-m', 'local only')
     dashboard = checkout / 'dashboard'
     (dashboard / '.env').write_text('preserve')
+    if interrupted:
+        build = dashboard / '.next'
+        (build / 'BUILD_ID').unlink()
+        (build / 'build-manifest.json').unlink()
+        (build / 'diagnostics').mkdir()
+        (build / 'diagnostics/framework.json').write_text('{"name":"Next.js"}')
+        (build / 'types').mkdir()
+        (build / 'types/validator.ts').touch()
+        (build / 'cache').mkdir()
     cutoff = time.time() + 10
     assert clean_builds.cleanup(tmp_path, cutoff) == 2
     assert (dashboard / 'node_modules').exists() and (dashboard / '.next').exists()

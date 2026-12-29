@@ -85,8 +85,13 @@ def generated(path):
         if any(f.name not in known and not f.name.endswith(('-manifest.json', '.js.nft.json'))
                for f in path.iterdir()):
             return False
-        return ((path / 'BUILD_ID').is_file() and (path / 'build-manifest.json').is_file()
-                or (path / 'server/pages-manifest.json').is_file() and (path / 'types/validator.ts').is_file())
+        if (path / 'BUILD_ID').is_file() and (path / 'build-manifest.json').is_file():
+            return True
+        # An interrupted build can leave types and diagnostics before writing any manifests.
+        framework = path / 'diagnostics/framework.json'
+        return (path / 'types/validator.ts').is_file() and (
+            (path / 'server/pages-manifest.json').is_file()
+            or framework.is_file() and json.loads(framework.read_text())['name'] == 'Next.js')
     installed = json.loads((path / '.package-lock.json').read_text())['packages']
     locked = json.loads((path.parent / 'package-lock.json').read_text())['packages']
     expected = {key.split('/')[1] for key in installed if key.startswith('node_modules/')}
