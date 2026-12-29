@@ -54,7 +54,7 @@ test('the property summary keeps the search profile, actions and keyboard focus'
   await expect(panel).toContainText('LiftNo');
   await expect(panel).toContainText('Balcony or terraceYes');
   await expect(panel).toContainText('Schule< 250 m');
-  await expect(panel).toContainText('Est. €179.85');
+  await expect(panel).toContainText('Est. €200');
   await expect(panel).toContainText('Growing Family score 74.7');
   await expect(panel.getByText('Scoring factors')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Enlarge photo' }).click();

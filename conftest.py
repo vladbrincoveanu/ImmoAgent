@@ -1,14 +1,24 @@
-"""Tests only talk to this machine. A config.json or environment with real credentials must never
-let a test reach the production database, Telegram or a mail server."""
+"""Tests open no connections. A config.json or environment with real credentials must never let a test
+reach the production database, Telegram or a mail server. The database may run on this machine, so
+localhost is refused too. Only TEST_MONGODB_URI, naming a throwaway local server, opens its one port."""
 import ipaddress
 import os
 import socket
+from urllib.parse import urlsplit
 
 import pytest
 
 for name in list(os.environ):
-    if name.startswith(('TELEGRAM_', 'SMTP_')):
+    if name.startswith(('TELEGRAM_', 'SMTP_', 'MONGODB_')):
         del os.environ[name]
+
+_test_port = None
+if uri := os.environ.get('TEST_MONGODB_URI'):
+    # A throwaway server needs no login, so an address with one is probably a real database.
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.exit('TEST_MONGODB_URI must be a throwaway server: mongodb://127.0.0.1:<port>/... without a login', 4)
+    _test_port = urlsplit(uri).port
+    os.environ['MONGODB_URI'] = uri
 
 _smoke = False
 
@@ -22,10 +32,14 @@ def _loopback(host):
 
 def _guard(connect):
     def guarded(sock, address):
-        if sock.family in (socket.AF_INET, socket.AF_INET6) and not _smoke:
-            host = address[0]
-            if not (host == 'localhost' or _loopback(host)):
-                raise PermissionError(f'Tests may not connect to {host}. Mock it, or mark a read-only website test as smoke.')
+        host, port = address[:2] if sock.family in (socket.AF_INET, socket.AF_INET6) else (address, None)
+        if host == 'localhost' or _loopback(host):
+            allowed = port == _test_port
+        else:
+            allowed = _smoke and port in (80, 443)
+        if not allowed:
+            raise PermissionError(f'Tests may not connect to {host}:{port}. Mock it, mark a read-only website test as '
+                                  'smoke, or set TEST_MONGODB_URI to a throwaway local MongoDB.')
         return connect(sock, address)
     return guarded
 

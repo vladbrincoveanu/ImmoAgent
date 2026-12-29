@@ -58,12 +58,14 @@ export function priceCheck(context?: PriceContext) {
     const zone = districts.get(ad.bezirk);
     if (ad.is_genossenschaft || ad.price_total == null) return { price_vs_avg_pct: null };
     // These are reasons to verify the advertised amount, never to change it.
-    const rate = ad.area_m2 > 0 && ad.price_total / ad.area_m2;
+    // Offers decide the price in a sale by offers, so its guide price is no discount.
+    const rate = !ad.guide_price && ad.area_m2 > 0 && ad.price_total / ad.area_m2;
     const low = zone && zone.n >= 5 && rate && rate < zone.median_m2 / 2;
     return {
       price_warning: repeated.has(String(ad._id)) ? 'project' : low ? 'low' : undefined,
       // Per m², because a small home always costs less in total than the average.
-      price_vs_avg_pct: zone && zone.n >= 10 && rate ? Math.round((rate / zone.median_m2 - 1) * 100) : null,
+      // A let, leasehold or unfinished home is cheaper for a reason, so it is no discount on the median.
+      price_vs_avg_pct: zone && zone.n >= 10 && rate && !ad.price_excluded ? Math.round((rate / zone.median_m2 - 1) * 100) : null,
       price_sample: zone ? { n: zone.n, median: zone.median_m2, lower: zone.lower, upper: zone.upper } : undefined,
     };
   };

@@ -68,7 +68,8 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
         <div id={id('price')}>
         <p className="text-2xl font-medium tracking-tight mb-1">
           {formatPrice(listing.price_total, listing.price_is_estimated)}
-          {listing.owner_price && <span className="block text-xs font-normal tracking-normal">Owner-occupier price</span>}
+          {(listing.owner_price || listing.guide_price) && <span className="block text-xs font-normal tracking-normal">
+            {listing.owner_price ? 'Owner-occupier price' : 'Guide price'}</span>}
         </p>
         {listing.unit_count && listing.unit_count > 1 ? <p className="text-sm mb-1">
           {listing.unit_count} matching flats{listing.lowest_owner_price != null && ' from ' + eur(listing.lowest_owner_price)}

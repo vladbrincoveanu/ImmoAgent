@@ -6,7 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from units import LIMITS
+from units import ALERTS, EXTRA, FEEDS, LIMITS
 
 MONGO = 'docker.io/library/mongo:8.0.40@sha256:1330e3debc7dd71e268736767218376a66726de6bd8a0c401eaf15291204b181'
 SCHEDULE = {
@@ -23,9 +23,10 @@ SCHEDULE = {
 }
 
 
-def job_spec(task, version, uid):
+def pod_template(task, version, uid):
     backup = task == 'backup'
-    role = 'backup' if backup else 'worker'
+    coop = task in (*FEEDS, 'sweep', 'mail', 'coopcheck')
+    role = 'backup' if backup else 'coop' if coop else 'worker'
     # Backup has its own uid, directory and keys. No service account or host sockets.
     identity = 10003 if backup else uid
     volume = 'repository' if backup else 'work'
@@ -36,6 +37,12 @@ def job_spec(task, version, uid):
     ]
     mounts = [{'name': volume, 'mountPath': '/' + volume},
               {'name': 'tmp', 'mountPath': '/tmp'}]
+    keys = ('MONGODB_URI',)
+    if coop:
+        # These workers have no host-side state. Expose only the keys this job uses.
+        volumes[0] = {'name': 'work', 'emptyDir': {'sizeLimit': '64Mi'}}
+        keys += EXTRA['mail'] if task == 'mail' else ALERTS
+        volumes[1]['secret']['items'] = [{'key': key, 'path': key} for key in keys]
     if backup:
         # The pinned Mongo image includes mongodump. Use the same restic as the host.
         volumes.append({'name': 'restic', 'hostPath': {'path': '/usr/bin/restic', 'type': 'File'}})
@@ -44,9 +51,10 @@ def job_spec(task, version, uid):
         image = MONGO
         command, args = ['/bin/sh', '-c'], [(HERE / 'backup.sh').read_text()]
     else:
-        # Mount a single file so job.credentials never sees kubelet's ..data links.
-        mounts.append({'name': 'credentials', 'mountPath': '/credentials/MONGODB_URI',
-                       'subPath': 'MONGODB_URI', 'readOnly': True})
+        # Individual files keep kubelet's ..data links out of job.credentials.
+        for key in keys:
+            mounts.append({'name': 'credentials', 'mountPath': '/credentials/' + key,
+                           'subPath': key, 'readOnly': True})
         image = 'docker.io/library/immo-worker:' + version
         command, args = ['/usr/local/bin/python', '-I', '-B', '-u', '/app/deploy/vps/job.py'], [task]
 
@@ -65,20 +73,32 @@ def job_spec(task, version, uid):
         container['env'] = [{'name': 'CREDENTIALS_DIRECTORY', 'value': '/credentials'}]
         if task == 'deep':
             container['env'].append({'name': 'IMMO_REPORT_TRIGGER', 'value': '1'})
-    minutes = {'dbcheck': 3, 'backup': 60}.get(task) or LIMITS[task]
-    return {
-        'backoffLimit': 0, 'activeDeadlineSeconds': minutes * 60,
-        'template': {'spec': {
-            'nodeSelector': {'kubernetes.io/hostname': 'immo-vps'},
-            'restartPolicy': 'Never', 'terminationGracePeriodSeconds': 150,
-            'hostNetwork': True, 'dnsPolicy': 'Default', 'enableServiceLinks': False,
-            'automountServiceAccountToken': False,
-            'securityContext': {'runAsNonRoot': True, 'runAsUser': identity,
-                                'runAsGroup': identity, 'fsGroup': identity,
-                                'seccompProfile': {'type': 'RuntimeDefault'}},
-            'containers': [container], 'volumes': volumes,
-        }},
-    }
+        if coop:
+            container['env'].append({'name': 'SMTP_PORT', 'value': '587'})
+        if task in FEEDS:
+            container['env'].append({'name': 'COOP_HEALTH_DIR', 'value': '/tmp'})
+            # Only complete polls count as ready. Allow the full 15-minute backoff
+            # before treating a stalled worker as dead.
+            for probe, file, minutes in [('readinessProbe', 'ready', 3), ('livenessProbe', 'progress', 20)]:
+                cmd = f'test -n "$(find /tmp/{file} -mmin -{minutes} -print)"'
+                container[probe] = {'exec': {'command': ['/bin/sh', '-c', cmd]},
+                                    'periodSeconds': 10 if file == 'ready' else 60, 'timeoutSeconds': 5}
+    return {'spec': {
+        'nodeSelector': {'kubernetes.io/hostname': 'immo-vps'},
+        'restartPolicy': 'Always' if task in FEEDS else 'Never', 'terminationGracePeriodSeconds': 150,
+        'hostNetwork': True, 'dnsPolicy': 'Default', 'enableServiceLinks': False,
+        'automountServiceAccountToken': False,
+        'securityContext': {'runAsNonRoot': True, 'runAsUser': identity,
+                            'runAsGroup': identity, 'fsGroup': identity,
+                            'seccompProfile': {'type': 'RuntimeDefault'}},
+        'containers': [container], 'volumes': volumes,
+    }}
+
+
+def job_spec(task, version, uid):
+    minutes = {'dbcheck': 3, 'coopcheck': 3, 'backup': 60}.get(task) or LIMITS[task]
+    return {'backoffLimit': 0, 'activeDeadlineSeconds': minutes * 60,
+            'template': pod_template(task, version, uid)}
 
 
 def render(version, uid, mode):

@@ -17,6 +17,33 @@ it.each(['Endnutzerpreis: € 274.800,-', '€ 274.800,00 für den Eigennutzer',
       investor_only: false, price_per_m2: 4580 });
   });
 
+it.each(['Eigennutzerpreis: € 274.800 – € 350.000', 'Eigennutzerpreis: 274.800-350.000 EUR',
+  'Eigennutzer: EUR 274.800,00 – EUR 350.000,00', '€ 274.800 – € 350.000 für Eigennutzer',
+  'Eigennutzerpreis: € 274.800,– – € 350.000,–', 'Für Anleger und Eigennutzer: € 274.800 – € 350.000',
+  'Eigennutzerpreis: € 274.800 – € 350.000 (Garage optional)', 'Eigennutzerpreis: € 274.800 brutto – € 350.000',
+  'Eigennutzerpreis: € 274.800,–-€ 350.000,–', 'Eigennutzerpreis: € 274.800 –\n€ 350.000',
+  'Anlegerpreis: € 254.200 – € 320.000, Eigennutzerpreis auf Anfrage',
+  '€ 350.000 – € 274.800 für Eigennutzer', 'Eigennutzerpreis: € 350.000 – € 274.800',
+  'Anlegerpreis: € 254.200 – € 300.000 Eigennutzerpreis inkl. USt: € 274.800 – € 350.000'])(
+  'does not use an end of the project range in %s as the price of one flat', purchase_description => {
+    expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({ owner_price: null,
+      price_total: null, package_eur: null, headline_price: 254200, investor_only: true, price_excluded: true });
+  });
+
+it.each(['Eigennutzerpreis: € 274.800,–', 'Eigennutzerpreis: € 274.800,-', '€ 274.800,– für Eigennutzer',
+  'Eigennutzerpreis: € 274.800,– – Stellplatz: € 25.000,–', 'Eigennutzerpreis: € 274.800 – € 25.000 KFZ-Stellplatz',
+  'Eigennutzerpreis: € 274.800,-- € 25.000 Tiefgaragenplatz',
+  'Anlegerpreis: € 254.200 – Eigennutzerpreis: € 274.800', 'Anlegerpreis: € 254.200 – € 274.800 für Eigennutzer – Stellplatz € 25.000',
+  'Kaufpreis netto: € 254.200 – € 274.800 für Eigennutzer zzgl. € 25.000 Garage',
+  'Kaufpreis (exkl. USt): € 254.200 – € 274.800 für Eigennutzer', 'Anlegerpreis: € 254.200 – € 274.800 als Eigennutzer',
+  'Kaufpreis: € 254.200 netto – € 274.800 für Eigennutzer', 'Eigennutzerpreis: € 274.800 – € 286.800 inkl. Stellplatz',
+  'Eigennutzerpreis: € 274.800,–\n€ 286.800 inkl. Stellplatz',
+  'Eigennutzerpreis: € 274.800 – € 254.200 für Anleger'])(
+  'keeps the single owner price in %s', purchase_description => {
+    expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({
+      price_total: 274800, package_eur: 274800, headline_price: 254200, investor_only: false });
+  });
+
 it('separates prices from an adjacent commission clause and units in different staircases', () => {
   const ad = { ...flat, purchase_description: 'Anlegerpreis: € 254.200,– | Eigennutzerpreis: € 274.800,– | Provision: 3 %' };
   const rows = mergeCopies([buyerAd({ ...ad, property_id: 'a', title: 'Stiege 1, Top 4' }),
@@ -137,6 +164,21 @@ it('reads an investor headline that also lists a garage, without hiding homes ov
   }
 });
 
+it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {
+  for (const purchase_description of [
+    'Der Verkauf wird über das *) digitale Angebotsverfahren / DAVE abgewickelt.',
+    'Beim angegebenen Preis handelt es sich um einen Richtpreis, da der Preis vom Interessenten mit einem Anbot definiert wird.',
+    'Der DAVE-Richtpreis beträgt € 269.000,--.']) {
+    expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, guide_price: true, price_excluded: true });
+  }
+  for (const purchase_description of ['Verkauf zum Fixpreis, kein Angebotsverfahren.', 'Fixpreis, kein digitales\nAngebotsverfahren.', 'Kreditrate laut Richtpreis der Bank.', 'Wir freuen uns auf Ihr Angebot.']) {
+    expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ guide_price: false, price_excluded: false });
+  }
+  const [offers, copy] = [{ purchase_description: 'Digitales Angebotsverfahren' }, { source_enum: 'wohnnet' }]
+    .map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, _id: String(i) }));
+  expect(mergeCopies([offers, copy]).map(row => [row.guide_price, row.price_excluded])).toEqual([[true, true], [true, true]]);
+});
+
 it('keeps VAT on monthly costs and contract expenses separate from VAT on the asking price', () => {
   const costs = 'Vertragserrichtung: 1,5% + Barauslagen + 20 % USt.\nMonatliche Kosten (exkl. MWSt): 376,43 EUR\nSonstige Kosten (exkl. MWSt): 145,57 EUR';
   const ad = { ...flat, price_total: 319000, purchase_description: costs };
@@ -154,6 +196,22 @@ it('fills explicit floor, lift, heating and a bill including reserve from the ad
   expect(buyerAd({ ...flat, purchase_description: 'Im 3. Liftstock. Monatliche Vorschreibung € 589,53.' }))
     .toMatchObject({ floor: 3, lift_present: true, monthly_charges_eur: 589.53 });
   expect(buyerAd({ ...flat, purchase_description: 'Die Wohnung liegt im Erdgeschoß.' })).toMatchObject({ floor: 0 });
+});
+
+it.each([
+  ['Betriebskosten: EUR 159,92 monatlich (inkl. Rücklage EUR 53,01, Stand Jänner 2026)', { monthly_charges_eur: 159.92 }],
+  ['Monatliche Betriebskosten inkl. Rücklage: ca. € 215,85', { monthly_charges_eur: 215.85 }],
+  ['Die monatliche Vorschreibung für Betriebskosten und Rücklage beträgt derzeit ca. € 290,–.', { monthly_charges_eur: 290 }],
+  ['Betriebskosten, Steuer und RR ca. € 220,00', { monthly_charges_eur: 220 }],
+  ['Betriebskosten inklusive USt.: 183,84 € Instandhaltungsrücklage: 92,85 €', { betriebskosten: 183.84, monthly_charges_eur: undefined }],
+  ['Betriebskosten: ca. € 2,50/m² (exkl. Reparaturrücklage)', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Betriebskosten: € 200 pro Monat (inkl. Rücklage)', { monthly_charges_eur: 200 }],
+  ['Betriebskosten: 200 € und Rücklage: 50 €', { betriebskosten: 200, monthly_charges_eur: undefined }],
+  ['Betriebskosten: € 180 monatlich (exkl. Rücklage)', { betriebskosten: 180, monthly_charges_eur: undefined }],
+  ['Betriebskosten und Rücklage: € 3,90/m²', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
+  const ad = buyerAd({ ...flat, purchase_description });
+  expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
 });
 
 it('does not present project floors, reserve balances, operating rates or numeric HWB as unit facts', () => {

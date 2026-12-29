@@ -57,7 +57,7 @@ export function buyerAd(ad: Document): Document {
     price_per_m2: price && ad.area_m2 > 0 ? price / ad.area_m2 : null,
     first_scraped_at: earliestSeen(ad), processed_at: (timestamp(ad.processed_at, Date.now() + 300000) ?? 0) / 1000 });
   identify(row, ad);
-  row.price_excluded = facts.is_auction || facts.investor_only || facts.restricted_use || facts.leasehold_disclosed ||
+  row.price_excluded = facts.is_auction || facts.investor_only || facts.guide_price || facts.restricted_use || facts.leasehold_disclosed ||
     facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear';
   return row;
 }
@@ -305,7 +305,7 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
         }
       }
       for (const copy of related) mergeTenure(row, copy);
-      row.price_excluded ||= row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
+      row.price_excluded ||= row.guide_price || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
       rows.push(row);
     }
   }

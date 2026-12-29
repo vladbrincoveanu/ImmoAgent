@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
+import { mapListings } from './map-listings';
 import { listingLocation } from './listing-location';
 import { publishRankings, districtMedians, districtTrend, listingAssessment, rankedPurchases } from './ranked-purchases';
 
@@ -169,6 +170,31 @@ describe('location-led purchase search', () => {
     expect((await run(20)).revision).not.toEqual(first.revision);
   });
 
+  it.each([
+    ['an open-ended tenancy', 'Unbefristet vermietet.', 'include_indefinitely_rented=true', { possession: 'open_ended_tenancy' }],
+    ['leased land', 'Auf Pachtgrund.', 'include_leasehold=true', { leasehold_disclosed: true }],
+    ['a future completion', 'Fertigstellung: Q4 2099.', '', { completion: expect.anything() }],
+  ])('withholds the median comparison and discount match for %s', async (_, purchase_description, optIn, facts) => {
+    const eligible = { ...home(1, 9), price_total: 320000 };
+    const excluded = { ...eligible, ...home(2, 10), price_total: 320000, purchase_description };
+    for (const [peers, pct] of [[10, -20], [9, null]] as const) {
+      // The eligible flat is one of the comparable homes. The excluded one is not.
+      const homes = [eligible, excluded, ...sample(peers - 1)];
+      const db = database(homes, homes);
+      const detail = async (ad: Document) => (await listingAssessment(db, ad)).check;
+      expect(await detail(eligible)).toMatchObject({ price_vs_avg_pct: pct, price_sample: { n: peers, median: 5000 } });
+      expect(await detail(excluded)).toMatchObject({ price_vs_avg_pct: null, price_sample: { n: peers, median: 5000 } });
+      for (const load of [
+        async (query: string) => (await topListings(db, new URLSearchParams(query))).page.listings,
+        async (query: string) => (await mapListings(db, new URLSearchParams(query + '&bounds=48.1,16.2,48.3,16.6'))).rows,
+      ]) {
+        const query = 'district=1020&' + optIn;
+        expect((await load(query + '&below_avg_pct=10')).map(row => row._id)).toEqual(pct ? [eligible._id] : []);
+        expect((await load(query)).find(row => row._id === excluded._id)).toMatchObject({ price_vs_avg_pct: null, ...facts });
+      }
+    }
+  });
+
   it('withholds concurrent reprices until the price and ranking can be updated together', async () => {
     const current = { ...home(9), price_total: 320000 };
     const previous = { ...current, price_total: 350000 };
@@ -264,6 +290,86 @@ describe('location-led purchase search', () => {
       delete process.env.VERCEL;
       mockCache.clear();
     }
+  });
+
+  describe('citywide search', () => {
+    const flat = (id: number, address: string, price_total: number, unit_number?: string) =>
+      ({ ...home(id), address: address + ', 1020 Wien', price_total, unit_number });
+    const market = Array.from({ length: 1020 }, (_, i) => flat(1000 + i, 'Testgasse ' + (i + 1), 300000 + i * 500));
+    const ids = (rows: { _id: string }[]) => rows.map(row => row._id);
+    const params = (offset = 0, limit = 3) => new URLSearchParams(`sort=price_asc&limit=${limit}&offset=${offset}`);
+    const publish = async (ads: Document[]) => {
+      const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+      await publishRankings(database([], ads));
+      info.mockRestore();
+    };
+    // Counts the ads that a search reads again, and its queries.
+    const page = async (homes: Document[], offset = 0, limit = 3) => {
+      const db = database(homes, []);
+      const listings = db.collection('listings');
+      const aggregate = listings.aggregate as (stages?: Document[]) => ReturnType<typeof listings.aggregate>;
+      const checked: number[] = [];
+      jest.spyOn(listings, 'aggregate').mockImplementation(((stages: Document[]) => {
+        checked.push(stages[0].$match._id.$in.length);
+        return aggregate(stages);
+      }) as never);
+      const result = await topListings(db, params(offset, limit));
+      return { ...result.page, checked: checked.reduce((a, b) => a + b, 0), queries: checked.length };
+    };
+    beforeEach(() => {
+      process.env.VERCEL = '1';
+      stored.clear();
+      mockCache.clear();
+    });
+    afterEach(() => {
+      delete process.env.VERCEL;
+      mockCache.clear();
+    });
+
+    it('shares one check between searches, but checks every home on the page', async () => {
+      await publish(market);
+      const first = await page(market);
+      expect(first.checked).toBeGreaterThanOrEqual(1020);
+      const all = ids((await page(market, 0, 100)).listings);
+      expect(ids(first.listings)).toEqual(all.slice(0, 3));
+
+      // Two homes on the second page were sold since the shared check. The page fills up from the next ones.
+      const left = market.filter(ad => ![all[3], all[5]].includes(ad._id));
+      const second = await page(left, 3);
+      expect(second.checked).toBeLessThan(30);
+      expect(ids(second.listings)).toEqual([all[4], all[6], all[7]]);
+      expect(second).toMatchObject({ inventoryTotal: first.inventoryTotal! - 2, nextOffset: 8, revision: first.revision });
+      expect(ids((await page(left, second.nextOffset!)).listings)).toEqual(all.slice(8, 11));
+
+      // Callers without a page, such as alerts, never use the shared check.
+      const { homes } = await rankedPurchases(database(left, []), params());
+      expect(homes).toHaveLength(1018);
+      // A long run of sold homes takes a few queries, not one each.
+      const late = await page(market.slice(60), 0, 1);
+      expect(ids(late.listings)).toEqual([all[60]]);
+      expect(late.queries).toBeLessThan(50);
+    });
+
+    it('checks every flat and linked ad behind a card', async () => {
+      const [cheap, dear] = [flat(1, 'Hausgasse 1', 290000, '1'), flat(2, 'Hausgasse 1', 291000, '2')];
+      const [linked, copy] = [flat(3, 'Hausgasse 2', 292000, '1'), flat(4, 'Hausgasse 2', 292000, '1')];
+      const homes = [cheap, dear, linked, copy, ...market];
+      await publish(homes);
+      const before = await page(homes);
+      expect(before.listings).toMatchObject([{ _id: cheap._id, unit_count: 2 }, { _id: linked._id }, { _id: market[0]._id }]);
+      expect((await page(homes.filter(ad => ad !== dear))).listings[0]).toMatchObject({ _id: cheap._id, unit_count: 1 });
+      const after = await page([dear, linked, { ...copy, price_total: 280000 }, ...market]);
+      expect(after.listings).toMatchObject([{ _id: dear._id, unit_count: 1, lowest_owner_price: 291000 },
+        { _id: market[0]._id }, { _id: market[1]._id }]);
+    });
+
+    it('checks the city again for a new ranking', async () => {
+      await publish(market);
+      const repriced = [{ ...market[0], price_total: 295000 }, ...market.slice(1)];
+      expect(ids((await page(repriced)).listings)).toEqual(ids(market.slice(1, 4)));
+      await publish(repriced);
+      expect((await page(repriced)).listings[0]).toMatchObject({ _id: market[0]._id, price_total: 295000 });
+    });
   });
 
   it('compares months on the homes and median of the cards', async () => {

@@ -38,6 +38,8 @@ test('names the post or network behind a visit', () => {
     expect(source(ref)).toBe('linkedin');
   }
   for (const ref of ['https://t.co/abc', 'https://x.com', 'https://twitter.com']) expect(source(ref)).toBe('x');
+  for (const ref of ['https://www.tiktok.com/', 'android-app://com.zhiliaoapp.musically/']) expect(source(ref)).toBe('tiktok');
+  expect(source('https://nottiktok.com/')).toBe('referral');
   for (const ref of ['https://netflix.com', 'https://notreddit.com', 'https://reddit.com.example.org']) {
     expect(source(ref)).toBe('referral');
   }

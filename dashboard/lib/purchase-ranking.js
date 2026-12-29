@@ -117,7 +117,7 @@ function describe(ad) {
     metro: band(place.routes?.metro?.[0]?.minutes, [7, 15]),
     tenure: ad.ownership ?? ad.leasehold, tenancy: ad.availability_status,
   };
-  const excluded = ad.price_excluded || terms.investor_only || terms.is_auction || terms.restricted_use ||
+  const excluded = ad.price_excluded || terms.investor_only || terms.is_auction || terms.guide_price || terms.restricted_use ||
     terms.leasehold_disclosed || terms.possession.endsWith('tenancy') || terms.completion != null;
   return { ad, district, place, development, traits, excluded,
     home: homeKey(ad), area: ad.area_m2, price: terms.owner_price ?? ad.price_total };

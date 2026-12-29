@@ -14,6 +14,7 @@ export function purchaseWarning(facts: PurchaseFacts, price: number | null) {
   const warnings = [];
   if (facts.is_auction) warnings.push('Auction valuation only. No asking price for an ordinary sale.');
   if (facts.investor_only) warnings.push('Investor pricing only. Confirm the owner-occupier price before budgeting.');
+  if (facts.guide_price) warnings.push('Guide price. Buyers make offers, so the final price can be higher or lower.');
   if (facts.restricted_use) warnings.push('Full-time residence is prohibited.');
   if (facts.price_warning === 'project') warnings.push('Possible project price. Check the price for this flat.');
   if (facts.price_warning === 'low') warnings.push('Price per m² is below half the district median asking price. Check with the seller.');

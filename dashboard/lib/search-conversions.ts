@@ -6,6 +6,7 @@ import { accounts, sessionFilter } from './user';
 import { deadline, hash, nonce } from './mcp/access';
 import { count, limitCounters, limited, platformAddress, source as sourceName, temporaryKey } from './mcp/demand';
 import { channels, listingLabels, operatorSource, publicPagePath, type Channel } from './search-entry';
+import { allowsPosthog, capture, startAnalytics, type AnalyticsVisit, type AnalyticsEvent } from './posthog';
 
 export const searchEvent = z.strictObject({
   event: z.literal('visit'), pageKey: z.uuidv4(),
@@ -15,14 +16,14 @@ export const searchEvent = z.strictObject({
 
 type Entry = z.input<typeof searchEvent>;
 type Action = Entry | { event: 'waitlist' } | { event: 'checkout'; reservation: string };
-type Group = { day: string; path: string; channel: Channel };
-type Visit = { _id: string; expires: Date; group: Group; pages?: string[]; provider?: boolean; waitlist?: boolean; checkout?: string };
+type Group = { day: string; path: string; channel: Channel; placement?: string };
+type Visit = { _id: string; expires: Date; group: Group; pages?: string[]; provider?: boolean; waitlist?: boolean; checkout?: string; analytics?: AnalyticsVisit };
 type Totals = Group & { _id: string; visits: number; provider?: number; waitlist?: number; checkout?: number; paid?: number };
 const vienna = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
 const viennaHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', hour: '2-digit', hourCycle: 'h23' });
 const oneDay = 86_400_000;
 const totals = (db: Db) => db.collection<Totals>('search_days');
-const groupId = (g: Group) => g.day + '/' + g.channel + g.path;
+const groupId = (g: Group) => g.day + '/' + g.channel + g.path + (g.placement ? '|' + g.placement : '');
 const orderId = (reservation: string) => 'search-order/' + hash(reservation);
 
 // Use only the platform's address. Local Playwright uses its own Mongo instance.
@@ -67,22 +68,39 @@ export async function recordConversion(db: Db, req: NextRequest, action: Action,
 
   // Only an observed landing starts a visit. Keep short-lived page digests
   // so an older tab cannot contribute clicks to a newer visit.
-  await db.client.withSession(session => session.withTransaction(async () => {
+  const consent = allowsPosthog(req);
+  const result = await db.client.withSession(session => session.withTransaction(async () => {
     timeout.signal.throwIfAborted();
     const options = { session, ...timeout };
     const current = await visits.findOne({ _id, expires: { $gt: now } }, options);
     let visit = current;
     if (!visit) {
       if (action.event !== 'visit') return;
-      visit = { _id, expires, group: { day, path: action.path, channel: action.channel } };
+      const placement = action.channel === 'campaign' && source && source !== 'campaign' && source !== 'direct'
+        ? source.toLowerCase() : undefined;
+      visit = { _id, expires, group: { day, path: action.path, channel: action.channel, ...(placement && { placement }) } };
     }
-    if (action.event === 'visit') visit.pages = [...(visit.pages ?? []), hash(action.pageKey)].slice(-120);
+    const events: AnalyticsEvent[] = [];
+    if (!consent) delete visit.analytics;
+    if (action.event === 'visit') {
+      const page = hash(action.pageKey);
+      if (visit.pages?.includes(page)) return;
+      visit.pages = [...(visit.pages ?? []), page].slice(-120);
+      if (consent && action.path !== '/legal') {
+        if (!visit.analytics) {
+          visit.analytics = startAnalytics(action.path, action.channel, source);
+          events.push('visit_started');
+        }
+        events.push('page_viewed');
+      }
+    }
     if (action.event === 'provider' && !visit.pages?.includes(hash(action.pageKey))) return;
     visit.expires = expires;
     const increments: Record<string, number> = current ? {} : { visits: 1 };
     if ((action.event === 'provider' || action.event === 'waitlist') && !visit[action.event]) {
       visit[action.event] = true;
       increments[action.event] = 1;
+      events.push(action.event === 'provider' ? 'provider_clicked' : 'waitlist_joined');
     }
     if (action.event === 'checkout') {
       // Multiple reservations in one visit share a single, consumable payment credit.
@@ -90,6 +108,7 @@ export async function recordConversion(db: Db, req: NextRequest, action: Action,
       if (!visit.checkout) {
         visit.checkout = 'search-credit/' + nonce();
         increments.checkout = 1;
+        events.push('checkout_started');
         await visits.insertOne({ _id: visit.checkout, group: visit.group, expires: until }, options);
       }
       await db.collection<{ _id: string; credit: string; expires: Date }>('mcp_limits').updateOne(
@@ -103,7 +122,9 @@ export async function recordConversion(db: Db, req: NextRequest, action: Action,
         { $setOnInsert: visit.group, $inc: increments }, { ...options, upsert: true });
     }
     timeout.signal.throwIfAborted();
+    if (visit.analytics && events.length) return { analytics: visit.analytics, events };
   }, { maxCommitTimeMS: timeout.maxTimeMS }));
+  if (result) capture(result.analytics, result.events, now, action.event === 'visit' ? action.path : undefined);
 }
 
 // Only called after Stripe verification and a matching seat. No user or Stripe
@@ -131,7 +152,7 @@ export async function conversionReport(db: Db, now = new Date()) {
   const days = await totals(db).find({
     _id: { $gte: date(-56), $lt: date(1) },
   }, { projection: { _id: 0 } }).toArray();
-  return days.map(({ day, path, channel, visits, provider = 0, waitlist = 0, checkout = 0, paid = 0 }) => ({
-    daysAgo: (start - Date.parse(day)) / oneDay, path, channel, visits, provider, waitlist, checkout, paid,
+  return days.map(({ day, path, channel, placement, visits, provider = 0, waitlist = 0, checkout = 0, paid = 0 }) => ({
+    daysAgo: (start - Date.parse(day)) / oneDay, path, channel, placement, visits, provider, waitlist, checkout, paid,
   }));
 }

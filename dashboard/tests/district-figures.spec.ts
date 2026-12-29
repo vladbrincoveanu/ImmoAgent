@@ -45,3 +45,37 @@ test('district figures average only sourced walks and only the trend is cached',
     await db.close();
   }
 });
+
+test('a let, leasehold or unfinished home never counts as below the district median', async ({ request, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost') || !localDatabase, 'isolated database only');
+  const db = await MongoClient.connect(uri);
+  const homes = db.db('immo').collection('listings');
+  const run = randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  const terms = ['Unbefristet vermietet.', 'Auf Pachtgrund.', 'Fertigstellung: Q4 2099.'];
+  const flat = (i: number, row: object) => ({ run, url: `https://fixture.invalid/${run}/${i}`, title: run + i, property_id: run + i,
+    bezirk: '1190', rooms: 3, area_m2: 60, price_total: 300000, image_url: '/vienna-small.webp', url_is_valid: true, processed_at: now, ...row });
+  try {
+    const { insertedIds } = await homes.insertMany([flat(0, { price_total: 240000 }),
+      ...terms.map((purchase_description, i) => flat(i + 1, { price_total: 240000, purchase_description })),
+      ...Array.from({ length: 9 }, (_, i) => flat(i + 4, {}))]);
+    const [eligible, ...excluded] = [0, 1, 2, 3].map(i => String(insertedIds[i]));
+    const optIn = 'district=1190&include_indefinitely_rented=true&include_leasehold=true&limit=100';
+    const found = async (path: string, query = '') => (await (await request.get(
+      `/api/listings/${path}?${optIn}&sort=price_asc${query}`)).json()).listings as { _id: string; price_vs_avg_pct: number | null }[];
+    for (const pct of [-20, null]) {
+      if (pct == null) await homes.deleteOne({ _id: insertedIds[12] });
+      const detail = async (id: string) => (await request.get('/api/listings/' + id)).json();
+      expect(await detail(eligible)).toMatchObject({ price_vs_avg_pct: pct, price_sample: { n: pct ? 10 : 9, median: 5000 } });
+      for (const id of excluded) expect(await detail(id)).toMatchObject({ price_vs_avg_pct: null, price_sample: { median: 5000 } });
+      for (const path of ['top', 'map']) {
+        expect((await found(path, '&below_avg_pct=10')).map(row => row._id)).toEqual(pct ? [eligible] : []);
+        const all = await found(path);
+        for (const id of excluded) expect(all.find(row => row._id === id)).toMatchObject({ price_vs_avg_pct: null });
+      }
+    }
+  } finally {
+    await homes.deleteMany({ run });
+    await db.close();
+  }
+});
