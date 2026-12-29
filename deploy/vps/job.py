@@ -91,7 +91,7 @@ def availability():
         db.close()
 
 
-def check_providers():
+def check_providers(*, reports=True):
     """Verify access before handing off. Never send a message or log provider URLs."""
     import smtplib
     import ssl
@@ -123,7 +123,7 @@ def check_providers():
 
     bot = telegram('getMe')
     channels = ['TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID']
-    if telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')['type'] == 'channel':
+    if reports and telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')['type'] == 'channel':
         channels.insert(0, 'TELEGRAM_MAIN_CHAT_ID')
     for key in channels:
         member = telegram('getChatMember', key, user_id=bot['id'])
@@ -131,7 +131,7 @@ def check_providers():
             raise SystemExit(f'Telegram bot cannot post to {key}')
 
 
-def check(online, *, providers=True):
+def check(online, *, providers=True, reports=True):
     import subprocess
     import coop_worker
     import run_top5
@@ -165,7 +165,7 @@ def check(online, *, providers=True):
         finally:
             db.close()
         if providers:
-            check_providers()
+            check_providers(reports=reports)
     print('Worker checks passed' if online else 'Offline worker checks passed')
 
 
@@ -176,6 +176,8 @@ def main(job):
     credentials(Path(os.environ['CREDENTIALS_DIRECTORY']))
     if job == 'check':
         check(True)
+    elif job == 'coopcheck':
+        check(True, reports=False)
     elif job == 'dbcheck':
         import socket
         # K3s has no CoreDNS. Verify the worker can resolve a real scan source.
