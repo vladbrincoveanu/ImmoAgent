@@ -115,7 +115,8 @@ _ANNUAL_UNIT = r'kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|J
 # Signs and words that turn a figure into a limit or an estimate.
 _LIMIT = r'(?:[\s:<>≤≥~≈-]|[–—−]|(?:ca|circa|zirka|rund|etwa|max|maximal|höchstens|min|mind|mindestens|unter|über|ab|bis|zu)\b\.?)*'
 # Text after a figure that makes it one end of a range or one of several values.
-MORE_FIGURES = (r'(?:\s*' + _ANNUAL_UNIT + r')?[\s,;()]*(?:(?:[-–—−/]|und\b|sowie\b)' + _LIMIT
+# A skipped note such as "(Haus A)" needs a letter. Blank brackets would otherwise match two ways and stall.
+MORE_FIGURES = (r'(?:\s*' + _ANNUAL_UNIT + r')?(?:\(\s*[^\W\d][^()\d]{0,40}\)|[\s,;()])*(?:(?:[-–—−/&+…]|\.{3}|und\b|sowie\b)' + _LIMIT
                 + r'\d|(?:bis|bzw|beziehungsweise|oder)\b)')
 # "90.375" could be a thousands separator, so only a comma may carry three decimals.
 _DESCRIBED_HWB = re.compile(

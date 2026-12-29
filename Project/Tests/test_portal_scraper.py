@@ -437,6 +437,7 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB: 90,3 kWh/m²a, HWB: ca. 40', None),
     ('HWB: 30 kWh/m²a oder 50', None),
     ('HWB: 90,3 kWh/m²a. HWB: von 30 bis 50', None),
+    ('HWB: 30 kWh/m²a (Haus A) bzw. 50 (Haus B)', None),
     ('HWB (kWh/m²a): 30 - 50', None),
     # Invalid values.
     ('HWB: 0 kWh/m²a', None),
