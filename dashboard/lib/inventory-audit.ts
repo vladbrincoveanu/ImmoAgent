@@ -13,7 +13,9 @@ export async function auditInventory(db: Db, now = Date.now()) {
       { $eq: ['$listing_status', 'taken'] }, { $eq: ['$url_is_valid', false] },
     ] } } },
     { $group: { _id: { source: { $ifNull: ['$source_enum', '$source'] }, inactive: '$inactive' },
-      ads: { $sum: 1 }, stale: count({ $lt: ['$observed', ago(7)] }),
+      ads: { $sum: 1 }, unknown: count({ $eq: ['$observed', null] }),
+      // MongoDB sorts null before every date, so unknown dates need their own test.
+      stale: count({ $and: [{ $ne: ['$observed', null] }, { $lt: ['$observed', ago(7)] }] }),
       expiredLast48h: count({ $and: [{ $gte: ['$observed', ago(9)] }, { $lt: ['$observed', ago(7)] }] }),
       expiring48h: count({ $and: [{ $gte: ['$observed', ago(7)] }, { $lt: ['$observed', ago(5)] }] }),
       missingTenancy: missing('availability_status'), missingEnd: missing('advertised_lease_end'),
