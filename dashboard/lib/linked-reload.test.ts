@@ -198,8 +198,9 @@ it('shows contradictory lift claims as unknown when searches leave out every cop
 
 it('drops a flat from the lift filter when a withdrawal links it to a contradicting copy', async () => {
   const flat = { title: 'Helle Altbauwohnung mit Balkon in ruhiger Lage', area_m2: 71.5, image_url: '/photo.jpg' };
+  // The unnumbered ad could match either 9 or 99 until the ad at 99 is withdrawn.
   const [shown, other, second] = [ad({ ...flat, lift_present: true }), ad({ ...flat, address: 'Taborstraße', source_enum: 'immo_kurier', lift_present: false }),
-    ad({ ...flat, address: 'Taborstraße', source_enum: 'derstandard' })];
+    ad({ ...flat, address: 'Taborstraße 99', source_enum: 'findmyhome' })];
   await publish(shown, other, second, ...others());
   const search = async () => (await rankedPurchases(open(), new URLSearchParams('district=1020&lift=true'))).homes.map(row => row._id);
   expect(await search()).toEqual([String(shown._id)]);
