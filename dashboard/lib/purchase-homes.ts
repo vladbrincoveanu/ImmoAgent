@@ -57,7 +57,7 @@ export function buyerAd(ad: Document): Document {
     price_per_m2: price && ad.area_m2 > 0 ? price / ad.area_m2 : null,
     first_scraped_at: earliestSeen(ad), processed_at: (timestamp(ad.processed_at, Date.now() + 300000) ?? 0) / 1000 });
   identify(row, ad);
-  row.price_excluded = facts.is_auction || facts.investor_only || facts.guide_price || facts.restricted_use || facts.leasehold_disclosed ||
+  row.price_excluded = facts.is_auction || facts.investor_only || facts.guide_price || !!facts.not_a_home || facts.restricted_use || facts.leasehold_disclosed ||
     facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear';
   return row;
 }
@@ -141,11 +141,16 @@ function repostKey(row: Document) {
     ? JSON.stringify([title, row.bezirk, row.rooms, row.area_m2]) : null;
 }
 
-function candidate(row: Document, date = row.first_scraped_at) {
+function addressDoor(row: Document) {
   const numbered = numberedStreet(row);
   const street = numbered && !namesArea(numbered) ? numbered : null;
   // "Beispielstraße 24/1/5, 1100 Wien" and "Beispielstraße 24, Top 5" name a door after the street number.
   const door = street && streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b/, '').replace(/[\s,]/g, '');
+  return { street, door };
+}
+
+function candidate(row: Document, date = row.first_scraped_at) {
+  const { street, door } = addressDoor(row);
   return { key: repostKey(row), publisher: publisherOf(row), date, street, door, floor: level(row), unclear: !!row.floors_unclear,
     staircase: row.staircase, unit: normalize(row.unit_number) };
 }
@@ -221,35 +226,56 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
   'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
-// Some portals redact just the house number. Require a unique pair across
-// publishers and an exact match on the distinctive headline and unit facts.
-function linkStreetCopies(ads: Document[], first: Map<string, number>) {
+// FindMyHome adds its own ad number to the broker's headline, and portals print dashes and quotes differently.
+export const headline = (title: unknown) => normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '')
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// The same threshold as match_keys in purchase_identity.py.
+export function distinctiveHeadline(title: unknown) {
+  const words = headline(title);
+  return words.length >= 24 && words.split(' ').length >= 4 ? words : null;
+}
+
+function streetName(row: Document) {
+  const street = streetFirst(row).replace(/\b1\d{3}\b.*$/, '').split(/[,/]/)[0].replace(/\s+\d.*$/, '').trim();
+  return street && !namesArea(street) ? street : null;
+}
+
+// Portals copy one ad, and some hide the house number or the whole street. Link the copies if the headline, size, rooms
+// and price agree, each publisher offers one such home, and no copy names another street, door or floor.
+function linkPortalCopies(ads: Document[], first: Map<string, number>) {
   const candidates = new Map<string, Document[]>();
+  const homes = new Map<string, Document[]>();
+  const add = (map: Map<string, Document[]>, key: string, ad: Document) => map.set(key, [...map.get(key) ?? [], ad]);
   for (const ad of ads) {
-    const title = normalize(ad.title);
-    if (title.length < 40 || !ad.bezirk || !ad.rooms || !ad.area_m2 || !ad.price_total) continue;
-    const address = normalize(ad.address).replace(/^1\d{3}\s+wien[, ]+/, '').split(',')[0].trim();
-    const street = address.match(/^([a-zäöü. -]+?)(?:\s+\d{1,3}[a-z]?(?:[-–]\d{1,3})?)?$/i)?.[1];
-    if (!street || street === 'wien') continue;
-    const key = JSON.stringify([ad.bezirk, street, title, ad.rooms, ad.area_m2, ad.price_total]);
-    if (!candidates.has(key)) candidates.set(key, []);
-    candidates.get(key)!.push(ad);
+    add(homes, ad.home, ad);
+    const title = distinctiveHeadline(ad.title);
+    if (title && ad.bezirk && ad.rooms && ad.area_m2 && ad.price_total && publisherOf(ad))
+      add(candidates, JSON.stringify([ad.bezirk, title, ad.rooms, ad.area_m2, ad.price_total]), ad);
   }
-  for (const pair of candidates.values()) {
-    if (pair.length !== 2) continue;
-    const [full, short] = pair[0].building ? pair : [pair[1], pair[0]];
-    if (!full.building || short.building || !/\s\d/.test(normalize(full.address).replace(/^1\d{3}\s+wien[, ]+/, '').split(',')[0])) continue;
-    const source = full.source_enum ?? full.source, other = short.source_enum ?? short.source;
-    if (!source || !other || source === other || full.staircase !== short.staircase) continue;
-    if (level(full) && level(short) && level(full) !== level(short)) continue;
-    if (full.unit_number && short.unit_number && normalize(full.unit_number) !== normalize(short.unit_number)) continue;
-    // A withdrawn copy may be indexed only under the original street-only address.
-    const relist = relistKey(short);
-    short.first_scraped_at = earliest(short.first_scraped_at, first.get(exactKey(short)), relist && first.get(relist));
-    short.home = full.home;
-    short.building = full.building;
-    short.entrance = full.entrance;
-    short.address = full.address;
+  for (const copies of candidates.values()) {
+    const keys = new Set<string>(copies.map(ad => ad.home));
+    const publishers = new Map(copies.map(ad => [publisherOf(ad), ad.home]));
+    if (keys.size < 2 || copies.some(ad => publishers.get(publisherOf(ad)) !== ad.home)) continue;
+    const linked = [...keys].flatMap(key => homes.get(key)!);
+    const conflict = [streetName, streetKey, level, (ad: Document) => addressDoor(ad).door?.replace(/top|[^\p{L}\d/–-]/gu, '').replace(/^\//, ''), // "24/7" is "24, Top 7".
+      (ad: Document) => ad.staircase, (ad: Document) => normalize(ad.unit_number)]
+      .some(fact => new Set(linked.map(fact).filter(Boolean)).size > 1);
+    if (conflict) continue;
+    const detail = (ad: Document) => 8 * Number(!!streetKey(ad)) + 4 * Number(!!(ad.building && ad.unit_number)) +
+      2 * Number(!!ad.building) + Number(!!streetName(ad));
+    const [full] = [...linked].sort((a, b) => detail(b) - detail(a) || String(a._id).localeCompare(String(b._id)));
+    for (const ad of linked) {
+      if (ad.home === full.home) continue;
+      // A withdrawn copy may be indexed only under this ad's own address.
+      const relist = relistKey(ad);
+      ad.first_scraped_at = earliest(ad.first_scraped_at, first.get(exactKey(ad)), relist && first.get(relist));
+      ad.home = full.home;
+      ad.building = full.building;
+      ad.entrance = full.entrance;
+      if (streetName(full)) ad.address = full.address;
+    }
+    homes.set(full.home, linked);
   }
 }
 
@@ -258,7 +284,7 @@ function linkStreetCopies(ads: Document[], first: Map<string, number>) {
 export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
   // Linking can lend an ad another publisher's street number. A repost must state its own.
   const stated = new Map(ads.map(ad => [ad, candidate(ad)]));
-  linkStreetCopies(ads, first);
+  linkPortalCopies(ads, first);
   const groups = new Map<string, Document[]>();
   const properties = new Map<string, string | null>();
   for (const ad of ads) if (ad.property_id && ad.unit_number && ad.building) {
@@ -305,7 +331,7 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
         }
       }
       for (const copy of related) mergeTenure(row, copy);
-      row.price_excluded ||= row.guide_price || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
+      row.price_excluded ||= row.guide_price || !!row.not_a_home || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
       rows.push(row);
     }
   }

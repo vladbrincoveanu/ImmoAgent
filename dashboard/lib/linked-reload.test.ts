@@ -199,13 +199,13 @@ it.each([['another publisher', 1, 1640995200], ['two homes of one publisher', 2,
       possession: count === 1 ? 'open_ended_tenancy' : 'unknown', price_excluded: count === 1 });
   });
 
-// One publisher omits the house number. The long headline links the ads while no third ad shares it.
+// One publisher omits the house number. The headline links the ads while that publisher offers one such home.
 const long = { title: 'Kompakte Wohnung in ruhiger Lage nahe der U-Bahn' };
 it.each([['links', 1, 'open_ended_tenancy'], ['no longer links', 2, 'unknown']])(
-  '%s an ad without a house number when %i new ads share the headline', async (_, count, possession) => {
+  '%s an ad without a house number when its publisher offers %i such homes', async (_, count, possession) => {
     const shown = ad({ ...long, property_id: 'p' }), copy = ad({ property_id: 'p', source_enum: 'immo_kurier', title: 'Altbau' });
     await publish(shown, copy, ...others());
-    for (let i = 0; i < count; i++) ads.push(ad({ ...long, _id: at(now), source_enum: 'x' + i, address: 'Taborstraße, 1020 Wien',
+    for (let i = 0; i < count; i++) ads.push(ad({ ...long, _id: at(now), source_enum: 'x', floor: i + 1, address: 'Taborstraße, 1020 Wien',
       availability_status: 'rented_unbefristet' }));
     rescrape(shown, { image_url: '/new.jpg' });
     expect((await expectSmall(shown)).row.possession).toBe(possession);

@@ -124,7 +124,7 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
         image_url=photo if photo and photo.startswith('https://') else None,
         image_urls=ad_photos(source, soup, url),
         description=description, processed_at=time.time(),
-        available_from=fields.get('Beziehbar ab') or fields.get('Verfügbar ab (Freitext)'),
+        available_from=fields.get('Beziehbar ab') or fields.get('Verfügbar ab (Freitext)') or fields.get('Verfügbarkeit (Freitext)'),
         floor=fields.get('Stock') or fields.get('Etage') or fields.get('Stockwerk'),
         lift_present={'ja': True, 'nein': False}.get(fields.get('Lift', '').lower()),
         heating=fields.get('Heizung') or fields.get('Heizungsart'),

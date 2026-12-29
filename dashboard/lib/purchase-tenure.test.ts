@@ -110,6 +110,21 @@ describe('move-in status', () => {
     expect(tenureFacts({ purchase_description: 'Die Wohnung ist unvermietet, Übergabe bis 30.06.2027' }).possession).toBe('unknown');
   });
 
+  it('reads the handover of a building that does not exist yet', () => {
+    const now = Date.UTC(2026, 11, 29);
+    const completion = (ad: object) => tenureFacts(ad, now).completion;
+    expect(completion({ purchase_description: 'Fertigstellung: Erstes Quartal 2027' })).toBe('Q1 2027');
+    expect(completion({ purchase_description: 'Fertigstellung im vierten Quartal 2028' })).toBe('Q4 2028');
+    expect(completion({ purchase_description: 'Wohnung in einem Ende 2027 fertig werdenden Neubau' })).toBe('Ende 2027');
+    expect(completion({ title: 'Neubau', year_built: 2028 })).toBe('2028');
+    expect(completion({ title: 'Penthouse', year_built: 2027, purchase_description: 'Übergabe 12/2028' })).toBe('12/2028');
+    expect(completion({ title: 'Neubau', year_built: 2026 })).toBeNull();
+    expect(completion({ title: 'Neubau', year_built: 2027, available_from: 'sofort' })).toBeNull();
+    expect(tenureFacts({ title: 'Neubau', year_built: 2027 }, Date.UTC(2027, 1, 1)).completion).toBe('2027');
+    expect(tenureFacts({ title: 'Neubau', year_built: 2027 }, Date.UTC(2027, 4, 1)).completion).toBeNull();
+    expect(completion({ title: 'Hofseitige Altbauwohnung', year_built: 2027 })).toBeNull();
+  });
+
   it('keeps the quarter and the year of the availability field', () => {
     expect(status({ available_from: 'Q4 2028' })).toBe('Planned handover · Q4 2028');
     expect(status({ available_from: 'Q4', purchase_description: 'Fertigstellung 2028' })).toBe('Planned handover · 2028');

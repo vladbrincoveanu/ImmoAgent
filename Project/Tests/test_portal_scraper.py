@@ -36,6 +36,7 @@ NEWS = """
   <div class="col-label">Gesamtenergieeffizienz-Faktor</div><div class="col-value">0,87</div>
   <div class="col-label">Klasse Heizwärmebedarf</div><div class="col-value">B</div>
   <div class="col-label">Provision für Käufer</div><div class="col-value">3%</div>
+  <div class="col-label">Verfügbarkeit (Freitext)</div><div class="col-value">Ende 2028</div>
 </div>"""
 FMH = """
 <h1>Neue Wohnung</h1><div id="objektdetailContainer">
@@ -73,7 +74,7 @@ def test_newspaper_discovery_and_verified_detail_share_one_parser(source):
     mongo.insert_listing.assert_not_called()
     assert ad.url == ad.validated_url == url and ad.source == Source(source)
     assert (ad.bezirk, ad.price_total, ad.area_m2, ad.rooms) == ('1210', 349500, 62.5, 2.5)
-    assert ad.agency_name == 'Wien Muster GmbH'
+    assert ad.agency_name == 'Wien Muster GmbH' and ad.available_from == 'Ende 2028'
     assert ad.coordinate_source == 'publisher' and ad.coordinates.lat == 48.27
     assert ad.energy_class == 'B' and ad.hwb_class_verified and ad.maklerprovision_pct == 3
     assert (ad.hwb_value, ad.fgee_value) == (30.5, 0.87)
