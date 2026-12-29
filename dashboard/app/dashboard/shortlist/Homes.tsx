@@ -5,13 +5,36 @@ import { ChoiceButtons, Note, useShortlist } from '@/components/Shortlist';
 import type { ListingDetail } from '@/lib/types';
 import { moveInStatus } from '@/lib/purchase-tenure';
 import { buyerFinancing, eur, financingParams } from '@/lib/financing';
-import { site } from '@/lib/site';
+import { savedBatch, site } from '@/lib/site';
 
-function Home({ id, shared }: { id: string; shared: boolean }) {
-  const card = useRef<HTMLElement>(null);
-  const [row, set] = useState<ListingDetail | 'removed' | 'failed'>();
-  const [attempt, setAttempt] = useState(0);
+type Loaded = ListingDetail | 'removed' | 'failed';
+
+/** Every home by ID, loaded in groups. */
+function useHomes(ids: string[]) {
+  const [homes, setHomes] = useState<Record<string, Loaded>>({});
+  const asked = useRef(new Set<string>());
   useEffect(() => {
+    const missing = ids.filter(id => !asked.current.has(id));
+    for (let i = 0; i < missing.length; i += savedBatch) {
+      const batch = missing.slice(i, i + savedBatch);
+      batch.forEach(id => asked.current.add(id));
+      fetch('/api/listings/saved?ids=' + batch.join(',')).then(r => r.ok ? r.json() : null).catch(() => null)
+        .then(data => setHomes(known => ({ ...known, ...Object.fromEntries(batch.map(id => {
+          const home = data?.homes?.[id];
+          return [id, home === undefined ? 'failed' : home ?? 'removed'];
+        })) })));
+    }
+  }, [ids]);
+  return homes;
+}
+
+function Home({ id, shared, home }: { id: string; shared: boolean; home?: Loaded }) {
+  const card = useRef<HTMLElement>(null);
+  const [retried, set] = useState<Loaded>();
+  const [attempt, setAttempt] = useState(0);
+  const row = attempt ? retried : home;
+  useEffect(() => {
+    if (!attempt) return;
     const controller = new AbortController();
     fetch('/api/listings/' + id, { signal: controller.signal })
       .then(r => r.ok ? r.json() : r.status === 404 ? 'removed' : 'failed')
@@ -75,6 +98,7 @@ export default function Shortlist() {
     return () => window.removeEventListener('hashchange', open);
   }, []);
   const ids = shared ?? saved;
+  const homes = useHomes(ids);
   return <main className="wrap py-10">
     <a className="underline" href="/dashboard">← Listings</a>
     <h1 className="text-3xl my-4">{shared ? 'Shared shortlist' : 'Your shortlist'}</h1>
@@ -86,7 +110,7 @@ export default function Shortlist() {
     }}>Share shortlist</button>}
     {link && <p role="status" className="break-all">{link}</p>}
     <div className="mt-4 grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-      {ids.map(id => <Home key={id} id={id} shared={!!shared}/>)}
+      {ids.map(id => <Home key={id} id={id} shared={!!shared} home={homes[id]}/>)}
     </div>
     {!ids.length && <p>Use the heart on an apartment card to compare homes here.</p>}
   </main>;

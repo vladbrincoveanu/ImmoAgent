@@ -95,22 +95,32 @@ export const termsRevision = { $toString: { $toHashedIndexKey: {
 } } };
 
 // Preserve saved detail IDs while showing the same terms as the transfer feed.
-export async function currentListingById(db: Db, _id: ObjectId) {
+export async function currentListingById(db: Db, _id: ObjectId): Promise<Document | undefined> {
+  return (await currentListingsById(db, [_id]))[0];
+}
+
+/** The homes that are still offered, in no particular order. */
+export async function currentListingsById(db: Db, ids: ObjectId[]): Promise<Document[]> {
   const homes = db.collection('listings');
   // A sibling may have confirmed a reservation's release. Check the URL here
   // and resolve the ad's availability across all its slugs below.
-  const row = await homes.aggregate([
-    { $match: { _id, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } },
+  const rows = await homes.aggregate([
+    { $match: { _id: { $in: ids }, $or: [currentListing(), { ...ACTIVE_LISTING_QUERY, coop_kind: 'private_transfer' }] } },
     { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(),
-  ]).next();
-  if (row?.is_genossenschaft || row?.coop_kind === 'private_transfer') {
+  ]).toArray();
+  for (const row of rows) if (row.is_genossenschaft || row.coop_kind === 'private_transfer') {
     for (const field of ['package_eur', 'parking_eur', 'parking_treatment', 'stated_package_eur']) delete row[field];
   }
-  if (row?.coop_kind !== 'private_transfer') return row;
-  const terms = await homes.aggregate(privateTransferStages(true)).match({ _id })
+  const transfers = rows.filter(row => row.coop_kind === 'private_transfer');
+  if (!transfers.length) return rows;
+  const terms = await homes.aggregate(privateTransferStages(true)).match({ _id: { $in: transfers.map(row => row._id) } })
     .project({ monthly_rent_eur: 1, own_funds: 1, contribution_estimate_eur: 1, original_contribution_eur: 1,
-      comparable_contribution: 1, abloese_eur: 1, transfer_status: 1, transfer_checked_at: 1 }).next();
-  return terms && Object.assign(row, terms);
+      comparable_contribution: 1, abloese_eur: 1, transfer_status: 1, transfer_checked_at: 1 }).toArray();
+  return rows.flatMap(row => {
+    if (row.coop_kind !== 'private_transfer') return row;
+    const current = terms.find(term => term._id.equals(row._id));
+    return current ? Object.assign(row, current) : [];
+  });
 }
 
 // Resolve up to 20 visits together. Identity survives a reservation or expiry,
