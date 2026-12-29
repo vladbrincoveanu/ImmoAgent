@@ -34,7 +34,8 @@ test('unknown observation dates are counted apart from stale ads', async () => {
   ]);
   // Exact rows: the report must hold aggregate data only.
   const missing = (ads: number) => ({
-    missingTenancy: ads, fixedTerm: 0, fixedTermMissingEnd: 0, endInapplicable: 0, termUnknown: ads, missingHandover: ads, missingLand: ads, headlineOnly: 0,
+    missingTenancy: ads, fixedTerm: 0, fixedTermMissingEnd: 0, endInapplicable: 0, termUnknown: ads,
+    missingHandover: ads, missingLand: ads, headlineOnly: 0,
   });
   expect(report).toEqual([
     { source: 'derstandard', inactive: false, ads: 1, unknown: 0, stale: 0, expiredLast48h: 0, expiring48h: 0, ...missing(1) },
