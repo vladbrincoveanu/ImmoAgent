@@ -106,7 +106,8 @@ it.each([
   ['no and missing', [false, null], false],
   ['only missing', [undefined, null], null],
 ])('reconciles the lift across copies in any order: %s', (_, claims, expected) => {
-  const ads = claims.map((lift_present, i) => ({ ...flat, _id: String(i), source: 's' + i, processed_at: 1700000000 + i, lift_present }));
+  // Frozen, so no pass can hand reconciled claims to the next one.
+  const ads = claims.map((lift_present, i) => Object.freeze({ ...flat, _id: String(i), source: 's' + i, processed_at: 1700000000 + i, lift_present }));
   for (let turn = 0; turn < ads.length; turn++) {
     ads.push(ads.shift()!);
     for (const order of [ads, [...ads].reverse()]) {

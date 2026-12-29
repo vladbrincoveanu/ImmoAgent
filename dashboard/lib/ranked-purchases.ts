@@ -3,13 +3,13 @@ import { ObjectId, type Db, type Document } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore, validateSort } from './validators';
 import { areaPreference, purchaseScorer, total, type RankingPreferences, type Ranking } from './purchase-ranking';
-import { currentPurchase, livingAreaStages, ordinarySale, termsRevision } from './purchase-quality';
+import { copyRevision, currentPurchase, livingAreaStages, ordinarySale, termsRevision } from './purchase-quality';
 import { plausiblePurchaseRate } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
 import { dayOf, distribution, type DistrictPrices } from './market-history';
-import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, relistKey } from './purchase-homes';
+import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, reconciledLifts, relistKey } from './purchase-homes';
 import { floorWords } from './ad-facts';
 import { listingPhoto } from './listing-photo';
 import { purchaseChecks } from './default-tab-cache';
@@ -82,13 +82,16 @@ function districtMatch(district: string) {
 }
 
 // The full and the small reload both read ads here and link them in linkAds, so their rules cannot differ.
-async function currentAds(db: Db, district: string, signal: AbortSignal, only?: Document) {
+async function currentAds(db: Db, district: string, signal: AbortSignal, only?: Document, revisions?: Map<string, string>) {
   const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }] : []), ...districtMatch(district),
     { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-    { $set: { terms_revision: termsRevision } }, ...livingAreaStages, ...packageStages(), listingProjection], { signal, batchSize: 500 }).toArray();
+    { $set: { terms_revision: termsRevision, ...(revisions && { copy_revision: copyRevision }) } }, ...livingAreaStages, ...packageStages(),
+    { $project: { ...listingProjection.$project, ...(revisions && { copy_revision: 1 }) } }], { signal, batchSize: 500 }).toArray();
   return ads.map(ad => {
     const row = buyerAd(ad);
     row._id = String(ad._id);
+    revisions?.set(row._id, row.copy_revision);
+    delete row.copy_revision;
     // Never persist ad bodies, agent contact information or galleries in a snapshot.
     for (const field of ['description', 'purchase_description', 'special_features']) delete row[field];
     return row;
@@ -124,9 +127,16 @@ function assess(rows: Document[], fresh = rows): PriceContext {
   return marketPrices(homes);
 }
 
+const copyFields = ('_id lift_present property_id home building entrance unit_number staircase title address bezirk rooms area_m2 ' +
+  'price_total floor floor_level source source_enum').split(' ');
+
 export async function loadMarket(db: Db, district: string, signal: AbortSignal, detailId?: string): Promise<Market> {
-  const rows = await linkAds(db, district, await currentAds(db, district, signal), signal, detailId);
-  return { rows, prices: assess(rows) };
+  const revisions = new Map<string, string>();
+  const current = await currentAds(db, district, signal, undefined, revisions);
+  // Linking changes the ads, so keep their own facts first.
+  const ads = current.map(ad => ({ ...Object.fromEntries(copyFields.map(field => [field, ad[field]])), revision: revisions.get(ad._id) }));
+  const rows = await linkAds(db, district, current, signal, detailId);
+  return { rows, prices: assess(rows), ads };
 }
 
 const linkFields = Object.fromEntries('title address bezirk coordinates coordinate_source parent_project_id source_enum source'
@@ -222,6 +232,29 @@ async function reloadLinked(db: Db, district: string, market: Market, opened: Do
   return { rows, prices: assess(rows, fresh) };
 }
 
+// An ad that is new, changed or gone since the ranking can change which claims meet. Link the ads of the
+// district again from their stored facts, and read only new and changed ads and those in `reread` in full.
+async function liveLifts(db: Db, district: string, { ads = [] }: Market, reread?: string[]) {
+  const signal = AbortSignal.timeout(15_000);
+  const ids = new Set<string>();
+  let current = ads;
+  // Without a stored ranking the ads are already live.
+  if (process.env.VERCEL || process.env.PREPARED_PURCHASES) {
+    const [live] = await db.collection('listings').aggregate([...districtMatch(district), { $limit: 1e6 },
+      { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
+      { $group: { _id: null, ids: { $push: '$_id' }, copies: { $push: copyRevision.$toString } } }], { signal }).toArray();
+    const revisions = new Map<string, string>((live?.ids ?? []).map((id: ObjectId, i: number) => [String(id), String(live.copies[i])]));
+    const known = new Map(ads.map(ad => [ad._id, ad.revision]));
+    reread?.forEach(id => ids.add(id));
+    for (const [id, revision] of revisions) if (known.get(id) !== revision) ids.add(id);
+    current = ads.filter(ad => revisions.has(ad._id));
+    // A search already uses the prepared lift.
+    if (!reread && !ids.size && current.length === ads.length) return new Map<string, boolean | null>();
+  }
+  const fresh = ids.size ? await currentAds(db, district, signal, { _id: { $in: [...ids].map(id => new ObjectId(id)) } }) : [];
+  return reconciledLifts([...current.filter(ad => !ids.has(ad._id)), ...fresh]);
+}
+
 export const publishRankings = (db: Db) => publishMarkets(db, loadMarket);
 export const warmRankings = (db: Db) => preparedMarkets(db, districts, loadMarket);
 
@@ -262,7 +295,8 @@ function personalRanking(row: Document, market: Market, preferences: RankingPref
 export async function listingAssessment(db: Db, ad: Document, preferences: RankingPreferences = {}) {
   const current = buyerAd(ad);
   const district = current.bezirk ?? UNKNOWN_DISTRICT;
-  let [market] = await preparedMarkets(db, [district], loadMarket);
+  const [ranked] = await preparedMarkets(db, [district], loadMarket);
+  let market = ranked;
   const id = String(ad._id);
   const byId = (row: Document) => row._id === id;
   let prepared = market.rows.find(byId);
@@ -280,9 +314,13 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
     : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
   const row = usePrepared ? { ...current, ...prepared } : current;
-  // Searches leave out some copies, such as investor offers. Their own page still shows the lift reconciled for the flat.
-  const sibling = prepared ? null : market.rows.find(row => row.linked_terms?.some(byId));
-  if (sibling) row.lift_present = sibling.lift_present;
+  // Searches leave out some copies, such as investor offers. Those have no row but still count here.
+  const lifts = await liveLifts(db, district, ranked, [id, ...linked ? copies(linked).map(copy => copy._id) : []]);
+  if (lifts.has(id) && lifts.get(id) !== row.lift_present) {
+    row.lift_present = lifts.get(id);
+    // The comparison depends on the lift, so score the home again.
+    delete row.ranking;
+  }
   // An ad refreshed since the last ranking is as old as the home was then.
   row.first_scraped_at = earliest(row.first_scraped_at, known?.first_scraped_at);
   return { row, market, ranking: personalRanking(row, market, preferences), check: priceCheck(market.prices)(row) };
@@ -380,7 +418,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const linked = bounds && focus ? markets.flatMap(market => market.rows).find(row => row._id === focus) : undefined;
   const pinned = linked && (linked.building ?? linked.home);
   const elsewhere = new Set<string>();
-  const matches: Document[] = [];
+  let matches: Document[] = [];
   for (const market of markets) {
     const check = priceCheck(market.prices);
     for (const ad of market.rows) {
@@ -394,7 +432,6 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       if (f.commissionFree && !ad.commission_free) continue;
       if ([['rooms', f.minRooms], ['area_m2', f.minArea], ['year_built', f.minYear]]
         .some(([field, min]) => +min > 0 && !(ad[field] >= +min))) continue;
-      if (f.lift && ad.lift_present !== true) continue;
       if (f.balcony && !(ad.balcony_terrace === true || Number(ad.balcony_terrace) > 0)) continue;
       if (f.minFloor) {
         const level = String(ad.floor_level ?? ad.floor ?? '');
@@ -427,6 +464,13 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       }
       matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
     }
+  }
+  if (f.lift) {
+    const found = new Set(matches.map(row => row.bezirk ?? UNKNOWN_DISTRICT));
+    const lifts = await Promise.all(names.flatMap((name, i) => found.has(name) ? [liveLifts(db, name, markets[i])] : []));
+    const live = new Map(lifts.flatMap(found => [...found]));
+    matches = matches.filter(row => (live.has(row._id) ? live.get(row._id) : row.lift_present) === true)
+      .map(row => ({ ...row, lift_present: true }));
   }
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.
