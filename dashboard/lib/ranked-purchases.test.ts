@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
+import { mapListings } from './map-listings';
 import { listingLocation } from './listing-location';
 import { publishRankings, districtMedians, districtTrend, listingAssessment, rankedPurchases } from './ranked-purchases';
 
@@ -166,6 +167,31 @@ describe('location-led purchase search', () => {
     expect((await run(21)).inventoryTotal).toBe(0);
     flat.price_total = 310000;
     expect((await run(20)).revision).not.toEqual(first.revision);
+  });
+
+  it.each([
+    ['an open-ended tenancy', 'Unbefristet vermietet.', 'include_indefinitely_rented=true', { possession: 'open_ended_tenancy' }],
+    ['leased land', 'Auf Pachtgrund.', 'include_leasehold=true', { leasehold_disclosed: true }],
+    ['a future completion', 'Fertigstellung: Q4 2099.', '', { completion: expect.anything() }],
+  ])('withholds the median comparison and discount match for %s', async (_, purchase_description, optIn, facts) => {
+    const eligible = { ...home(1, 9), price_total: 320000 };
+    const excluded = { ...eligible, ...home(2, 10), price_total: 320000, purchase_description };
+    for (const [peers, pct] of [[10, -20], [9, null]] as const) {
+      // The eligible flat is one of the comparable homes. The excluded one is not.
+      const homes = [eligible, excluded, ...sample(peers - 1)];
+      const db = database(homes, homes);
+      const detail = async (ad: Document) => (await listingAssessment(db, ad)).check;
+      expect(await detail(eligible)).toMatchObject({ price_vs_avg_pct: pct, price_sample: { n: peers, median: 5000 } });
+      expect(await detail(excluded)).toMatchObject({ price_vs_avg_pct: null, price_sample: { n: peers, median: 5000 } });
+      for (const load of [
+        async (query: string) => (await topListings(db, new URLSearchParams(query))).page.listings,
+        async (query: string) => (await mapListings(db, new URLSearchParams(query + '&bounds=48.1,16.2,48.3,16.6'))).rows,
+      ]) {
+        const query = 'district=1020&' + optIn;
+        expect((await load(query + '&below_avg_pct=10')).map(row => row._id)).toEqual(pct ? [eligible._id] : []);
+        expect((await load(query)).find(row => row._id === excluded._id)).toMatchObject({ price_vs_avg_pct: null, ...facts });
+      }
+    }
   });
 
   it('withholds concurrent reprices until the price and ranking can be updated together', async () => {

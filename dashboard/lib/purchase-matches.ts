@@ -65,7 +65,7 @@ export function purchaseMatches<T extends ListingBase & { alternative?: boolean 
     }
     if (filters.belowAvgPct && Number.isFinite(discount)) {
       const pct = listing.price_vs_avg_pct;
-      if (pct == null) miss('District median asking price unknown');
+      if (pct == null) miss('Not comparable with the district median asking price');
       else if (pct > -discount) {
         miss(`${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'} district median asking price per m²`, (pct + discount) / 100);
       }
