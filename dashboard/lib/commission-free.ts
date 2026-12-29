@@ -13,6 +13,7 @@ const declaredZero = String.raw`(?:${zero}\s*${fee}|\b${fee}\s*(?::\s*)?${zero})
 const waived = String.raw`(?:ohne|keine|keinerlei)\s+${fee}`;
 // Require a complete statement to avoid "keine Angabe" and conditional waivers.
 const buyerWaiver = String.raw`(?:^|[.!;\n])\s*käufer(?:provision|courtage)(?:\s*:\s*|\s+)(?:keine|entfällt)(?=\s*(?:[.!;\n]|$))`;
+const bullet = '[-–•*✓✔]';
 // An offer that ends on Friday is no waiver. A new line starts another statement.
 const unconditional = String.raw`(?![^\S\n]*,?[^\S\n]*(?:wenn|falls|sofern|bei|bis)\b)`;
 const seller = String.raw`für\s+(?:(?:den|die)\s+)?(?:verk(?:ä|ae)ufer|vermieter)`;
@@ -23,7 +24,10 @@ const headline = new RegExp(String.raw`\b(?:${free}|${waived})|${declaredZero}|$
 const disclosure = new RegExp([
   declaredZero,
   buyerWaiver,
-  String.raw`(?:^|[.!;:\n])\s*(?:${free}|${waived})(?=\s*(?:[.!;\n]|$))`,
+  String.raw`(?:^|[.!;:\n])\s*(?:${bullet}\s*)?(?:${free}|${waived})(?=\s*(?:[.!;\n]|$))`,
+  // One item of a list, as FindMyHome prints it: "- Provisionsfrei - direkt vom Bauträger -".
+  String.raw`(?:^|\s)${bullet}\s*(?:${free}|${waived})\s+${bullet}(?!\s*(?:für|wenn|falls|sofern|bei|bis)\b)`,
+  String.raw`(?:^|[.!;:\n]|(?:^|\s)${bullet})\s*(?:${free}|${waived})\s+(?:direkt\s+)?vom\s+(?:bauträger|eigentümer)\b`,
   String.raw`\b(?:${free}|${waived})\s+${buyer}\b${unconditional}`,
   String.raw`\b(?:verkauf|(?:diese|die) wohnung|(?:dieses|das) objekt)\s+(?:erfolgt|ist)\s+(?:${buyer}\s+)?(?:${free}|${waived})(?!\s+${buyer})${unconditional}`,
   String.raw`\bfällt\s+(?:${buyer}\s+)?${waived}\s+an(?=\s*(?:[.!;\n]|$))`,
