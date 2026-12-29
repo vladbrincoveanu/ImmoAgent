@@ -6,7 +6,19 @@ export const periods = [
   { title: 'Last 30 days', from: 0, to: 29 },
   { title: 'Last 28 complete days', from: 1, to: 28 },
   { title: 'Previous 28 days', from: 29, to: 56 },
+  { title: 'Last 7 complete days', from: 1, to: 7 },
+  { title: 'Previous 7 complete days', from: 8, to: 14 },
 ];
+
+// Describe the page that brought someone in. A visitor can be interested in both markets.
+export function landingAudience(path: string) {
+  if (path === '/coop/private' || path === '/dashboard/listings/[transfer]') return 'Transfers';
+  if (path === '/coop' || path.startsWith('/coop/vienna') || path.startsWith('/de/genossenschaftswohnungen') ||
+    path === '/dashboard/listings/[rental]') return 'Co-ops';
+  if (['/price-cuts', '/de/preissenkungen', '/buyer-check', '/dashboard', '/dashboard/map', '/dashboard/listings/[sale]',
+    '/around-vienna', '/vienna-houses'].includes(path)) return 'Buyers';
+  return 'General';
+}
 
 export const language = (path: string) => path === '/de' || path.startsWith('/de/') ? 'DE' : 'EN';
 export const consoleSources = ['organic', 'all', 'google'];
