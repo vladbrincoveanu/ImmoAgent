@@ -100,6 +100,9 @@ test('guest daily sale mail requires confirmation and never repeats the same hom
   const id = (await res.json())._id;
   const filter = { _id: new ObjectId(id) };
   const alert = async () => (await saved.findOne(filter))?.sale;
+  // Nothing is queued before 07:00 in Vienna, so do not depend on when the test runs.
+  const noon = new Date();
+  noon.setUTCHours(12, 0, 0, 0);
   try {
     expect((await request.post(api, { data: { id, action: 'start', email } })).status()).toBe(403);
     await page.goto('/dashboard?district=1100&type=apartment');
@@ -116,16 +119,16 @@ test('guest daily sale mail requires confirmation and never repeats the same hom
     await page.goto('/dashboard?district=1100&type=apartment');
     await page.getByTestId('saved-searches-toggle').click();
     await expect(page.getByText('Daily email on')).toBeVisible();
-    expect(await queueDigests(db)).toBe(0);
+    expect(await queueDigests(db, noon)).toBe(0);
     await saved.updateOne(filter, { $set: { 'sale.start': new Date(Date.now() - 90 * 86400000) } });
-    expect(await queueDigests(db)).toBe(1);
+    expect(await queueDigests(db, noon)).toBe(1);
     const mail = (await alert()).mail;
     expect(mail.to).toBe(email);
     expect(mail.text).toContain('2 homes from €274,800');
     expect(new Set(mail.text.match(/dashboard\/listings\/[a-f0-9]+/g)).size).toBe(2);
-    expect(await queueDigests(db)).toBe(0);
+    expect(await queueDigests(db, noon)).toBe(0);
     await saved.updateOne(filter, { $unset: { 'sale.mail': '' } });
-    expect(await queueDigests(db, new Date(Date.now() + 86400000))).toBe(0);
+    expect(await queueDigests(db, new Date(+noon + 86400000))).toBe(0);
     const stop = mail.text.match(/#unsubscribe\/([\w-]+)/)[1];
     expect((await request.post(api, { data: { action: 'unsubscribe', token: stop } })).ok()).toBe(true);
     expect(await alert()).toBeUndefined();

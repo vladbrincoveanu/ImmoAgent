@@ -12,7 +12,7 @@ Fail-safe: any parse failure -> exit 0, no interference.
 """
 import glob, json, os, sys, time
 
-LIMIT = int(os.environ.get("CTX_LIMIT_TOKENS", "120000"))
+LIMIT = int(os.environ.get("CTX_LIMIT_TOKENS", "0"))  # 0: use the window of the model in the transcript
 WARN, HARD = 0.70, 0.80
 
 try:
@@ -46,7 +46,8 @@ def ctx_pct():
             if u.get("input_tokens") is not None:
                 tot = (u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
                        + u.get("cache_creation_input_tokens", 0))
-                return tot / LIMIT
+                model = (e.get("message") or {}).get("model") or ""
+                return tot / (LIMIT or (200_000 if "haiku" in model else 1_000_000))
     except Exception:
         pass
     return 0.0

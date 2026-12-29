@@ -97,11 +97,12 @@ def test_quick_scan_skips_busy_slots_and_recovery_only_follows_stale_full_scan(t
         run.assert_not_called()
     job.purchases('quick')
     args = run.call_args.args[0]
-    assert args.quick_scan and args.purchase_refresh and args.sources == job.QUICK.split(',')
+    scheduled = [source for source in PURCHASE_SOURCES if source != 'derstandard']
+    assert args.quick_scan and args.purchase_refresh and args.sources == scheduled
     assert not Path('last-full-scan').exists()
     job.purchases('deep')
     args = run.call_args.args[0]
-    assert args.require_fresh_purchases and args.skip_images and args.sources == list(PURCHASE_SOURCES)
+    assert args.require_fresh_purchases and args.skip_images and args.sources == scheduled
     assert 'genossenschaft' not in args.sources
     job.purchases('recovery')
     assert run.call_count == 2
@@ -169,11 +170,20 @@ esac
     def simulate(action='activate', expected=0, **env):
         result = subprocess.run(['/bin/bash', str(DEPLOY / 'handoff.sh'), action], text=True,
                                 capture_output=True, timeout=10,
-                                env={'PATH': str(tmp_path), 'XDG_RUNTIME_DIR': str(tmp_path), **env})
+                                env={'PATH': str(tmp_path), 'XDG_RUNTIME_DIR': str(tmp_path),
+                                     'HOME': str(tmp_path), **env})
         assert result.returncode == expected, result.stderr
         return (tmp_path / 'events').read_text()
 
     return simulate
+
+
+def test_legacy_rollback_cannot_restart_a_second_coop_sender(handoff, tmp_path):
+    marker = tmp_path / '.config/immoagent/k3s-main'
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    (tmp_path / 'events').touch()
+    assert handoff('rollback', expected=1) == ''
 
 
 def test_handoff_drains_batch_before_pausing_coop_and_stops_before_restoring(handoff):

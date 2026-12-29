@@ -109,13 +109,6 @@ export function Alerts({ offer, locked }: { offer: { checkout: boolean; remainin
     const request = ++latestLoad.current;
     setLoadingMore(Boolean(cursor));
     try {
-      if (!cursor) {
-        const session = await fetch('/api/me', { cache: 'no-store' });
-        if (!session.ok) throw new Error();
-        const member = (await session.json()).is_pro;
-        if (request !== latestLoad.current) return;
-        if (!member) return setAccess('locked');
-      }
       const query = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
       const res = await fetch('/api/saved-searches/alert' + query, { cache: 'no-store' });
       if (request !== latestLoad.current) return;

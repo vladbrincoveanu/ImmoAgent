@@ -123,6 +123,8 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
       { ...flat, coop_kind: 'private_transfer', transfer_status: 'reserved' },
       { ...flat, coop_kind: 'private_transfer' },
     ].map((row, i) => ({ ...row, url: 'https://fixture.invalid/' + fixture + '/' + i })));
+    // New rows would otherwise wait for the homepage's five-minute refresh.
+    expect((await page.request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
     await page.goto('/');
     const compare = page.locator('#compare');
     await expect(compare).toContainText('€66.03');
@@ -138,11 +140,18 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await expect(compare.locator('tbody tr').last().locator('td').last()).toHaveText('€0');
     await page.goto('/de');
     await expect(compare).toContainText('66,03');
+    // The scrapers cannot clear the shared details, so the page must notice a new rent, even by cents.
+    await listings.updateMany({ fixture, price_total: 878.03 }, { $set: { price_total: 878.90 } });
+    await page.reload();
+    await expect(compare).toContainText('65,16');
     for (const width of [320, 375, 390, 720, 768, 821, 1024, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await listings.updateMany({ fixture }, { $set: { url_is_valid: false } });
+    await page.reload();
+    await expect(compare).toContainText('Finanzierungsbeitrag');
+    await expect(compare.locator('table')).toHaveCount(0);
     expect((await page.request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
     await page.reload();
     await expect(compare.locator('table')).toHaveCount(0);

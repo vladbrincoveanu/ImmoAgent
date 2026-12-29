@@ -183,3 +183,15 @@ def test_readiness_waits_for_first_success_after_feed_outage(monkeypatch):
     stop.wait.side_effect = lambda seconds: observed.append(ready.call_count)
     worker.serve('test', poll, stop, 30)
     assert observed == [0, 1, 1]
+
+
+def test_k3s_readiness_requires_a_complete_poll_even_after_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv('COOP_HEALTH_DIR', str(tmp_path))
+    ready, progress = tmp_path / 'ready', tmp_path / 'progress'
+    ready.touch()
+    stop = Mock()
+    stop.is_set.side_effect = [False, False, True]
+    observed = []
+    stop.wait.side_effect = lambda _: observed.append((progress.exists(), ready.exists()))
+    worker.serve('mygewo', Mock(side_effect=[TimeoutError(), 1]), stop, 30)
+    assert observed == [(True, False), (True, True)]

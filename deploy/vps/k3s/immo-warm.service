@@ -1,0 +1,19 @@
+[Unit]
+Description=Start "Warm dashboard tabs" on GitHub with sale alerts
+# A repeated start is safe: queueDigest() saves at most one mail per search and day.
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=factory
+Environment=GH_PROMPT_DISABLED=1
+WorkingDirectory=/
+ExecStart=/usr/local/bin/gh workflow run warm-dashboard.yml --repo vladbrincoveanu/ImmoAgent --ref main -f alerts=true
+Restart=on-failure
+RestartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+TimeoutStartSec=120

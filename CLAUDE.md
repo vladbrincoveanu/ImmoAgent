@@ -2,15 +2,19 @@
 
 Vienna real-estate scraper/scorer (Willhaben, ImmoKurier, DerStandard) + Telegram notify + Next.js dashboard. Bias: caution over speed on non-trivial work.
 
-## Rules
-Follow `~/.claude/rules/12-rule-template.md`.
+## Who it is for
+People buying a home in Vienna come first; co-op rentals come second (PRODUCT.md). Unless the task is about co-ops, lead with buying in product copy, defaults, examples and new features, even where older files lead with rentals.
+
+## Final message
+Start with whether the request is finished. Then say whether the change is live (deployed, or picked up by the next scheduled run) and whether you checked that. Give full URLs.
 
 ## Commands (run from Project/)
 - Scrape: `python run.py` [--send-to-telegram | --deep-scan | --quick-scan | --willhaben-only | --buyer-profile=X]
 - Top-5: `python run_top5.py` [--limit=N | --weekly | --min-score=X | --exclude-district NNNN ...]
 - Outreach: `python run_outreach.py` [--test-smtp | --dry-run --limit=N | --discount=N]
 - Pipeline: `bash Project/run_full_pipeline.sh [--max-pages 1 --willhaben-only]`
-- Tests: `cd Tests && python run_tests.py`
+- Tests: `scripts/py -m pytest -q --tb=short Project/Tests/<file>` (from the repo root; `tests/<file>` works too). Name the files you need, not the whole `tests/` folder, and always go through pytest: `conftest.py` then blocks Telegram and every database. Integration tests need `TEST_MONGODB_URI`; only ever point it at a throwaway local server.
+- Python: `scripts/py` is Python 3.11 with every dependency. The system Python has none of them, so use `scripts/py` for all Python in this repo.
 - Full command/architecture reference: docs/CLAUDE-full-reference.md (read on demand, not by default)
 
 ## Architecture
@@ -36,13 +40,3 @@ Follow `~/.claude/rules/12-rule-template.md`.
 - New scraper: Application/scraping/<src>_scraper.py → wire into Application/main.py → add --<src>-only flag.
 - Dashboard changes: `.claude/rules/ui-testing.md` applies (targeted spec per iteration, full suite as final gate).
 - Logs: Project/log/. Temp files: scratchpad, not /tmp. Data: Project/data/.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).

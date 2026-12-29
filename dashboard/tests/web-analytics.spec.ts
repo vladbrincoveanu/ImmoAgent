@@ -7,6 +7,8 @@ test('local visits leave analytics off', async ({ page }) => {
   await page.goto('/legal');
   await ready;
   await expect(page.getByRole('link', { name: 'Vercel Web Analytics' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Optional analytics' })).toHaveCount(0);
+  expect((await page.context().cookies()).some(c => c.name === 'immo_analytics')).toBe(false);
   await expect(page.locator('script[data-sdkn]')).toHaveCount(0);
 });
 

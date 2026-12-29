@@ -145,7 +145,7 @@ test('cannot reuse access after tampering, sign-out, expiry or revocation', asyn
 test('rejects private or arbitrary pages, raw IDs, unmatched languages and unknown periods', async () => {
   const token = await connect();
   for (const invalid of ['page=/account', 'page=//example.org', 'page=/de%3Fbudget%3D250',
-    'page=/dashboard/listings/0123456789abcdef01234567', 'page=/de&lang=EN', 'period=5', 'lang=ru']) {
+    'page=/dashboard/listings/0123456789abcdef01234567', 'page=/de&lang=EN', 'period=7', 'lang=ru']) {
     expect((await read(token, invalid)).status).toBe(400);
   }
   expect(global.fetch).not.toHaveBeenCalled();

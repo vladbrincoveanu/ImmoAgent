@@ -137,15 +137,24 @@ def test_a_new_ranking_version_prepares_its_ranking_without_queuing_alerts():
     assert f"  push:\n    branches: [main]\n    paths: [{source}]\n" in workflow
     assert "export const BUYER_VERSION =" in (REPOSITORY_ROOT / source).read_text()
 
-    step = workflow.split("name: Prepare buyer ranking", 1)[1].split("        run: |\n", 1)[1]
+    step_environment, step = workflow.split("name: Prepare buyer ranking", 1)[1].split("        run: |\n", 1)
     command = step.split("\n      - ", 1)[0]
 
-    def arguments(event):
+    def arguments(event, alerts=""):
         # Capture the argument vector without opening MongoDB.
         return subprocess.run(
             ["bash", "-ec", """npx() { printf '%s\\n' "$@"; }\n""" + command],
-            env={"GITHUB_EVENT_NAME": event}, capture_output=True, text=True, check=True,
+            env={"GITHUB_EVENT_NAME": event, "QUEUE_ALERTS": alerts}, capture_output=True, text=True, check=True,
         ).stdout.split()
 
     assert "--publish" in arguments("push") and "--alerts" not in arguments("push")
     assert arguments("schedule")[-2:] == ["--publish", "--alerts"]
+
+    # A manual start queues alerts only when asked. The VPS timer asks.
+    assert "          QUEUE_ALERTS: ${{ inputs.alerts }}\n" in step_environment
+    alerts_input = workflow.split("      alerts:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert "        type: boolean\n        default: false\n" in alerts_input
+    assert "--alerts" not in arguments("workflow_dispatch", "false")
+    assert arguments("workflow_dispatch", "true")[-2:] == ["--publish", "--alerts"]
+    service = (REPOSITORY_ROOT / "deploy/vps/k3s/immo-warm.service").read_text()
+    assert " workflow run warm-dashboard.yml " in service and " -f alerts=true\n" in service

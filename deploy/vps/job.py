@@ -10,9 +10,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'Project'))
 
-# Keep discovery consistent with purchase-scan.yml. The deeper scan includes
-# DerStandard. Its explicit purchase list leaves co-ops to the alert worker.
-QUICK = 'willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler'
+# Both schedules use the enabled purchase publishers. DerStandard is opt-in
+# and co-ops have their own alert workers.
+SCHEDULED_SOURCES = 'willhaben,immo_kurier,wohnnet,findmyhome,nachrichten,immo_sn,tips,ohne_makler'
 JOBS = {
     'mygewo': ('coop_worker', 'mygewo'),
     'willhaben': ('coop_worker', 'willhaben'),
@@ -36,7 +36,6 @@ def credentials(directory):
 
 def purchases(job):
     from Application.main import main, parse_args
-    from Application.scraping.purchase_quality import PURCHASE_SOURCES
 
     with open('purchase.lock', 'a') as lock:
         try:
@@ -48,7 +47,7 @@ def purchases(job):
             return
         stamp = Path('last-full-scan')
         if job == 'quick':
-            main(parse_args(['--purchase-refresh', '--quick-scan', '--sources', QUICK]))
+            main(parse_args(['--purchase-refresh', '--quick-scan', '--sources', SCHEDULED_SOURCES]))
             return
         if job == 'recovery':
             # Mirrors refresh-guard.py without giving this host an Actions token.
@@ -57,7 +56,7 @@ def purchases(job):
             main(parse_args(['--purchase-refresh']))
         else:
             main(parse_args(['--require-fresh-purchases', '--skip-images',
-                             '--sources', ','.join(PURCHASE_SOURCES)]))
+                             '--sources', SCHEDULED_SOURCES]))
         stamp.touch()
 
 
@@ -92,7 +91,7 @@ def availability():
         db.close()
 
 
-def check_providers():
+def check_providers(*, reports=True):
     """Verify access before handing off. Never send a message or log provider URLs."""
     import smtplib
     import ssl
@@ -124,7 +123,7 @@ def check_providers():
 
     bot = telegram('getMe')
     channels = ['TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID']
-    if telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')['type'] == 'channel':
+    if reports and telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')['type'] == 'channel':
         channels.insert(0, 'TELEGRAM_MAIN_CHAT_ID')
     for key in channels:
         member = telegram('getChatMember', key, user_id=bot['id'])
@@ -132,19 +131,22 @@ def check_providers():
             raise SystemExit(f'Telegram bot cannot post to {key}')
 
 
-def check(online, *, providers=True):
-    import subprocess
+def check(online, *, providers=True, reports=True):
     import coop_worker
-    import run_top5
-    import refresh_transfer_rents
-    from Application import main, waitlist_mail
+    from Application import waitlist_mail
     from Application.helpers.vienna_addresses import load_address_index
-    from Application.scraping import umland, vienna_houses
     from Integration.mongodb_handler import MongoDBHandler
 
     load_address_index()
-    subprocess.run(['node', 'scripts/score-purchases.cjs'], cwd=ROOT / 'dashboard',
-                   input=json.dumps({'market': [], 'preferences': {}}), text=True, check=True)
+    if reports:
+        import subprocess
+        import run_top5
+        import refresh_transfer_rents
+        from Application import main
+        from Application.scraping import umland, vienna_houses
+
+        subprocess.run(['node', 'scripts/score-purchases.cjs'], cwd=ROOT / 'dashboard',
+                       input=json.dumps({'market': [], 'preferences': {}}), text=True, check=True)
     if online:
         db = MongoDBHandler(uri=os.environ['MONGODB_URI'], maintain_indexes=False)
         try:
@@ -156,7 +158,7 @@ def check(online, *, providers=True):
             if db.get_listings_by_urls(['https://example.invalid/preflight']) is None:
                 raise SystemExit('Cannot read immo.listings')
             if not providers:
-                # The deep scan needs Chrome. Exercise it without loading any ads.
+                # Check the image's browser for opt-in scans without loading any ads.
                 from Application.scraping.derstandard_scraper import DerStandardScraper
                 browser = DerStandardScraper(config={}, mongo=db)
                 if not browser.driver:
@@ -166,7 +168,7 @@ def check(online, *, providers=True):
         finally:
             db.close()
         if providers:
-            check_providers()
+            check_providers(reports=reports)
     print('Worker checks passed' if online else 'Offline worker checks passed')
 
 
@@ -177,6 +179,8 @@ def main(job):
     credentials(Path(os.environ['CREDENTIALS_DIRECTORY']))
     if job == 'check':
         check(True)
+    elif job == 'coopcheck':
+        check(True, reports=False)
     elif job == 'dbcheck':
         import socket
         # K3s has no CoreDNS. Verify the worker can resolve a real scan source.

@@ -1,4 +1,4 @@
-import { purchaseTabs } from './default-tab-cache';
+import { landingPage, purchaseTabs } from './default-tab-cache';
 import { BUYER_VERSION, INVALIDATION_HEADER, type PurchasePage } from './dashboard-snapshot';
 import { DEFAULT_PROFILE } from './profile';
 
@@ -16,6 +16,7 @@ export function isDefaultPurchasePage(params: URLSearchParams) {
 
 export function invalidatePurchasePages() {
   purchaseTabs.invalidate();
+  landingPage.invalidate();
   return { [INVALIDATION_HEADER]: String(Date.now()) };
 }
 

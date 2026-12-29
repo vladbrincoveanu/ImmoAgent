@@ -6,6 +6,7 @@ import signal
 import socket
 import time
 from dataclasses import replace
+from pathlib import Path
 from threading import Event
 
 import run_coop as poll
@@ -138,6 +139,13 @@ def serve(name, poll_once, stop, interval):
     """Start-to-start interval, no parallel runs or catch-up bursts."""
     failures = 0
     last_success = None
+    health = os.environ.get('COOP_HEALTH_DIR')
+    if health:
+        # A pod's emptyDir survives container restarts.
+        ready = Path(health, 'ready')
+        ready.unlink(missing_ok=True)
+        progress = Path(health, 'progress')
+        progress.touch()
     while not stop.is_set():
         started = time.monotonic()
         try:
@@ -148,6 +156,8 @@ def serve(name, poll_once, stop, interval):
             log.exception("%s poll failed, backing off for %ds", name, delay)
         else:
             failures = 0
+            if health:
+                ready.touch()
             if last_success is None:
                 notify_ready()
             elapsed = time.monotonic() - started
@@ -157,6 +167,9 @@ def serve(name, poll_once, stop, interval):
             last_success = started
             # A poll that ran long gets a brief pause. Never enqueue old ticks.
             delay = max(1, interval - elapsed)
+        if health:
+            # Backing off after a publisher error is still a responsive loop.
+            progress.touch()
         stop.wait(delay)
 
 

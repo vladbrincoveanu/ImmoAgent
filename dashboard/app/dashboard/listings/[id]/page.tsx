@@ -22,7 +22,7 @@ import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
 import { FinancingEstimate } from '@/components/FinancingEstimate'
-import { buyerFinancing, financingParams, financingQuery, percent } from '@/lib/financing'
+import { buyerFinancing, financingParams, financingQuery, percent, runningCosts } from '@/lib/financing'
 import { listingWithArea } from '@/lib/nearby-places'
 import { currentListingById, mapSearchStages, ordinarySale } from '@/lib/purchase-quality'
 import { moveInStatus } from '@/lib/purchase-tenure'
@@ -138,7 +138,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
   const moveIn = coop && moveInCosts(listing)
   const checked = coop && lastChecked(listing)
   const unknown = 'Unknown. ' + (transfer ? 'Check the ad.' : 'Ask the provider.')
-  const pin = listingWithArea(listing, { map: true })
+  const pin = listingWithArea(listing, { original: raw })
   const facts = assessment ? { ...buyerFacts(listing), ...assessment.check } : purchaseFacts(listing)
   const estimate = !coop && facts.package_eur && facts.package_eur > 0
     ? buyerFinancing(facts.package_eur, financingParams(search), listing.estimated_down_pct, listing) : undefined
@@ -207,7 +207,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ['Heating', listing.heating || listing.heating_type || 'Not stated'],
     ['Monthly bill', listing.monthly_charges_eur > 0 ? money(listing.monthly_charges_eur) : 'Not stated'],
     ['Operating costs', listing.betriebskosten > 0 && !(listing.monthly_charges_eur && listing.betriebskosten_estimated) &&
-      (listing.betriebskosten_estimated ? 'Est. ' : '') + money(listing.betriebskosten) + ' / month'],
+      (listing.betriebskosten_estimated ? 'Est. ' : '') + money(coop ? listing.betriebskosten : runningCosts(listing)) + ' / month'],
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
     ['Heating demand (HWB)', conflictingHwb(listing) ? 'Conflicting figures in the ad. Check the energy certificate.' :
       listing.hwb_value > 0 && amount.format(listing.hwb_value) + ' kWh/m²/year'],
@@ -258,7 +258,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <div>
             <dl className={styles.costs}>
               <div>
-                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
+                <dt>{coop ? 'Monthly rent' : listing.owner_price ? 'Owner-occupier price' : facts.guide_price ? 'Guide price' : listing.price_is_estimated ? 'Estimated price' : 'Asking price'}</dt>
                 <dd>{priced ? money(price) : <span>{coop ? 'Rent on request' : 'Price on request'}</span>}</dd>
                 {coop && perMetre && <dd className={styles.note}>{perMetre} per m²</dd>}
                 {facts.commission_free && <dd className={styles.note}>Provisionsfrei</dd>}
@@ -326,7 +326,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         </div>
         <div className={styles.nearby}>
           <NearbyMap listing={pin} />
-          <Neighbourhood transit={pin.transit} places={pin.places} profile={profile.key} detailPage />
+          <Neighbourhood transit={pin.transit} places={pin.places} roadNoise={pin.road_noise_night_db}
+            profile={profile.key} detailPage />
           {exact && <a className="float-right inline-flex items-center min-h-11 text-sm underline underline-offset-4"
             data-testid="directions-link" href={entranceMapUrl(exact)} target="_blank" rel="noopener noreferrer"
             aria-label="View entrance on Google Maps">Google Maps</a>}
