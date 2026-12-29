@@ -63,6 +63,7 @@ jobs:
             tests/test_duplicate_prevention.py \
             tests/test_connection_guard.py \
             tests/test_vps_workers.py \
+            tests/test_build_cleanup.py \
             tests/tests/test_coop_poll_window.py \
             Project/Tests/test_config_discovery.py \
             Project/Tests/test_bank_scoring.py \
