@@ -1,4 +1,5 @@
 import { test, expect } from './streamed-page';
+import type { APIRequestContext } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { homesWithin } from '../lib/budget-steps';
 import { countHomes } from '../lib/landing-budget';
@@ -61,6 +62,12 @@ function comparisonRows() {
   return Array.from({ length: 24 }, (_, i) => ({
     ...coopRow('comparison-' + i), ...costs[i % costs.length], rooms: 2, processed_at: Date.now() / 1000 + 60,
   }));
+}
+
+// The homepage shares its details for five minutes. Clear them after adding rows a visitor would see later.
+// Do not call this after removing or changing a home: the page must notice that itself.
+async function showNewRows(request: APIRequestContext) {
+  expect((await request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
 }
 
 test.beforeAll(async () => {
@@ -129,7 +136,7 @@ test('every map count matches the search it opens', async ({ page, request }) =>
   }
 });
 
-test('the source links say when listings were last scanned', async ({ page }) => {
+test('the source links say when listings were last scanned', async ({ page, request }) => {
   const runs = client!.db('immo').collection('scan_runs');
   const finished = new Date(Date.now() - 5 * 60000);
   await runs.insertMany([
@@ -138,6 +145,7 @@ test('the source links say when listings were last scanned', async ({ page }) =>
     { fixture: FIXTURE_ID, started_at: finished, finished_at: new Date(), kind: 'landing', ok: false },
   ]);
   try {
+    await showNewRows(request);
     await page.goto('/');
     const sources = page.getByRole('navigation', { name: 'Browse by source' });
     await expect(sources.locator('time')).toHaveText(/^Last scan for new listings [5-9] minutes ago$/);
@@ -147,6 +155,7 @@ test('the source links say when listings were last scanned', async ({ page }) =>
 
     // After a day without a successful scan the page makes no freshness claim.
     await runs.updateMany({ fixture: FIXTURE_ID, ok: true }, { $set: { finished_at: new Date(Date.now() - 25 * 3600000) } });
+    await showNewRows(request);
     await page.goto('/');
     await expect(sources).toBeVisible();
     await expect(sources.locator('time')).toHaveCount(0);
@@ -155,7 +164,7 @@ test('the source links say when listings were last scanned', async ({ page }) =>
   }
 });
 
-test('a buyer can verify the asking price, change the deposit and take the same figures to the listing', async ({ page }) => {
+test('a buyer can verify the asking price, change the deposit and take the same figures to the listing', async ({ page, request }) => {
   const listings = client!.db('immo').collection('listings');
   const sale = { ...purchaseRow('history'), source_enum: 'willhaben', bezirk: '1100', property_id: FIXTURE_ID,
     address: 'Inzersdorfer Straße 60, 1100 Wien', rooms: 3, area_m2: 80, price_total: 390000,
@@ -175,6 +184,7 @@ test('a buyer can verify the asking price, change the deposit and take the same 
   ]);
   const example = page.locator('#example');
   try {
+    await showNewRows(request);
     await page.goto('/');
     await expect(example.getByRole('heading', { level: 2 })).toContainText('€20,000 price cut in Favoriten');
     await expect(example.getByRole('link', { name: /Willhaben/ })).toHaveAttribute('href', sale.url);
@@ -220,12 +230,22 @@ test('a buyer can verify the asking price, change the deposit and take the same 
     await expect(example.getByRole('heading', { level: 2 })).toContainText('€20,000 price rise');
     await expect(example).toContainText('The total price is unclear');
     await expect(example.getByRole('slider')).toHaveCount(0);
+
+    // A scraper marks it as withdrawn. Neither language may show the shared copy.
+    await page.goto('/de');
+    await expect(example.getByRole('link', { name: /Willhaben/ })).toHaveAttribute('href', sale.url);
+    await listings.updateOne({ _id: insertedIds[0] }, { $set: { listing_status: 'taken', url_is_valid: false } });
+    for (const path of ['/de', '/']) {
+      await page.goto(path);
+      await expect(page.locator('#area')).toBeVisible();
+      await expect(page.locator(`a[href="${sale.url}"]`)).toHaveCount(0);
+    }
   } finally {
     await listings.deleteMany({ _id: { $in: Object.values(insertedIds) } });
   }
 });
 
-test('the homepage shows the area data, with a listed home at a verified entrance as the example', async ({ page }) => {
+test('the homepage shows the area data, with a listed home at a verified entrance as the example', async ({ page, request }) => {
   test.skip(!client, 'needs MongoDB');
   const listings = client!.db('immo').collection('listings');
   const area = page.locator('#area');
@@ -245,6 +265,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
     ...purchaseRow('area'), bezirk: '1100', address: 'Inzersdorfer Straße 60, 1100 Wien', rooms: 3, price_total: 389000,
   });
   try {
+    await showNewRows(request);
     await page.goto('/de');
     await expect(area.getByRole('heading', { level: 2 })).toHaveText('Prüf die Gegend, bevor du besichtigst');
     await expect(area.getByRole('figure')).toContainText(/3 Zimmer · 389\.000\s€/);
@@ -265,7 +286,8 @@ test('the homepage shows the area data, with a listed home at a verified entranc
   }
 });
 
-test('the homepage skips repeated costs throughout the comparison rotation', async ({ page }) => {
+test('the homepage skips repeated costs throughout the comparison rotation', async ({ page, request }) => {
+  await showNewRows(request);
   await page.goto('/#compare');
   await expect(page.getByRole('heading', { name: 'Compare two co-ops' })).toBeInViewport();
   const next = page.getByRole('button', { name: 'Compare another pair' });

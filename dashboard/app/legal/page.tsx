@@ -1,6 +1,8 @@
 import { brand, freeListings, freeMcpQueries, monthlyEuro } from '@/lib/site';
 import contact from '@/lib/contact.json';
 import { operator } from '@/lib/operator';
+import { AnalyticsChoice } from '@/components/AnalyticsChoice';
+import { posthogEnabled } from '@/lib/posthog';
 import { Disclosure } from './Disclosure';
 import styles from './legal.module.css';
 
@@ -42,6 +44,12 @@ export default async function Legal({ searchParams }: { searchParams: Promise<{ 
       <p>{de ? 'Für den täglichen Kaufalarm speichern wir deine E-Mail-Adresse und bereits gemeldete Treffer bis zur Abmeldung. Für Widerrufe speichern wir Kontaktdaten, Vertragsangabe und Eingangszeit zur Bearbeitung und zum Nachweis.'
         : 'For daily sale alerts we store your email and identifiers of matches already sent until you unsubscribe. We retain contact details, the contract reference and receipt time to process and document withdrawals.'}</p>
       {de ? <GermanPrivacy /> : <Privacy />}
+      {posthogEnabled() && <>
+        <h3 id="analytics">{de ? 'Optionale Analyse mit PostHog EU' : 'Optional analytics with PostHog EU'}</h3>
+        {de ? <p>Nur mit deiner Einwilligung senden wir PostHog EU öffentliche Seitenkategorien, Herkunft, ausgewählte Kampagnenkennungen, Klicks auf Anbieter, Wartelisteneinträge und den Start einer Zahlung. Ein Zufallscode verbindet diese Ereignisse für einen Besuch. Keine Eingaben, E-Mail-Adressen, Inseratsnummern oder Aufzeichnungen. PostHog speichert Ereignisse im kostenlosen Tarif ein Jahr. Ein Cookie merkt sich deine Entscheidung 180 Tage. Du kannst sie hier jederzeit ändern.</p>
+          : <p>With your permission we send PostHog EU public page categories, referral channels, selected campaign tags, provider clicks, waitlist joins and checkout starts. A random code groups events for one visit. We exclude form contents, email addresses, listing IDs and session recordings. PostHog retains events for one year on the free plan. A cookie remembers your choice for 180 days. You can change it here at any time.</p>}
+        <AnalyticsChoice de={de} />
+      </>}
       <h3>{de ? 'Deine Rechte' : 'Your choices and rights'}</h3>
       <p>{de ? <>Unter <a href="/account">Konto</a> kannst du deinen Namen ändern, deine Daten herunterladen, den Verlauf deaktivieren oder dein Suchprofil löschen. Für Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit oder Widerspruch gegen eine Verarbeitung auf Grundlage berechtigter Interessen schreib uns. Du kannst dich bei der <a href="https://dsb.gv.at/">österreichischen Datenschutzbehörde</a> beschweren.</>
         : <>In <a href="/account">your account</a> you can edit your name, download your data, switch off history or delete your search profile. Contact us for access, correction, erasure, restriction or portability, or to object to processing based on legitimate interests. You can complain to the <a href="https://dsb.gv.at/">Austrian Data Protection Authority</a>.</>}</p>

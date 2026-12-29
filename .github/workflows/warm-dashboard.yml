@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: '37 */2 * * *'
   # A change to BUYER_VERSION retires the published ranking. Prepare the new one at once instead of
-  # letting each server calculate all districts until the next scheduled run. Only that run queues alerts.
+  # letting each server calculate all districts until the next scheduled run. A push never queues alerts.
   push:
     branches: [main]
     paths: [dashboard/lib/dashboard-snapshot.ts]
@@ -16,6 +16,10 @@ on:
         required: false
       include_building:
         description: With one listing ID, include current ads at its numbered address from the same source (60 total)
+        type: boolean
+        default: false
+      alerts:
+        description: Also queue the daily sale alerts. The VPS timer sets this.
         type: boolean
         default: false
 
@@ -62,9 +66,10 @@ jobs:
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           MONGODB_TLS: ${{ secrets.MONGODB_TLS }}
+          QUEUE_ALERTS: ${{ inputs.alerts }}
         run: |
           args=(--publish)
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then args+=(--alerts); fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$QUEUE_ALERTS" == true ]]; then args+=(--alerts); fi
           npx ts-node -P tsconfig.worker.json scripts/prepare-purchases.ts "${args[@]}"
       - if: always() && !cancelled()
         run: node .github/scripts/warm-dashboard.mjs

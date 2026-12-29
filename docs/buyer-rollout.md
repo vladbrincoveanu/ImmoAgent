@@ -62,4 +62,4 @@ Have Austrian counsel verify the German notice and the two-step [withdrawal proc
 
 Run `npx ts-node -P tsconfig.worker.json scripts/withdrawal-notices.ts` to count active subscriptions awaiting notice. After review, adding `--send` queues notices for those subscribers. This requires the operator settings and the correct Stripe environment with STRIPE_SECRET_KEY, STRIPE_PRICE_ID, STRIPE_WEBHOOK_SECRET and VERCEL_ENV. Verify delivery through the mail worker. No live subscriber run was made.
 
-Written feed permission, licensing for paid advice, manual buyer reviews and permission for transaction-price data are separate follow-ups. The app still uses asking prices. German results and address-level noise ranges remain future work.
+Written feed permission, licensing for paid advice, manual buyer reviews and permission for transaction-price data are separate follow-ups. The app still uses asking prices. German results remain future work. [Outdoor road noise ranges](adr/0006-night-road-noise.md) are available for verified entrances with complete coverage.

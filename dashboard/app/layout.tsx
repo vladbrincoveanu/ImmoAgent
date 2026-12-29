@@ -7,6 +7,7 @@ import { AccountStatus } from '@/components/AccountStatus';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { SiteHeader } from '@/components/SiteHeader';
 import { WebAnalytics } from '@/components/WebAnalytics';
+import { posthogEnabled } from '@/lib/posthog';
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
@@ -37,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <LegalFooter />
           </AccountStatus>
         </ThemeProvider>
-        <WebAnalytics />
+        <WebAnalytics optional={posthogEnabled()} />
       </body>
     </html>
   );

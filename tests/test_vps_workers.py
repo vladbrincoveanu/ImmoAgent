@@ -170,11 +170,20 @@ esac
     def simulate(action='activate', expected=0, **env):
         result = subprocess.run(['/bin/bash', str(DEPLOY / 'handoff.sh'), action], text=True,
                                 capture_output=True, timeout=10,
-                                env={'PATH': str(tmp_path), 'XDG_RUNTIME_DIR': str(tmp_path), **env})
+                                env={'PATH': str(tmp_path), 'XDG_RUNTIME_DIR': str(tmp_path),
+                                     'HOME': str(tmp_path), **env})
         assert result.returncode == expected, result.stderr
         return (tmp_path / 'events').read_text()
 
     return simulate
+
+
+def test_legacy_rollback_cannot_restart_a_second_coop_sender(handoff, tmp_path):
+    marker = tmp_path / '.config/immoagent/k3s-main'
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    (tmp_path / 'events').touch()
+    assert handoff('rollback', expected=1) == ''
 
 
 def test_handoff_drains_batch_before_pausing_coop_and_stops_before_restoring(handoff):

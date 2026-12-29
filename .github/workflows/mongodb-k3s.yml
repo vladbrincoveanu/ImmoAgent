@@ -19,6 +19,9 @@ on:
       - deploy/vps/job.py
       - deploy/vps/units.py
       - deploy/vps/stage.sh
+      - Project/coop_worker.py
+      - tests/k3s_coop_smoke.py
+      - tests/test_k3s_coop.py
       - tests/test_k3s_schedules.py
 
 permissions:
@@ -80,7 +83,7 @@ jobs:
           set -eu
           python -m pip install --only-binary=:all: -r Project/requirements.txt
           python -m pip install pytest
-          python -m pytest -q tests/test_k3s_schedules.py
+          python -m pytest -q tests/test_k3s_schedules.py tests/test_k3s_coop.py
           dir=$PWD/deploy/vps/mongodb
           version=v1.37.4%2Bk3s1
           curl -fsSL "https://github.com/k3s-io/k3s/releases/download/$version/k3s" -o "$RUNNER_TEMP/k3s"
@@ -139,6 +142,8 @@ jobs:
           sudo openssl rand -hex -out /etc/immo-mongod/restic.password 32
           sudo restic -r /var/lib/immo-backup/restic --password-file /etc/immo-mongod/restic.password init
           sudo bash deploy/vps/k3s/prepare.sh "$GITHUB_SHA" "$(id -u)"
+      - name: Exercise co-op workers and mail on the disposable cluster with fixture providers
+        run: sudo "$(command -v python)" -I -B tests/k3s_coop_smoke.py "$GITHUB_SHA"
       - name: Restore the Kubernetes snapshot into an isolated MongoDB
         run: |
           set -euo pipefail
@@ -155,6 +160,9 @@ jobs:
           sudo k3s kubectl get events -A --field-selector type=Warning | tail -30
           for job in verify-dbcheck verify-backup; do
             sudo k3s kubectl -n immo-jobs logs "job/$job" --tail=20 || true
+          done
+          for task in job/verify-coop job/verify-mail deployment/mygewo deployment/willhaben; do
+            sudo k3s kubectl -n immo-coop logs "$task" --tail=20 || true
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name != 'pull_request'

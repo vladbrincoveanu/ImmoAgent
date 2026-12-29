@@ -5,14 +5,14 @@ Replaces the inline always-firing hooks. Each repeated injection costs
 ~80 tokens AND breaks the prompt-cache prefix, so emit the hint only the
 first time per session (sentinel keyed by session_id).
 """
-import json, os, sys
+import json, os, shutil, sys
 
 try:
     d = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
 
-if not os.path.isfile("graphify-out/graph.json"):
+if not shutil.which("graphify") or not os.path.isfile("graphify-out/graph.json"):
     sys.exit(0)
 
 tool = d.get("tool_name", "")
