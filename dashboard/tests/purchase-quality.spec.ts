@@ -24,7 +24,7 @@ test('a lift disclosure after ranking changes the filter without hiding the home
     const search = async (filters: string) => (await rankedPurchases(db, new URLSearchParams('district=1100&' + filters))).homes;
     expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
     const copy = { _id: insertedIds[1] };
-    await homes.updateOne(copy, { $set: { description: 'Kein Aufzug vorhanden.' } });
+    await homes.updateOne(copy, { $set: { description: 'Aufzug vorhanden: nein' } });
     expect(await search('')).toHaveLength(1);
     expect(await search('sources=willhaben')).toHaveLength(1);
     expect(await search('lift=true')).toEqual([]);
@@ -38,6 +38,12 @@ test('a lift disclosure after ranking changes the filter without hiding the home
     await homes.updateOne(copy, { $set: { purchase_description: 'Unbefristet vermietet. Kein Aufzug vorhanden.' } });
     expect(await search('sources=willhaben')).toEqual([]);
 
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Helle Wohnung.' } });
+    await publishRankings(db);
+    await homes.updateOne(copy, { $set: { purchase_description: 'Kein Aufzug vorhanden.' } });
+    expect(await search('sources=willhaben')).toHaveLength(1);
+    expect(await search('lift=true')).toEqual([]);
+
     const price = 'Verpflichtend Stellplatz € 25.800. Gesamtkaufpreis: € 280.000.';
     const description = 'Helle Wohnung.\n' + price;
     await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description } });
@@ -49,6 +55,14 @@ test('a lift disclosure after ranking changes the filter without hiding the home
     await homes.updateOne(copy, { $set: { description, purchase_description: 'Kein Aufzug vorhanden.' } });
     expect((await currentListingById(db, copy._id))?.package_eur).toBe(flat.price_total);
     expect(await search('sources=willhaben')).toEqual([]);
+
+    // Interruption of the parking clause makes the price unclear, even if the only new line describes the lift.
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Verpflichtend\nStellplatz € 25.800.' } });
+    await publishRankings(db);
+    expect((await search('sources=findmyhome'))[0].package_eur).toBe(280000);
+    await homes.updateOne(copy, { $set: { description: 'Verpflichtend\nKein Aufzug vorhanden.\nStellplatz € 25.800.' } });
+    expect((await currentListingById(db, copy._id))?.parking_treatment).toBe('unclear');
+    expect(await search('sources=findmyhome')).toEqual([]);
   } finally {
     if (prepared === undefined) delete process.env.PREPARED_PURCHASES;
     else process.env.PREPARED_PURCHASES = prepared;
