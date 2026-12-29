@@ -43,7 +43,7 @@ function database(homes: Document[], market: Document[], withdrawn: Document[] =
     const wanted: unknown[] | undefined = (_id ?? $or?.[0]._id)?.$in;
     const found = (wanted ? byId(homes, wanted) : market.filter(ad => bezirk?.$in.some((code: unknown) =>
       code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk))).map((ad): Document => ({ ...ad, terms_revision: revision(ad) }));
-    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision),
+    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision), copies: found.map(revision),
       projects: found.map(ad => ad.parent_project_id ?? null) }] : found;
   } }), find: ({ _id }: Document) => ({ toArray: async () => byId(market, _id.$in) }) };
   return { collection: (name: string) => name === 'purchase_rankings' ? snapshots : collection } as unknown as Db;
