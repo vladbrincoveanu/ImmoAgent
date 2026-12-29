@@ -1,0 +1,11 @@
+[Unit]
+Description=Clean idle ImmoAgent dashboard builds
+ConditionPathIsDirectory=%h/projects/ImmoAgent/.git
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B %h/.local/lib/immoagent/clean_builds.py --apply
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+TimeoutStartSec=15min

@@ -6,6 +6,39 @@ delivery ledgers as the dashboard. Worker installation opens no inbound port.
 Moving [MongoDB from Atlas to the VPS](mongodb/README.md) is a separate
 operation. Keep the current database URI until that cutover.
 
+## Cleaning development builds
+
+The workspace owner's systemd timer checks every six hours at 03:12, 09:12,
+15:12 and 21:12 UTC. It runs at low priority and catches up after downtime.
+It only removes generated `dashboard/node_modules` and `dashboard/.next` in
+clean, idle Git worktrees linked to `~/projects/ImmoAgent`. It checks direct
+children of `~/.t3/worktrees/ImmoAgent`, `~/worktrees`, `~/projects` and the
+repository's `scratchpad/worktrees`. Merged and unmerged branches qualify.
+The main checkout, worktrees, source files, databases and backups stay in place.
+
+The cleaner waits at least 24 hours after changes to the checkout metadata
+or build output. It skips worktrees with local changes, locks, active
+processes or shared builds. Use `git worktree lock <path>` to keep a build
+indefinitely and `git worktree unlock <path>` to allow cleanup again.
+Run `npm ci` in `dashboard` to restore packages and `npm run build` for a new build.
+
+From a reviewed checkout, preview the candidates and install as the workspace
+owner. The timer runs a private copy independent of future branch changes.
+The user manager must run at boot for unattended operation.
+
+```sh
+cd deploy/vps
+/usr/bin/python3 -I -B clean_builds.py
+install -Dm700 clean_builds.py "$HOME/.local/lib/immoagent/clean_builds.py"
+install -Dm644 -t "$HOME/.config/systemd/user" immo-build-cleanup.service immo-build-cleanup.timer
+systemctl --user daemon-reload
+systemctl --user enable --now immo-build-cleanup.timer
+systemctl --user list-timers immo-build-cleanup.timer
+```
+
+Inspect runs with `journalctl --user -u immo-build-cleanup.service`.
+Stop future runs with `systemctl --user disable --now immo-build-cleanup.timer`.
+
 ## Timing
 
 Times are UTC, so Vienna local time shifts with daylight saving.
