@@ -76,6 +76,7 @@ def kube(*args, objects=None):
 
 
 def install_secret(settings=None):
+    """Create the co-op Secret, consuming any supplied settings in place."""
     # Keep plaintext off disk, out of arguments and out of kubectl's error output.
     directory = '/run' if settings is None else os.environ['RUNTIME_DIRECTORY']
     with tempfile.TemporaryDirectory(dir=directory) as temp:
