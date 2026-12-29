@@ -171,6 +171,21 @@ it('fills explicit floor, lift, heating and a bill including reserve from the ad
   expect(buyerAd({ ...flat, purchase_description: 'Die Wohnung liegt im Erdgeschoß.' })).toMatchObject({ floor: 0 });
 });
 
+it.each([
+  ['Betriebskosten: EUR 159,92 monatlich (inkl. Rücklage EUR 53,01, Stand Jänner 2026)', { monthly_charges_eur: 159.92 }],
+  ['Monatliche Betriebskosten inkl. Rücklage: ca. € 215,85', { monthly_charges_eur: 215.85 }],
+  ['Die monatliche Vorschreibung für Betriebskosten und Rücklage beträgt derzeit ca. € 290,–.', { monthly_charges_eur: 290 }],
+  ['Betriebskosten, Steuer und RR ca. € 220,00', { monthly_charges_eur: 220 }],
+  ['Betriebskosten inklusive USt.: 183,84 € Instandhaltungsrücklage: 92,85 €', { betriebskosten: 183.84, monthly_charges_eur: undefined }],
+  ['Betriebskosten: ca. € 2,50/m² (exkl. Reparaturrücklage)', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Betriebskosten: € 200 pro Monat (inkl. Rücklage)', { monthly_charges_eur: 200 }],
+  ['Betriebskosten: € 180 monatlich (exkl. Rücklage)', { betriebskosten: 180, monthly_charges_eur: undefined }],
+  ['Betriebskosten und Rücklage: € 3,90/m²', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
+  const ad = buyerAd({ ...flat, purchase_description });
+  expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
+});
+
 it('does not present project floors, reserve balances, operating rates or numeric HWB as unit facts', () => {
   const ad = buyerAd({ ...flat, heating: '110,8', purchase_description:
     'Wohnungen im 3. und 4. Stock sowie im 5. Stock. Betriebskosten: € 12,20 pro m². Rücklage € 182.000.' });

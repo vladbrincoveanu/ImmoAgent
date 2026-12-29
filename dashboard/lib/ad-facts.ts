@@ -11,19 +11,28 @@ const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizu
 const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.source}))[^.!?,;\n]){0,45}\b(?:geplant|möglich|vorgesehen)\b`, 'i');
 const amount = /^(?:\s|:|derzeit |ca\. |rund |beträgt |monatlich |inkl\.? ust\.?|brutto)*(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)\s*(?:,[-–]+)?\s*(€|eur)?/i;
 
+const vat = String.raw`(?:ust|mwst|umsatzsteuer|mehrwertsteuer)\b\.?`;
+const including = String.raw`(?:inkl\.?|inklusive|samt|mit|und)`;
+const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?rücklagen?|rr)\b`;
+// "Betriebskosten inkl. Rücklage", "Betriebskosten, Steuer und RR" and "Betriebskosten (inkl. USt.)" qualify the amount after them.
+const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?(${including} ${reserve})(?: und ${vat})?\)?)(?=[\s:])`, 'i');
+const reserveAfter = new RegExp(String.raw`^(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including} ${reserve}`, 'i');
+
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
   const bill = new Set<number>();
   const costs = new Set<number>();
-  for (const match of text.matchAll(/\b(monatliche (?:gesamt)?(?:vorschreibung|belastung|kosten)|betriebskosten)(?=[\s:€\d])/gi)) {
+  for (const match of text.matchAll(/\b(monatliche (?:gesamt)?(?:vorschreibung|belastung|kosten)|betriebskosten)(?=[\s:,€\d])/gi)) {
     const rest = text.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
-    const labelled = /^monatliche/i.test(match[1]) ? rest.replace(/^ inklusive [^:.€0-9]{1,65}: */i, '') : rest;
+    const qualified = rest.match(qualifier);
+    const labelled = qualified ? rest.slice(qualified[0].length)
+      : /^monatliche/i.test(match[1]) ? rest.replace(/^ inklusive [^:.€0-9]{1,65}: */i, '') : rest;
     const value = labelled.match(amount);
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
     const euros = Number(value[1].replace(',', '.'));
     const after = labelled.slice(value[0].length).trimStart();
-    if (!(euros >= 10 && euros < 5000) || /^(?:netto|exkl|zzgl|pro m|\/\s*m|jährlich|pro jahr)/i.test(after)) continue;
-    if (/^monatliche/i.test(match[1]) || /^(?:inkl\.?|inklusive|samt|mit)\s+(?:der )?(?:reparatur)?rücklage/i.test(after)) bill.add(euros);
+    if (!(euros >= 10 && euros < 5000) || /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
+    if (/^monatliche/i.test(match[1]) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   return { bill: bill.size === 1 ? [...bill][0] : null, costs: costs.size === 1 ? [...costs][0] : null };
