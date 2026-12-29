@@ -60,6 +60,78 @@ systemctl is-active k3s immo-db-tls immo-top5.path
 restic --no-cache -r /var/lib/immo-jobs/repository --password-file /etc/immo-mongod/restic.password snapshots --latest 2
 ```
 
+## Co-op alerts and mail
+
+This is a separate handoff. Keep the external dispatch trigger available for
+rollback. Leave the listing schedules and Top 5 reports alone. Wait for any
+listing migration to finish. Both operators use the same lock.
+
+Before activation, check for `/opt/immoagent/current/deploy/vps/handoff.sh`.
+If installed, retire this older systemd entry point or update it from the
+reviewed release. Confirm the operator refuses legacy rollback when
+`~/.config/immoagent/k3s-main` exists. Older copies can re-enable GitHub
+while K3s is sending.
+
+Use the reviewed main-branch image and scripts as above, including `units.py`.
+Place `worker.tar.gz` and `BASE_REVISION` beside `coop.py` in the verified
+administrator release. Check the node has room for the image. Only the operator
+needs access to the GitHub CLI. The pods use the local database connection and
+have no host directories or service account token.
+
+As the operator, provision one encrypted systemd credential per setting under
+`~/.config/immoagent/credentials`. For each key use `systemd-creds --user
+encrypt --name=KEY - ~/.config/immoagent/credentials/KEY` with private input
+on stdin. Keep values out of the command line. Use the existing settings.
+
+- The feeds need `TELEGRAM_MAIN_BOT_TOKEN`, `TELEGRAM_COOP_CHANNEL_ID`,
+  `TELEGRAM_PRIVATE_COOP_CHANNEL_ID` and `COOP_CHANNEL_ALERT_OWNERS`.
+- Both feeds and mail use `SMTP_USER` and `SMTP_PASSWORD` from the waitlist
+  mailbox. Only mail gets `WAITLIST_OWNER_EMAIL` and the dashboard's current
+  `MCP_MAIL_QUEUE_KEY`. A different key can strand existing mail.
+
+Both feeds use their default searches unless configured. If the GitHub workflow
+uses a repository variable for `MYGEWO_SEARCH_URL` or
+`WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS`, pass its current value with
+`--setenv=NAME=VALUE` to `systemd-run`. As administrator, run once from the
+verified release root.
+
+```sh
+systemd-run --collect --unit=immo-k3s-coop /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" activate
+cat /run/immo-k3s-coop.status
+journalctl -fu immo-k3s-coop
+```
+
+A preflight Job checks database permissions, SMTP authentication and posting
+rights on both channels without sending a message. The installer then disables
+only `coop-fast-poll.yml` and waits for existing runs to finish. Each single-replica
+Deployment must complete a poll before the mail and transfer CronJobs start.
+Check both feeds, the first mail run and the next transfer sweep.
+
+```sh
+k3s kubectl -n immo-coop get deployments,cronjobs,jobs,pods
+k3s kubectl -n immo-coop logs deploy/mygewo --tail=20
+k3s kubectl -n immo-coop logs deploy/willhaben --tail=20
+```
+
+Both loops target 30 seconds between starts around the clock, with backoff
+after failures. Mail runs every minute. Transfers get a broader hourly sweep
+and an extra one at half past from 06 through 20 UTC Monday through Saturday.
+Check the [delivery target](../README.md#timing) separately from poll health.
+
+Reserve the entire `immo-coop` namespace for this release. On failure the
+installer removes it and waits for shutdown before restoring GitHub. For a
+manual rollback after a successful switch, run from the same directory.
+
+```sh
+systemd-run --collect --unit=immo-coop-rollback /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" rollback
+```
+
+After an interruption check the namespace, operator marker
+`~/.config/immoagent/k3s-main`, service journal and GitHub workflow. If namespace
+deletion failed or timed out, confirm all co-op workloads have stopped before
+enabling GitHub. If GitHub failed after namespace deletion, repeat the K3s
+rollback with the marker intact. Verify the next dispatch and mail run.
+
 ## Dashboard warm-up timer
 
 GitHub skips many scheduled runs. `immo-warm.timer` therefore starts the
