@@ -111,3 +111,18 @@ def test_complete_postcode_metadata_only_with_unambiguous_property_address():
     ]:
         soup = BeautifulSoup(DETAIL_HTML.replace('<body>', '<body>' + extra), 'html.parser')
         assert scraper.extract_address(soup) == expected
+
+
+def test_reads_dibeo_net_operating_costs_as_the_gross_monthly_charge():
+    scraper = _scraper_without_network()
+
+    def page(rows):
+        return BeautifulSoup(''.join(
+            f'<div class="attribute-value"><span>{label}</span><span class="no-wrap">{value}</span></div>'
+            for label, value in rows), "html.parser")
+
+    # Residential operating costs carry 10% VAT: Willhaben prints €119.52 for the same flat.
+    assert scraper.extract_betriebskosten(page([('Kaufpreis', '€ 175.000'), ('Betriebskosten (netto)', '€ 108,65')])) == 119.52
+    assert scraper.extract_betriebskosten(page([('Betriebskosten (netto)', '€ 1.240,00')])) == 1364
+    assert scraper.extract_betriebskosten(page([('Kaufpreis', '€ 175.000'), ('Heizkosten (netto)', '€ 150,00')])) is None
+    assert scraper.extract_betriebskosten(page([('Betriebskosten (netto)', 'auf Anfrage')])) is None

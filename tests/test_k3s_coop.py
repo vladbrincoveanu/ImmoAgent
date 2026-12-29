@@ -1,0 +1,143 @@
+"""Co-op scheduler tests. Never call a live cluster or a real GitHub workflow."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import Mock
+
+import pytest
+
+K3S = Path(__file__).resolve().parents[1] / 'deploy/vps/k3s'
+sys.path.insert(0, str(K3S))
+import coop
+from units import ALERTS, EXTRA
+
+
+def test_coop_workloads_share_no_host_files_or_unrelated_credentials(monkeypatch):
+    monkeypatch.setenv('WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS', '15')
+    verify, feeds, schedules = coop.manifests('a' * 40)
+    assert verify['kind'] == 'Job'
+    assert [feed['metadata']['name'] for feed in feeds] == ['mygewo', 'willhaben']
+    assert {job['metadata']['name']: job['spec']['schedule'] for job in schedules} == {
+        'mail': '* * * * *', 'sweep': '0 * * * *', 'sweep-extra': '30 6-20 * * 1-6',
+    }
+    for obj in [verify, *feeds, *schedules]:
+        spec = obj['spec']
+        if obj['kind'] == 'CronJob':
+            assert spec['concurrencyPolicy'] == 'Forbid'
+            assert spec['timeZone'] == 'Etc/UTC'
+            spec = spec['jobTemplate']['spec']
+        pod = spec['template']['spec']
+        c, = pod['containers']
+        task, = c['args']
+        env = {setting['name']: setting['value'] for setting in c['env']}
+        assert env.get('WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS') == ('15' if task == 'willhaben' else None)
+        assert pod['hostNetwork'] and not pod['automountServiceAccountToken']
+        assert not any('hostPath' in volume for volume in pod['volumes'])
+        assert pod['securityContext']['runAsNonRoot']
+        assert c['securityContext']['readOnlyRootFilesystem']
+        assert c['imagePullPolicy'] == 'Never' and c['image'].endswith('a' * 40)
+        assert {m['subPath'] for m in c['volumeMounts'] if 'subPath' in m} == {
+            'MONGODB_URI', *(EXTRA['mail'] if task == 'mail' else ALERTS)}
+        assert 'TELEGRAM_MAIN_CHAT_ID' not in json.dumps(obj)
+        if obj['kind'] == 'Deployment':
+            assert spec['replicas'] == 1 and spec['strategy']['type'] == 'Recreate'
+            assert pod['restartPolicy'] == 'Always'
+            assert 'readinessProbe' in c and 'livenessProbe' in c
+        else:
+            assert spec['backoffLimit'] == 0 and pod['restartPolicy'] == 'Never'
+    with pytest.raises(ValueError):
+        coop.manifests('latest')
+
+
+def test_provider_check_does_not_require_top5_chat(monkeypatch):
+    from contextlib import nullcontext
+    import job
+
+    monkeypatch.delenv('TELEGRAM_MAIN_CHAT_ID', raising=False)
+    for name in ALERTS:
+        monkeypatch.setenv(name, 'fixture')
+    monkeypatch.setattr('smtplib.SMTP', lambda *a, **k: nullcontext(Mock()))
+    post = Mock()
+    post.return_value.status_code = 200
+    post.return_value.json.return_value = {
+        'ok': True, 'result': {'id': 42, 'status': 'administrator', 'can_post_messages': True}}
+    monkeypatch.setattr('requests.post', post)
+    job.check_providers(reports=False)
+    assert [c.args[0].split('/')[-1] for c in post.call_args_list] == [
+        'getMe', 'getChatMember', 'getChatMember']
+
+
+@pytest.mark.parametrize('failure', [None, 'preflight', 'disable', 'readiness', 'shutdown', 'enable'])
+def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_path, monkeypatch, failure):
+    events = []
+    state = 'active'
+    monkeypatch.setattr(coop, 'CONFIG', tmp_path)
+    monkeypatch.setattr(coop, 'STATUS', tmp_path / 'status')
+    monkeypatch.setattr(subprocess, 'run', Mock())
+    monkeypatch.setattr(coop.time, 'sleep', lambda delay: events.append('wait'))
+    monkeypatch.setattr(coop, 'install_secret', Mock())
+
+    def worker(*args):
+        nonlocal state
+        if args[0] == 'touch':
+            Path(args[1]).touch()
+        if args[:2] == ('gh', 'workflow'):
+            assert args[3] == 'coop-fast-poll.yml'
+            events.append(args[2])
+            if args[2] == 'enable' and failure == 'enable' and events.count('enable') == 1:
+                raise TimeoutError
+            state = 'active' if args[2] == 'enable' else 'disabled_manually'
+            if args[2] == 'disable' and failure == 'disable':
+                raise TimeoutError
+        elif args[:2] == ('gh', 'api'):
+            if args[-1] == '.state':
+                return state
+            status = args[2].split('status=')[1].split('&')[0]
+            events.append(status)
+            return '1' if status == 'in_progress' and 'wait' not in events else '0'
+
+    def kube(*args, objects=None):
+        if args[0] == 'wait':
+            stage = 'preflight' if 'job/verify-coop' in args else 'readiness'
+            events.append(stage)
+            if stage == failure or (stage == 'readiness' and failure == 'shutdown'):
+                raise TimeoutError
+        elif args[0] == 'get':
+            if args[1] == 'node':
+                return 'False'
+            if 'stop' in events:
+                assert '--ignore-not-found' in args
+                return ''
+            return '{"metadata":{"labels":{"immo-owner":"coop"}}}'
+        elif args[0] == 'delete':
+            events.append('stop')
+            if failure == 'shutdown':
+                raise TimeoutError
+        elif '--dry-run=server' not in args:
+            events.append(objects[0]['kind'])
+
+    monkeypatch.setattr(coop, 'worker', worker)
+    monkeypatch.setattr(coop, 'kube', kube)
+    if failure in (None, 'enable'):
+        coop.activate('b' * 40)
+        assert events[:4] == ['Namespace', 'Job', 'preflight', 'disable']
+        assert events[events.index('wait') + 1:] == [
+            'requested', 'waiting', 'pending', 'queued', 'in_progress', 'Deployment', 'readiness', 'CronJob']
+        assert state == 'disabled_manually'
+        if failure == 'enable':
+            with pytest.raises(TimeoutError):
+                coop.rollback()
+        coop.rollback()
+    else:
+        with pytest.raises(TimeoutError):
+            coop.activate('b' * 40)
+        assert 'CronJob' not in events
+    if failure == 'preflight':
+        assert 'disable' not in events and 'enable' not in events
+    elif failure == 'shutdown':
+        assert 'enable' not in events and state == 'disabled_manually'
+    elif failure == 'enable':
+        assert events[-3:] == ['stop', 'enable', 'enable'] and state == 'active'
+    else:
+        assert events[-2:] == ['stop', 'enable'] and state == 'active'

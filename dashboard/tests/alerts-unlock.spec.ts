@@ -11,7 +11,7 @@ test('free and forged sessions cannot subscribe, read, test or delete alerts', a
   expect(html).toContain('Vienna co-op alerts</h1>');
   expect(html).not.toContain('Checking membership');
   // robots.txt blocks /api/ for crawlers that do run scripts.
-  await page.route('**/api/me', route => route.abort());
+  await page.route('**' + alerts, route => route.abort());
   await page.goto('/alerts');
   await expect(page.getByTestId('alerts-locked')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Save a search', exact: true })).toHaveAttribute('href', '/dashboard');

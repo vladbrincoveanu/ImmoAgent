@@ -330,6 +330,8 @@ test('the homepage accepts a campaign signup and previews an actual co-op when a
       image_url: '/vienna-small.webp', processed_at: Date.now() / 1000, area_m2: 66.5,
       rooms: 2, price_total: 765.25, own_funds: 13000,
     });
+    // The new flat would otherwise wait for the homepage's five-minute refresh.
+    expect((await page.request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
     await page.goto('/?utm_source=' + source);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where can you buy in Vienna for €400,000?');
     await expect(page.getByRole('heading', { level: 2, name: /homes to buy/ })).toBeVisible();

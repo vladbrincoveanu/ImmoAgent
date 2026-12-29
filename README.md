@@ -229,7 +229,7 @@ Project/
 
 ## Dashboard cache
 
-[Warm dashboard tabs](.github/workflows/warm-dashboard.yml) runs at minute 37 of every even UTC hour. It checks for cached results on Listings and Map and loads both Co-op feeds. The job uses a short-lived GitHub identity to populate the default Market report without receiving any report data. It can also run manually from `main`. A merge that changes `dashboard/lib/dashboard-snapshot.ts`, where the ranking version is set, starts it at once. Only scheduled runs queue sale alerts.
+[Warm dashboard tabs](.github/workflows/warm-dashboard.yml) runs at minute 37 of every even UTC hour. It checks for cached results on Listings and Map and loads both Co-op feeds. The job uses a short-lived GitHub identity to populate the default Market report without receiving any report data. It can also run manually from `main`. A merge that changes `dashboard/lib/dashboard-snapshot.ts`, where the ranking version is set, starts it at once. GitHub skips many scheduled runs, so a [timer on the VPS](deploy/vps/k3s/README.md#dashboard-warm-up-timer) also starts it every two hours. Scheduled runs and the timer queue sale alerts. Other manual starts do not, unless `alerts` is checked.
 
 Warming leaves the freshness limits intact. A quiet tab can still revalidate between runs. Tenant transfers keep their 30-second limit.
 

@@ -92,6 +92,39 @@ test('keeps the original search across pages, counts each action once and verifi
   }
 });
 
+test('a campaign keeps its first landing and counts visits with provider clicks once', async ({ page, baseURL }) => {
+  const client = await MongoClient.connect(uri);
+  const db = client.db('immo');
+  const token = nonce();
+  const id = new ObjectId();
+  const headers = { origin: baseURL!, 'user-agent': 'campaign-' + id };
+  const post = (data: object) => page.request.post(endpoint, { headers, data });
+  const first = { event: 'visit', pageKey: randomUUID(), channel: 'campaign', path: '/de/preissenkungen', source: 'x_kauf_01' };
+  const details = { ...first, pageKey: randomUUID(), path: '/dashboard/listings/[sale]', source: 'ig_miete_01' };
+  try {
+    const before = (await conversionReport(db)).find(d => d.daysAgo === 0 && d.path === first.path && d.placement === first.source);
+    expect((await post(first)).status()).toBe(204);
+    expect((await post(details)).status()).toBe(204);
+    for (let i = 0; i < 2; i++) expect((await post({ event: 'provider', pageKey: details.pageKey })).status()).toBe(204);
+    await db.collection('web_accounts').insertOne({ _id: id, name: 'Local tester', email: id + '@example.org', admin: true,
+      sessions: [{ digest: hash(token), expires: new Date(Date.now() + 120000) }] });
+    await page.context().addCookies([{ name: 'immo_session', value: token, url: baseURL! }]);
+    await page.goto('/admin/demand');
+    await page.getByLabel('Traffic source').selectOption('campaign');
+    await page.getByLabel('Visit period').selectOption({ label: 'Today' });
+    const table = page.getByRole('table', { name: 'Campaign links' });
+    const row = table.getByRole('row').filter({ hasText: first.source });
+    const visits = (before?.visits ?? 0) + 1;
+    const clicks = (before?.provider ?? 0) + 1;
+    await expect(row.getByRole('cell')).toHaveText(['Buyers', String(visits), String(clicks), (100 * clicks / visits).toFixed(1) + '%']);
+    await page.getByLabel('Landing language').selectOption('EN');
+    await expect(row).toHaveCount(0);
+  } finally {
+    await db.collection('web_accounts').deleteOne({ _id: id });
+    await client.close();
+  }
+});
+
 test('a German Google landing and real outbound click appear in the private report', async ({ browser, baseURL }) => {
   const client = await MongoClient.connect(uri);
   const db = client.db('immo');
