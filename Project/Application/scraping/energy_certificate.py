@@ -115,26 +115,26 @@ _ENERGY_FIGURE = re.compile(
 _ANNUAL_UNIT = r'kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?'
 # The rest of a range or of several values after the figure in FindMyHome's certificate block.
 RANGE_END = (r'(?:\s*' + _ANNUAL_UNIT + r')?(?:\(\s*[^\W\d][^()]{0,40}\)|[\s,;()])*'
-             r'(?:[-–—−/]\s*\d|(?:bis|bzw|oder|und)\b)')
-# Optional "Ref,SK", unit, class letter and verb between the label and the figure. "90.375" and "1 200"
-# could be thousands, so only a comma may carry three decimals. A price, area or room count is not an HWB.
+             r'(?:[-–—−/]|(?:bis|bzw|oder|und)\b\.?)\s*(?:(?:zu|ca|max)\b\.?\s*)*\d')
+# Optional "Ref,SK", unit, class letter and verb between the label and the figure. "1.200" and "1 200"
+# could be thousands. A price, area or room count is not an HWB.
 _DESCRIBED_HWB = re.compile(
     r'(?:[\s-]*Wert)?\)?(?:[\s_,-]*(?:Ref|SK|RK)\b\.?)*(\s*(?:in\s*)?[(\[]?' + _ANNUAL_UNIT + r'[)\]]?)?'
     r'(?:[\s:(-]*(?:Klasse[\s:]*)?[A-G]\+{0,2}[\s,;:/()-]+(?=\d+(?:[.,]\d+)?\s*' + _ANNUAL_UNIT + r'))?'
     r'\s*(?:[:=]|(?:beträgt|lautet|liegt\s+bei|ist|von)\b)?\s*'
-    r'(?!\d+\.\d{3}(?!\d)|\d{1,3}\s\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,\'’]?\d)(\s*' + _ANNUAL_UNIT + r')?'
+    r'(?!\d\.\d{3}(?!\d)|\d{1,3}\s\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,\'’]?\d)(\s*' + _ANNUAL_UNIT + r')?'
     r'(?!\s*(?:€|EUR|%|m\s*[²2]|qm|k?Wh|Prozent|Zimmer|Räume|\w*Minuten))', re.I)
 # A figure in the same clause that is not a plain reading, unless a class letter comes first.
 _UNCLEAR_FIGURE = re.compile(r'(?:\b(?i:ca|max|min|mind)\.|(?!\b[A-G]\b)[^\d.,;])*\d')
-_CLAUSE_END = re.compile(r'[.!?](?=\s+[A-ZÄÖÜ])')
+_CLAUSE_END = re.compile(r'(?:(?<!\b\d)(?<!\b\d\d)\.|[!?])(?=\s+[A-ZÄÖÜ])')  # Not at '3. Stock'.
 # Prices, dates, years, and numbers that only name or count something.
 _OTHER_FACT = re.compile(
     r'(?:€|EUR\b)\s*\d[\d.,]*|(?<![\d.,])\d[\d.,]*[\s-]*(?:€|EUR\b)|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|\b(?:1[5-9]|20)\d\d\b'
     r'|\b(?:Top|Tür|Stiege|Haus|Block|Bauteil|Nr|Stock|Stockwerk|Etage|Zimmer|Räume|Bäder|Badezimmer|WCs?|Balkone?'
     r'|Terrassen?|Stellplätze|Kaufpreis|Preis)\b\.?[\s:]*\d+(?:[.,]\d+)*', re.I)
-# A number with no noun or unit after it may be another home's HWB.
+# A number with no noun or other unit after it may be another home's HWB.
 _BARE_FIGURE = re.compile(
-    r'(?<![\d.,])\d+(?:[.,]\d+)*(?![.,]?\d)(?!%|[-.]?\s*(?!(?:im|in|bei|für|nach|mit|am|ab|vor)\b)[^\W\d_])', re.I)
+    r'(?<![\d.,])\d+(?:[.,]\d+)*(?![.,]?\d)(?!\s*%|[-.]?\s*(?!(?:im|in|bei|für|nach|mit|am|ab|vor|kWh|Haus|Top|Altbau|Neubau)\b)[^\W\d_])', re.I)
 
 
 def described_hwb(description: str) -> Optional[float]:

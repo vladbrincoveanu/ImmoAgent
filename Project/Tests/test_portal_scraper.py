@@ -418,7 +418,7 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('Heizwärmebedarf in kWh/m²/Jahr: 90.3', 90.3),
     ('HWB: 90,3 kWh/m²a HWB-Klasse C 3 Zimmer', 90.3),
     ('HWB beträgt 90,3 kWh/m²a', 90.3),
-    ('HWB Ref,SK: C, 90,3 kWh/m²a, Top 5, Zimmer: 3, Baujahr 1990, 450.000 €', 90.3),
+    ('HWB Ref,SK: C, 90,3 kWh/m²a, Top 5, 3. Stock, Zimmer: 3, Baujahr 1990, 450.000 €', 90.3),
     # Another figure, a missing unit or a bare class is not a heating demand.
     ('HWB: C, fGEE: 1,45, EEB: 120 kWh/m²a', None),
     ('Energieklasse C. Endenergiebedarf: 90,3 kWh/m²a', None),
@@ -461,6 +461,7 @@ def test_description_supplies_one_labelled_annual_hwb(source, description, expec
 def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
     text = 'HWB: 90,3 kWh/m²a'
     assert _ad_with_description(source, text, '45,2').hwb_value == 45.2
+    assert _ad_with_description(source, text, '45.250').hwb_value == 45.25
     for unusable in ('0', '30 - 50', '30 bis 50', '1.200', '1.200,50'):
         ad = _ad_with_description(source, text, unusable)
         assert (ad.hwb_value, ad.energy_class, ad.hwb_class_verified) == (90.3, 'C', True)

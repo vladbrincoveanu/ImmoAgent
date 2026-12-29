@@ -104,7 +104,7 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
                                  + RANGE_END + ')?)', energy, re.I)
     if source in ('findmyhome', 'immo_sn'):
         # "1.200" could be a thousands separator.
-        usable_hwb = [value for value in hwb_values if not re.fullmatch(r'\d+\.\d{3}', value)
+        usable_hwb = [value for value in hwb_values if not re.fullmatch(r'\d\.\d{3}', value)
                       and verified_certificate([], [value], []).hwb_value]
         # Conflicting structured readings stay unknown. The description must not pick one of them.
         described = None if usable_hwb else described_hwb(description)
