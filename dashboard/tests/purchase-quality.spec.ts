@@ -1,8 +1,61 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
-import { purchaseStages } from '../lib/purchase-quality';
+import { currentListingById, purchaseStages } from '../lib/purchase-quality';
+import { listingAssessment, publishRankings, rankedPurchases } from '../lib/ranked-purchases';
 import { proTest } from './pro-fixture';
+
+test('a lift disclosure after ranking changes the filter without hiding the home or masking a tenancy', async ({ baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const db = client.db('lift_test_' + randomBytes(8).toString('hex'));
+  const prepared = process.env.PREPARED_PURCHASES;
+  try {
+    process.env.PREPARED_PURCHASES = '1';
+    const homes = db.collection('listings');
+    const flat = { title: 'Helle Wohnung', unit_number: '57', address: 'Gudrunstraße 120, 1100 Wien', bezirk: '1100',
+      price_total: 254200, area_m2: 45.31, rooms: 2, image_url: '/vienna-small.webp', url_is_valid: true,
+      processed_at: Math.floor(Date.now() / 1000) };
+    const { insertedIds } = await homes.insertMany([
+      { ...flat, url: 'https://fixture.invalid/a', source_enum: 'willhaben', lift_present: true },
+      { ...flat, url: 'https://fixture.invalid/b', source_enum: 'findmyhome' },
+    ]);
+    await publishRankings(db);
+    const search = async (filters: string) => (await rankedPurchases(db, new URLSearchParams('district=1100&' + filters))).homes;
+    expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
+    const copy = { _id: insertedIds[1] };
+    await homes.updateOne(copy, { $set: { description: 'Kein Aufzug vorhanden.' } });
+    expect(await search('')).toHaveLength(1);
+    expect(await search('sources=willhaben')).toHaveLength(1);
+    expect(await search('lift=true')).toEqual([]);
+    expect(await search('lift=true&sources=willhaben')).toEqual([]);
+    for (const id of Object.values(insertedIds)) {
+      const current = await currentListingById(db, id);
+      expect((await listingAssessment(db, current!)).row.lift_present).toBeNull();
+    }
+    await homes.updateOne(copy, { $set: { purchase_description: 'Lift vorhanden.' } });
+    expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
+    await homes.updateOne(copy, { $set: { purchase_description: 'Unbefristet vermietet. Kein Aufzug vorhanden.' } });
+    expect(await search('sources=willhaben')).toEqual([]);
+
+    const price = 'Verpflichtend Stellplatz € 25.800. Gesamtkaufpreis: € 280.000.';
+    const description = 'Helle Wohnung.\n' + price;
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description } });
+    await publishRankings(db);
+    await homes.updateOne(copy, { $set: { description: 'Helle Wohnung.\nKein Aufzug vorhanden.\n' + price } });
+    expect(await search('sources=willhaben')).toHaveLength(1);
+    expect((await currentListingById(db, copy._id))?.package_eur).toBe(280000);
+    // The preferred description now masks the parking terms. The old budget is no longer safe.
+    await homes.updateOne(copy, { $set: { description, purchase_description: 'Kein Aufzug vorhanden.' } });
+    expect((await currentListingById(db, copy._id))?.package_eur).toBe(flat.price_total);
+    expect(await search('sources=willhaben')).toEqual([]);
+  } finally {
+    if (prepared === undefined) delete process.env.PREPARED_PURCHASES;
+    else process.env.PREPARED_PURCHASES = prepared;
+    await db.dropDatabase();
+    await client.close();
+  }
+});
 
 test('citywide purchase deduplication fits in memory without disk spill', async ({ baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
