@@ -410,6 +410,7 @@ it.each([
 });
 
 it('keeps copies that name different floors, staircases or doors apart', () => {
+  expect(homesOf({ ...portals[0], address: 'Beispielgasse 24, Top 1–2' }, { ...portals[3], address: 'Beispielgasse 24, Top 12' })).toBe(2);
   for (const [one, two] of [['1. Stock', '2. Stock'], ['Stiege 1', 'Stiege 2'], ['Top 4', 'Top 5']])
     expect(homesOf({ ...portals[0], purchase_description: one }, { ...portals[3], purchase_description: two })).toBe(2);
 });
@@ -421,7 +422,7 @@ it.each(['Baugenehmigter Rohdachboden! Traumblick!', 'Baubewilligter DG-Ausbau |
   expect(moveInStatus(ad)).toContain(ad.not_a_home);
 });
 
-it.each(['Dachgeschossausbau im Erstbezug', '3 Zimmer mit bewilligter Dachterrasse', 'Zwei Wohnungen plus Rohdachboden',
+it.each(['Dachgeschossausbau im Erstbezug', '3 Zimmer mit bewilligter Dachterrasse', 'Zwei Wohnungen plus Rohdachboden', 'Altbauloft mit Rohdachboden',
   'WOHNEN / BÜRO / PRAXIS', 'Büro oder Wohnung in Toplage', 'Altbau nahe Bürozentrum'])('still treats %s as a home', title => {
   expect(buyerAd({ ...flat, title })).toMatchObject({ not_a_home: null, price_excluded: false });
 });

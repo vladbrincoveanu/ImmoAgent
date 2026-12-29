@@ -258,7 +258,7 @@ function linkPortalCopies(ads: Document[], first: Map<string, number>) {
     const publishers = new Map(copies.map(ad => [publisherOf(ad), ad.home]));
     if (keys.size < 2 || copies.some(ad => publishers.get(publisherOf(ad)) !== ad.home)) continue;
     const linked = [...keys].flatMap(key => homes.get(key)!);
-    const conflict = [streetName, streetKey, level, (ad: Document) => addressDoor(ad).door?.replace(/top|[^\p{L}\d/]/gu, '').replace(/^\//, ''), // "24/7" is "24, Top 7".
+    const conflict = [streetName, streetKey, level, (ad: Document) => addressDoor(ad).door?.replace(/top|[^\p{L}\d/–-]/gu, '').replace(/^\//, ''), // "24/7" is "24, Top 7".
       (ad: Document) => ad.staircase, (ad: Document) => normalize(ad.unit_number)]
       .some(fact => new Set(linked.map(fact).filter(Boolean)).size > 1);
     if (conflict) continue;
