@@ -1,0 +1,10 @@
+[Unit]
+Description=Start "Warm dashboard tabs" every two hours, because GitHub skips many scheduled runs
+
+[Timer]
+# After the quick scan at minute 37. The run at 07:50 is the first one that queues sale alerts.
+OnCalendar=*-*-* 01/2:50:00 Europe/Vienna
+Persistent=true
+
+[Install]
+WantedBy=timers.target

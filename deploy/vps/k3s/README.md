@@ -60,6 +60,24 @@ systemctl is-active k3s immo-db-tls immo-top5.path
 restic --no-cache -r /var/lib/immo-jobs/repository --password-file /etc/immo-mongod/restic.password snapshots --latest 2
 ```
 
+## Dashboard warm-up timer
+
+GitHub skips many scheduled runs. `immo-warm.timer` therefore starts the
+**Warm dashboard tabs** workflow at minute 50 of every odd hour in Vienna,
+with sale alerts on. Alerts are queued from 07:00 Vienna time. The job stays
+on GitHub because the Market report accepts only a GitHub identity. The timer works with the old timers and with the CronJobs;
+`cutover.sh` does not install it. First merge the workflow's `alerts` input,
+then run as administrator from the reviewed release:
+
+```sh
+install -m 0644 deploy/vps/k3s/immo-warm.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now immo-warm.timer
+```
+
+To stop it, run `systemctl disable --now immo-warm.timer`. GitHub's own schedule
+stays as a fallback. Both can run on one day without repeating an alert.
+
 ## Interrupted handoff or rollback
 
 Inspect the journal, Jobs, both timer owners and markers before deciding.
