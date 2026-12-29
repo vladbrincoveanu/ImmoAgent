@@ -18,7 +18,9 @@ Use a different round number next week. Keep the language and format comparable.
 2. After owner approval, set `POSTHOG_PROJECT_TOKEN` to the EU project token beginning with `phc_` in Vercel **Production** and deploy. This goes on the server. Never use a personal API key. Production needs the variable at both build and runtime. To disable, remove it and redeploy. Previews and local builds stay off.
 3. Use a fresh non-admin browser. With no choice or after **Decline**, check that no new Immo-Wien events arrive. Allow optional analytics, follow a tagged link in a new visit, open a listing and click its provider twice. Check for one start, public page views and one provider click in PostHog. Withdraw at [Privacy](https://immo-wien.xyz/legal#analytics) and confirm that subsequent pages send nothing. Do Not Track and Global Privacy Control take precedence.
 
-The site stores the permission choice for 180 days. A [server-side batch](https://posthog.com/docs/api/capture) uses a new random ID per consenting visit, without person profiles, replay, autocapture or browser calls to PostHog. We never forward browser IPs, browser headers, raw URLs, query strings, listing IDs, contact details or checkout identifiers. The first-party visit expires at Vienna midnight or after 30 minutes idle. Sharing an address and browser type can merge visits. The PostHog view begins at the first qualifying page after permission. Its counts can be lower because permission is optional and delivery is best effort. Use Demand for verified first payments.
+The site stores the permission choice for 180 days. A [server-side batch](https://posthog.com/docs/api/capture) uses a new random ID per consenting visit, without person profiles, replay, autocapture or browser calls to PostHog. We never forward browser IPs, browser headers, raw URLs, query strings, listing IDs, contact details or checkout identifiers. The first-party visit expires at Vienna midnight or after 30 minutes idle. Sharing an address and browser type can merge visits.
+
+PostHog starts at the first qualifying page after permission. If someone opts in on a later page, their original campaign can appear as `unknown`. Each outcome counts once per visit. If the first provider click happened before permission, later clicks in the same visit do not generate a PostHog event. Delivery is best effort. Use Demand for the original campaign, first-party click totals and verified first payments.
 
 ## Build the Immo-Wien dashboard
 
@@ -35,7 +37,7 @@ Only approved tag shapes are sent as `placement`. Use a network prefix (`x`, `ig
 
 ### Compare like-for-like visits
 
-In the [SQL editor](https://posthog.com/docs/data-warehouse/sql), save this table alongside the funnels. Group by visit first so a missing start cannot inflate the rate. The two windows exclude today's partial data.
+In the [SQL editor](https://posthog.com/docs/data-warehouse/sql), save this table alongside the funnels. Group by visit first so a missing start cannot inflate the rate. The two windows exclude today's partial data and use the project's Europe/Vienna timezone.
 
 ```sql
 SELECT
@@ -49,7 +51,7 @@ FROM (
         distinct_id,
         properties.audience AS audience,
         properties.placement AS placement,
-        dateDiff('day', min(timestamp), now(), 'Europe/Vienna') AS age_days,
+        dateDiff('day', min(timestamp), now()) AS age_days,
         max(if(event = 'provider_clicked', 1, 0)) AS clicked
     FROM events
     WHERE event IN ('visit_started', 'provider_clicked')
