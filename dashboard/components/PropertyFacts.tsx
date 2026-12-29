@@ -2,7 +2,7 @@ import { observePurchaseInvalidation } from '@/lib/dashboard-snapshot';
 import { buyerProfile, DEFAULT_PROFILE } from '@/lib/profile';
 import { useRef, useState } from 'react';
 import { districts } from '@/lib/district-names';
-import { eur, type Financing } from '@/lib/financing';
+import { eur, runningCosts, type Financing } from '@/lib/financing';
 import { detailPhotos } from '@/lib/listing-photo';
 import { locationLabel } from '@/lib/location-label';
 import type { ListingDetail as Property } from '@/lib/types';
@@ -205,7 +205,7 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
         ['Monthly bill', listing.monthly_charges_eur ? formatPrice(listing.monthly_charges_eur) : missing],
         ['Operating costs', listing.betriebskosten != null && listing.betriebskosten > 0
           && !(listing.betriebskosten_estimated && listing.monthly_charges_eur)
-          ? (listing.betriebskosten_estimated ? 'Est. ' : '') + formatPrice(listing.betriebskosten) + ' / month' : null],
+          ? (listing.betriebskosten_estimated ? 'Est. ' : '') + formatPrice(rental ? listing.betriebskosten : runningCosts(listing)) + ' / month' : null],
         ['Monthly reserve', listing.ruecklage_eur_month != null && listing.ruecklage_eur_month > 0 ? formatPrice(listing.ruecklage_eur_month) : null],
         ['Floor', floor === 0 ? 'Ground floor' : floor ?? missing],
         ['Lift', listing.lift_present ?? missing], ['Year built', listing.year_built], ['Condition', listing.condition ?? listing.building_condition],

@@ -15,7 +15,7 @@ const fields = { $project: {
   image_url: 1, minio_image_path: 1, rooms: 1, area_m2: 1, price_history: 1, price_total: 1,
   price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1,
   package_eur: 1, parking_eur: 1, parking_treatment: 1, description: 1, purchase_description: 1,
-  monthly_charges_eur: 1, betriebskosten: 1, ruecklage_eur_month: 1, is_provisionsfrei: 1, maklerprovision_pct: 1, availability_status: 1, special_features: 1, available_from: 1, condition: 1, terms: 1,
+  monthly_charges_eur: 1, betriebskosten: 1, betriebskosten_estimated: 1, ruecklage_eur_month: 1, is_provisionsfrei: 1, maklerprovision_pct: 1, availability_status: 1, special_features: 1, available_from: 1, condition: 1, terms: 1,
 } };
 
 // Changes when a sale or co-op flat is repriced, let or described differently.
@@ -54,7 +54,7 @@ function example(rows: Document[], requireChange = false) {
         id: String(row._id), label: pin.entrance_label, district, rooms: Number(row.rooms),
         condition: typeof row.condition === 'string' ? row.condition.trim() : '',
         costs: { area_m2: row.area_m2, commission_free: facts.commission_free, monthly_charges_eur: row.monthly_charges_eur,
-          betriebskosten: row.betriebskosten, ruecklage_eur_month: row.ruecklage_eur_month },
+          betriebskosten: row.betriebskosten, betriebskosten_estimated: row.betriebskosten_estimated, ruecklage_eur_month: row.ruecklage_eur_month },
         area: Number(row.area_m2), price: Number(row.price_total), photo: detailPhotos(row)[0],
         source: SOURCE_LABELS[history.source] ?? new URL(url).hostname, url,
         previous: history.asks.at(-2), current: history.asks.at(-1)!,

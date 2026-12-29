@@ -59,3 +59,11 @@ test('buyer fees and monthly totals use the commission and advertised cost basis
   expect(direct.monthly_total_eur).toBeCloseTo(direct.monthly_payment_eur + 300);
   expect(priceForCash(53773, 90, undefined, true)).toBeGreaterThanOrEqual(300000);
 });
+
+test('a stored cost estimate does not replace the running cost rate or count the reserve twice', () => {
+  // The scraper's estimate of €5.15/m² already contains a reserve and heating.
+  const costs = { area_m2: 100, betriebskosten: 515, betriebskosten_estimated: true };
+  expect(financing(300000, 90, undefined, undefined, costs)).toMatchObject({ operating_eur: 250, reserve_eur: 120, estimated_running: true });
+  expect(financing(300000, 90, undefined, undefined, { ...costs, betriebskosten_estimated: false }))
+    .toMatchObject({ operating_eur: 515, reserve_eur: 120, estimated_running: false });
+});
