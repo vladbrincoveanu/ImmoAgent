@@ -78,7 +78,52 @@ administrator release. Check the node has room for the image. Only the operator
 needs access to the GitHub CLI. The pods use the local database connection and
 have no host directories or service account token.
 
-As the operator, provision one encrypted systemd credential per setting under
+### One-time deployment from GitHub Actions
+
+Use this route when the eight existing Telegram and mail values live in
+Actions. Leave the external poll trigger running. The hosted runner has no
+SSH or Kubernetes credentials. The administrator starts a single waiting
+operator on the VPS and the repository owner approves the deployment on GitHub.
+
+1. In GitHub **Settings → Environments**, create `coop-k3s`. Limit deployments
+   to the `main` branch, make the repository owner the required reviewer and
+   allow self-review so the owner can dispatch and approve. Disable protection
+   rule bypass. Keep the existing repository secrets in place.
+2. From the verified, root-owned release matching the current `main` commit,
+   run these commands as administrator. Use the same search overrides as the
+   local path below if needed.
+
+   ```sh
+   bash deploy/vps/k3s/install-kubeseal.sh &&
+   systemd-run --collect --unit=immo-k3s-coop --property=LimitCORE=0 \
+     --property=RuntimeDirectory=immo-k3s-coop --property=RuntimeDirectoryMode=0700 \
+     /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/coop.py" approved
+   cat /run/immo-k3s-coop.status
+   ```
+
+3. When the status shows the waiting release, copy the public certificate
+   after `COOP_K3S_CERT=` into the **environment variable** `COOP_K3S_CERT`
+   for `coop-k3s`. Keep the private key on the VPS. The operator waits up to
+   30 minutes and removes the temporary key when it finishes waiting.
+4. As owner, run **Deploy co-op to K3s** on `main` with the fingerprint
+   printed by the VPS. Under **Review deployments**, compare the run's commit
+   and fingerprint with the administrator console before approving `coop-k3s`.
+   Only approve a deployment you started.
+5. Once the workflow finishes, remove the public variable. Follow the
+   operator status and check the workloads below. GitHub success
+   means the sealed manifest was published. Only the VPS can confirm activation.
+   If approval times out or validation fails, start again with a fresh certificate
+   and a new dispatch. Reruns are rejected.
+
+The public repository retains a [strict SealedSecret](https://github.com/bitnami/sealed-secrets#scopes)
+artifact for one day. It is encrypted for `immo-coop/coop`. The operator checks
+the release, owner approval and archive digest directly with GitHub before
+opening it locally using the pinned kubeseal CLI. It accepts only the expected
+eight values and adds the database connection locally. No controller is required.
+
+### Local credentials
+
+For a deployment without Actions, provision one encrypted systemd credential per setting under
 `~/.config/immoagent/credentials`. For each key use `systemd-creds --user
 encrypt --name=KEY - ~/.config/immoagent/credentials/KEY` with private input
 on stdin. Keep values out of the command line. Use the existing settings.
@@ -100,6 +145,8 @@ systemd-run --collect --unit=immo-k3s-coop /usr/bin/python3 -IBu "$PWD/deploy/vp
 cat /run/immo-k3s-coop.status
 journalctl -fu immo-k3s-coop
 ```
+
+### Verify either deployment
 
 A preflight Job checks database permissions, SMTP authentication and posting
 rights on both channels without sending a message. The installer then disables

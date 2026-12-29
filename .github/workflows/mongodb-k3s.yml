@@ -13,6 +13,7 @@ on:
       - deploy/vps/k3s/**
   pull_request:
     paths:
+      - .github/workflows/coop-k3s.yml
       - .github/workflows/mongodb-k3s.yml
       - deploy/vps/mongodb/**
       - deploy/vps/k3s/**
@@ -143,7 +144,9 @@ jobs:
           sudo restic -r /var/lib/immo-backup/restic --password-file /etc/immo-mongod/restic.password init
           sudo bash deploy/vps/k3s/prepare.sh "$GITHUB_SHA" "$(id -u)"
       - name: Exercise co-op workers and mail on the disposable cluster with fixture providers
-        run: sudo "$(command -v python)" -I -B tests/k3s_coop_smoke.py "$GITHUB_SHA"
+        run: |
+          bash deploy/vps/k3s/install-kubeseal.sh
+          sudo "$(command -v python)" -I -B tests/k3s_coop_smoke.py "$GITHUB_SHA"
       - name: Restore the Kubernetes snapshot into an isolated MongoDB
         run: |
           set -euo pipefail

@@ -141,3 +141,39 @@ def test_cutover_drains_github_and_restores_only_after_confirmed_shutdown(tmp_pa
         assert events[-3:] == ['stop', 'enable', 'enable'] and state == 'active'
     else:
         assert events[-2:] == ['stop', 'enable'] and state == 'active'
+
+
+def test_sealed_deployment_requires_matching_release_owner_and_approval(monkeypatch):
+    import sealed
+
+    sha = 'a' * 40
+    name = 'coop-' + 'b' * 64
+    owner = {'login': coop.REPO.split('/')[0]}
+    artifact = {'workflow_run': {'id': 42}, 'name': name, 'expired': False, 'digest': 'sha256:example'}
+    run = {'path': '.github/workflows/coop-k3s.yml', 'event': 'workflow_dispatch', 'head_branch': 'main',
+           'head_sha': sha, 'actor': owner, 'run_attempt': 1, 'conclusion': 'success'}
+    review = {'state': 'approved', 'user': owner, 'environments': [{'name': 'coop-k3s'}]}
+    api = {'artifacts/9': artifact, 'runs/42': run, 'runs/42/approvals': [review]}
+    monkeypatch.setattr(sealed, 'github', api.__getitem__)
+
+    assert sealed.approved_digest('9', name, sha) == artifact['digest']
+    for obj, change in [(artifact, {'expired': True}), (artifact, {'name': name + 'other'}),
+                        (run, {'path': 'other.yml'}), (run, {'head_sha': '0' * 40}),
+                        (run, {'head_branch': 'other'}), (run, {'event': 'pull_request'}),
+                        (run, {'run_attempt': 2}), (run, {'conclusion': 'failure'}),
+                        (run, {'actor': {'login': 'other'}}), (review, {'user': {'login': 'other'}}),
+                        (review, {'state': 'rejected'}), (review, {'environments': [{'name': 'other'}]}),
+                        (api, {'runs/42/approvals': []})]:
+        with monkeypatch.context() as m, pytest.raises(ValueError):
+            for key, value in change.items():
+                m.setitem(obj, key, value)
+            sealed.approved_digest('9', name, sha)
+
+
+def test_sealed_deployment_rejects_replaced_archive_before_opening(monkeypatch):
+    import sealed
+
+    monkeypatch.setattr(sealed, 'approved_digest', lambda *args: 'sha256:' + '0' * 64)
+    worker = Mock(side_effect=['9', b'replaced'])
+    with pytest.raises(ValueError, match='checksum'):
+        sealed.receive(worker, 'a' * 40, 'b' * 64, None)

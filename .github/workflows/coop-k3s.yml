@@ -1,0 +1,62 @@
+name: Deploy co-op to K3s
+run-name: Deploy co-op to the VPS with certificate ${{ inputs.fingerprint }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      fingerprint:
+        description: SHA-256 fingerprint printed by the waiting VPS operator
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency: coop-k3s-deployment
+
+jobs:
+  provision:
+    if: >-
+      github.repository == 'vladbrincoveanu/ImmoAgent' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: coop-k3s
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require recorded owner approval even if environment protection was removed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/coop-fast-poll.yml" --jq .state)" = active
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg owner "$GITHUB_REPOSITORY_OWNER" '
+              any(.[]; .state == "approved" and .user.login == $owner and
+                any(.environments[]; .name == "coop-k3s"))'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash deploy/vps/k3s/install-kubeseal.sh
+      - name: Seal only the co-op Secret to the approved VPS certificate
+        working-directory: ${{ runner.temp }}
+        env:
+          COOP_K3S_CERT: ${{ vars.COOP_K3S_CERT }}
+          FINGERPRINT: ${{ inputs.fingerprint }}
+          TELEGRAM_MAIN_BOT_TOKEN: ${{ secrets.TELEGRAM_MAIN_BOT_TOKEN }}
+          TELEGRAM_COOP_CHANNEL_ID: ${{ secrets.TELEGRAM_COOP_CHANNEL_ID }}
+          TELEGRAM_PRIVATE_COOP_CHANNEL_ID: ${{ secrets.TELEGRAM_PRIVATE_COOP_CHANNEL_ID }}
+          COOP_CHANNEL_ALERT_OWNERS: ${{ secrets.COOP_CHANNEL_ALERT_OWNERS }}
+          SMTP_USER: ${{ secrets.WAITLIST_SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.WAITLIST_SMTP_PASSWORD }}
+          WAITLIST_OWNER_EMAIL: ${{ secrets.WAITLIST_OWNER_EMAIL }}
+          MCP_MAIL_QUEUE_KEY: ${{ secrets.MCP_MAIL_QUEUE_KEY }}
+        run: python3 -IB "$GITHUB_WORKSPACE/deploy/vps/k3s/sealed.py"
+      - name: Publish only the sealed Kubernetes manifest for the waiting operator
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: coop-${{ inputs.fingerprint }}
+          path: ${{ runner.temp }}/coop.sealed.json
+          retention-days: 1
+          if-no-files-found: error
