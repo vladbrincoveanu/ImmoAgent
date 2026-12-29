@@ -28,12 +28,8 @@ def deny(reason):
 if TAMED.search(cmd):
     sys.exit(0)
 
-# 1. git diff/log/show without limiting flags or pipe
-if re.search(r"\bgit\s+(diff|show)\b", cmd):
-    deny("Unbounded git diff/show. Use `git diff --stat` first; then targeted "
-         "`git diff -- <path> | head -100` only for files you must inspect.")
-if re.search(r"\bgit\s+log\b", cmd):
-    deny("Use `git log --oneline -20` (or -n with --stat) instead of full git log.")
+# git diff/show/log are not checked: Claude Code already saves long output to a file and shows a preview,
+# and this rule mostly blocked reading one file with `git show <ref>:<path>`.
 
 # 2. pytest without quiet flags
 if re.search(r"\bpytest\b", cmd):
