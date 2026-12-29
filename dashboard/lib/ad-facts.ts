@@ -111,6 +111,11 @@ function buildingLoan(text: string, bill?: number | null) {
   }
 }
 
+export function statedLift(text: string) {
+  if (noLift.test(text)) return false;
+  if (lift.test(text)) return true;
+}
+
 export function advertisedFacts(ad: Document) {
   const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
   const row: Document = {};
@@ -125,8 +130,8 @@ export function advertisedFacts(ad: Document) {
     else if (levels.size || floorWord.test(text)) row.floors_unclear = true;
   }
   if (ad.lift_present == null) {
-    if (noLift.test(text)) row.lift_present = false;
-    else if (lift.test(text)) row.lift_present = true;
+    const claim = statedLift(text);
+    if (claim != null) row.lift_present = claim;
   }
   for (const field of ['heating', 'heating_type']) {
     if (ad[field] && (!/[a-zäöü]/i.test(ad[field]) || /heizungheizungsart/i.test(ad[field]))) row[field] = null;

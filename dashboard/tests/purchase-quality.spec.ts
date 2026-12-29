@@ -5,7 +5,7 @@ import { currentListingById, purchaseStages } from '../lib/purchase-quality';
 import { listingAssessment, publishRankings, rankedPurchases } from '../lib/ranked-purchases';
 import { proTest } from './pro-fixture';
 
-test('a lift disclosure after ranking changes the filter without hiding the home or masking a tenancy', async ({ baseURL }) => {
+test('a lift edit keeps the ranked home visible unless the buyer terms also change', async ({ baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const db = client.db('lift_test_' + randomBytes(8).toString('hex'));
@@ -24,14 +24,16 @@ test('a lift disclosure after ranking changes the filter without hiding the home
     const search = async (filters: string) => (await rankedPurchases(db, new URLSearchParams('district=1100&' + filters))).homes;
     expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
     const copy = { _id: insertedIds[1] };
-    await homes.updateOne(copy, { $set: { description: 'Aufzug vorhanden: nein' } });
-    expect(await search('')).toHaveLength(1);
-    expect(await search('sources=willhaben')).toHaveLength(1);
-    expect(await search('lift=true')).toEqual([]);
-    expect(await search('lift=true&sources=willhaben')).toEqual([]);
-    for (const id of Object.values(insertedIds)) {
-      const current = await currentListingById(db, id);
-      expect((await listingAssessment(db, current!)).row.lift_present).toBeNull();
+    for (const description of ['Aufzug vorhanden: nein', 'Das Haus verfügt über keinen Aufzug.']) {
+      await homes.updateOne(copy, { $set: { description } });
+      expect(await search('')).toHaveLength(1);
+      expect(await search('sources=willhaben')).toHaveLength(1);
+      expect(await search('lift=true')).toEqual([]);
+      expect(await search('lift=true&sources=willhaben')).toEqual([]);
+      for (const id of Object.values(insertedIds)) {
+        const current = await currentListingById(db, id);
+        expect((await listingAssessment(db, current!)).row.lift_present).toBeNull();
+      }
     }
     await homes.updateOne(copy, { $set: { purchase_description: 'Lift vorhanden.' } });
     expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
@@ -63,6 +65,16 @@ test('a lift disclosure after ranking changes the filter without hiding the home
     await homes.updateOne(copy, { $set: { description: 'Verpflichtend\nKein Aufzug vorhanden.\nStellplatz € 25.800.' } });
     expect((await currentListingById(db, copy._id))?.parking_treatment).toBe('unclear');
     expect(await search('sources=findmyhome')).toEqual([]);
+
+    // Removing the interruption turns the owner price into an ambiguous range.
+    const owner = 'Anlegerpreis: € 254.200.\nEigennutzerpreis: € 280.000 –\n';
+    await homes.updateOne(copy, { $set: { title: 'Anlegerwohnung', unit_number: '58',
+      address: 'Gudrunstraße 122, 1100 Wien', description: owner + 'Kein Aufzug vorhanden.\n€ 320.000' } });
+    await publishRankings(db);
+    const budget = 'sources=findmyhome&max_price=290000';
+    expect((await search(budget))[0].price_total).toBe(280000);
+    await homes.updateOne(copy, { $set: { description: owner + '€ 320.000' } });
+    expect(await search(budget)).toEqual([]);
   } finally {
     if (prepared === undefined) delete process.env.PREPARED_PURCHASES;
     else process.env.PREPARED_PURCHASES = prepared;
