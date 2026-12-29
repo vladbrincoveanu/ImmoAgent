@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
 from Application.scraping.ad_photos import ad_photos, secure
-from Application.scraping.energy_certificate import verified_certificate
+from Application.scraping.energy_certificate import certificate_hwb_values, described_hwb, verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
 from Application.scraping.purchase_quality import (
     NEWSPAPERS, PORTALS, advertised_agency, auction_ad, detail_link, set_advertised_walk,
@@ -93,17 +93,24 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     if not district or 'Kaufpreis' not in fields:
         return None
     description = text(soup.select_one('#description-text, #show_1_desc, #eac-data-descriptions, #beschreibung'))
-    if source == 'findmyhome':
-        energy = text(soup.select_one('#energieausweis2, #energy_certif'))
-        hwb = re.search(r'Heizwärmebedarf(?: in kWh/m[²2]/Jahr)?\s*:\s*(\d+(?:[.,]\d+)?)', energy, re.I)
-        if hwb:
-            fields['HWB'] = hwb[1]
     fee = fields.get('Provision', fields.get('Provision für Käufer', ''))
     year = fields.get('Baujahr', '')
+    hwb_values = [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
+                  for key in ('Heizwärmebedarf', 'HWB') if key in fields]
+    if source == 'findmyhome':
+        energy = text(soup.select_one('#energieausweis2, #energy_certif'))
+        hwb_values += certificate_hwb_values(energy)
+    if source in ('findmyhome', 'immo_sn'):
+        # "1.200" could be a thousands separator.
+        usable_hwb = [value for value in hwb_values if not re.match(r'\s*\d\.\d{3}(?!\d)', value)
+                      and verified_certificate([], [value], []).hwb_value]
+        # Conflicting structured readings stay unknown. The description must not pick one of them.
+        described = None if usable_hwb else described_hwb(description)
+        # A placeholder such as "0" does not contradict a valid reading.
+        hwb_values = usable_hwb or ([described or 'unclear'] if described or hwb_values else [])
     certificate = verified_certificate(
         [fields[key] for key in ('Klasse Heizwärmebedarf', 'HWB-Energieeffizienzklasse') if key in fields],
-        [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
-         for key in ('Heizwärmebedarf', 'HWB') if key in fields],
+        hwb_values,
         [fields[key] for key in ('Gesamtenergieeffizienz-Faktor', 'fGEE') if key in fields],
     )
     listing = Listing(
