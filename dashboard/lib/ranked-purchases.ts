@@ -3,14 +3,14 @@ import { ObjectId, type Db, type Document } from 'mongodb';
 import { listingLocation } from './listing-location';
 import { validateDistrict, validateMinScore, validateSort } from './validators';
 import { areaPreference, purchaseScorer, total, type RankingPreferences, type Ranking } from './purchase-ranking';
-import { copyRevision, currentPurchase, livingAreaStages, ordinarySale, rankingRevision } from './purchase-quality';
+import { copyRevision, currentPurchase, livingAreaStages, ordinarySale, termsRevision } from './purchase-quality';
 import { plausiblePurchaseRate } from './purchase-listing-query';
 import { packageStages } from './purchase-package';
 import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Market } from './ranking-snapshot';
 import { priceCheck, type PriceContext } from './price-check';
 import { dayOf, distribution, type DistrictPrices } from './market-history';
 import { buildingKey, buyerAd, distinctHomes, distinctiveHeadline, earliest, earliestSeen, headline, mergeCopies, pastSightings, rankingInput, reconciledLifts, relistKey } from './purchase-homes';
-import { floorWords } from './ad-facts';
+import { floorWords, statedLift } from './ad-facts';
 import { listingPhoto } from './listing-photo';
 import { purchaseChecks } from './default-tab-cache';
 import { BUYER_VERSION } from './dashboard-snapshot';
@@ -81,16 +81,31 @@ function districtMatch(district: string) {
     : districtStages(district);
 }
 
+const copyFields = ('_id lift_present property_id home building entrance unit_number staircase title address bezirk rooms area_m2 ' +
+  'price_total floor floor_level source source_enum').split(' ');
+
+// Compare the buyer facts parsed from the original ad, before linking. Even moving a lift
+// sentence can change the interpretation of a nearby price, parking clause or tenancy.
+function saleRevision(row: Document) {
+  const { description, purchase_description, lift_present, terms_revision, copy_revision,
+    processed_at, first_scraped_at, first_seen_at, ...facts } = row;
+  const prose = (value: unknown) => typeof value === 'string' ? value.split(/(?<=[.!?;|\n])/)
+    .map(s => s.trim().replace(/[ \t\u00a0\u202f]+/g, ' ')).filter(s => s && statedLift(s) == null) : value ?? [];
+  return createHash('sha256').update(JSON.stringify([Object.entries(facts).sort(([a], [b]) => a.localeCompare(b)),
+    prose(description), prose(purchase_description)])).digest('base64url');
+}
+
 // The full and the small reload both read ads here and link them in linkAds, so their rules cannot differ.
-async function currentAds(db: Db, district: string, signal: AbortSignal, only?: Document, revisions?: Map<string, string>) {
-  const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }] : []), ...districtMatch(district),
+async function currentAds(db: Db, district: string | null, signal: AbortSignal, only?: Document, snapshot?: Document[]) {
+  const ads = await db.collection('listings').aggregate([...(only ? [{ $match: only }] : []), ...(district ? districtMatch(district) : []),
     { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-    ...packageStages(), { $set: { terms_revision: rankingRevision, ...(revisions && { copy_revision: copyRevision }) } }, ...livingAreaStages,
-    { $project: { ...listingProjection.$project, ...(revisions && { copy_revision: 1 }) } }], { signal, batchSize: 500 }).toArray();
+    { $set: { terms_revision: termsRevision, ...(snapshot && { copy_revision: copyRevision }) } }, ...livingAreaStages, ...packageStages(),
+    { $project: { ...listingProjection.$project, ...(snapshot && { copy_revision: 1 }) } }], { signal, batchSize: 500 }).toArray();
   return ads.map(ad => {
     const row = buyerAd(ad);
     row._id = String(ad._id);
-    revisions?.set(row._id, row.copy_revision);
+    snapshot?.push({ ...Object.fromEntries(copyFields.map(field => [field, row[field]])),
+      revision: row.copy_revision, sale: saleRevision(row) });
     delete row.copy_revision;
     // Never persist ad bodies, agent contact information or galleries in a snapshot.
     for (const field of ['description', 'purchase_description', 'special_features']) delete row[field];
@@ -127,14 +142,9 @@ function assess(rows: Document[], fresh = rows): PriceContext {
   return marketPrices(homes);
 }
 
-const copyFields = ('_id lift_present property_id home building entrance unit_number staircase title address bezirk rooms area_m2 ' +
-  'price_total floor floor_level source source_enum').split(' ');
-
 export async function loadMarket(db: Db, district: string, signal: AbortSignal, detailId?: string): Promise<Market> {
-  const revisions = new Map<string, string>();
-  const current = await currentAds(db, district, signal, undefined, revisions);
-  // Linking changes the ads, so keep their own facts first.
-  const ads = current.map(ad => ({ ...Object.fromEntries(copyFields.map(field => [field, ad[field]])), revision: revisions.get(ad._id) }));
+  const ads: Document[] = [];
+  const current = await currentAds(db, district, signal, undefined, ads);
   const rows = await linkAds(db, district, current, signal, detailId);
   return { rows, prices: assess(rows), ads };
 }
@@ -152,8 +162,7 @@ async function changedAds(db: Db, district: string, market: Market, signal: Abor
   // Without the limit, which is never reached, MongoDB can pick the processed_at index and read every ad in Vienna.
   const [live] = await listings.aggregate([...districtMatch(district), { $limit: 1e6 },
     { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-    ...packageStages(),
-    { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: rankingRevision.$toString },
+    { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision.$toString },
       projects: { $push: { $ifNull: ['$parent_project_id', null] } } } }], { signal }).toArray();
   const known = new Map(market.rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]));
   // The revision omits the project. A copy without a row of its own has no project to compare, so it counts as changed.
@@ -358,16 +367,25 @@ async function currentIds(db: Db, matches: Document[]) {
     const chunk = rows.slice(i, i + size);
     batches.push(db.collection('listings').aggregate<{ ids: ObjectId[]; revisions: string[] }>([
       { $match: { _id: { $in: chunk.map(id => new ObjectId(id)) }, ...currentPurchase() } },
-      ...packageStages(),
-      { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: rankingRevision } } },
+      { $group: { _id: null, ids: { $push: '$_id' }, revisions: { $push: termsRevision } } },
     ], { timeoutMS: 15000 }).toArray());
   }
   return new Map((await Promise.all(batches)).flat().flatMap(part =>
     part.ids.map((id, i) => [String(id), part.revisions[i]] as const)));
 }
 
-async function changedIds(db: Db, rows: Document[]) {
+async function changedIds(db: Db, rows: Document[], markets: Market[]) {
   const live = await currentIds(db, rows);
+  // Only reread edited copies. A lift-only change can keep its ranking, but a missing ad
+  // or a change to any other buyer fact still withholds every copy of the home.
+  const edited = new Map(rows.flatMap(copies).filter(c => live.has(c._id) && live.get(c._id) !== c.terms_revision)
+    .map(c => [c._id, c.terms_revision]));
+  if (edited.size) {
+    const known = new Map(markets.flatMap(m => m.ads ?? []).filter(ad => edited.has(ad._id)).map(ad => [ad._id, ad.sale]));
+    const fresh: Document[] = [];
+    await currentAds(db, null, AbortSignal.timeout(15_000), { _id: { $in: [...edited.keys()].map(id => new ObjectId(id)) } }, fresh);
+    for (const ad of fresh) if (ad.sale === known.get(ad._id)) live.set(ad._id, edited.get(ad._id));
+  }
   return new Set(rows.filter(row => !unchanged(row, live)).map(row => row._id as string));
 }
 
@@ -382,7 +400,7 @@ async function sharedChanges(db: Db) {
     generation = createHash('sha256').update(JSON.stringify(rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]))).digest('hex');
     generations.set(markets[0], generation);
   }
-  const { page } = await purchaseChecks.read(BUYER_VERSION + '-' + generation, async () => [...await changedIds(db, rows)]);
+  const { page } = await purchaseChecks.read(BUYER_VERSION + '-' + generation, async () => [...await changedIds(db, rows, markets)]);
   return new Set(page);
 }
 // Below this, which covers any one district, a search's own homes take less work than the whole city.
@@ -477,7 +495,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.
   const shared = page && matches.length > sharedFrom && (process.env.VERCEL || process.env.PREPARED_PURCHASES);
-  const changed = shared ? await sharedChanges(db) : await changedIds(db, matches);
+  const changed = shared ? await sharedChanges(db) : await changedIds(db, matches, markets);
   const current = matches.filter(row => !changed.has(row._id));
   let rows = distinctHomes(current);
   // Without the linked home, its neighbours outside the area have no reason to stay.
@@ -519,7 +537,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   while (shown.length < page.limit && next < groups.length) {
     // Many sold homes in a row must not take a query each.
     const batch = groups.slice(next, next + Math.max(20, page.limit - shown.length)).map(row => ({ row, all: units.get(row.building ?? row.home)! }));
-    const gone = await changedIds(db, batch.flatMap(({ all }) => all));
+    const gone = await changedIds(db, batch.flatMap(({ all }) => all), markets);
     for (const { row, all } of batch) {
       if (shown.length === page.limit) break;
       next++;
