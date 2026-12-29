@@ -1,0 +1,27 @@
+# What can a Vienna buyer learn before making an offer?
+
+Research checked 29 December 2026 · Immo-Wien
+
+**Test a weekly German post on an Immo-Wien channel.** Pick one district with fresh evidence. Show the previous and current asking price for one verified listing, date the change and flag an extra cost such as parking. Skip empty weeks. Link to the [German price cuts page](../../dashboard/lib/price-cut-paths.ts) with a [district and distinct source tag](../../dashboard/app/price-cuts/PriceCuts.tsx), e.g. `/de/preissenkungen?district=1030&utm_source=x_1030_w01`. An advertised reduction establishes neither a closing price nor the discount a buyer can negotiate.
+
+## What people asked
+
+- **How far can I negotiate?** Buyers asked about [asking prices in districts 13 and 14](https://www.reddit.com/r/FinanzenAT/comments/1e2xock/verhandlungsspielraum_eigentumswohnungen_wien/) in 2024, [a developer suggesting only 1% off in district 3](https://www.reddit.com/r/FinanzenAT/comments/1syatv8/verhandlungspielraum_bei_kauf_von_neubauwohnung/) in April 2026 and [a reduced Vienna penthouse with parking extra](https://www.reddit.com/r/FinanzenAT/comments/1voxzys/neubaudg_wohnung_in_wien_wie_viel/) in August 2026.
+- **What else will I pay?** A [Simmering buyer questioned monthly charges](https://www.reddit.com/r/FinanzenAT/comments/1bc4vx7/wohnung_monatliche_vorschreibung_zu_hoch/). A [family compared four-room rental, ownership and co-op options](https://www.reddit.com/r/FinanzenAT/comments/1wzaljn/familienwohnung_in_wien_wie_machen_das_bitte/). A [Wienerberg co-op handover](https://www.reddit.com/r/wien/comments/1cfepkg/100k_genossenschaftsanteil_inkl_abl%C3%B6se/) raised a separate question about what the upfront sum covers. Keep monthly rent, contribution and Ablöse separate.
+
+These are recurring questions in a small, selected sample. Frequency, willingness to pay and traffic remain unknown. Public searches found no verifiable X example. [X advanced search](https://help.x.com/en/using-x/x-advanced-search) requires login. X demand remains untested.
+
+## Listening options
+
+Start with the cases above. Before ongoing monitoring, confirm commercial permission and German coverage. No account, contract or live feed was verified.
+
+| Route | Access, cost and blind spots |
+|---|---|
+| Reddit Pro Trends | [Free for eligible businesses](https://support.reddithelp.com/hc/en-us/articles/24368510335892-What-is-Reddit-Pro). [Keyword monitoring](https://support.reddithelp.com/hc/en-us/articles/47619216411284-Reddit-Pro-Feature-Trends) includes posts and comments but aggregates only English conversations from eligible public, safe-for-work communities. Austrian access is unconfirmed. |
+| Sprout Social Listening | [Reddit data partner](https://support.sproutsocial.com/hc/en-us/articles/44713446274573-Support-for-Reddit). [Standard starts at $199 per seat/month billed annually, plus a separately priced Listening add-on](https://sproutsocial.com/pricing/). [Reddit posts and comments, sampled X posts and replies, no geographic query filter](https://support.sproutsocial.com/hc/en-us/articles/360056024132-Social-Listening-data-availability-and-limitations). Review the topic directly because [email alerts flag spikes](https://support.sproutsocial.com/hc/en-us/articles/7121723831565-How-do-I-set-up-Listening-Spike-Alerts) and can miss single questions. |
+| Reddit Data API | Obtain [written commercial approval](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy) and a [separate agreement](https://redditinc.com/policies/data-api-terms). Confirm fees and limits. [Reddit requires OAuth and honoring deletions](https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki). Its 100 queries/minute per client averaged over ten minutes applies only to eligible free access. [Search posts by subreddit](https://www.reddit.com/dev/api/#GET_search), then inspect matching threads for comments. |
+| X API | [Disclose the use case](https://docs.x.com/developer-terms/policy). Pay-per-use covers commercial prototypes and limited use. Wider use requires applying for Enterprise. An [approved app and bearer token](https://docs.x.com/x-api/posts/search/quickstart/recent-search) enable [recent search](https://docs.x.com/x-api/posts/search/introduction) over seven days, up to 100 posts per page. [Prepaid post reads](https://docs.x.com/x-api/getting-started/pricing) cost $0.005 each ($5 per 1,000 billable posts), capped at 3 million per monthly cycle. |
+
+For an approved feed, pair `Wien` or `Vienna` with `Verhandlungsspielraum`, `Betriebskosten`, `Genossenschaftswohnung` or `Ablöse`. Have an editor discard ads and duplicates, then tally distinct questions and review time by topic. Count platform reach, tagged visits and visits continuing to an original ad separately.
+
+**No scraping, profiles, automatic replies or DMs.** [X prohibits keyword-only auto-replies and unsolicited automated DMs](https://help.x.com/en/rules-and-policies/x-automation). [Reddit prohibits spam](https://support.reddithelp.com/hc/en-us/articles/360043504051-Spam) and [requires explicit consent for app messages](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy). Keep promotional links out of both communities. [r/wien rule 7](https://www.reddit.com/r/wien/) bars self-promotion. [r/FinanzenAT rules 3 and 6](https://www.reddit.com/r/FinanzenAT/) bar purely promotional posts, personal referrals and spam.
