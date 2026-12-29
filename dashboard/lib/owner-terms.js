@@ -64,7 +64,7 @@ const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovie
 const rawAttic = /\brohdach(?:boden|böden|gescho)/i;
 const project = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
 const premises = /^[^\p{L}]*(?:(?:\p{L}+[ -]){0,2}geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
-const dwelling = /wohn(?!haus)|zimmer|loft|apartment|gar[cç]onni|penthouse|maisonette/i;
+const dwelling = /wohn(?!haus)|zimmer|\bloft\b|apartment|gar[cç]onni|penthouse|maisonette/i;
 
 function unready({ title, rooms }) {
   const text = typeof title === 'string' ? title : '';

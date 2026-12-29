@@ -396,6 +396,7 @@ it('shows one home when four portals print its headline and address differently'
   expect(new Set(rows.map(row => row.building)).size).toBe(1);
   expect(distinctHomes(rows)).toHaveLength(1);
   for (const row of rows) expect(row).toMatchObject({ address: portals[1].address, first_scraped_at: 1600000000 });
+  expect(homesOf(portals[1], { ...portals[3], address: 'Beispielgasse 24, Top 7, 1100 Wien' })).toBe(1);
   // No portal needs to name the street.
   expect(homesOf(portals[0], portals[3])).toBe(1);
 });
@@ -414,7 +415,7 @@ it('keeps copies that name different floors, staircases or doors apart', () => {
 });
 
 it.each(['Baugenehmigter Rohdachboden! Traumblick!', 'Baubewilligter DG-Ausbau | 5 Wohnungen', 'Aufstockung und Dachgeschoß-Ausbau',
-  'GESCHÄFTSLOKAL ODER BÜRO IM SOUTERRAIN - Objektnr. 5815496', 'Saniertes Eck-Geschäftslokal im Wohnhaus'])('makes no price claim for %s', title => {
+  'GESCHÄFTSLOKAL ODER BÜRO IM SOUTERRAIN - Objektnr. 5815496', 'Saniertes Eck-Geschäftslokal im Wohnhaus', 'Geschäftslokal im Loftstil'])('makes no price claim for %s', title => {
   const ad = buyerAd({ ...flat, title, rooms: null });
   expect(ad).toMatchObject({ not_a_home: expect.stringMatching(/^(Attic to convert|Business premises)$/), price_excluded: true });
   expect(moveInStatus(ad)).toContain(ad.not_a_home);
