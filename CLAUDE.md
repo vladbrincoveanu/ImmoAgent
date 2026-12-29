@@ -13,7 +13,8 @@ Start with whether the request is finished. Then say whether the change is live 
 - Top-5: `python run_top5.py` [--limit=N | --weekly | --min-score=X | --exclude-district NNNN ...]
 - Outreach: `python run_outreach.py` [--test-smtp | --dry-run --limit=N | --discount=N]
 - Pipeline: `bash Project/run_full_pipeline.sh [--max-pages 1 --willhaben-only]`
-- Tests: `cd Tests && python run_tests.py`
+- Tests: `scripts/py -m pytest -q --tb=short Project/Tests/<file>` (from the repo root; `tests/<file>` works too). Name the files you need, not the whole `tests/` folder, and always go through pytest: `conftest.py` then blocks Telegram and every database. Integration tests need `TEST_MONGODB_URI`; only ever point it at a throwaway local server.
+- Python: `scripts/py` is Python 3.11 with every dependency. The system Python has none of them, so use `scripts/py` for all Python in this repo.
 - Full command/architecture reference: docs/CLAUDE-full-reference.md (read on demand, not by default)
 
 ## Architecture
