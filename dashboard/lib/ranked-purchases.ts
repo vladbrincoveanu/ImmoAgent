@@ -10,6 +10,7 @@ import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Mark
 import { priceCheck, type PriceContext } from './price-check';
 import { dayOf, distribution, type DistrictPrices } from './market-history';
 import { buildingKey, buyerAd, distinctHomes, earliest, earliestSeen, mergeCopies, normalize, pastSightings, rankingInput, relistKey } from './purchase-homes';
+import { floorWords } from './ad-facts';
 import { listingPhoto } from './listing-photo';
 import { purchaseChecks } from './default-tab-cache';
 import { BUYER_VERSION } from './dashboard-snapshot';
@@ -41,7 +42,7 @@ export function districtStages(postcode: string | null) {
 // Withdrawn ads only date a home. Read the parts of their text that name a unit or a floor, not the whole ad.
 const unitMentions = new RegExp(String.raw`(?:(?:ab dem |ab |bis zum |vom )?\b(?:\d{1,2}\.\s*(?:und|bis|oder|[-–/&+])\s*)?\d{1,2}\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b` +
   String.raw`|\bEG\s*\+\s*\d{1,2}\.\s*OG\b|\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)` +
-  String.raw`|\b(?:top|stiege|stg|trakt|flügel)\.?\s*(?:nr\.?\s*)?[:.-]?\s*\w+(?:\s*-?\s*zi\w*)?)`, 'i');
+  String.raw`|\b(?:top|stiege|stg|trakt|flügel)\.?\s*(?:nr\.?\s*)?[:.-]?\s*\w+(?:\s*-?\s*zi\w*)?|${floorWords})`, 'i');
 const mentions = (field: string) => ({ $map: { in: '$$this.match', input: { $regexFindAll: { regex: unitMentions,
   input: { $convert: { input: '$' + field, to: 'string', onNull: '', onError: '' } } } } } });
 const pastProjection = { $project: { ...Object.fromEntries(('unit_number title address bezirk parent_project_id source_enum source ' +

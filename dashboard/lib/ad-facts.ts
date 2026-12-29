@@ -4,6 +4,8 @@ import type { Document } from 'mongodb';
 // and other ads on the same portal page are not evidence about the apartment.
 // "2. und 3. Stock" names two floors.
 const level = /(?<!ab dem |ab |bis zum |vom )\b(?:(\d{1,2})\.\s*(?:und|bis|oder|[-–/&+])\s*)?(\d{1,2})\.\s*(?:liftstock|stock(?:werk)?|obergescho(?:ss|ß)|og|etage)\b/gi;
+export const floorWords = String.raw`(?:stock(?:werk)?\b|gescho(?:ss|ß)|etage(?!nheizung)|parterre|souterrain|mezzanin|\b(?:EG|OG|DG)\b)`;
+const floorWord = new RegExp(floorWords, 'i');
 const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|(?<!nicht )\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:hat|besitzt|verfügt über) einen (?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?(?:vorhanden|verfügbar)|zum |zugang))/i;
 const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|(?:lift|aufzug)(?: vorhanden| verfügbar)?\s*:?\s*nein\b|(?:lift|aufzug)\b(?!\s*:?\s*(?:ja|vorhanden|verfügbar)\b)[^.!?,;|\n]{0,25}\bnicht vorhanden\b)/i;
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
@@ -48,6 +50,8 @@ export function advertisedFacts(ad: Document) {
     else if (levels.size === 1) row.floor = [...levels][0];
     else if (!levels.size && /\b(?:liegt|befindet sich|wohnung) im erdgescho(?:ss|ß)(?!\w)/i.test(text)) row.floor = 0;
     else if (!levels.size && /\bdachgescho(?:ss|ß)(?:wohnung)?(?!\w)/i.test(ad.title ?? '')) row.floor = 'Dachgeschoss';
+    // "Im dritten Stock" or two floors: the ad states a floor that we cannot read.
+    else if (levels.size || floorWord.test(text)) row.floors_unclear = true;
   }
   if (ad.lift_present == null) {
     if (noLift.test(text)) row.lift_present = false;
