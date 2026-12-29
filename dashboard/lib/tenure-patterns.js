@@ -83,7 +83,7 @@ const leaseEnd = new RegExp(String.raw`(?:\b(?:bis|until)\b(?:\s+(?:zum|einschli
 // In "Mietvertrag der Baurechtswohnung läuft bis ...", the contract is the subject.
 const rentalSubject = new RegExp(String.raw`\b${lease}\s+(?:(?!\bund\b)[^.;,]){0,30}$`, 'i');
 const landEnd = new RegExp(leasedLand.source + String.raw`[\s:,-]*(?:(?:läuft|gilt|besteht)\s+(?:noch\s+)?)?` + leaseEnd.source, 'gi');
-const built = String.raw`(?:bau|gesamt)?fertigstellung(?:stermin|sdatum)?|bezugsfertig|fertig(?:gestellt|\s+werdende[mnrs]?)|completion`;
+const built = String.raw`(?:bau|gesamt)?fertigstellung(?:stermin|sdatum)?|bezugsfertig|fertig(?:gestellt|\s+werdend(?:e[mnrs]?)?)|completion`;
 const moveIn = String.raw`(?:wohnungs|schlüssel)?übergabe(?:termin|datum)?|beziehbar|bezugsbereit|bezugsfrei|bestands?frei|mieterfrei|leerstehend|frei(?=\s+ab\b)|verfügbar|(?:erst)?bezug(?:stermin)?|handover|available`;
 const filler = String.raw`(?:[\s:,(–-]|(?:ca|vorauss)\.|(?:ca|geplant(?:e[mnrs]?)?|voraussichtlich(?:e[mnrs]?)?|erfolgt|ist|sind|wird|im|in|für|de[mnrs]|das|die|mit|ab|am|per|zum|bis|spätestens|etwa|frühestens|wohnung(?:en)?|projekt(?:e?s)?|gebäudes|from|by|for|the|is|expected|planned)\b){0,12}`;
 // A new underground station also has a completion date.
@@ -192,10 +192,10 @@ function tenureFacts(ad, now = Date.now()) {
   const past = handover && over(handover, now);
   if (past && (explicit || immediately)) handover = null;
   const available = explicit || immediately;
-  // A building dated to a later year does not exist yet, and in the first half of a year hardly any of that year do.
+  // A building dated to a later year does not exist yet, and in its first three months hardly any of that year do.
   // Old buildings can carry the year of their renovation.
-  const halfYearAgo = new Date(now - 183 * 86400000).getUTCFullYear();
-  if (!completion && !available && ad.year_built > halfYearAgo && !/altbau/i.test(ad.title ?? '')) {
+  const recently = new Date(now - 90 * 86400000).getUTCFullYear();
+  if (!completion && !available && ad.year_built > recently && !/altbau/i.test(ad.title ?? '')) {
     completion = handover && !past ? handover : String(ad.year_built);
   }
   return {

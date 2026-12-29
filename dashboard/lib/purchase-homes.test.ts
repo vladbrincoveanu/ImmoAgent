@@ -207,6 +207,8 @@ it.each([
   ['Betriebskosten netto: 143,53 €\n10 % Umsatzsteuer auf die Betriebskosten: 14,35 €\nGesamt: 273,51 € monatlich inklusive Rücklage und Umsatzsteuer.',
     { betriebskosten: undefined, monthly_charges_eur: 273.51 }],
   ['EUR 9,89 Reparaturrücklage EUR 264,60 Betriebskosten EUR 25,47 Betriebskosten Lift EUR 29,01 USt.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Rücklage: EUR 59,00\nBetriebskosten: EUR 200,00\nUSt.: EUR 20,00', { betriebskosten: 200, monthly_charges_eur: undefined }],
+  ['Monatliche Kosten: 183,84 €\nGesamt: 273,51 € monatlich inklusive Rücklage', { monthly_charges_eur: 273.51 }],
   ['Kaufpreis: € 200.000 Betriebskosten € 120,50 Heizkosten € 60', { betriebskosten: 120.5, monthly_charges_eur: undefined }],
   ['Betriebskosten: ca. € 2,50/m² (exkl. Reparaturrücklage)', { betriebskosten: undefined, monthly_charges_eur: undefined }],
   ['Betriebskosten: € 200 pro Monat (inkl. Rücklage)', { monthly_charges_eur: 200 }],
@@ -399,7 +401,7 @@ it('shows one home when four portals print its headline and address differently'
 });
 
 it.each([
-  ['another street', { address: 'Andere Gasse, 1100 Wien' }], ['another price', { price_total: 255000 }], ['another size', { area_m2: 67 }],
+  ['another street', { address: 'Andere Gasse, 1100 Wien' }], ['another door', { address: 'Beispielgasse 24/8, 1100 Wien' }], ['another price', { price_total: 255000 }], ['another size', { area_m2: 67 }],
   ['a second home of one publisher', { source: 'findmyhome', address: '1100 Wien' }],
   ['a short headline', { title: 'Altbauwohnung' }],
 ])('keeps %s apart', (_, change) => {
@@ -412,7 +414,7 @@ it('keeps copies that name different floors, staircases or doors apart', () => {
 });
 
 it.each(['Baugenehmigter Rohdachboden! Traumblick!', 'Baubewilligter DG-Ausbau | 5 Wohnungen', 'Aufstockung und Dachgeschoß-Ausbau',
-  'GESCHÄFTSLOKAL ODER BÜRO IM SOUTERRAIN - Objektnr. 5815496'])('makes no price claim for %s', title => {
+  'GESCHÄFTSLOKAL ODER BÜRO IM SOUTERRAIN - Objektnr. 5815496', 'Saniertes Eck-Geschäftslokal im Wohnhaus'])('makes no price claim for %s', title => {
   const ad = buyerAd({ ...flat, title, rooms: null });
   expect(ad).toMatchObject({ not_a_home: expect.stringMatching(/^(Attic to convert|Business premises)$/), price_excluded: true });
   expect(moveInStatus(ad)).toContain(ad.not_a_home);

@@ -121,7 +121,7 @@ describe('move-in status', () => {
     expect(completion({ title: 'Neubau', year_built: 2026 })).toBeNull();
     expect(completion({ title: 'Neubau', year_built: 2027, available_from: 'sofort' })).toBeNull();
     expect(tenureFacts({ title: 'Neubau', year_built: 2027 }, Date.UTC(2027, 1, 1)).completion).toBe('2027');
-    expect(tenureFacts({ title: 'Neubau', year_built: 2027 }, Date.UTC(2027, 7, 1)).completion).toBeNull();
+    expect(tenureFacts({ title: 'Neubau', year_built: 2027 }, Date.UTC(2027, 4, 1)).completion).toBeNull();
     expect(completion({ title: 'Hofseitige Altbauwohnung', year_built: 2027 })).toBeNull();
   });
 

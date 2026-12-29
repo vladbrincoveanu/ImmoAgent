@@ -63,13 +63,13 @@ const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovie
 // with an attic, and "Dachgeschossausbau" with a room count can be a finished home.
 const rawAttic = /\brohdach(?:boden|böden|gescho)/i;
 const project = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
-const premises = /^[^\p{L}]*(?:geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
-const dwelling = /wohn|zimmer|apartment|gar[cç]onni|penthouse|maisonette/i;
+const premises = /^[^\p{L}]*(?:(?:\p{L}+[ -]){0,2}geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
+const dwelling = /wohn(?!haus)|zimmer|loft|apartment|gar[cç]onni|penthouse|maisonette/i;
 
-function unready({ title, property_type, rooms }) {
+function unready({ title, rooms }) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
-  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : property_type === 'Rohdachboden' || (!(rooms > 0) && project.test(text)))
+  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && project.test(text))
     return 'Attic to convert';
   return premises.test(text) && !dwelling.test(text) ? 'Business premises' : null;
 }

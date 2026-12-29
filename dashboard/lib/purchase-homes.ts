@@ -141,11 +141,16 @@ function repostKey(row: Document) {
     ? JSON.stringify([title, row.bezirk, row.rooms, row.area_m2]) : null;
 }
 
-function candidate(row: Document, date = row.first_scraped_at) {
+function addressDoor(row: Document) {
   const numbered = numberedStreet(row);
   const street = numbered && !namesArea(numbered) ? numbered : null;
   // "Beispielstraße 24/1/5, 1100 Wien" and "Beispielstraße 24, Top 5" name a door after the street number.
   const door = street && streetFirst(row).replace(streetNumber, '').replace(/(?:\b1\d{3}\s+)?\bwien\b/, '').replace(/[\s,]/g, '');
+  return { street, door };
+}
+
+function candidate(row: Document, date = row.first_scraped_at) {
+  const { street, door } = addressDoor(row);
   return { key: repostKey(row), publisher: publisherOf(row), date, street, door, floor: level(row), unclear: !!row.floors_unclear,
     staircase: row.staircase, unit: normalize(row.unit_number) };
 }
@@ -253,7 +258,8 @@ function linkPortalCopies(ads: Document[], first: Map<string, number>) {
     const publishers = new Map(copies.map(ad => [publisherOf(ad), ad.home]));
     if (keys.size < 2 || copies.some(ad => publishers.get(publisherOf(ad)) !== ad.home)) continue;
     const linked = [...keys].flatMap(key => homes.get(key)!);
-    const conflict = [streetName, streetKey, level, (ad: Document) => ad.staircase, (ad: Document) => normalize(ad.unit_number)]
+    const conflict = [streetName, streetKey, level, (ad: Document) => addressDoor(ad).door,
+      (ad: Document) => ad.staircase, (ad: Document) => normalize(ad.unit_number)]
       .some(fact => new Set(linked.map(fact).filter(Boolean)).size > 1);
     if (conflict) continue;
     const detail = (ad: Document) => 8 * Number(!!streetKey(ad)) + 4 * Number(!!(ad.building && ad.unit_number)) +

@@ -23,6 +23,7 @@ const reserveAfter = new RegExp(String.raw`^(?:monatlich |(?:pro |\/ ?)monat |mt
 // "10 % Umsatzsteuer auf die Betriebskosten: 14,35 €" states the tax alone.
 const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 'i');
 // In "EUR 264,60 Betriebskosten EUR 25,47 Betriebskosten Lift" each amount belongs to the label behind it.
+// A colon after the label claims the amount that follows.
 const amountFirst = /(?:€|eur)\s*\d{1,4}(?:,\d{1,2})?\s*$/i;
 const nextLabel = new RegExp(String.raw`^(?:betriebskosten\b|${vat})`, 'i');
 // "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill.
@@ -30,7 +31,8 @@ const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
-  const bill = new Set<number>([...text.matchAll(totalBill)].map(m => Number(m[1].replace(',', '.'))));
+  const bill = new Set<number>();
+  const totals = new Set([...text.matchAll(totalBill)].map(m => Number(m[1].replace(',', '.'))));
   const costs = new Set<number>();
   for (const match of text.matchAll(/\b(monatliche (?:gesamt)?(?:vorschreibung|belastung|kosten)|betriebskosten)(?=[\s:,€\d])/gi)) {
     const before = text.slice(Math.max(0, match.index! - 40), match.index);
@@ -43,12 +45,13 @@ function monthlyCosts(text: string) {
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
     const euros = Number(value[1].replace(',', '.'));
     const after = labelled.slice(value[0].length).trimStart();
-    if (amountFirst.test(before) && nextLabel.test(after)) continue;
+    if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
     if (/^monatliche/i.test(match[1]) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
-  return { bill: bill.size === 1 ? [...bill][0] : null, costs: costs.size === 1 ? [...costs][0] : null };
+  const stated = totals.size ? totals : bill;
+  return { bill: stated.size === 1 ? [...stated][0] : null, costs: costs.size === 1 ? [...costs][0] : null };
 }
 
 export function advertisedFacts(ad: Document) {
