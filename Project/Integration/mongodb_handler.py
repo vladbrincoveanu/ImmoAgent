@@ -44,7 +44,9 @@ from Application.buyer_profiles import GLOBAL_VALIDATION, BUYER_PROFILES
 from Application.profile_scoring import SCORES_VERSION, normalize_profile_inputs, profile_score_fields, score_profile, valid_score
 from Domain.listing import ComparableContribution, ContributionEstimate, OriginalContribution
 from Application.coop_contributions import provider_references
-from Application.purchase_ranking import district_code, rank_purchases, with_verified_living_area
+from Application.purchase_ranking import (
+    advert_key, district_code, rank_purchases, with_verified_living_area, without_repeated_homes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1716,28 +1718,24 @@ class MongoDBHandler:
         except Exception as e:
             logging.warning(f"set_source_meta({source}) failed: {e}")
 
-    def get_recently_sent_listings(self, days: int = 7) -> List[str]:
-        """Get URLs of listings sent to Telegram in the last N days"""
+    def _recently_sent(self, days: int) -> List[Dict]:
+        """Ads sent to Telegram in the last N days, with the facts that identify the home on another portal."""
         try:
-            from datetime import datetime, timedelta
-            cutoff_timestamp = (datetime.now() - timedelta(days=days)).timestamp()
-            
-            cursor = self.collection.find(
-                {
-                    "sent_to_telegram": True,
-                    "sent_to_telegram_at": {"$gte": cutoff_timestamp}
-                },
-                {"url": 1}
-            )
-            
-            urls = [doc.get('url') for doc in cursor if doc.get('url')]
-            logging.info(f"📋 Found {len(urls)} listings sent to Telegram in last {days} days")
-            return urls
-            
+            sent = [row for row in self.collection.find(
+                {"sent_to_telegram": True, "sent_to_telegram_at": {"$gte": time.time() - days * 86400}},
+                {field: 1 for field in ("url", "title", "bezirk", "price_total", "area_m2", "rooms",
+                                        "source_enum", "source", "unit_number")},
+            ) if row.get('url')]
         except Exception as e:
             # An empty answer would let a report repeat homes it has already sent.
             logging.error(f"MongoDB query error: {e}")
             raise
+        logging.info(f"📋 Found {len(sent)} listings sent to Telegram in last {days} days")
+        return sent
+
+    def get_recently_sent_listings(self, days: int = 7) -> List[str]:
+        """Get URLs of listings sent to Telegram in the last N days"""
+        return [row['url'] for row in self._recently_sent(days)]
 
     def get_unsent_listings(self):
         try:
@@ -2287,7 +2285,8 @@ class MongoDBHandler:
                 logging.error("MongoDB client not connected")
                 return []
 
-            recent = set(self.get_recently_sent_listings(recently_sent_days)) if exclude_recently_sent else set()
+            sent = self._recently_sent(recently_sent_days) if exclude_recently_sent else []
+            recent = {row['url'] for row in sent}
             excluded = {district_code(code) for code in excluded_districts or []}
             # Match the search window and eligible observations before deduplicating.
             query = {
@@ -2317,7 +2316,11 @@ class MongoDBHandler:
                 for field, newest_first in (("_id", True), ("price_checked_at", True), ("source_enum", False)):
                     cursor.sort(key=lambda row: _bson_sort_key(row.get(field)), reverse=newest_first)
             purchases = distinct_purchases(cursor)
+            adverts = {}
             if profile is not None:
+                # Compare the advertised sizes, before the report corrects them.
+                purchases = list(purchases)
+                adverts = {row.get('url'): advert_key(row) for row in purchases}
                 purchases = map(with_verified_living_area, purchases)
             listings = [row for row in purchases
                         if not has_price_on_request(row) and is_valid_listing_data(row, require_purchase_fields=True)[0]]
@@ -2345,6 +2348,8 @@ class MongoDBHandler:
                     continue
                 filtered.append(row)
             filtered.sort(key=lambda row: row['score'], reverse=True)
+            if profile is not None:
+                filtered = without_repeated_homes(filtered, sent, key=lambda row: adverts[row.get('url')])
             filtered = filtered[:limit]
             if profile == 'bank_loan_ready':
                 rank_purchases(filtered, {}, evidence_only=True)

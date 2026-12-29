@@ -60,6 +60,7 @@ jobs:
             tests/test_token_benchmark.py \
             tests/test_apollo_partners.py \
             tests/test_workflow_dependencies.py \
+            tests/test_duplicate_prevention.py \
             tests/test_connection_guard.py \
             tests/test_vps_workers.py \
             tests/tests/test_coop_poll_window.py \
