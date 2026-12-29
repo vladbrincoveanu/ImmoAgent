@@ -110,40 +110,52 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
 
 
 _ENERGY_FIGURE = re.compile(
-    r'\b(HWB|\w*(?:bedarf|verbrauch)|Gesamtenergieeffizienz[\w-]*|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))',
+    r'\b(HWB|\w*(?:bedarf|verbrauch)|Warmwasser\w*|Gesamtenergieeffizienz[\w-]*|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))',
     re.I)
 _ANNUAL_UNIT = r'kWh\s*/\s*\(?(?:m\s*[²2]|qm)\s*(?:[/.·]|pro\b|im\b)?\s*(?:a|Jahr)\b\)?'
-# The rest of a range or of several values after the figure in FindMyHome's certificate block.
-RANGE_END = (r'(?:\s*' + _ANNUAL_UNIT + r')?(?:\(\s*[^\W\d][^()]{0,40}\)|[\s,;()])*'
-             r'(?:[-–—−/]|(?:bis|bzw|oder|und)\b\.?)\s*(?:(?:zu|ca|max)\b\.?\s*)*\d')
+# Match the entire field up to the next certificate label. Never take the numeric prefix of a price or range.
+_CERTIFICATE_HWB = re.compile(
+    r'\s*(?:in\s*' + _ANNUAL_UNIT + r')?\s*:\s*(\d+(?:[.,]\d+)?)(?:\s*' + _ANNUAL_UNIT + r')?\s*[;,.]?\s*', re.I)
 # Optional "Ref,SK", unit, class letter and verb between the label and the figure. "1.200" and "1 200"
 # could be thousands. A price, area or room count is not an HWB.
 _DESCRIBED_HWB = re.compile(
     r'(?:[\s-]*Wert)?\)?(?:[\s_,-]*(?:Ref|SK|RK)\b\.?)*(\s*(?:in\s*)?[(\[]?' + _ANNUAL_UNIT + r'[)\]]?)?'
-    r'(?:[\s:(-]*(?:Klasse[\s:]*)?[A-G]\+{0,2}[\s,;:/()-]+(?=\d+(?:[.,]\d+)?\s*' + _ANNUAL_UNIT + r'))?'
+    r'(?:[\s:(-]*(?:Klasse[\s:]*)?[A-G]\+{0,2}(?:\s*[,;:/()-]\s*|\s+(?=\d+(?:[.,]\d+)?\s*' + _ANNUAL_UNIT + r')))?'
     r'\s*(?:[:=]|(?:beträgt|lautet|liegt\s+bei|ist|von)\b)?\s*'
     r'(?!\d\.\d{3}(?!\d)|\d{1,3}\s\d{3}(?!\d))(\d+(?:[.,]\d+)?)(?![.,\'’]?\d)(\s*' + _ANNUAL_UNIT + r')?'
-    r'(?!\s*(?:€|EUR|%|m\s*[²2]|qm|k?Wh|Prozent|Zimmer|Räume|\w*Minuten))', re.I)
+    r'(?!\s*(?:[.,]\s*[-–—]|€|EUR|%|m\s*[²2]|qm|k?Wh|Prozent|Zimmer|Räume|\w*Minuten))', re.I)
 # A figure in the same clause that is not a plain reading, unless a class letter comes first.
 _UNCLEAR_FIGURE = re.compile(r'(?:\b(?i:ca|max|min|mind)\.|(?!\b[A-G]\b)[^\d.,;])*\d')
-_CLAUSE_END = re.compile(r'(?:(?<!\b\d)(?<!\b\d\d)\.|[!?])(?=\s+[A-ZÄÖÜ])')  # Not at '3. Stock'.
+# A new sentence may still be a second unit's reading, e.g. "Top 2: 50".
+_CLAUSE_END = re.compile(r'(?:(?<!\b\d)(?<!\b\d\d)\.|[!?])(?=\s+(?!(?:Top|Tür|Haus|Stiege|Block|Bauteil)\b)[A-ZÄÖÜ])')
 # Prices, dates, years, and numbers that only name or count something.
 _OTHER_FACT = re.compile(
     r'(?:€|EUR\b)\s*\d[\d.,]*|(?<![\d.,])\d[\d.,]*[\s-]*(?:€|EUR\b)|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|\b(?:1[5-9]|20)\d\d\b'
     r'|\b(?:Top|Tür|Stiege|Haus|Block|Bauteil|Nr|Stock|Stockwerk|Etage|Zimmer|Räume|Bäder|Badezimmer|WCs?|Balkone?'
     r'|Terrassen?|Stellplätze|Kaufpreis|Preis)\b\.?[\s:]*\d+(?:[.,]\d+)*', re.I)
+# A range endpoint stays ambiguous even if more prose follows it.
+_RANGE_TAIL = re.compile(r'[\s,;)]*(?:bis|oder|beziehungsweise|bzw\.?|…|\.{3})\s*(?:(?:ca|max|zu)\.?\s*)?\d', re.I)
 # A number with no noun or other unit after it may be another home's HWB.
 _BARE_FIGURE = re.compile(
     r'(?<![\d.,])\d+(?:[.,]\d+)*(?![.,]?\d)(?!\s*%|[-.]?\s*(?!(?:im|in|bei|für|nach|mit|am|ab|vor|kWh|Haus|Top|Altbau|Neubau)\b)[^\W\d_])', re.I)
 
 
+def _hwb_fields(text: str):
+    parts = _ENERGY_FIGURE.split(text)
+    for label, rest in zip(parts[1::2], parts[2::2]):
+        if label.lower() in ('hwb', 'heizwärmebedarf'):
+            yield rest
+
+
+def certificate_hwb_values(text: str) -> list[str]:
+    """FindMyHome can put several labelled values in one certificate block."""
+    return [match[1] for field in _hwb_fields(text) if (match := _CERTIFICATE_HWB.fullmatch(field))]
+
+
 def described_hwb(description: str) -> Optional[float]:
     """Read one labelled annual HWB from ad text. Ranges and differing readings stay unknown."""
-    parts = _ENERGY_FIGURE.split(description)
     readings, has_unit = [], False
-    for label, rest in zip(parts[1::2], parts[2::2]):  # Each text ends at the next energy label.
-        if label.lower() not in ('hwb', 'heizwärmebedarf'):
-            continue
+    for rest in _hwb_fields(description):
         reading = _DESCRIBED_HWB.match(rest)
         units = sum(map(bool, reading.group(1, 3))) if reading else 0
         # A further or unread figure per m² belongs to a range or to another home.
@@ -151,7 +163,7 @@ def described_hwb(description: str) -> Optional[float]:
             return None
         if reading:
             clause = _CLAUSE_END.split(rest[reading.end():], maxsplit=1)[0]
-            if _BARE_FIGURE.search(_OTHER_FACT.sub(' ', clause)):
+            if _RANGE_TAIL.match(clause) or _BARE_FIGURE.search(_OTHER_FACT.sub(' ', clause)):
                 return None
             readings.append(reading[2])
             has_unit |= units > 0

@@ -418,6 +418,7 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('Heizwärmebedarf in kWh/m²/Jahr: 90.3', 90.3),
     ('HWB: 90,3 kWh/m²a HWB-Klasse C 3 Zimmer', 90.3),
     ('HWB beträgt 90,3 kWh/m²a', 90.3),
+    ('HWB: 90.3 kWh/m²/Jahr. Warmwasser: 15 kWh/m²a.', 90.3),
     ('HWB Ref,SK: C, 90,3 kWh/m²a, Top 5, 3. Stock, Zimmer: 3, Baujahr 1990, 450.000 €', 90.3),
     # Another figure, a missing unit or a bare class is not a heating demand.
     ('HWB: C, fGEE: 1,45, EEB: 120 kWh/m²a', None),
@@ -443,8 +444,12 @@ def _ad_with_description(source, description, structured=None, grade='C'):
     ('HWB (kWh/m²a): 30 - 50', None),
     ('HWB: 30 kWh/m²a (Top 1) / 50 (Top 2)', None),
     ('HWB: 30 kWh/m²a, Top 2: 50', None),
+    ('HWB: 30 kWh/m²a. Top 2: 50', None),
+    ('HWB: 30 kWh/m²a bis 50 laut Energieausweis', None),
+    ('HWB: 90,3 kWh/m²a. HWB: Klasse C, 40', None),
     ('HWB (kWh/m²/Jahr): 1 200', None),
     ('HWB (kWh/m²/Jahr): 90 €', None),
+    ('HWB (kWh/m²a): 30,- EUR', None),
     # Invalid values.
     ('HWB: 0 kWh/m²a', None),
     ('HWB: -90,3 kWh/m²a', None),
@@ -462,7 +467,9 @@ def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
     text = 'HWB: 90,3 kWh/m²a'
     assert _ad_with_description(source, text, '45,2').hwb_value == 45.2
     assert _ad_with_description(source, text, '45.250').hwb_value == 45.25
-    for unusable in ('0', '30 - 50', '30 bis 50', '1.200', '1.200,50'):
+    if source == 'findmyhome':
+        assert _ad_with_description(source, text, '45,2 fGEE: 1,45').hwb_value == 45.2
+    for unusable in ('0', '30 - 50', '30 bis 50', '1.200', '1.200,50', '30 … 50', '30 beziehungsweise 50', '30 €/m²'):
         ad = _ad_with_description(source, text, unusable)
         assert (ad.hwb_value, ad.energy_class, ad.hwb_class_verified) == (90.3, 'C', True)
         assert _ad_with_description(source, 'Ruhige Lage.', unusable).hwb_value is None
@@ -470,7 +477,8 @@ def test_description_hwb_only_replaces_an_unusable_structured_reading(source):
 
 
 @pytest.mark.parametrize('block,expected', [
-    ('45,2', (45.2, 'C')), ('0', (45.2, 'C')), ('30 - 50', (45.2, 'C')), ('40', (None, None))])
+    ('45,2', (45.2, 'C')), ('0', (45.2, 'C')), ('30 - 50', (45.2, 'C')), ('40', (None, None)),
+    ('30 … 50', (45.2, 'C')), ('30 beziehungsweise 50', (45.2, 'C')), ('30 €/m²', (45.2, 'C'))])
 def test_findmyhome_table_and_certificate_block_are_both_evidence(block, expected):
     html = FMH.replace('</table>', '<tr><td>HWB:</td><td>45,2</td></tr>'
                        '<tr><td>HWB-Energieeffizienzklasse:</td><td>C</td></tr></table>')

@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from Application.helpers.listing_validator import validated_detail_url
 from Application.helpers.utils import smart_sleep
 from Application.scraping.ad_photos import ad_photos, secure
-from Application.scraping.energy_certificate import RANGE_END, described_hwb, verified_certificate
+from Application.scraping.energy_certificate import certificate_hwb_values, described_hwb, verified_certificate
 from Application.scraping.field_extractors import apply_bank_score, extract_maklerprovision_pct
 from Application.scraping.purchase_quality import (
     NEWSPAPERS, PORTALS, advertised_agency, auction_ad, detail_link, set_advertised_walk,
@@ -98,10 +98,8 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
     hwb_values = [re.sub(r'\s*kWh/\(?m\s*[²2]\s*a\)?$', '', fields[key], flags=re.I)
                   for key in ('Heizwärmebedarf', 'HWB') if key in fields]
     if source == 'findmyhome':
-        # Keep the whole figure or range, so that its first digits do not pass as a reading.
         energy = text(soup.select_one('#energieausweis2, #energy_certif'))
-        hwb_values += re.findall(r"Heizwärmebedarf(?: in kWh/m[²2]/Jahr)?\s*:\s*(\d+(?:[.,'’]\d+)*(?:\s\d{3}(?!\d))?(?:"
-                                 + RANGE_END + ')?)', energy, re.I)
+        hwb_values += certificate_hwb_values(energy)
     if source in ('findmyhome', 'immo_sn'):
         # "1.200" could be a thousands separator.
         usable_hwb = [value for value in hwb_values if not re.fullmatch(r'\d\.\d{3}', value)
