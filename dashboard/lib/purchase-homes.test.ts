@@ -619,7 +619,7 @@ it.each([
   const rows = repostRows([past], [now]);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ _id: 'new0', first_scraped_at: withdrawnAt, price_total: 254200 });
-  expect(rows[0].lift_present).toBeUndefined();
+  expect(rows[0].lift_present).toBeNull();
   expect(rows[0].floor).toBe((now as { floor?: string }).floor);
 });
 
