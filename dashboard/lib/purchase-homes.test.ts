@@ -1,5 +1,5 @@
 import { expect, it } from '@jest/globals';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Document } from 'mongodb';
 import { buyerAd, distinctHomes, earliestSeen, mergeCopies, pastSightings } from './purchase-homes';
 import { moveInStatus, tenureFacts } from './purchase-tenure';
 import { groupBuildings, publicScore } from './ranked-purchases';
@@ -234,6 +234,40 @@ it.each([
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
   const ad = buyerAd({ ...flat, purchase_description });
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
+});
+
+it.each([
+  ['Voraussichtlich anteilig ca. 84.200 € Kosten. Dies kann in Darlehensraten (monatlich 942 €) oder mit Einmalerlag beglichen werden.', 942],
+  ['Eine thermische Sanierung wurde bereits beschlossen. Dies verursacht 434,61 € an zusätzlichen monatlichen Kosten ca. 15,4 Jahre lang.', 434.61],
+  ['Zu den monatlichen Kosten kommen 80EUR Darlehensrückzahlung dazu.', 80],
+  ['Betriebskosten: EUR 129,01\nRücklagen: EUR 26,55\nDarlehen: EUR 85,92', 85.92],
+  ['Betriebskosten brutto: € 153,82 Darlehen: € 52,38 Strom wird separat abgerechnet.', 52.38],
+  ['Es ist ein Sanierungsdarlehen der Eigentümergemeinschaft zu übernehmen, welches mtl. € 92,- beträgt.', 92],
+  // The stated bill already contains these.
+  ['Gesamt: EUR 557,98 bestehend aus: Betriebskosten: EUR 262,75 Rücklage: EUR 159,24 Sanierungsdarlehen: EUR 135,99', 0, 557.98],
+  ['BK € 114,80 + Rücklagen € 111,12 + Darlehen € 92,15 + USt. € 11,48 = gesamt € 329,55.', 0],
+  ['monatliche Kosten (inkl. MWSt): 194,66 Eur\nKosten "Sonstiges":- Darlehen Statik Keller: 28,30 EUR', 0, 194.66],
+  ['Betriebskosten 100,00 EUR, Rücklage 50,00 EUR, Darlehen 30,00 EUR', 0, 180],
+  ['BK inkl. Sanierungsdarlehen: 212€', undefined],
+  // The seller pays it off, or it is the buyer's own loan.
+  ['Das Darlehen der Gemeinschaft: monatlich € 85,31. Der offene Betrag wird vom Verkäufer vollständig getilgt.', 0],
+  ['Finanzierungsvorschlag: Darlehen, monatlich EUR 556,--', undefined],
+  ['Kreditrate monatlich € 900', undefined],
+  ['Das Darlehen von € 85.000 läuft bis 2041.', undefined],
+])('adds a building loan that comes on top of the bill: %s', (purchase_description, loan, bill: number | undefined = undefined) => {
+  const ad = buyerAd({ ...flat, purchase_description, monthly_charges_eur: bill });
+  expect(ad.building_loan_eur_month).toBe(loan);
+  expect(ad.price_excluded).toBe(!!loan);
+});
+
+it('does not count a building loan twice across copies of one home', () => {
+  const [included, separate, silent] = [
+    { monthly_charges_eur: 557.98, purchase_description: 'Gesamt: EUR 557,98 bestehend aus: Betriebskosten: EUR 262,75 Sanierungsdarlehen: EUR 135,99' },
+    { purchase_description: 'Betriebskosten: € 262,75 Darlehen: € 135,99' }, {},
+  ].map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, source_enum: String(i), _id: String(i) }));
+  const copies = (...ads: Document[]) => mergeCopies(structuredClone(ads)).map(row => [row.monthly_charges_eur, row.building_loan_eur_month]);
+  expect(copies(included, separate)).toEqual([[557.98, 0], [557.98, 0]]);
+  expect(copies(separate, silent)).toEqual([[undefined, 135.99], [undefined, 135.99]]);
 });
 
 it('does not present project floors, reserve balances, operating rates or numeric HWB as unit facts', () => {

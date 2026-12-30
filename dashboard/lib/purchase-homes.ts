@@ -58,7 +58,7 @@ export function buyerAd(ad: Document): Document {
     first_scraped_at: earliestSeen(ad), processed_at: (timestamp(ad.processed_at, Date.now() + 300000) ?? 0) / 1000 });
   identify(row, ad);
   row.price_excluded = facts.is_auction || facts.investor_only || facts.guide_price || !!facts.not_a_home || facts.restricted_use || facts.leasehold_disclosed ||
-    facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear';
+    facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear' || row.building_loan_eur_month > 0;
   return row;
 }
 
@@ -224,7 +224,7 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
 }
 
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
-  'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
+  'monthly_charges_eur', 'building_loan_eur_month', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
 // FindMyHome adds its own ad number to the broker's headline, and portals print dashes and quotes differently.
 export const headline = (title: unknown) => normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '')
@@ -324,6 +324,8 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
       if (dates.length) row.first_scraped_at = Math.min(...dates);
       for (const copy of copies) {
         if (copy.commission_free && !row.commission_conflict) row.commission_free = true;
+        // A bill says whether it contains the building loan, so take both from one ad.
+        if (row.monthly_charges_eur == null && copy.monthly_charges_eur != null) row.building_loan_eur_month = copy.building_loan_eur_month ?? 0;
         for (const key of fill) if (row[key] == null && copy[key] != null) row[key] = copy[key];
         if ((row.betriebskosten == null || row.betriebskosten_estimated) && copy.betriebskosten > 0 && !copy.betriebskosten_estimated) {
           row.betriebskosten = copy.betriebskosten;
@@ -331,7 +333,7 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
         }
       }
       for (const copy of related) mergeTenure(row, copy);
-      row.price_excluded ||= row.guide_price || !!row.not_a_home || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
+      row.price_excluded ||= row.guide_price || !!row.not_a_home || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion || row.building_loan_eur_month > 0;
       rows.push(row);
     }
   }

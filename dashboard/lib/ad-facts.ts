@@ -66,6 +66,42 @@ function monthlyCosts(text: string) {
   return { bill: stated.size === 1 ? [...stated][0] : null, costs: costs.size === 1 ? [...costs][0] : null };
 }
 
+// Owners of a building repay its renovation loan every month, and the buyer goes on paying.
+const debt = String.raw`(?:(?:sanierungs|rücklagen|instandhaltungs|reparatur)?darlehens?(?:raten?|rückzahlung(?:en)?|tilgung)?|sanierungskredit(?:raten?)?)`;
+const money = String.raw`(?:(?:€|eur(?:o)?)\s*(\d{1,4}(?:,\d{1,2})?)(?![.,]?\d)|(?<![\d.,])(\d{1,4}(?:,\d{1,2})?)\s*(?:€|eur(?:o)?\b))`;
+const loans = [
+  // "Darlehen: EUR 85,92" and "Sanierungsdarlehen (Garage & Terrassen): € 52,76"
+  String.raw`\b${debt}\b(?:\s*\([^)€\d]{0,40}\)|\s\p{Lu}[\p{L} ]{0,30}(?=:))?\s*(?::|beträgt)?\s*(?:ca\.\s*)?${money}`,
+  String.raw`\b${debt}\b[^.!?\n€\d]{0,100}\b(?:monatlich|mtl\.?)\s*${money}`,
+  String.raw`${money}\s*(?:pro monat |monatlich )?${debt.replace('darlehens?(?:raten?|rückzahlung(?:en)?|tilgung)?', 'darlehensr(?:aten?|ückzahlung(?:en)?)')}\b(?!\s*:)`,
+  String.raw`(?:sanierung|darlehen|kredit)[^€]{0,160}?${money}\s*(?:an )?zusätzlichen monatlichen kosten`,
+].map(source => new RegExp(source, 'giu'));
+const settled = /getilgt|\b(?:vom|durch den) verkäufer|verkäufer(?:in|seite)?\s+(?:übernimmt|trägt|zahlt|tilgt)/i;
+const partOfBill = new RegExp(String.raw`(?:\b${including}|\bin den) (?:[\p{L}&.,-]+ ){0,4}$|"?sonstiges"?\s*:?[\s-]*$`, 'iu');
+const listed = /\bgesamt(?:vorschreibung)?\b[^.\n]{0,20}(?:€|eur|\d)|\btotal\b|\bin summe\b|bestehend aus|setzt sich/i;
+
+// Is the loan one of the amounts that add up to the bill?
+function addsUp(bill: number, loan: number, nearby: string) {
+  let sums = [loan];
+  const others = [...nearby.matchAll(new RegExp(money, 'gi'))].map(m => number(m[1] ?? m[2])).filter(n => n !== loan);
+  for (const other of others.slice(0, 10)) sums = [...sums, ...sums.map(sum => sum + other)];
+  return sums.some(sum => sum > loan && Math.abs(sum - bill) < 1);
+}
+
+/** The monthly loan rate on top of the bill. Zero if the bill contains it or the seller pays it off. */
+function buildingLoan(text: string, bill?: number | null) {
+  for (const pattern of loans) for (const match of text.matchAll(pattern)) {
+    const euros = number(match[1] ?? match[2]);
+    const end = match.index! + match[0].length;
+    const before = text.slice(Math.max(0, match.index! - 200), match.index);
+    const after = text.slice(end, end + 200);
+    if (euros >= 2000 || partOfBill.test(before) && bill == null || /finanzier[^.\n]{0,60}$/i.test(before)) continue;
+    if (settled.test(after) || bill != null && (partOfBill.test(before) || listed.test(before + match[0] + after.slice(0, 120)) ||
+      addsUp(bill, euros, before + match[0] + after))) return 0;
+    return euros;
+  }
+}
+
 export function advertisedFacts(ad: Document) {
   const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
   const row: Document = {};
@@ -97,5 +133,7 @@ export function advertisedFacts(ad: Document) {
     row.betriebskosten = costs;
     row.betriebskosten_estimated = false;
   }
+  const loan = buildingLoan(text, ad.monthly_charges_eur ?? bill);
+  if (loan != null) row.building_loan_eur_month = loan;
   return row;
 }
