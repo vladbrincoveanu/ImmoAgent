@@ -91,7 +91,10 @@ html {
 ::selection { color: white; background: #97261e; }
 :focus-visible { outline: 2px solid var(--p-action); outline-offset: 3px; }
 html { scroll-padding-top: var(--nav); }
-#top:focus-visible { outline-offset: -2px; }
+/* Safari focuses the container around a tapped button. Only controls need the ring. */
+:is(main, section, article)[tabindex="-1"]:focus-visible { outline: 0; }
+/* Fast taps on a button must not zoom the page. */
+a, button { touch-action: manipulation; }
 .wrap { width: min(100% - 2 * var(--gut), 1280px); margin-inline: auto; }
 .skip-link {
   position: absolute;

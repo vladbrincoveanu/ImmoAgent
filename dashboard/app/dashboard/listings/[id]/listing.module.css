@@ -241,6 +241,10 @@
     max-height: clamp(136px, 26svh, 255px);
   }
   .media, .enlarge { border-radius: 0; }
+  /* The gallery buttons need this space. Tapping the photo still enlarges it. */
+  .enlarge:not(:last-child) .expandIcon { display: none; }
+  /* Keep the arrows clear of the share button on short screens. */
+  .media > div:last-child { transform: translateY(10px); }
   .summary h1 { font-size: 1.625rem; }
   .location { font-size: .875rem; gap: 4px 12px; margin-top: 6px; }
   .specs { column-gap: 16px; }
