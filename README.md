@@ -201,11 +201,9 @@ Dashboard uses Next.js API routes under `dashboard/app/api/`. The legacy Flask `
 
 ### Ask Muse about a flat
 
-Open a property from the list or map and select **Ask Muse**. The same button appears on full listing pages and co-op results when there’s a direct ad or provider link. Edit the request to tell Muse what to ask the advertiser. The default asks for a German inquiry about availability and viewing times, with your approval before booking or sharing documents.
+Select **Ask Muse** at the photo on a home's full page. It opens [Muse](https://muse.ai/) with a request to message the advertiser in German about availability and viewing times. The request asks Muse to show you the message before sending it.
 
-To skip copying, [set up Muse Mail and verify your sending account](https://www.meta.com/help/superintelligence/1149305437517250/). Choose **Email Muse**, enter your agent’s `@muse.ai` address, then choose **Open draft**. Review the message in your mail app and send it from the verified account. **Remember on this device** saves the address in this browser when you open the draft. Uncheck it to forget the address.
-
-You can also choose **Share…** and select Muse if it appears in your device’s share menu. On the web, choose **Copy & open Muse**, then paste and send in [Muse](https://muse.ai/). The request includes the listing link and available property facts. For co-op providers, it includes the flat’s public Immo-Wien page alongside the provider link. Immo-Wien leaves your search filters, commute and financing settings out of it and never contacts the advertiser itself.
+The text goes into the `prompt` parameter of `https://muse.ai/chat`. Phones hand that link to the Muse app if it is installed. Meta does not document the parameter, and filling the text inside the app is untested, so the button also copies the text. If Muse opens empty, paste it. The request holds the ad link and public facts. For co-op providers it adds the flat's Immo-Wien page. Search filters, commute and financing stay out of it, and Immo-Wien never contacts the advertiser itself.
 
 ## 🏗️ Architecture
 
