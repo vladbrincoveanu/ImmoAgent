@@ -85,6 +85,7 @@ export function ListingSummary({ listing, rental, plan, openArea }: FactsProps &
         <ul className={styles.specs} aria-label="Key facts">
           {area != null && area > 0 && <li><Icon path="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5M8 16l8-8M8 12v4h4m0-8h4v4" />{area} m²</li>}
           {rooms != null && rooms > 0 && <li><Icon path="M3 21h18M6 21V3h12v18m-4-9h1" />{rooms} {rooms === 1 ? 'room' : 'rooms'}</li>}
+          {!rental && listing.hwb_grade && <li><Icon path="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" />HWB {listing.hwb_grade}</li>}
           {score != null && <li><Icon path="M3 19V5m0 14h18M8 15v-4m5 4V6m5 9V9" />{profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'} {score}</li>}
         </ul>
         <h2>{title}</h2>

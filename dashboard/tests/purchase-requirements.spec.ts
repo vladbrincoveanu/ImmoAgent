@@ -121,6 +121,11 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     expect((await results(criteria + '&min_energy_class=A%2B%2B')).inventoryTotal).toBe(1);
     await page.goto('/dashboard/listings/' + ids[11]);
     await expect(page.getByText('Conflicting figures in the ad. Check the energy certificate.')).toBeVisible();
+    const overview = page.getByRole('list', { name: 'Apartment overview' });
+    await expect(overview).toContainText('80 m²');
+    await expect(overview).not.toContainText('HWB');
+    await page.goto('/dashboard/listings/' + ids[0]);
+    await expect(overview.getByRole('listitem')).toHaveText(['3 rooms', '80 m²', 'HWB B', 'For sale']);
     expect((await results(query, 'map')).listings.map((row: { _id: string }) => row._id).sort()).toEqual([String(ids[0]), String(ids[1])].sort());
 
     expect(await (await request.get('/api/insights?' + query)).json()).toMatchObject({ total: 2 });
@@ -138,6 +143,9 @@ proTest('commission and HWB filters agree across pagination, the drawer and the 
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('HWB A++');
     await expect(cards.first()).toContainText('Provisionsfrei');
+    await cards.first().getByRole('link').first().click();
+    await expect(page.getByRole('list', { name: 'Key facts' })).toContainText('HWB A++');
+    await page.getByRole('button', { name: 'Back to dashboard' }).click();
     await page.getByRole('link', { name: 'Map', exact: true }).click();
     await expect(page).toHaveURL(/commission_free=true&min_energy_class=B/);
     await page.getByTestId('filters-btn').click();

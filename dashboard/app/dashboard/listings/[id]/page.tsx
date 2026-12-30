@@ -247,6 +247,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                 {listing.rooms} {listing.rooms === 1 ? 'room' : 'rooms'}</li>}
               {area > 0 && <li><Icon path="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6m4 2L17 7m-5 0h5v5" />
                 {amount.format(area)} m²</li>}
+              {!coop && facts.hwb_grade && <li><Icon path="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" />
+                HWB {facts.hwb_grade}</li>}
               <li>
                 <Icon path="M3 21h18M5 21V4h9v17m0-12h5v12M8.5 8h2m-2 4h2m-2 4h2" />
                 {coop ? <Link href={transfer ? '/coop/private' : '/coop'} aria-label={rentalType + ' · Back to co-ops'}>
