@@ -121,6 +121,26 @@ describe('a lift claim that changes after the ranking', () => {
   const claims = (shown: Document) => ({ lift_present: true, image_url: '/photo.jpg', ...shown });
   const door = { title: 'Neu inseriert, Top 7', image_url: '/photo.jpg', source_enum: 'immo_sn' };
 
+  it('keeps only the active offers and their facts when the negative publisher withdraws', async () => {
+    const [shown, copy] = pair();
+    Object.assign(shown, claims({}));
+    Object.assign(copy, { image_url: '/photo.jpg', lift_present: false, balcony_terrace: true });
+    const blank = ad(door);
+    await publish(shown, copy, blank);
+    expect(await search('lift=true')).toEqual([]);
+    expect(await search('balcony=true&sources=willhaben')).toHaveLength(1);
+    copy.withdrawn = true;
+    for (const query of ['', 'sources=willhaben', 'lift=true', 'lift=true&sources=willhaben'])
+      expect(await search(query)).toEqual([String(shown._id)]);
+    expect(await search('sources=immo_kurier')).toEqual([]);
+    expect(await search('balcony=true')).toEqual([]);
+    for (const row of [shown, blank]) expect((await view(row)).row.lift_present).toBe(true);
+    rescrape(blank, { price_total: 450000 });
+    expect(await search('sources=willhaben')).toEqual([]);
+    rescrape(blank, { price_total: 400000, purchase_description: 'Unbefristet vermietet.' });
+    expect(await search('sources=willhaben')).toEqual([]);
+  });
+
   it('keeps the flat listed without the filter when a linked copy now contradicts it', async () => {
     const [shown, copy] = pair();
     Object.assign(shown, claims({}));
