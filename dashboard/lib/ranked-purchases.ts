@@ -10,7 +10,7 @@ import { districts, preparedMarkets, publishMarkets, UNKNOWN_DISTRICT, type Mark
 import { priceCheck, type PriceContext } from './price-check';
 import { dayOf, distribution, type DistrictPrices } from './market-history';
 import { buildingKey, buyerAd, distinctHomes, distinctiveHeadline, earliest, earliestSeen, headline, mergeCopies, pastSightings, rankingInput, reconciledLifts, relistKey } from './purchase-homes';
-import { floorWords, statedLift } from './ad-facts';
+import { floorWords, withoutLiftClaim } from './ad-facts';
 import { listingPhoto } from './listing-photo';
 import { purchaseChecks } from './default-tab-cache';
 import { BUYER_VERSION } from './dashboard-snapshot';
@@ -86,13 +86,21 @@ const copyFields = ('_id lift_present property_id home building entrance unit_nu
 
 // Compare the buyer facts parsed from the original ad, before linking. Even moving a lift
 // sentence can change the interpretation of a nearby price, parking clause or tenancy.
-function saleRevision(row: Document) {
+function saleRevisions(row: Document) {
   const { description, purchase_description, lift_present, terms_revision, copy_revision,
     processed_at, first_scraped_at, first_seen_at, ...facts } = row;
-  const prose = (value: unknown) => typeof value === 'string' ? value.split(/(?<=[.!?;|\n])/)
-    .map(s => s.trim().replace(/[ \t\u00a0\u202f]+/g, ' ')).filter(s => s && statedLift(s) == null) : value ?? [];
-  return createHash('sha256').update(JSON.stringify([Object.entries(facts).sort(([a], [b]) => a.localeCompare(b)),
-    prose(description), prose(purchase_description)])).digest('base64url');
+  // A publisher can insert a whole sentence or just a phrase. Compare both readings
+  // without discarding amounts or persisting either description in the snapshot.
+  const descriptions = [description ?? '', purchase_description ?? ''];
+  if (descriptions.some(value => typeof value !== 'string')) return [];
+  const prose = descriptions.map((value: string) => value.split(/(?<=[.!?;|\n])/)
+    .map(s => s.trim().replace(/[ \t\u00a0\u202f]+/g, ' ')).filter(Boolean)
+    .map(text => ({ text, rest: withoutLiftClaim(text) })));
+  const inline = prose.map(lines => lines.map(({ rest }) => rest).filter(Boolean));
+  const standalone = prose.map(lines => lines.filter(({ text, rest }) => text === rest || /\d/.test(text)).map(({ text }) => text));
+  const terms = createHash('sha256').update(JSON.stringify(Object.entries(facts).sort(([a], [b]) => a.localeCompare(b))));
+  return [...new Set([JSON.stringify(standalone), JSON.stringify(inline)])]
+    .map(text => terms.copy().update(text).digest('base64url'));
 }
 
 // The full and the small reload both read ads here and link them in linkAds, so their rules cannot differ.
@@ -105,7 +113,7 @@ async function currentAds(db: Db, district: string | null, signal: AbortSignal, 
     const row = buyerAd(ad);
     row._id = String(ad._id);
     snapshot?.push({ ...Object.fromEntries(copyFields.map(field => [field, row[field]])),
-      revision: row.copy_revision, sale: saleRevision(row) });
+      revision: row.copy_revision, sale: saleRevisions(row) });
     delete row.copy_revision;
     // Never persist ad bodies, agent contact information or galleries in a snapshot.
     for (const field of ['description', 'purchase_description', 'special_features']) delete row[field];
@@ -384,7 +392,8 @@ async function changedIds(db: Db, rows: Document[], markets: Market[]) {
     const known = new Map(markets.flatMap(m => m.ads ?? []).filter(ad => edited.has(ad._id)).map(ad => [ad._id, ad.sale]));
     const fresh: Document[] = [];
     await currentAds(db, null, AbortSignal.timeout(15_000), { _id: { $in: [...edited.keys()].map(id => new ObjectId(id)) } }, fresh);
-    for (const ad of fresh) if (ad.sale === known.get(ad._id)) live.set(ad._id, edited.get(ad._id));
+    for (const ad of fresh) if (ad.sale.some((key: string) => known.get(ad._id)?.includes(key)))
+      live.set(ad._id, edited.get(ad._id));
   }
   return new Set(rows.filter(row => !unchanged(row, live)).map(row => row._id as string));
 }
