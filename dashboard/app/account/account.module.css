@@ -20,6 +20,8 @@
   border: 1px solid #747775; padding: 12px; border-radius: 6px; background: white; text-decoration: none; width: 100%;
 }
 .page .google:hover { background: #f5f7fb; color: #1f1f1f; }
+.choice { display: flex; gap: 12px; align-items: start; margin-bottom: 18px; font-size: 15px; line-height: 1.45; cursor: pointer; }
+.choice input { width: 20px; height: 20px; flex: none; margin-top: 1px; }
 .page .browse { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; margin-top: 18px; text-decoration: none; }
 .identity { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
 .identity h1 { font-size: 32px; margin-bottom: 4px; }

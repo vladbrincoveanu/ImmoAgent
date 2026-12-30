@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from email.errors import MessageError
 from email.message import EmailMessage
 from email.headerregistry import Address
+from email.policy import default as mail_policy
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,7 +35,8 @@ logger = logging.getLogger("waitlist_mail")
 
 
 def build_message(signup, channel, sender):
-    message = EmailMessage()
+    # Python encodes a link that doesn't fit a header line, and mail apps can't read it then. 998 is the limit in RFC 5322.
+    message = EmailMessage(policy=mail_policy.clone(max_line_length=998) if signup.get("unsubscribe") else None)
     message["From"] = Address(display_name=BRAND, addr_spec=sender)
     message["Reply-To"] = CONTACT
     message["Message-ID"] = f"<waitlist-{signup['_id']}-{channel}@immo-wien.xyz>"
@@ -42,8 +44,12 @@ def build_message(signup, channel, sender):
         message["To"] = Address(addr_spec=signup["to"])
         message["Subject"] = signup["subject"]
         message.set_content(signup["text"])
-        if channel == "mcp":
+        if signup.get("html"):
             message.add_alternative(signup["html"], subtype="html")
+        if signup.get("unsubscribe"):
+            # Lets mail apps show their own Unsubscribe button (RFC 8058).
+            message["List-Unsubscribe"] = f"<{signup['unsubscribe']}>"
+            message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     elif channel in ("confirmation", "probe"):
         message["To"] = Address(addr_spec=signup["email"])
         if channel == "confirmation" and signup.get("language") == "de":
@@ -270,7 +276,8 @@ def drain_buyer_mail(db):
     for _ in range(20):
         worked = False
         for collection, field in (("withdrawals", "receipt"), ("withdrawals", "operator"),
-                                  ("saved_searches", "sale.mail"), ("mcp_seats", "withdrawal_notice")):
+                                  ("saved_searches", "sale.mail"), ("web_accounts", "weekly.mail"),
+                                  ("mcp_seats", "withdrawal_notice")):
             if time.monotonic() > end:
                 return
             if deliver_buyer_mail(db[collection], field, datetime.now(timezone.utc)):

@@ -46,6 +46,12 @@ Use this exact request:
 A healthy request returns **204 No Content**. The corresponding run appears in
 GitHub Actions as `coop-fast-poll`.
 
+## Weekly email
+
+People who sign in can ask for a weekly email, with a box next to **Continue with Google** or later under **Weekly email** at `/account`. The box starts empty, because this kind of email needs the recipient's consent (§ 174 TKG 2021). `weekly.start` in `web_accounts` records when it was given.
+
+`dashboard/lib/weekly-homes.ts` runs in the "Warm dashboard tabs" workflow after the sale alerts. On Thursdays from 07:00 in Vienna it queues one email with up to three homes for sale (`maxHomes`). It picks from saved searches, or else homes like the watched ones, or else the preferred areas. It never repeats a home, never reads the listing history and sends nothing when no new home fits. `Application/waitlist_mail.py` delivers it. The layout in `dashboard/lib/weekly-mail.ts` comes from PostHog's weekly digest (MIT licence).
+
 ## 3. Configure alert channels
 
 Creating alerts requires a transaction-capable MongoDB deployment (Atlas, a replica set, or a sharded cluster). For local browser tests, use a single-node replica set on port 27017. The new alert and its queued confirmation become visible only when the membership check commits. If transactions are unavailable, creation returns 503 and sends no mail.

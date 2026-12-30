@@ -25,10 +25,16 @@ export type Account = {
   // The mail job in waitlist_mail.py compares each price with the ad and moves it on. It owns due and attempts.
   watching?: { id: string; price: number | null; since: Date; due?: Date; attempts?: number }[];
   search_revision?: number;
+  // Set when the user asked for the weekly email. start records that consent. lib/weekly-homes.ts owns the rest.
+  weekly?: { start: Date; day?: string; sent?: string[]; stop?: string[]; mail?: object };
   ranking?: import('./purchase-ranking').RankingPreferences;
 };
 
 export const accounts = (db: Db) => db.collection<Account>('web_accounts');
+
+export async function stopWeeklyMail(db: Db, token: string) {
+  return (await accounts(db).updateOne({ 'weekly.stop': hash(token) }, { $unset: { weekly: '' } })).matchedCount > 0;
+}
 
 export type AccountWriteOptions = { session: ClientSession; maxTimeMS: number };
 
@@ -78,7 +84,8 @@ export function sessionFilter(cookies: Cookies) {
 // Most pages only need the profile. The history can be 16 KB, so ask for it explicitly.
 export async function currentAccount(db: Db, cookies: Cookies, { history = false } = {}) {
   const active = sessionFilter(cookies);
-  return active && accounts(db).findOne(active, { projection: { sessions: 0, ...(!history && { recent: 0 }) } });
+  return active && accounts(db).findOne(active, { projection: { sessions: 0,
+    'weekly.mail': 0, 'weekly.sent': 0, 'weekly.stop': 0, ...(!history && { recent: 0 }) } });
 }
 
 // The marker binds a tab to the session it rendered. It is never a credential.
@@ -94,7 +101,7 @@ export async function adminMarker(db: Db, cookies: Cookies) {
 }
 
 export async function signIn(db: Db, req: NextRequest, res: NextResponse,
-  identity: { sub: string; email: string; name: string }) {
+  identity: { sub: string; email: string; name: string }, weekly = false) {
   const now = new Date();
   const token = nonce();
   const device = { digest: hash(token), expires: new Date(now.getTime() + lifetime * 1000) };
@@ -103,7 +110,8 @@ export async function signIn(db: Db, req: NextRequest, res: NextResponse,
   await accounts(db).createIndex({ 'sessions.digest': 1 });
   await accounts(db).updateOne({ _id }, {
     $setOnInsert: { name: identity.name, created_at: now },
-    $set: { email: identity.email, last_sign_in: now },
+    // An empty box says nothing about an earlier choice, so it never switches the email off.
+    $set: { email: identity.email, last_sign_in: now, ...(weekly && { 'weekly.start': now }) },
     $push: { sessions: { $each: [device], $slice: -5 } },
   }, { upsert: true });
   res.cookies.set(sessionCookie, token, cookieOptions(req, lifetime));

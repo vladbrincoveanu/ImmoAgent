@@ -263,6 +263,29 @@ def test_sale_digest_retries_same_message_and_preserves_delivery_ledger():
         assert smtp.call_count == 2
 
 
+def test_weekly_mail_is_sent_as_html_and_text_with_a_readable_unsubscribe_link(monkeypatch):
+    monkeypatch.setenv("SMTP_USER", "sender@example.org")
+    monkeypatch.setenv("SMTP_PASSWORD", "test")
+    link = "https://immo-wien.xyz/api/weekly-email?stop=" + "aB3_-xY9z" * 4 + "abcdefg"
+    weekly = {"id": "weekly-id", "to": "buyer@example.org", "subject": "3 homes for you", "text": "Größe 83 m²",
+              "html": "<p>Größe 83 m²</p>" + "<b>x</b>" * 400, "unsubscribe": link, "attempts": 1}
+    accounts, empty = MagicMock(), MagicMock()
+    accounts.find_one_and_update.side_effect = [{"_id": "acct", "weekly": {"mail": weekly}}, None]
+    empty.find_one_and_update.return_value = None
+    db = MagicMock()
+    db.__getitem__.side_effect = lambda name: accounts if name == "web_accounts" else empty
+    with patch.object(mail.smtplib, "SMTP_SSL") as server:
+        mail.drain_buyer_mail(db)
+    message = server.return_value.__enter__.return_value.send_message.call_args.args[0]
+    raw = message.as_bytes(policy=message.policy.clone(linesep="\r\n"))
+    assert f"\r\nList-Unsubscribe: <{link}>\r\n".encode() in raw
+    assert b"\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n" in raw
+    assert max(map(len, raw.split(b"\r\n"))) <= 998
+    assert message.get_body(("plain",)).get_content().strip() == weekly["text"]
+    assert message.get_body(("html",)).get_content().strip() == weekly["html"]
+    assert accounts.update_one.call_args.args[1]["$unset"] == {"weekly.mail": ""}
+
+
 def test_mail_only_accepts_plaintext_when_explicitly_requested_on_loopback():
     from pymongo.errors import ConfigurationError
     import pytest
