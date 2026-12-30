@@ -30,10 +30,10 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-async function start(query = '', base = origin) {
+async function start(query = '', base = origin, body?: FormData) {
   const redirect = base + '/api/auth/google';
   const host = new URL(base).host;
-  const res = await POST(new NextRequest(redirect + query, { method: 'POST', headers: { host, origin:base } }));
+  const res = await POST(new NextRequest(redirect + query, { method: 'POST', headers: { host, origin:base }, body }));
   const google = new URL(res.headers.get('location')!);
   expect(google.origin).toBe('https://accounts.google.com');
   expect(google.searchParams.get('redirect_uri')).toBe(redirect);
@@ -104,6 +104,19 @@ test('verified Google subject creates a revocable session and the database recei
   expect(update.$set.email).toBe('alex@example.org');
   expect(update.$push.sessions.$each[0].digest).toBe(hash(cookie.value));
   expect(JSON.stringify(update)).not.toContain(cookie.value);
+});
+
+test('only a ticked box starts the weekly email, and an empty one keeps an earlier choice', async () => {
+  const form = new FormData();
+  form.set('weekly', 'on');
+  for (const body of [undefined, new FormData(), form]) {
+    const { callback, google } = await start('', origin, body);
+    exchange(google);
+    await callback();
+  }
+  const [none, empty, ticked] = users.updateOne.mock.calls.map(([, update]) => update);
+  for (const update of [none, empty]) expect(JSON.stringify(update)).not.toContain('weekly');
+  expect(ticked.$set['weekly.start']).toEqual(ticked.$set.last_sign_in);
 });
 
 test.each([{ badSignature: true }, { nonce: 'different' }, { aud: 'another-site' },

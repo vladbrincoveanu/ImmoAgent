@@ -59,6 +59,8 @@ async function load() {
 
 function GoogleButton() {
   return <form action="/api/auth/google" method="post">
+    <label className={styles.choice}><input type="checkbox" name="weekly" />
+      <span>Email me up to 3 homes for sale each Thursday, picked from my saved searches, watched homes and preferred areas. I can stop at any time.</span></label>
     <button className={styles.google}>
       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
         <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -169,6 +171,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <Action name="unwatch"><input type="hidden" name="id" value={home.id} />
                 <button aria-label={'Stop watching ' + (home.label ?? 'this listing')}>Stop watching</button></Action>
             </li>)}</ul> : <p>Open a listing and select <strong>Watch this flat</strong>. We’ll email you if the price drops or the ad is taken down.</p>}
+          </section>
+          <section id="weekly">
+            <h2>Weekly email</h2>
+            <p>{account.weekly ? <>The weekly email is <strong>on</strong>. Every Thursday we send up to 3 homes for sale to {account.email}.</>
+              : 'Get up to 3 homes for sale by email every Thursday.'} We pick them from your saved searches. Without one, we use the homes you watch or the areas you prefer. We never use your listing history.</p>
+            <Action name={account.weekly ? 'weekly-off' : 'weekly-on'}>
+              <button>Turn {account.weekly ? 'off' : 'on'} weekly email</button>
+            </Action>
           </section>
           <section>
             <h2>Recently viewed</h2>

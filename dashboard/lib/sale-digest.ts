@@ -8,18 +8,21 @@ import { moveInStatus } from './purchase-tenure';
 import { groupBuildings, rankedPurchases } from './ranked-purchases';
 import { site, brand } from './site';
 import { validateDistrict, validateMinScore } from './validators';
-import { currentHouses, filterHouses, houseFilters } from './vienna-houses';
+import { currentHouses, filterHouses, houseFilters, type House } from './vienna-houses';
 
-const viennaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
-const viennaHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', hour: '2-digit', hourCycle: 'h23' });
+export const viennaDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
+export const viennaHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', hour: '2-digit', hourCycle: 'h23' });
 
-function identities(row: Document) {
+export function identities(row: Document) {
   return [row.home, row.property_id && 'property/' + row.property_id, 'listing/' + row._id]
     .filter(Boolean).map(hash);
 }
 
+export const houseIdentities = (home: House) =>
+  [home.url, [home.postcode, home.price_total, Math.round(home.area_m2)].join('/')].map(hash);
+
 // Mail can be forwarded, so the link leaves out the buyer's cash, loan and travel details.
-function searchLink(params: URLSearchParams, filters: FilterState) {
+export function searchLink(params: URLSearchParams, filters: FilterState) {
   const search = listingSearch(params);
   const saved = paramsFromFilters(filters);
   // Matching also accepts a destination without a name.
@@ -41,8 +44,8 @@ function searchLink(params: URLSearchParams, filters: FilterState) {
   }
   // Even an ignored limit, such as 0% below average, kept houses out of the digest.
   if (onlyFlats && !noHouses()) search.set('type', 'apartment');
-  return 'Open this search\n' + site + '/dashboard' + (search.size ? '?' + search : '') +
-    (omitted ? '\nThis link leaves out your private cash, loan or travel settings, so it can show other homes.' : '');
+  return { url: site + '/dashboard' + (search.size ? '?' + search : ''),
+    note: omitted ? 'This link leaves out your private cash, loan or travel settings, so it can show other homes.' : '' };
 }
 
 export async function queueDigest(db: Db, search: Document, now: Date) {
@@ -51,7 +54,7 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   if (!sale?.start || sale.day === day || sale.mail) return false;
   const params = new URLSearchParams(search.params);
   const filters = filtersFromParams(params);
-  const link = searchLink(params, filters);
+  const { url, note } = searchLink(params, filters);
   const since = +sale.start / 1000;
   if (!filters.ltv && !filters.showUnfinanceable) params.set('unfinanceable', 'false');
   const matches = filters.homeType === 'house' ? [] : (await rankedPurchases(db, params, {}, { since })).homes;
@@ -68,7 +71,7 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   const query = houseQuery(filters);
   if (query != null) {
     for (const home of filterHouses(await currentHouses(db, +now, filters), houseFilters(Object.fromEntries(new URLSearchParams(query))))) {
-      const keys = [home.url, [home.postcode, home.price_total, Math.round(home.area_m2)].join('/')].map(hash);
+      const keys = houseIdentities(home);
       if (!(home.first_scraped_at && home.first_scraped_at > since) || keys.some(k => sent.has(k))) continue;
       lines.push([home.postcode, 'House', eur(home.price_total), home.status, home.url].join(' · '));
       ids.push(...keys);
@@ -77,7 +80,7 @@ export async function queueDigest(db: Db, search: Document, now: Date) {
   if (!lines.length) return false;
   const token = nonce();
   const mail = buyerMail(sale.email, brand + ' · New homes for sale',
-    ['New matches for ' + search.name, ...lines, link, 'Stop this alert\n' + site + '/sale-alert#unsubscribe/' + token].join('\n\n'), now);
+    ['New matches for ' + search.name, ...lines, 'Open this search\n' + url + (note && '\n' + note), 'Stop this alert\n' + site + '/sale-alert#unsubscribe/' + token].join('\n\n'), now);
   // One document is both outbox and ledger. A retry or competing scheduler
   // cannot create a second message, and deleting the search cancels its mail.
   const result = await db.collection('saved_searches').updateOne({ _id: search._id,
