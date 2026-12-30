@@ -140,8 +140,9 @@ function buildingLoan(text: string, bill?: number | null) {
 export function withoutLiftClaim(sentence: string) {
   const claim = sentence.match(noLift) ?? sentence.match(lift);
   if (!claim) return sentence;
-  const before = sentence.slice(0, claim.index).replace(/\b(?:verfügt über|hat|besitzt) $/i, '').trimEnd();
-  const after = sentence.slice(claim.index! + claim[0].length).replace(/^ vorhanden\b/i, '').trimStart();
+  // A dash can introduce the claim in a headline or separate it from the sentence.
+  const before = sentence.slice(0, claim.index).replace(/(?:\b(?:verfügt über|hat|besitzt) |[-–—]\s*)$/i, '').trimEnd();
+  const after = sentence.slice(claim.index! + claim[0].length).replace(/^(?: vorhanden\b)?\s*[-–—]?/i, '').trimStart();
   return (before + ' ' + after).replace(/\( \)/g, '').trim().replace(/,? +(?=[.!?;|,])/g, '').replace(/,$/, '');
 }
 

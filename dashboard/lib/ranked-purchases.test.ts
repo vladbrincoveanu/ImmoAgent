@@ -357,6 +357,9 @@ describe('location-led purchase search', () => {
       await publish(homes);
       const before = await page(homes);
       expect(before.listings).toMatchObject([{ _id: cheap._id, unit_count: 2 }, { _id: linked._id }, { _id: market[0]._id }]);
+      // The shared page must also promote the surviving copy when its representative goes away.
+      const surviving = await page(homes.filter(ad => ad !== linked));
+      expect(surviving.listings[1]._id).toBe(copy._id);
       expect((await page(homes.filter(ad => ad !== dear))).listings[0]).toMatchObject({ _id: cheap._id, unit_count: 1 });
       const after = await page([dear, linked, { ...copy, price_total: 280000 }, ...market]);
       expect(after.listings).toMatchObject([{ _id: dear._id, unit_count: 1, lowest_owner_price: 291000 },
