@@ -237,6 +237,22 @@ it.each([
 });
 
 it.each([
+  ['Diese als Atelier gewidmete Liegenschaft im Dachgeschoss bietet eine helle Umgebung.', true],
+  ['Derzeit ist dieses Loft als Büro genutzt und gewidmet. Die Umwidmung zur Wohnung läuft.', true],
+  ['Die Aufenthaltsräume im Erdgeschoss sind als Arbeitsräume, nicht als Wohnräume gewidmet.', true],
+  ['Durch die Bürowidmung bietet die Wohnung vielfältige Nutzungsmöglichkeiten.', true],
+  ['Sämtliche Wohnungen sind für Wohnzwecke gewidmet.', false],
+  ['Die ehemals als Büro gewidmete Fläche wurde bereits zu Wohnzwecken umgewidmet.', false],
+  ['Im 1. und 2. Stock entstehen gewerblich gewidmete Apartments.', false],
+  ['Das Dachgeschoss ist dem Rückzug gewidmet, ein Raum eignet sich als Büro.', false],
+  ['Auch als Büro oder Ordination geeignet.', false],
+  ['Es besteht keine Bürowidmung.', false],
+])('makes no price claim for rooms that are not approved for living: %s', (purchase_description, unapproved) => {
+  const ad = buyerAd({ ...flat, purchase_description });
+  expect([ad.not_a_home, ad.price_excluded]).toEqual([unapproved ? 'Not approved for living' : null, unapproved]);
+});
+
+it.each([
   [{ title: 'Komplettsanierung erforderlich. Aber sehr gute Aufteilung.' }, true],
   [{ title: 'One-Room Period Apartment in Need of Renovation in a Prime Location' }, true],
   [{ title: 'Dein Sanierungsprojekt! 2-Zimmer-Altbau ohne Heizung' }, true],

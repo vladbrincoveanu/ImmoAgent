@@ -75,12 +75,17 @@ const atticProject = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau
 const premises = /^[^\p{L}]*(?:(?:\p{L}+[ -]){0,2}geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
 const dwelling = /wohn(?!haus)|zimmer|loft(?!stil)|apartment|gar[cç]onni|penthouse|maisonette/i;
 
-function unready({ title, rooms }) {
+// The building permit fixes the use of a room. "Als Büro geeignet" says nothing about it.
+const workplace = String.raw`(?:atelier|büro|geschäftslokal|ordination|gewerbe|lager|arbeitsr(?:aum|äume))`;
+const unapproved = new RegExp(String.raw`(?<!ehemals |früher |ursprünglich |einst )\bals ${workplace}[^.!?\n]{0,40}\bgewidmet|(?<!keine |ehemalige |ehemaligen |frühere |früheren |ohne )\b${workplace}s?widmung\b`, 'i');
+
+function unready({ title, rooms }, body) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
   if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && atticProject.test(text))
     return 'Attic to convert';
-  return premises.test(text) && !dwelling.test(text) ? 'Business premises' : null;
+  if (premises.test(text) && !dwelling.test(text)) return 'Business premises';
+  return unapproved.test(body) ? 'Not approved for living' : null;
 }
 
 // A marketing audience or VAT on legal fees does not identify a net ask.
@@ -124,7 +129,7 @@ function ownerTerms(ad) {
   const owner_price = values.size === 1 ? [...values][0] : null;
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad),
+    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad, text),
     needs_work: forWork.test(ad.title ?? '') || renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
 module.exports = { ownerTerms, restrictedUse };
