@@ -45,7 +45,7 @@ export function mergeTenure(row: Document, copy: Document) {
   if (copy.restricted_use) row.restricted_use = true;
   if (copy.guide_price) row.guide_price = true;
   row.not_a_home ??= copy.not_a_home;
-  if (row.not_a_home === tiedSale) Object.assign(row, { parking_treatment: 'unclear', package_eur: null });
+  if (copy.not_a_home === tiedSale) Object.assign(row, { not_a_home: tiedSale, parking_treatment: 'unclear', package_eur: null });
 }
 
 // A tenancy and leased land can apply to the same home. Name both.

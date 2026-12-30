@@ -81,8 +81,9 @@ const loans = [
 const settled = /(?<!nicht )\b(?:vom|von der|durch den|durch die) verkäufer(?:in|seite)?\b(?![^.\n]{0,60}\bnicht\b)|verkäufer(?:in|seite)?\s+(?:übernimmt|trägt|zahlt|tilgt)(?!\s+(?:\S+\s+){0,3}nicht\b)/i;
 const perYear = /^\s*(?:,[-–]+\s*)?(?:jährlich|(?:pro|im) jahr|\/ ?jahr|p\. ?a\.)/i;
 // A financing example shows the buyer's own mortgage.
-const otherLoan = /finanzierungs(?:beispiel|vorschlag|rechnung)|eigenmittel|eigenkapital|finanzier[^.\n]{0,60}$|jährliche[nr]?\s+$/i;
-const onTop = /\bzzgl\b|\bzuzüglich\b|\bhinzu\b|\bdazu\b|\bzusätzlich/i;
+const otherLoan = /finanzierungs(?:beispiel|vorschlag|rechnung)|eigen(?:mittel|kapital)\s*:?\s*(?:ca\.?\s*)?(?:€|eur|\d)|finanzier[^.\n]{0,60}$|jährliche[nr]?\s+$/i;
+const extraCharge = /\b(?:zzgl\.?|zuzüglich)\s+(?:\p{L}+\s+){0,2}$/iu;
+const onTop = /\bhinzu\b|\bdazu\b|\bzusätzlich/i;
 const partOfBill = new RegExp(String.raw`(?:\b${including}|\bin den) (?:[\p{L}&.,-]+ ){0,4}$|"?sonstiges"?\s*:?[\s-]*$`, 'iu');
 const listed = /\bgesamt(?:vorschreibung)?\b[^.\n]{0,20}(?:€|eur|\d)|\btotal\b|\bin summe\b|bestehend aus|setzt sich/i;
 
@@ -104,7 +105,7 @@ function buildingLoan(text: string, bill?: number | null) {
     if (euros >= 2000 || perYear.test(after) || partOfBill.test(before) && bill == null || otherLoan.test(before)) continue;
     const nearby = before + match[0] + after;
     if (settled.test(after) || bill != null && (partOfBill.test(before) || addsUp(bill, euros, nearby) ||
-      listed.test(before + match[0] + after.slice(0, 120)) && !onTop.test(before.slice(-60) + match[0] + after.slice(0, 40)))) return 0;
+      listed.test(before + match[0] + after.slice(0, 120)) && !extraCharge.test(before) && !onTop.test(before.slice(-60) + match[0] + after.slice(0, 40)))) return 0;
     return euros;
   }
 }

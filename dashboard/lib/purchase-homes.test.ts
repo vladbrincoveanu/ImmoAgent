@@ -244,7 +244,7 @@ it('makes no price claim for a home that is sold only with another one', () => {
     expect(buyerAd({ ...flat, ...ad })).toMatchObject({ not_a_home: 'Sold only with another home',
       price_excluded: true, price_total: flat.price_total, package_eur: null, parking_treatment: 'unclear' });
   }
-  const [tied, copy] = [{ purchase_description: 'Verkauf nur gemeinsam mit der Nachbarwohnung.' }, { source_enum: 'wohnnet', package_eur: flat.price_total }]
+  const [tied, copy] = [{ purchase_description: 'Verkauf nur gemeinsam mit der Nachbarwohnung.' }, { source_enum: 'wohnnet', package_eur: flat.price_total, purchase_description: 'Es besteht eine Bürowidmung.' }]
     .map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, _id: String(i) }));
   expect(mergeCopies([tied, copy]).map(row => [row.package_eur, row.parking_treatment])).toEqual([[null, 'unclear'], [null, 'unclear']]);
   for (const purchase_description of ['Besichtigung nur gemeinsam mit einer Nachbarwohnung.', 'Der Keller wird gemeinsam mit der Wohnung verkauft.']) {
@@ -307,11 +307,13 @@ it.each([
   ['Darlehensrate: € 90,00 monatlich. Das Darlehen wird beim Verkauf nicht getilgt.', 90],
   ['Gesamtvorschreibung: € 320. Zzgl. Sanierungsdarlehen: € 85 monatlich.', 85],
   ['Darlehensrate: € 90,00 monatlich. Das Darlehen wird nicht vom Verkäufer getilgt.', 90],
+  ['Die Sanierung wurde zum Teil aus Eigenmitteln bezahlt. Gesamtvorschreibung: € 320. Hinzu kommt eine Sanierungsdarlehensrate von monatlich € 85.', 85],
   ['Darlehensrate: € 90,00 monatlich. Es ist 2035 vollständig getilgt.', 90],
   // The stated bill already contains these.
   ['Gesamt: EUR 557,98 bestehend aus: Betriebskosten: EUR 262,75 Rücklage: EUR 159,24 Sanierungsdarlehen: EUR 135,99', 0, 557.98],
   ['BK € 114,80 + Rücklagen € 111,12 + Darlehen € 92,15 + USt. € 11,48 = gesamt € 329,55.', 0],
   ['monatliche Kosten (inkl. MWSt): 194,66 Eur\nKosten "Sonstiges":- Darlehen Statik Keller: 28,30 EUR', 0, 194.66],
+  ['Die Gesamtvorschreibung von € 320 setzt sich aus Betriebskosten, Rücklage und einem Sanierungsdarlehen von monatlich € 85 zusammen. Heizkosten zzgl. nach Verbrauch.', 0, 320],
   ['Betriebskosten 100,00 EUR, Rücklage 50,00 EUR, Darlehen 30,00 EUR', 0, 180],
   ['BK inkl. Sanierungsdarlehen: 212€', undefined],
   // The seller pays it off, or it is the buyer's own loan.

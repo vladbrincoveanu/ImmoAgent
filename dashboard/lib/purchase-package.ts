@@ -27,7 +27,7 @@ const optional = new RegExp([
 const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
 
 // "Stellplatz Nr. 1 … Stellplatz Nr. 2 …" are two spaces, even at one price. "€ 25.900 netto" is not what a buyer pays.
-const several = new RegExp(String.raw`\b(?:${parking})\s*nr\.?\s*(\d+)\b[\s\S]{0,400}?\b(?:${parking})\s*nr\.?\s*(?!\1\b)\d|\b(?:zwei|beide|zweite[rnms]?) (?:${parking})`, 'i');
+const several = new RegExp(String.raw`\b(?:${parking})\s*\(?nr\.?\s*(\d+)\b[\s\S]{0,400}?\b(?:${parking})\s*\(?nr\.?\s*(?!\1\b)\d|\b(?:zwei|beide|zweite[rnms]?) (?:${parking})`, 'i');
 const netPrice = new RegExp(String.raw`(?:${space.source})(?:,\d{2})?[\s,–-]*(?:(?:€|eur(?:o)?)\s*)?(?:netto|(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst))`, 'i');
 
 function prices(regex: RegExp) {
@@ -59,7 +59,7 @@ export function packageStages(): Document[] {
     // Ads repeat the clause for a compulsory space, so count equal prices once.
     { $and: [{ $not: ['$_optional'] }, { $gt: [{ $size: { $cond: [{ $and: ['$_required', { $not: [matches(several)] }] }, { $setUnion: ['$_spaces', []] }, '$_spaces'] } }, 1] }] },
     { $and: ['$_included', '$_optional'] },
-    { $and: ['$_required', matches(netPrice)] },
+    { $and: ['$_required', { $or: [matches(netPrice), matches(/\bpaketpreis\b|\bdavon entf(?:allen|ällt)\b/i)] }] },
     { $and: [{ $not: [stated] }, matches(/\bgesamtkaufpreis\s*[:=]/i)] },
     { $and: ['$_required', { $or: ['$_optional', '$_included', { $not: ['$parking_eur'] }] }] },
     { $and: [stated, { $ne: [stated, '$price_total'] }, { $or: [

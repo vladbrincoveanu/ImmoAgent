@@ -202,6 +202,8 @@ test('parking a buyer may skip leaves the price clear, and parking a buyer must 
     ['Zzgl. Stellplatz Nr. 12: EUR 25.000. Zzgl. Stellplatz Nr. 13: EUR 25.000.', null, 'unclear'],
     ['Zzgl. Stellplatz Nr. 12: EUR 25.000. HWB: 26,90. Zzgl. Stellplatz Nr. 12: EUR 25.000.', 324000, 'required_extra'],
     ['Zzgl. Stellplatz EUR 25.000,00 netto.', null, 'unclear'],
+    ['Zzgl. Stellplatz (Nr. 1): EUR 25.000. Zzgl. Stellplatz Nr. 2: EUR 25.000.', null, 'unclear'],
+    ['Die Wohnung kann ausschließlich gemeinsam mit dem Stellplatz erworben werden. Paketpreis: € 299.000. Davon entfallen auf den Stellplatz € 25.000.', null, 'unclear'],
     ['Zzgl. Stellplatz Nr. 1: EUR 25.000. Zzgl. Stellplatz Nr. 2: EUR 25.000.', null, 'unclear'],
     ['Garage Nr 25 (VERPFLICHTEND) EUR 25.900 netto zzgl. 20 % USt.', null, 'unclear'],
     ['Ein Garagenplatz ist verpflichtend um EUR 80.000 mitzuerwerben. Optional kann ein zweiter Garagenplatz erworben werden.', null, 'unclear'],
