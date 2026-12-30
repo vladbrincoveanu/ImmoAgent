@@ -24,6 +24,8 @@ on:
       - tests/k3s_coop_smoke.py
       - tests/test_k3s_coop.py
       - tests/test_k3s_schedules.py
+      - tests/test_k3s_update.py
+      - tests/k3s_update_smoke.py
 
 permissions:
   contents: read
@@ -71,7 +73,7 @@ jobs:
   smoke:
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.build_jobs))
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -84,7 +86,7 @@ jobs:
           set -eu
           python -m pip install --only-binary=:all: -r Project/requirements.txt
           python -m pip install pytest
-          python -m pytest -q tests/test_k3s_schedules.py tests/test_k3s_coop.py
+          python -m pytest -q tests/test_k3s_schedules.py tests/test_k3s_coop.py tests/test_k3s_update.py
           dir=$PWD/deploy/vps/mongodb
           version=v1.37.4%2Bk3s1
           curl -fsSL "https://github.com/k3s-io/k3s/releases/download/$version/k3s" -o "$RUNNER_TEMP/k3s"
@@ -143,6 +145,8 @@ jobs:
           sudo openssl rand -hex -out /etc/immo-mongod/restic.password 32
           sudo restic -r /var/lib/immo-backup/restic --password-file /etc/immo-mongod/restic.password init
           sudo bash deploy/vps/k3s/prepare.sh "$GITHUB_SHA" "$(id -u)"
+      - name: Update the worker image on the disposable cluster, fail once, update again and roll back
+        run: sudo "$(command -v python)" -I -B tests/k3s_update_smoke.py "$GITHUB_SHA" "$(id -u)" "$RUNNER_TEMP/worker.tar.gz"
       - name: Exercise co-op workers and mail on the disposable cluster with fixture providers
         run: |
           bash deploy/vps/k3s/install-kubeseal.sh
