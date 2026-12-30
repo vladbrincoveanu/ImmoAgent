@@ -231,6 +231,7 @@ it.each([
   ['Betriebskosten belaufen sich auf ca. EUR 190,- zzgl. Rücklage von ca. EUR 70,-', { betriebskosten: 190, monthly_charges_eur: undefined }],
   ['Die monatlichen Kosten betragen EUR 215,00 zzgl. Rücklage von EUR 70,00.', { betriebskosten: 215, monthly_charges_eur: undefined }],
   ['Monatliche Kosten: € 85 für Heizung und Warmwasser. Betriebskosten: EUR 220.', { betriebskosten: 220, monthly_charges_eur: undefined }],
+  ['Gesamt: EUR 264,00 bestehend aus: Betriebskosten: EUR 150,00 Rücklage: EUR 60,00 Darlehen: EUR 54,00', { monthly_charges_eur: 264 }],
   ['Betriebskosten 2026 EUR 180,00', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten für die Top 40 belaufen sich auf ca 95EUR.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
