@@ -35,14 +35,15 @@ const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 
 // A colon after the label claims the amount that follows.
 const amountFirst = /(?:€|eur)\s*\d{1,4}(?:,\d{1,2})?\s*$/i;
 const nextLabel = new RegExp(String.raw`^(?:betriebskosten\b|${vat})`, 'i');
-// "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill. So is a sum behind its parts: "Rücklage: € 21,30 Gesamt: € 216,55".
+// "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill. So is a sum before or behind its parts: "Rücklage: € 21,30 Gesamt: € 216,55".
 const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*(?:€|eur)\s+(?:monatlich|pro monat) ${including} ${reserve}` +
-  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:]|dzt\.?|pro monat|monatlich|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)`, 'gi');
+  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:]|dzt\.?|pro monat|monatlich|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)` +
+  String.raw`|\bgesamt\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)\s*,?\s*bestehend aus`, 'gi');
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
   const bill = new Set<number>();
-  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m[1] ?? m[2])));
+  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m[1] ?? m[2] ?? m[3])));
   const costs = new Set<number>();
   for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamtvorschreibung|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
     const before = text.slice(Math.max(0, match.index! - 40), match.index);

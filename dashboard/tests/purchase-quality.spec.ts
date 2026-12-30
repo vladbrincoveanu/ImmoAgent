@@ -300,7 +300,8 @@ test('a building loan, an unapproved studio and a tied sale are visible before a
       flat(2, { price_total: 240000, purchase_description: 'Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen.' }),
       flat(3, { price_total: 240000, purchase_description: 'Ein Stellplatz kann in der Tiefgarage um € 44.000,- erworben werden.' }),
       flat(4, { price_total: 240000, purchase_description: 'Garagenplatz muss für 20.000€ dazu gekauft werden.' }),
-      ...Array.from({ length: 10 }, (_, i) => flat(i + 5)),
+      flat(5, { price_total: 240000, purchase_description: 'Gesamt: EUR 264,00 bestehend aus: Betriebskosten: EUR 150,00 Rücklage: EUR 60,00 Darlehen: EUR 54,00' }),
+      ...Array.from({ length: 10 }, (_, i) => flat(i + 6)),
     ]);
     const offer = page.getByRole('region', { name: 'Before you make an offer' });
     const costs = page.getByTestId('financing-estimate');
@@ -309,6 +310,10 @@ test('a building loan, an unapproved studio and a tied sale are visible before a
     await expect(costs).toContainText('Building loan€942');
     await expect(offer).toContainText('A building renovation loan adds €942 a month.');
     await expect(offer).toContainText('Building loan not in the price, so not compared with the district median');
+    // The bill contains this loan, so nothing comes on top.
+    await page.goto('/dashboard/listings/' + insertedIds[5]);
+    await expect(costs).toContainText('Monthly bill incl. reserve€264');
+    await expect(page.locator('main')).not.toContainText('Building loan');
     for (const [i, label, warning] of [[1, 'Not approved for living', 'Ask whether you may live there.'],
       [2, 'Sold only with another home', 'You cannot buy this home alone.']] as const) {
       await page.goto('/dashboard/listings/' + insertedIds[i]);

@@ -206,7 +206,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ['Condition', listing.condition],
     ['Heating', listing.heating || listing.heating_type || 'Not stated'],
     ['Monthly bill', listing.monthly_charges_eur > 0 ? money(listing.monthly_charges_eur) : 'Not stated'],
-    ['Building loan', facts.building_loan_eur_month && money(facts.building_loan_eur_month) + ' / month'],
+    ['Building loan', !!facts.building_loan_eur_month && money(facts.building_loan_eur_month) + ' / month'],
     ['Operating costs', listing.betriebskosten > 0 && !(listing.monthly_charges_eur && listing.betriebskosten_estimated) &&
       (listing.betriebskosten_estimated ? 'Est. ' : '') + money(coop ? listing.betriebskosten : runningCosts(listing)) + ' / month'],
     [facts.hwb_grade ? 'HWB class' : 'Reported energy class', facts.hwb_grade || listing.energy_class],
