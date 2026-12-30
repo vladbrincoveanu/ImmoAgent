@@ -19,22 +19,25 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
     const { insertedIds } = await homes.insertMany([
       { ...flat, url: 'https://fixture.invalid/a', source_enum: 'willhaben', lift_present: true },
       { ...flat, url: 'https://fixture.invalid/b', source_enum: 'findmyhome' },
+      { ...flat, url: 'https://fixture.invalid/c', source_enum: 'immo_sn' },
     ]);
     await publishRankings(db);
     const search = async (filters: string) => (await rankedPurchases(db, new URLSearchParams('district=1100&' + filters))).homes;
     expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
     const copy = { _id: insertedIds[1] };
-    for (const description of ['Aufzug vorhanden: nein', 'Das Haus verfügt über keinen Aufzug.']) {
+    const checkLift = async (description: string, lift: true | null) => {
       await homes.updateOne(copy, { $set: { description } });
       expect(await search('')).toHaveLength(1);
       expect(await search('sources=willhaben')).toHaveLength(1);
-      expect(await search('lift=true')).toEqual([]);
-      expect(await search('lift=true&sources=willhaben')).toEqual([]);
+      expect(await search('lift=true')).toHaveLength(lift ? 1 : 0);
+      expect(await search('lift=true&sources=willhaben')).toHaveLength(lift ? 1 : 0);
       for (const id of Object.values(insertedIds)) {
         const current = await currentListingById(db, id);
-        expect((await listingAssessment(db, current!)).row.lift_present).toBeNull();
+        expect((await listingAssessment(db, current!)).row.lift_present).toBe(lift);
       }
-    }
+    };
+    await checkLift('Aufzug vorhanden: nein', null);
+    await checkLift('Das Haus verfügt über keinen Aufzug.', null);
     await homes.updateOne(copy, { $set: { purchase_description: 'Lift vorhanden.' } });
     expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
     await homes.updateOne(copy, { $set: { purchase_description: 'Unbefristet vermietet. Kein Aufzug vorhanden.' } });
@@ -42,7 +45,14 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
 
     await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Helle Wohnung.' } });
     await publishRankings(db);
-    await homes.updateOne(copy, { $set: { purchase_description: 'Kein Aufzug vorhanden.' } });
+    await checkLift('Helle Wohnung ohne Aufzug.', null);
+    await checkLift('Helle Wohnung mit Aufzug.', true);
+    for (const description of ['Helle Wohnung ohne Aufzug und unbefristet vermietet.',
+      'Helle Wohnung ohne Aufzug. Neuer Kaufpreis € 324.000.']) {
+      await homes.updateOne(copy, { $set: { description } });
+      expect(await search('sources=willhaben&max_price=290000')).toEqual([]);
+    }
+    await homes.updateOne(copy, { $set: { description: 'Helle Wohnung.', purchase_description: 'Kein Aufzug vorhanden.' } });
     expect(await search('sources=willhaben')).toHaveLength(1);
     expect(await search('lift=true')).toEqual([]);
 

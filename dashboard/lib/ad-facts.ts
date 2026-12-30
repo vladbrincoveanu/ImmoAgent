@@ -111,9 +111,14 @@ function buildingLoan(text: string, bill?: number | null) {
   }
 }
 
-export function statedLift(text: string) {
-  if (noLift.test(text)) return false;
-  if (lift.test(text)) return true;
+// Keep the surrounding words when a publisher adds “mit Lift” or “ohne Aufzug”
+// inside an existing sentence. Use the same evidence as advertisedFacts.
+export function withoutLiftClaim(sentence: string) {
+  const claim = sentence.match(noLift) ?? sentence.match(lift);
+  if (!claim) return sentence;
+  const before = sentence.slice(0, claim.index).replace(/\b(?:verfügt über|hat|besitzt) $/i, '').trimEnd();
+  const after = sentence.slice(claim.index! + claim[0].length).replace(/^ vorhanden\b/i, '').trimStart();
+  return (before + ' ' + after).replace(/\( \)/g, '').trim().replace(/,? +(?=[.!?;|,])/g, '').replace(/,$/, '');
 }
 
 export function advertisedFacts(ad: Document) {
@@ -130,8 +135,8 @@ export function advertisedFacts(ad: Document) {
     else if (levels.size || floorWord.test(text)) row.floors_unclear = true;
   }
   if (ad.lift_present == null) {
-    const claim = statedLift(text);
-    if (claim != null) row.lift_present = claim;
+    if (noLift.test(text)) row.lift_present = false;
+    else if (lift.test(text)) row.lift_present = true;
   }
   for (const field of ['heating', 'heating_type']) {
     if (ad[field] && (!/[a-zäöü]/i.test(ad[field]) || /heizungheizungsart/i.test(ad[field]))) row[field] = null;
