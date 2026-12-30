@@ -13,17 +13,22 @@ const linked = String.raw`(?:es)?(?:\s*\(?nr\.?\s*\d+\)?)?(?:\s*\((?:optional zu
 const space = new RegExp(String.raw`\b(?:${parking})${linked}[\s:(,–-]*(?:(?:um|für|kostet|zum (?:kauf)?preis von|verpflichtend zu kaufen)\s+)?(?:${plus}\s*)?${amount}`, 'i');
 // A trailing "zzgl. USt." describes tax on the space, not an obligation to buy it.
 const extra = String.raw`(?<!nicht\s|kein\s|keine\s)(?:verpflichtend\w*|obligatorisch\w*|mitzukaufen|mitzuerwerben|muss (?:für [^.!?;]{0,12}(?:\.\d{3})?[^.!?;]{0,8})?(?:mit|dazu ?)?(?:gekauft|erworben) werden|(?:gekauft|erworben) werden muss)`;
-const compulsory = new RegExp(String.raw`(?:${plus}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})(?:es)?(?![a-zäöüß])(?:\s*\(nr\.?\s*\d+\))?(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
+const tied = String.raw`\bnur (?:gemeinsam|zusammen) mit (?:dem|der|einem|einer) (?:${parking})\b`;
+const compulsory = new RegExp(String.raw`${tied}|(?:${plus}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})(?:es)?(?![a-zäöüß])(?:\s*\(nr\.?\s*\d+\))?(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
 // A buyer may take the space: "kann um € 44.000 erworben werden", "besteht die Möglichkeit", "steht zur Verfügung", "je Stellplatz".
 const inSentence = String.raw`(?:[^.!?;]|\.(?=\d))`;
 const optional = new RegExp([
   String.raw`(?<!nicht\s)optional[^.!?;]{0,60}\b(?:${parking})\b|\b(?:${parking})\b${inSentence}{0,45}?(?<!nicht\s)optional`,
-  String.raw`(?:\bkann${inSentence}{0,60}?\b(?:${parking})|\b(?:${parking})\s+kann)\b${inSentence}{0,90}?\b(?:gekauft|erworben) werden`,
+  String.raw`(?:\bkann(?! nur\b)${inSentence}{0,60}?\b(?:${parking})|\b(?:${parking})\s+kann)\b${inSentence}{0,90}?\b(?:gekauft|erworben) werden`,
   String.raw`\bmöglichkeit\b${inSentence}{0,40}?\b(?:${parking})\b${inSentence}{0,40}?\b(?:erwerben|kaufen)`,
   String.raw`\bsteht ein(?:\s+\w+)?\s+(?:${parking})\b${inSentence}{0,60}?\bzur verfügung`,
   String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b`,
 ].join('|'), 'i');
 const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
+
+// "Stellplatz Nr. 1 … Stellplatz Nr. 2 …" are two spaces, even at one price. "€ 25.900 netto" is not what a buyer pays.
+const several = new RegExp(String.raw`\b(?:${parking})\s*nr\.?\s*2\b|\b(?:zwei|beide|zweite[rnms]?) (?:${parking})`, 'i');
+const netPrice = new RegExp(String.raw`(?:${space.source})[\s,–-]*(?:(?:€|eur(?:o)?)\s*)?(?:netto|(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst))`, 'i');
 
 function prices(regex: RegExp) {
   return { $map: {
@@ -52,8 +57,9 @@ export function packageStages(): Document[] {
     { $gt: [{ $size: '$_totals' }, 1] },
     // Different prices for a space that a buyer may skip do not change the price of the home.
     // Ads repeat the clause for a compulsory space, so count equal prices once.
-    { $and: [{ $not: ['$_optional'] }, { $gt: [{ $size: { $cond: ['$_required', { $setUnion: ['$_spaces', []] }, '$_spaces'] } }, 1] }] },
+    { $and: [{ $not: ['$_optional'] }, { $gt: [{ $size: { $cond: [{ $and: ['$_required', { $not: [matches(several)] }] }, { $setUnion: ['$_spaces', []] }, '$_spaces'] } }, 1] }] },
     { $and: ['$_included', '$_optional'] },
+    { $and: ['$_required', matches(netPrice)] },
     { $and: [{ $not: [stated] }, matches(/\bgesamtkaufpreis\s*[:=]/i)] },
     { $and: ['$_required', { $or: ['$_optional', '$_included', { $not: ['$parking_eur'] }] }] },
     { $and: [stated, { $ne: [stated, '$price_total'] }, { $or: [

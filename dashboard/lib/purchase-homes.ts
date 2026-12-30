@@ -45,7 +45,8 @@ export function buyerAd(ad: Document): Document {
   // A published total may agree with the owner price but not the investor headline.
   const parking_treatment = facts.owner_price && ad.owner_parking_candidate &&
     ad.stated_package_eur === price + ad.parking_eur ? 'required_extra' : ad.parking_treatment;
-  const total = parking_treatment === 'unclear' || price == null ? null :
+  // The other home's price is unknown, so no budget can include this one.
+  const total = parking_treatment === 'unclear' || price == null || facts.not_a_home === 'Sold only with another home' ? null :
     price + (parking_treatment === 'required_extra' ? ad.parking_eur : 0);
   const commission_free = isCommissionFree(ad);
   const commission_conflict = hasCommissionConflict(ad);
@@ -224,7 +225,7 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
 }
 
 const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
-  'monthly_charges_eur', 'building_loan_eur_month', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
+  'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
 // FindMyHome adds its own ad number to the broker's headline, and portals print dashes and quotes differently.
 export const headline = (title: unknown) => normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '')
@@ -279,6 +280,18 @@ function linkPortalCopies(ads: Document[], first: Map<string, number>) {
   }
 }
 
+// The ad with the bill says whether it contains the building loan. If it does not, compare the bill with the parts in the other ad.
+function buildingLoan(row: Document, copies: Document[]): number | undefined {
+  const billed = [row, ...copies].find(ad => ad.monthly_charges_eur != null);
+  if (billed?.building_loan_eur_month != null) return billed.building_loan_eur_month;
+  const lent = [row, ...copies].find(ad => ad.building_loan_eur_month != null);
+  if (!billed || !lent) return lent?.building_loan_eur_month;
+  const { betriebskosten, betriebskosten_estimated, ruecklage_eur_month, building_loan_eur_month: loan } = lent;
+  const fits = betriebskosten > 0 && !betriebskosten_estimated &&
+    betriebskosten + (ruecklage_eur_month ?? 0) + loan <= billed.monthly_charges_eur + 1;
+  return fits ? 0 : loan;
+}
+
 // Keep one observation per source for source-specific searches. Inherit
 // missing facts from a linked copy.
 export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
@@ -322,10 +335,10 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
       sources.add(source);
       if (linked.length > 1) row.linked_terms = linked;
       if (dates.length) row.first_scraped_at = Math.min(...dates);
+      const loan = buildingLoan(row, copies);
+      if (loan != null) row.building_loan_eur_month = loan;
       for (const copy of copies) {
         if (copy.commission_free && !row.commission_conflict) row.commission_free = true;
-        // A bill says whether it contains the building loan, so take both from one ad.
-        if (row.monthly_charges_eur == null && copy.monthly_charges_eur != null) row.building_loan_eur_month = copy.building_loan_eur_month ?? 0;
         for (const key of fill) if (row[key] == null && copy[key] != null) row[key] = copy[key];
         if ((row.betriebskosten == null || row.betriebskosten_estimated) && copy.betriebskosten > 0 && !copy.betriebskosten_estimated) {
           row.betriebskosten = copy.betriebskosten;

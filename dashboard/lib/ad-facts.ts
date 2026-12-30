@@ -25,7 +25,7 @@ const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?(?:rücklag
 // So does "Betriebskosten inkl. Rücklage sowie Akonto Heizung: EUR 393".
 const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${reserve})(?: und ${vat}| sowie [^:.€0-9]{1,60}(?=:))?\)?)(?=[\s:])`, 'i');
 const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including}|und inkludieren[^.€0-9]{0,60}) ${reserve}`, 'i');
-const reserveOnTop = new RegExp(String.raw`^(?:exkl|zzgl)\.? ${reserve}`, 'i');
+const reserveOnTop = new RegExp(String.raw`^\(?(?:exkl\.?|zzgl\.?|zuzüglich) ${reserve}`, 'i');
 // "179,85 € zzgl. 10% USt." is net. Running costs carry 10% VAT.
 const plusVat = new RegExp(String.raw`^(?:zzgl\.?|zuzüglich|exkl\.?|\+|plus) (?:10 ?% ?)?${vat}`, 'i');
 
@@ -59,7 +59,7 @@ function monthlyCosts(text: string) {
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || !net && !reserveOnTop.test(after) && /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
-    if (whole || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
+    if (whole && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   const stated = totals.size ? totals : bill;
@@ -76,7 +76,9 @@ const loans = [
   String.raw`${money}\s*(?:pro monat |monatlich )?${debt.replace('darlehens?(?:raten?|rückzahlung(?:en)?|tilgung)?', 'darlehensr(?:aten?|ückzahlung(?:en)?)')}\b(?!\s*:)`,
   String.raw`(?:sanierung|darlehen|kredit)[^€]{0,160}?${money}\s*(?:an )?zusätzlichen monatlichen kosten`,
 ].map(source => new RegExp(source, 'giu'));
-const settled = /getilgt|\b(?:vom|durch den) verkäufer|verkäufer(?:in|seite)?\s+(?:übernimmt|trägt|zahlt|tilgt)/i;
+const settled = /\b(?:vom|von der|durch den|durch die) verkäufer(?:in|seite)?\b(?![^.\n]{0,60}\bnicht\b)|verkäufer(?:in|seite)?\s+(?:übernimmt|trägt|zahlt|tilgt)(?!\s+(?:\S+\s+){0,3}nicht\b)/i;
+const perYear = /^\s*(?:,[-–]+\s*)?(?:jährlich|(?:pro|im) jahr|\/ ?jahr|p\. ?a\.)/i;
+const onTop = /\bhinzu\b|\bdazu\b|\bzusätzlich/i;
 const partOfBill = new RegExp(String.raw`(?:\b${including}|\bin den) (?:[\p{L}&.,-]+ ){0,4}$|"?sonstiges"?\s*:?[\s-]*$`, 'iu');
 const listed = /\bgesamt(?:vorschreibung)?\b[^.\n]{0,20}(?:€|eur|\d)|\btotal\b|\bin summe\b|bestehend aus|setzt sich/i;
 
@@ -95,9 +97,10 @@ function buildingLoan(text: string, bill?: number | null) {
     const end = match.index! + match[0].length;
     const before = text.slice(Math.max(0, match.index! - 200), match.index);
     const after = text.slice(end, end + 200);
-    if (euros >= 2000 || partOfBill.test(before) && bill == null || /finanzier[^.\n]{0,60}$/i.test(before)) continue;
-    if (settled.test(after) || bill != null && (partOfBill.test(before) || listed.test(before + match[0] + after.slice(0, 120)) ||
-      addsUp(bill, euros, before + match[0] + after))) return 0;
+    if (euros >= 2000 || perYear.test(after) || partOfBill.test(before) && bill == null || /finanzier[^.\n]{0,60}$/i.test(before)) continue;
+    const nearby = before + match[0] + after;
+    if (settled.test(after) || bill != null && (partOfBill.test(before) || addsUp(bill, euros, nearby) ||
+      listed.test(before + match[0] + after.slice(0, 120)) && !onTop.test(before.slice(-60) + match[0] + after.slice(0, 40)))) return 0;
     return euros;
   }
 }

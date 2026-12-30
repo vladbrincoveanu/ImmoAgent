@@ -77,7 +77,7 @@ const dwelling = /wohn(?!haus)|zimmer|loft(?!stil)|apartment|gar[cç]onni|pentho
 
 // The building permit fixes the use of a room. "Als Büro geeignet" says nothing about it.
 const workplace = String.raw`(?:atelier|büro|geschäftslokal|ordination|gewerbe|lager|arbeitsr(?:aum|äume))`;
-const unapproved = new RegExp(String.raw`(?<!ehemals |früher |ursprünglich |einst )\bals ${workplace}[^.!?\n]{0,40}\bgewidmet|(?<!keine |ehemalige |ehemaligen |frühere |früheren |ohne )\b${workplace}s?widmung\b`, 'i');
+const unapproved = new RegExp(String.raw`(?<!ehemals |früher |ursprünglich |einst |nicht )\bals ${workplace}(?:(?!(?<!nicht )als wohn)[^.!?\n]){0,40}\bgewidmet|(?<!keine |ehemalige |ehemaligen |frühere |früheren |ohne )\b${workplace}s?widmung\b`, 'i');
 
 // "Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen": nobody can buy this home for its price.
 const together = String.raw`(?:nur|ausschließlich) (?:gemeinsam|zusammen|im paket) mit (?:einer|der|dem|einem) [^.!?\n]{0,40}(?:wohnung|penthouse|haus)`;
