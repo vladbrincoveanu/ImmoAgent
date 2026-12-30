@@ -45,13 +45,16 @@ SOURCES = tuple(source for source in PURCHASE_SOURCES if source != 'derstandard'
 READ_ERRORS = (requests.RequestException, TimeoutException, RuntimeError, ValueError, TypeError, KeyError, AttributeError)
 
 
-def catalogue(scraper, deadline):
+def catalogue(scraper, deadline, ads):
     """Use the citywide index for unchanged asks only. Always verify changes on the unit."""
     if time.monotonic() >= deadline:
         return {}
     first = catalogue_page(scraper, 1)
     result = {}
-    for page in range(1, math.ceil(first['rowsFound'] / first['rowsRequested']) + 1):
+    pages = math.ceil(first['rowsFound'] / first['rowsRequested'])
+    if ads < pages:
+        return {}  # Opening these few ads directly takes fewer requests than the index.
+    for page in range(1, pages + 1):
         if time.monotonic() >= deadline:
             break
         data = first if page == 1 else catalogue_page(scraper, page)
@@ -619,7 +622,7 @@ def check_source(mongo, source, *, apply=False, deadline=math.inf, recent=False)
         index = {}
         if source == 'willhaben' and ads:
             scraper = WillhabenScraper(config={'criteria': {}}, mongo=mongo)
-            index = catalogue(scraper, deadline)
+            index = catalogue(scraper, deadline, len(ads))
             galleries.update({url: photos for url, _, _, photos in index.values()})
         if source == 'derstandard' and ads:
             renderer = DerStandardScraper(config={'criteria': {}}, mongo=mongo)

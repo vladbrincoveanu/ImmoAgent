@@ -296,7 +296,7 @@ def test_price_run_rereads_conflicted_rows_and_rechecks_only_missing_prices(monk
                     homes.insert_one(dict(HOME, url=third, price_per_m2=390000 / 76.25))
                 return original(batch)
 
-            def catalogue(scraper, deadline):
+            def catalogue(*_):
                 return {advert_id('willhaben', url): (url, (390000, False), datetime.now(timezone.utc), [url + 'a.jpg'])
                         for url in (URL, second, third)}
 
@@ -347,7 +347,7 @@ def test_willhaben_sold_is_terminal_only_on_the_right_ad(monkeypatch, final_url)
     mongo = Mock()
     mongo.sale_snapshots.return_value = [HOME]
     mongo.record_availability.return_value = 1
-    monkeypatch.setattr('daily_prices.catalogue', lambda scraper, deadline: {})
+    monkeypatch.setattr('daily_prices.catalogue', lambda *_: {})
     status = {'id': '456', 'advertStatus': {'id': 'sold'}}
     monkeypatch.setattr('daily_prices.WillhabenScraper._fetch_with_retry',
                         lambda self, url: response(final_url, advertDetails=status))
@@ -360,13 +360,24 @@ def test_willhaben_sold_is_terminal_only_on_the_right_ad(monkeypatch, final_url)
 
 def test_willhaben_catch_up_does_not_start_another_catalogue_page_after_the_deadline():
     mongo = Mock()
-    mongo.sale_snapshots.return_value = [HOME]
+    mongo.sale_snapshots.return_value = [HOME, dict(HOME, url=URL.replace('123', '456'))]
     page = dict(rowsFound=400, rowsRequested=200, advertSummaryList={'advertSummary': []})
     with patch('daily_prices.catalogue_page', return_value=page) as load, \
             patch('daily_prices.time.monotonic', side_effect=[1, 1, 2, 2, 2]):
         assert check_source(mongo, 'willhaben', recent=True, deadline=2)['timeout'] == 1
     load.assert_called_once()
     mongo.confirm_prices.assert_not_called()
+
+
+@pytest.mark.parametrize('ads, pages_read', [(2, 1), (3, 3)])
+def test_a_few_willhaben_ads_are_opened_directly_instead_of_reading_the_whole_index(ads, pages_read):
+    mongo = Mock()
+    mongo.sale_snapshots.return_value = [dict(HOME, url=URL.replace('123', str(n))) for n in range(ads)]
+    page = dict(rowsFound=600, rowsRequested=200, advertSummaryList={'advertSummary': []})
+    with patch('daily_prices.catalogue_page', return_value=page) as load, \
+            patch('daily_prices.willhaben_price', return_value=(390000, False)) as read:
+        check_source(mongo, 'willhaben', recent=True)
+    assert load.call_count == pages_read and read.call_count == ads
 
 
 @pytest.mark.integration
@@ -430,7 +441,7 @@ def test_daily_check_verifies_slug_changes_records_once_and_keeps_each_source(mo
             final = db.get_listing(URL)
             assert final['price_total'] == 360000 and not final['price_on_request']
             assert [item['price_total'] for item in final['price_history']] == [390000, 375000, None]
-            monkeypatch.setattr('daily_prices.catalogue', lambda scraper, deadline: {})
+            monkeypatch.setattr('daily_prices.catalogue', lambda *_: {})
             redirect = Mock(status_code=200, url='https://www.willhaben.at/iad/?fromExpiredAdId=456', content=b'')
             monkeypatch.setattr('daily_prices.WillhabenScraper._fetch_with_retry', lambda self, url: redirect)
             assert check_source(db, 'willhaben', apply=True)['unverified'] == 1
