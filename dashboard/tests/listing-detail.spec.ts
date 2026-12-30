@@ -323,7 +323,11 @@ test('the purchase panel and full page show the stored gallery in publisher orde
   const { homes, run } = data;
   const path = '/immobilien/wohnung-' + run.replaceAll('-', '').toUpperCase();
   const photos = [1, 2, 3].map(n => `https://photos.invalid/${run}/${n}.webp`);
-  await page.route('https://photos.invalid/**', r => r.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' }));
+  const loaded = new Set<string>();
+  await page.route('https://photos.invalid/**', r => {
+    loaded.add(r.request().url());
+    return r.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' });
+  });
   const { insertedId } = await homes.insertOne({
     run, url: 'https://immo.sn.at' + path, source_enum: 'immo_sn', title: 'Helle Wohnung mit Balkon', bezirk: '1210',
     address: '1210 Wien', price_total: 349500, area_m2: 62.5, rooms: 2, image_url: '/vienna-small.webp',
@@ -341,11 +345,26 @@ test('the purchase panel and full page show the stored gallery in publisher orde
     await panel.getByRole('button', { name: 'Next photo' }).click();
     await expect(panel.getByRole('button', { name: 'Enlarge photo' }).locator('img')).toHaveAttribute('src', photos[1]);
 
+    loaded.clear();
     await page.goto('/dashboard/listings/' + insertedId);
     const main = page.getByRole('main');
     const overview = main.getByRole('region', { name: 'Listing overview' });
     const image = overview.getByRole('img', { name: /^Listing image/, includeHidden: true });
     await expect(image).toHaveAttribute('src', photos[0]);
+    // The photos on both sides load before the buyer asks for them.
+    await expect.poll(() => [...loaded].sort()).toEqual(photos);
+    // Focus on the page itself must not draw lines down both sides.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(main).toBeFocused();
+    await expect(main).toHaveCSS('outline-style', 'none');
+    // On a short phone, no other control covers the arrows.
+    await page.setViewportSize({ width: 320, height: 568 });
+    const box = async (target: Locator) => (await target.boundingBox())!;
+    const next = await box(overview.getByRole('button', { name: 'Next photo' }));
+    const share = await box(overview.getByRole('button', { name: 'Share listing' }));
+    expect(share.y + share.height).toBeLessThanOrEqual(next.y);
+    await expect(overview.getByRole('button', { name: 'Enlarge listing photo' }).locator('svg')).toBeHidden();
     await checkOverview(page, overview);
     await overview.getByRole('button', { name: 'Previous photo' }).click();
     await expect(image).toHaveAttribute('src', photos[2]);
