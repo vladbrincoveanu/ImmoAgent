@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useOfferTracking } from '@/components/useOfferTracking';
-import { euros, quantity, rentalPath, type Rental, type Language } from '@/lib/coop-directory';
+import { directory, euros, quantity, rentalPath, type Rental, type Language } from '@/lib/coop-directory';
 import { monthlyEuro } from '@/lib/site';
 import styles from './directory.module.css';
 
@@ -12,21 +12,44 @@ export function AlertLink({ href, language }: { href: string; language: Language
   return <a href={href} onClick={onClick}>Pro ansehen · <span ref={price}>{monthlyEuro} € pro Monat</span> ↗</a>;
 }
 
-export function RentalResults({ homes, fixed, language }: { homes: Rental[]; fixed: boolean; language: Language }) {
+function budget(homes: Rental[], rent: string, funds: string, rooms = '') {
+  const candidates = homes.filter(h => (!rent || h.rent <= Number(rent)) && (!rooms || h.rooms >= Number(rooms)));
+  const results = candidates.filter(h => !funds || (h.funds !== null && h.funds <= Number(funds)));
+  const missing = candidates.filter(h => h.funds === null).length;
+  const over = funds ? candidates.length - results.length - missing : 0;
+  return { results, missing, over, withinRent: candidates.length };
+}
+
+const exampleRent = '900', exampleFunds = '10000';
+
+export function RentalResults({ homes, fixed, language, district }: {
+  homes: Rental[]; fixed: boolean; language: Language; district?: boolean;
+}) {
   const de = language === 'de';
   const placeholder = de ? 'Beliebig' : 'Any';
   const [rent, setRent] = useState('');
   const [funds, setFunds] = useState('');
   const [rooms, setRooms] = useState('');
   const [order, setOrder] = useState('rent');
-  const candidates = homes.filter(h => (!rent || h.rent <= Number(rent)) && (!rooms || h.rooms >= Number(rooms)));
-  const results = candidates.filter(h => !funds || (h.funds !== null && h.funds <= Number(funds)));
-  const missing = candidates.filter(h => h.funds === null).length;
-  const over = funds ? candidates.length - results.length - missing : 0;
+  const { results, missing, over } = budget(homes, rent, funds, rooms);
+  const example = de && !fixed && budget(homes, exampleRent, exampleFunds);
   if (order === 'funds') results.sort((a, b) => (a.funds ?? Infinity) - (b.funds ?? Infinity) || a.rent - b.rent);
   if (order === 'area') results.sort((a, b) => b.area - a.area);
 
   return <>
+    {example && <div className={styles.example}>
+      <div>
+        <strong>Bis 900 € Miete und 10.000 € Eigenmittel</strong>
+        <p>Im Budget {example.results.length === 1 ? 'liegt' : 'liegen'} <strong>{example.results.length} von {homes.length} {homes.length === 1 ? 'Angebot' : 'Angeboten'}</strong>.</p>
+        <p>{example.withinRent} bis 900 € Miete · davon {example.over} über dem Eigenmittellimit und {example.missing} ohne genauen Beitrag</p>
+      </div>
+      {example.withinRent > 0 ? <button type="button" onClick={() => {
+        setRent(exampleRent);
+        setFunds(example.results.length ? exampleFunds : '');
+        setRooms('');
+      }}>{example.results.length ? 'Beispiel anwenden' : 'Nur nach Miete filtern'}</button>
+        : district && <a href={directory.de}>Alle Bezirke vergleichen</a>}
+    </div>}
     {!fixed && !de && <p id="rooms-guide">Room counts include living rooms. A listing for <span lang="de-AT">2 Zimmer</span> can mean one living room and one bedroom.</p>}
     {!fixed && <div className={styles.filters} role="search" aria-label={de ? 'Wohnungen filtern' : 'Filter flats'}>
       <label>{de ? 'Miete bis (€)' : 'Max monthly rent (€)'}

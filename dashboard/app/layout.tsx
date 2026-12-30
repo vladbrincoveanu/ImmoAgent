@@ -34,11 +34,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider>
           <AccountStatus>
             <SiteHeader />
+            <WebAnalytics optional={posthogEnabled()} />
             {children}
             <LegalFooter />
           </AccountStatus>
         </ThemeProvider>
-        <WebAnalytics optional={posthogEnabled()} />
       </body>
     </html>
   );

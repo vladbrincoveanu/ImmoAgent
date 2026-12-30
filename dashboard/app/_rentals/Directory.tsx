@@ -172,13 +172,21 @@ export async function Directory({ params, searchParams, language }: DirectoryPro
         {' '}Mit einem Limit siehst du nur Angebote mit einem genauen aktuellen Betrag.</>
         : <>{known} of {rows.length} {rows.length === 1 ? 'listing gives' : 'listings give'} the upfront contribution
           {' '}(<span lang="de-AT">Finanzierungsbeitrag</span>). Setting a limit shows only listings with an exact current amount.</>}</p>}
-      <RentalResults homes={rows} fixed={zero} language={language} />
+      <RentalResults homes={rows} fixed={zero} language={language} district={!!district} />
     </>}
     {alternatives.length > 0 && <section>
       <h2 id={rows.length ? undefined : 'angebote'}>{de ? 'Alternativen mit niedrigen Eigenmitteln' : 'Alternatives with a low contribution'}</h2>
       <p>{de ? 'Für diese Wohnungen ist ein Finanzierungsbeitrag fällig. Der niedrigste angegebene Betrag steht oben.'
         : 'These flats require an upfront contribution. The lowest stated amount comes first.'}</p>
       <RentalResults homes={alternatives} fixed language={language} />
+    </section>}
+    {de && !zero && rows.length > 0 && <section className={styles.guide}>
+      <h2>Gefördert oder freifinanziert in {district ? district.postcode + ' Wien' : 'Wien'}?</h2>
+      <p>Die Höhe der Eigenmittel verrät dir nicht, ob eine Wohnung gefördert ist.
+        Prüfe im Originalinserat die Vergabe. Wenn die Angabe fehlt, frag den Bauträger direkt.</p>
+      <p>„Ist diese Wohnung freifinanziert oder gefördert? Brauche ich ein Wiener Wohn-Ticket?
+        Wie hoch sind der aktuelle Finanzierungsbeitrag und die Kaution? Gibt es eine Ablöse?“</p>
+      <a href="https://wohnberatung-wien.at/wohnungssuche/wohnungssuche">Vergabe und Voraussetzungen bei der Wohnberatung Wien ↗</a>
     </section>}
     {de ? zero && <section className={styles.guide}>
       <h2>Welche Kosten bleiben bei 0 € Eigenmitteln?</h2>

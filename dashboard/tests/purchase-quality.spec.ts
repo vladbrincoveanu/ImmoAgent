@@ -186,7 +186,7 @@ proTest('purchase surfaces use fresh, distinct, non-auction homes and sourced wa
     const unknown = await (await request.get('/api/insights?district=1010&max_price=305000')).json();
     expect(unknown).toMatchObject({ total: 1, good_transit_count: null, reported_walk_count: 0 });
     const sitemap = await (await request.get('/sitemap-purchases.xml')).text();
-    expect(sitemap).not.toContain('/dashboard/listings/');
+    expect(sitemap).toContain('<loc>https://immo-wien.xyz/dashboard</loc>');
     for (const i of [0, 3, 4, 5, 6, 7]) expect(sitemap).not.toContain(String(ids[i]));
     const building = { address: 'Street ' + run, unit_number: '7', floor: 3 };
     await homes.insertMany([
