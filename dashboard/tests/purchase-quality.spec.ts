@@ -284,3 +284,47 @@ test('a sale by offers shows a guide price, and stated costs replace estimates o
     await client.close();
   }
 });
+
+test('a building loan, an unapproved studio and a tied sale are visible before a buyer trusts the price', async ({ page, request, baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const homes = client.db('immo').collection('listings');
+  const run = randomBytes(10).toString('hex');
+  const flat = (i: number, extra = {}) => ({ testRun: run, url: `https://fixture.invalid/${run}/${i}`, title: `Flat ${run} ${i}`,
+    property_id: run + i, bezirk: '1160', price_total: 300000, area_m2: 60, rooms: 3, processed_at: Math.floor(Date.now() / 1000),
+    image_url: '/vienna-small.webp', ...extra });
+  try {
+    const { insertedIds } = await homes.insertMany([
+      flat(0, { price_total: 240000, purchase_description: 'Betriebskosten betragen ca. EUR 264 (inkl. Rücklage). Anteilige Sanierung: Darlehensraten (monatlich 942 €).' }),
+      flat(1, { price_total: 240000, purchase_description: 'Diese als Atelier gewidmete Liegenschaft ist hell.' }),
+      flat(2, { price_total: 240000, purchase_description: 'Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen.' }),
+      flat(3, { price_total: 240000, purchase_description: 'Ein Stellplatz kann in der Tiefgarage um € 44.000,- erworben werden.' }),
+      flat(4, { price_total: 240000, purchase_description: 'Garagenplatz muss für 20.000€ dazu gekauft werden.' }),
+      ...Array.from({ length: 10 }, (_, i) => flat(i + 5)),
+    ]);
+    const offer = page.getByRole('region', { name: 'Before you make an offer' });
+    const costs = page.getByTestId('financing-estimate');
+    await page.goto('/dashboard/listings/' + insertedIds[0]);
+    await expect(costs).toContainText('Monthly bill incl. reserve€264');
+    await expect(costs).toContainText('Building loan€942');
+    await expect(offer).toContainText('A building renovation loan adds €942 a month.');
+    await expect(offer).toContainText('Building loan not in the price, so not compared with the district median');
+    for (const [i, label, warning] of [[1, 'Not approved for living', 'Ask whether you may live there.'],
+      [2, 'Sold only with another home', 'You cannot buy this home alone.']] as const) {
+      await page.goto('/dashboard/listings/' + insertedIds[i]);
+      await expect(offer).toContainText(label);
+      await expect(offer).toContainText(warning);
+      await expect(offer).not.toContainText('below district median');
+    }
+    await page.goto('/dashboard/listings/' + insertedIds[3]);
+    await expect(offer).toContainText('Optional parking €44,000 is excluded.');
+    // A home whose parking may be skipped stays in a search with a budget. One whose garage must be bought does not fit it.
+    const found = await (await request.get('/api/listings/top?district=1160&max_price=250000&limit=50')).json();
+    const ids = found.listings.map((row: { _id: string }) => row._id);
+    expect(ids).toContain(String(insertedIds[3]));
+    expect(ids).not.toContain(String(insertedIds[4]));
+  } finally {
+    await homes.deleteMany({ testRun: run });
+    await client.close();
+  }
+});
