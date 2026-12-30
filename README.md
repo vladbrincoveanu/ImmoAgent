@@ -201,9 +201,9 @@ Dashboard uses Next.js API routes under `dashboard/app/api/`. The legacy Flask `
 
 ### Ask Muse about a flat
 
-Select **Ask Muse** at the photo on a home's full page. It opens [Muse](https://muse.ai/) with a request to message the advertiser in German about availability and viewing times. Phones open the Muse app if it is installed. The request asks Muse to show you the message before sending it.
+Select **Ask Muse** at the photo on a home's full page. It opens [Muse](https://muse.ai/) with a request to message the advertiser in German about availability and viewing times. The request asks Muse to show you the message before sending it.
 
-The text goes into the `prompt` parameter of `https://muse.ai/chat`. Meta does not document that parameter, so the button also copies the text. If Muse opens empty, paste it. The request holds the ad link and public facts. For co-op providers it adds the flat's Immo-Wien page. Search filters, commute and financing stay out of it, and Immo-Wien never contacts the advertiser itself.
+The text goes into the `prompt` parameter of `https://muse.ai/chat`. Phones hand that link to the Muse app if it is installed. Meta does not document the parameter, and filling the text inside the app is untested, so the button also copies the text. If Muse opens empty, paste it. The request holds the ad link and public facts. For co-op providers it adds the flat's Immo-Wien page. Search filters, commute and financing stay out of it, and Immo-Wien never contacts the advertiser itself.
 
 ## 🏗️ Architecture
 

@@ -251,6 +251,7 @@
   .nearby section button { flex: 1; padding-inline: 6px; white-space: nowrap; }
 }
 @media (max-width: 374px) {
+  .tools button { min-width: 44px; font-size: 0; gap: 0; }
   .specs { column-gap: 8px; }
   .specs li, .facts dd { font-size: .875rem; gap: 4px; }
   .specs svg { width: 17px; }

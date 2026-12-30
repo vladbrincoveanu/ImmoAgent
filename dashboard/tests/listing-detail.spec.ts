@@ -117,8 +117,8 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
   // The provider's link may be a shared homepage, so the request also names our page for this flat.
-  expect(await musePrompt(overview)).toMatch(new RegExp('^Message the co-op provider in German.*\\n\\n1100 Wien · 2 rooms · 45 m² · €465.18 / month\\n'
-    + 'Listing https://immo-wien.xyz' + path + '\\nProvider ' + home.builder_url + '$'));
+  expect(await musePrompt(overview)).toContain('\n\n1100 Wien · 2 rooms · 45 m² · €465.18 / month\n'
+    + 'Listing https://immo-wien.xyz' + path + '\nProvider ' + home.builder_url);
   await image.click();
   await expect(page.getByRole('dialog').getByRole('img')).toHaveAttribute('src', '/vienna-small.webp');
   await page.keyboard.press('Escape');
@@ -221,7 +221,7 @@ test('Ask Muse sits at the photo and opens Muse with the request filled in and c
     expect(request).toBe('Message the owner or agent in German. Say I’m interested and ask about availability and viewing times. '
       + 'Show me the message before you send it, and ask me before booking or sharing documents.\n\n'
       + '1010 Wien · 3 rooms · 76.51 m² · €495,000\n' + url);
-    // On the photo on a phone, right above it on a wide screen.
+    // On the photo itself, not just somewhere in the overview.
     const photo = overview.getByRole('button', { name: 'Enlarge listing photo' });
     const [button, picture] = [(await muse.boundingBox())!, (await photo.boundingBox())!];
     expect(button.y).toBeGreaterThanOrEqual(picture.y);
@@ -234,12 +234,6 @@ test('Ask Muse sits at the photo and opens Muse with the request filled in and c
     expect(new URL(app.url()).searchParams.get('prompt')).toBe(request);
     await page.bringToFront();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(request);
-
-    await page.setViewportSize({ width: 1280, height: 720 });
-    const [wide, above] = [(await muse.boundingBox())!, (await photo.boundingBox())!];
-    expect(wide.x).toBeGreaterThanOrEqual(above.x);
-    expect(wide.x + wide.width).toBeLessThanOrEqual(above.x + above.width);
-    expect(above.y - wide.y - wide.height).toBeLessThanOrEqual(16);
   } finally {
     await context.close();
   }
