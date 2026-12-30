@@ -186,7 +186,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ? listing.special_features.filter((s: unknown) => typeof s === 'string').join(' · ') : null
   const floor = listing.floor ?? listing.floor_level
   const profile = buyerProfile(coop ? null : query.profile)
-  const gallery = coop ? await photoGallery(db, listing.url) : []
+  const gallery = await photoGallery(db, listing.url)
   const score = ranking ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
@@ -231,7 +231,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           </Link>
           <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing search={coop ? undefined : (highestShare != null ? mapSearch : listingSearch(search, estimate)).toString()} />
         </div>
-        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing).slice(0, coop ? 2 : 1)} entrance={exact} title={title} />
+        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing)} entrance={exact} title={title} />
         <div className={styles.summary}>
           <div>
             <h1>{title}</h1>

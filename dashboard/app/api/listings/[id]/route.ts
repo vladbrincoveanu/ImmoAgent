@@ -50,7 +50,7 @@ export async function GET(
     }
     // Override the score field to reflect the active profile
     result['image_url'] = listingPhoto(listing);
-    result['photos'] = assessment ? [] : await photoGallery(db, listing.url);
+    result['photos'] = await photoGallery(db, listing.url);
     result['price_sources'] = await propertyPrices(db, raw);
     if (listing.coop_kind === 'private_transfer') result['price_total'] = privateTransferRent(listing);
     result['ubahn_walk_minutes'] = walkMinutes(listing);
