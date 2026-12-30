@@ -2,7 +2,7 @@ import { advertisedFacts } from './ad-facts';
 import type { Document } from 'mongodb';
 import { timestamp } from './market-history';
 import { isCommissionFree, hasCommissionConflict } from './commission-free';
-import { mergeTenure, tenureFacts } from './purchase-tenure';
+import { mergeTenure, tenureFacts, tiedSale } from './purchase-tenure';
 import { listingLocation } from './listing-location';
 import { districts } from './district-names';
 import { validateDistrict } from './validators';
@@ -43,10 +43,10 @@ export function buyerAd(ad: Document): Document {
     .flat().some(text => typeof text === 'string' && requestMarker.test(text));
   const price = facts.investor_only || facts.is_auction ? null : facts.owner_price ?? ad.price_total ?? null;
   // A published total may agree with the owner price but not the investor headline.
-  const parking_treatment = facts.owner_price && ad.owner_parking_candidate &&
+  // Nobody can buy a tied home alone, and the price of the other one is unknown.
+  const parking_treatment = facts.not_a_home === tiedSale ? 'unclear' : facts.owner_price && ad.owner_parking_candidate &&
     ad.stated_package_eur === price + ad.parking_eur ? 'required_extra' : ad.parking_treatment;
-  // The other home's price is unknown, so no budget can include this one.
-  const total = parking_treatment === 'unclear' || price == null || facts.not_a_home === 'Sold only with another home' ? null :
+  const total = parking_treatment === 'unclear' || price == null ? null :
     price + (parking_treatment === 'required_extra' ? ad.parking_eur : 0);
   const commission_free = isCommissionFree(ad);
   const commission_conflict = hasCommissionConflict(ad);

@@ -230,6 +230,7 @@ it.each([
   ['Betriebskosten dzt. : 179,85 € zzgl. 10% Ust.', { betriebskosten: 197.84, monthly_charges_eur: undefined }],
   ['Betriebskosten belaufen sich auf ca. EUR 190,- zzgl. Rücklage von ca. EUR 70,-', { betriebskosten: 190, monthly_charges_eur: undefined }],
   ['Die monatlichen Kosten betragen EUR 215,00 zzgl. Rücklage von EUR 70,00.', { betriebskosten: 215, monthly_charges_eur: undefined }],
+  ['Monatliche Kosten: € 85 für Heizung und Warmwasser. Betriebskosten: EUR 220.', { betriebskosten: 220, monthly_charges_eur: undefined }],
   ['Betriebskosten 2026 EUR 180,00', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten für die Top 40 belaufen sich auf ca 95EUR.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
@@ -241,8 +242,11 @@ it('makes no price claim for a home that is sold only with another one', () => {
   for (const ad of [{ title: 'Rückzugsort zum Penthouse – nur gemeinsam mit einer Großwohnung erhältlich' },
     { purchase_description: 'Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen.' }]) {
     expect(buyerAd({ ...flat, ...ad })).toMatchObject({ not_a_home: 'Sold only with another home',
-      price_excluded: true, price_total: flat.price_total, package_eur: null });
+      price_excluded: true, price_total: flat.price_total, package_eur: null, parking_treatment: 'unclear' });
   }
+  const [tied, copy] = [{ purchase_description: 'Verkauf nur gemeinsam mit der Nachbarwohnung.' }, { source_enum: 'wohnnet', package_eur: flat.price_total }]
+    .map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, _id: String(i) }));
+  expect(mergeCopies([tied, copy]).map(row => [row.package_eur, row.parking_treatment])).toEqual([[null, 'unclear'], [null, 'unclear']]);
   for (const purchase_description of ['Besichtigung nur gemeinsam mit einer Nachbarwohnung.', 'Der Keller wird gemeinsam mit der Wohnung verkauft.']) {
     expect(buyerAd({ ...flat, purchase_description }).not_a_home).toBeNull();
   }
@@ -261,6 +265,7 @@ it.each([
   ['Es besteht keine Bürowidmung.', false],
   ['Die Wohnung ist nicht als Büro, sondern als Wohnung gewidmet.', false],
   ['Die Räume sind als Büro und als Wohnung gewidmet.', false],
+  ['Die Räume sind als Wohnung oder als Büro gewidmet.', false],
   ['Die Räume sind nicht als Wohnung, sondern als Büro gewidmet.', true],
 ])('makes no price claim for rooms that are not approved for living: %s', (purchase_description, unapproved) => {
   const ad = buyerAd({ ...flat, purchase_description });
@@ -300,6 +305,8 @@ it.each([
   ['Es ist ein Sanierungsdarlehen der Eigentümergemeinschaft zu übernehmen, welches mtl. € 92,- beträgt.', 92],
   ['Gesamtvorschreibung: € 320,00 pro Monat. Hinzu kommt eine Sanierungsdarlehensrate von monatlich € 85,00.', 85],
   ['Darlehensrate: € 90,00 monatlich. Das Darlehen wird beim Verkauf nicht getilgt.', 90],
+  ['Gesamtvorschreibung: € 320. Zzgl. Sanierungsdarlehen: € 85 monatlich.', 85],
+  ['Darlehensrate: € 90,00 monatlich. Das Darlehen wird nicht vom Verkäufer getilgt.', 90],
   ['Darlehensrate: € 90,00 monatlich. Es ist 2035 vollständig getilgt.', 90],
   // The stated bill already contains these.
   ['Gesamt: EUR 557,98 bestehend aus: Betriebskosten: EUR 262,75 Rücklage: EUR 159,24 Sanierungsdarlehen: EUR 135,99', 0, 557.98],
@@ -311,6 +318,8 @@ it.each([
   ['Das Darlehen der Gemeinschaft: monatlich € 85,31. Der offene Betrag wird vom Verkäufer vollständig getilgt.', 0],
   ['Darlehensrate: € 90,00 monatlich. Der Verkäufer tilgt das Darlehen beim Verkauf.', 0],
   ['Sanierungsdarlehen: EUR 1200 jährlich', undefined],
+  ['Jährliche Darlehensrate: EUR 960,00', undefined],
+  ['Finanzierungsbeispiel\nEigenmittel: € 60.000\nDarlehensrate: € 950 monatlich', undefined],
   ['Finanzierungsvorschlag: Darlehen, monatlich EUR 556,--', undefined],
   ['Kreditrate monatlich € 900', undefined],
   ['Das Darlehen von € 85.000 läuft bis 2041.', undefined],

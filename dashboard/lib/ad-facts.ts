@@ -55,6 +55,8 @@ function monthlyCosts(text: string) {
     const value = labelled.match(amount);
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
     const after = labelled.slice(value[0].length).trimStart();
+    // "Monatliche Kosten: € 85 für Heizung" is one part of the bill.
+    if (whole && /^für /i.test(after)) continue;
     const net = !whole && plusVat.test(after);
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
@@ -76,9 +78,11 @@ const loans = [
   String.raw`${money}\s*(?:pro monat |monatlich )?${debt.replace('darlehens?(?:raten?|rückzahlung(?:en)?|tilgung)?', 'darlehensr(?:aten?|ückzahlung(?:en)?)')}\b(?!\s*:)`,
   String.raw`(?:sanierung|darlehen|kredit)[^€]{0,160}?${money}\s*(?:an )?zusätzlichen monatlichen kosten`,
 ].map(source => new RegExp(source, 'giu'));
-const settled = /\b(?:vom|von der|durch den|durch die) verkäufer(?:in|seite)?\b(?![^.\n]{0,60}\bnicht\b)|verkäufer(?:in|seite)?\s+(?:übernimmt|trägt|zahlt|tilgt)(?!\s+(?:\S+\s+){0,3}nicht\b)/i;
+const settled = /(?<!nicht )\b(?:vom|von der|durch den|durch die) verkäufer(?:in|seite)?\b(?![^.\n]{0,60}\bnicht\b)|verkäufer(?:in|seite)?\s+(?:übernimmt|trägt|zahlt|tilgt)(?!\s+(?:\S+\s+){0,3}nicht\b)/i;
 const perYear = /^\s*(?:,[-–]+\s*)?(?:jährlich|(?:pro|im) jahr|\/ ?jahr|p\. ?a\.)/i;
-const onTop = /\bhinzu\b|\bdazu\b|\bzusätzlich/i;
+// A financing example shows the buyer's own mortgage.
+const otherLoan = /finanzierungs(?:beispiel|vorschlag|rechnung)|eigenmittel|eigenkapital|finanzier[^.\n]{0,60}$|jährliche[nr]?\s+$/i;
+const onTop = /\bzzgl\b|\bzuzüglich\b|\bhinzu\b|\bdazu\b|\bzusätzlich/i;
 const partOfBill = new RegExp(String.raw`(?:\b${including}|\bin den) (?:[\p{L}&.,-]+ ){0,4}$|"?sonstiges"?\s*:?[\s-]*$`, 'iu');
 const listed = /\bgesamt(?:vorschreibung)?\b[^.\n]{0,20}(?:€|eur|\d)|\btotal\b|\bin summe\b|bestehend aus|setzt sich/i;
 
@@ -97,7 +101,7 @@ function buildingLoan(text: string, bill?: number | null) {
     const end = match.index! + match[0].length;
     const before = text.slice(Math.max(0, match.index! - 200), match.index);
     const after = text.slice(end, end + 200);
-    if (euros >= 2000 || perYear.test(after) || partOfBill.test(before) && bill == null || /finanzier[^.\n]{0,60}$/i.test(before)) continue;
+    if (euros >= 2000 || perYear.test(after) || partOfBill.test(before) && bill == null || otherLoan.test(before)) continue;
     const nearby = before + match[0] + after;
     if (settled.test(after) || bill != null && (partOfBill.test(before) || addsUp(bill, euros, nearby) ||
       listed.test(before + match[0] + after.slice(0, 120)) && !onTop.test(before.slice(-60) + match[0] + after.slice(0, 40)))) return 0;
