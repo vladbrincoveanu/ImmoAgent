@@ -297,7 +297,7 @@ def test_price_run_rereads_conflicted_rows_and_rechecks_only_missing_prices(monk
                 return original(batch)
 
             def catalogue(scraper, deadline):
-                return {advert_id('willhaben', url): (url, (390000, False), datetime.now(timezone.utc), [url + 'a.jpg'])
+                return {advert_id('willhaben', url): (url, (390000, False), datetime.now(timezone.utc), [url + 'a.jpg', url + 'b.jpg'])
                         for url in (URL, second, third)}
 
             monkeypatch.setattr(db, 'confirm_prices', confirm)
@@ -306,7 +306,8 @@ def test_price_run_rereads_conflicted_rows_and_rechecks_only_missing_prices(monk
             monkeypatch.setattr(daily_prices, 'stale_calculations', lambda _: False)
             run(db, ['willhaben'], True)
             assert calls == [{URL, second}, {third}]
-            assert db.db.listing_photos.find_one({'_id': second}) == {'_id': second, 'photos': [second + 'a.jpg']}
+            assert db.db.listing_photos.find_one({'_id': second}) == {
+                '_id': second, 'photos': [second + 'a.jpg', second + 'b.jpg']}
             assert 'image_urls' not in db.get_listing(second)
             assert [x['price_total'] for x in db.get_listing(second)['price_history']] == [410000]
             report(db, apply=True)
