@@ -57,19 +57,28 @@ const restrictedUse = new RegExp([
   String.raw`\bnicht\s+ganzjährig\s+(?:bewohnbar|nutzbar)`,
   String.raw`\b(?<!nicht\s)(?:nur|ausschließlich)\s+(?:als\s+)?(?:ferien|zweit|neben|freizeit)wohnsitz`,
 ].join('|'), 'i');
-const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig/i;
+const works = String.raw`(?:sanierung|renovierung)`;
+const renovation = new RegExp([
+  String.raw`${works}s?(?:bedürftig|würdig)|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig|rohdiamant`,
+  // Not "keine Sanierung erforderlich" and not "leichter Renovierungsbedarf".
+  String.raw`(?<!keine |keinerlei |ohne )\b(?:(?:komplett|general|total|voll|grund|kern)[ -]?)?${works} (?:ist |wäre )?(?:dringend |unbedingt )?(?:erforderlich|notwendig|nötig)`,
+  String.raw`(?:erheblich|groß|hoh|rückgestaut)e[mnrs]? (?:${works}s- und )?${works}sbedarf|(?<!leichte[mnrs]? |kleine[mnrs]? |keine[mnrs]? |kein )\b${works}sbedarf aufweist`,
+  String.raw`in die jahre gekommene[mnrs]? (?:[\p{L}-]+ )?(?:altbau|eigentums)?wohnung`,
+].join('|'), 'iu');
+// In the text, these words can describe the building or another flat.
+const forWork = /(?:sanierungs|renovierungs)(?:projekt|objekt)|\b(?:handwerker|bastler)|\bneeds? (?:of )?renovat/i;
 
 // Nobody can live in a raw attic or a shop yet, so its low price per m² is no bargain. A flat can be sold together
 // with an attic, and "Dachgeschossausbau" with a room count can be a finished home.
 const rawAttic = /\brohdach(?:boden|böden|gescho)/i;
-const project = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
+const atticProject = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
 const premises = /^[^\p{L}]*(?:(?:\p{L}+[ -]){0,2}geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
 const dwelling = /wohn(?!haus)|zimmer|loft(?!stil)|apartment|gar[cç]onni|penthouse|maisonette/i;
 
 function unready({ title, rooms }) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
-  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && project.test(text))
+  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && atticProject.test(text))
     return 'Attic to convert';
   return premises.test(text) && !dwelling.test(text) ? 'Business premises' : null;
 }
@@ -116,6 +125,6 @@ function ownerTerms(ad) {
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
     is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad),
-    needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
+    needs_work: forWork.test(ad.title ?? '') || renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
 module.exports = { ownerTerms, restrictedUse };

@@ -237,6 +237,30 @@ it.each([
 });
 
 it.each([
+  [{ title: 'Komplettsanierung erforderlich. Aber sehr gute Aufteilung.' }, true],
+  [{ title: 'One-Room Period Apartment in Need of Renovation in a Prime Location' }, true],
+  [{ title: 'Dein Sanierungsprojekt! 2-Zimmer-Altbau ohne Heizung' }, true],
+  [{ title: 'HANDWERKER HIGHLIGHT | 33 m² große 1-Zimmerwohnung' }, true],
+  [{ title: 'Diese Garçonnière ist Ihr Rohdiamant!' }, true],
+  [{ purchase_description: 'Diese sanierungswürdige Eigentumswohnung liegt im 2. OG.' }, true],
+  [{ purchase_description: 'Komplett Sanierung erforderlich.' }, true],
+  [{ purchase_description: 'Die Wohnung weist einen erheblichen rückgestauten Sanierungs- und Renovierungsbedarf auf.' }, true],
+  [{ purchase_description: 'Eine Einheit ist modernisiert, während die zweite Renovierungsbedarf aufweist.' }, true],
+  [{ purchase_description: 'So wird aus einer in die Jahre gekommenen Altbauwohnung Ihr Zuhause.' }, true],
+  [{ purchase_description: 'Sanierungsarbeiten sind nicht erforderlich.' }, false],
+  [{ purchase_description: 'Es ist keine Sanierung erforderlich.' }, false],
+  [{ purchase_description: 'Eine Sanierung ist nicht notwendig.' }, false],
+  [{ purchase_description: 'Es besteht leichter Renovierungsbedarf.' }, false],
+  [{ purchase_description: 'Andere Wohnungen weisen einen umfassenderen Sanierungsbedarf auf.' }, false],
+  [{ purchase_description: 'Das Sanierungsprojekt wurde 2024 abgeschlossen.' }, false],
+  [{ purchase_description: 'Two-Room Period Apartment in Need of Renovation: see our other ads.' }, false],
+  [{ purchase_description: 'Die Küche ist etwas in die Jahre gekommen.' }, false],
+  [{ title: 'Erstbezug nach Sanierung' }, false],
+])('tells a home that needs renovation from a finished one: %j', (ad, needs_work) => {
+  expect(buyerAd({ ...flat, ...ad }).needs_work).toBe(needs_work);
+});
+
+it.each([
   ['Voraussichtlich anteilig ca. 84.200 € Kosten. Dies kann in Darlehensraten (monatlich 942 €) oder mit Einmalerlag beglichen werden.', 942],
   ['Eine thermische Sanierung wurde bereits beschlossen. Dies verursacht 434,61 € an zusätzlichen monatlichen Kosten ca. 15,4 Jahre lang.', 434.61],
   ['Zu den monatlichen Kosten kommen 80EUR Darlehensrückzahlung dazu.', 80],
