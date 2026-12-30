@@ -67,3 +67,13 @@ test('a stored cost estimate does not replace the running cost rate or count the
   expect(financing(300000, 90, undefined, undefined, { ...costs, betriebskosten_estimated: false }))
     .toMatchObject({ operating_eur: 515, reserve_eur: 120, estimated_running: false });
 });
+
+it('adds a building loan to the monthly total, with or without a complete bill', () => {
+  const plan = (costs: object) => financing(79000, 90, undefined, undefined, { area_m2: 35, ...costs });
+  for (const costs of [{}, { monthly_charges_eur: 264 }]) {
+    const [without, loan] = [plan(costs), plan({ ...costs, building_loan_eur_month: 942 })];
+    expect(loan.monthly_total_eur).toBeCloseTo(without.monthly_total_eur + 942, 2);
+    expect(loan.building_loan_eur).toBe(942);
+  }
+  expect(plan({ building_loan_eur_month: null }).building_loan_eur).toBe(0);
+});

@@ -1,4 +1,5 @@
 import type { Collection, Document } from 'mongodb';
+import { advertisedFacts } from './ad-facts';
 import { districts } from './district-names';
 import { sourceLink } from './listing-link';
 import { listingLocation } from './listing-location';
@@ -47,14 +48,16 @@ function example(rows: Document[], requireChange = false) {
     const { transit, places } = surroundings(pin, true);
     if (!transit || !places?.supermarket) continue;
     const facts = purchaseFacts(row);
+    const stated = { ...row, ...advertisedFacts(row) };
     if (facts.is_auction || facts.investor_only || facts.guide_price || facts.not_a_home || facts.restricted_use || facts.leasehold_disclosed ||
         facts.possession?.endsWith('tenancy') || (facts.owner_price && facts.owner_price !== row.price_total)) continue;
     const home = {
       sale: {
         id: String(row._id), label: pin.entrance_label, district, rooms: Number(row.rooms),
         condition: typeof row.condition === 'string' ? row.condition.trim() : '',
-        costs: { area_m2: row.area_m2, commission_free: facts.commission_free, monthly_charges_eur: row.monthly_charges_eur,
-          betriebskosten: row.betriebskosten, betriebskosten_estimated: row.betriebskosten_estimated, ruecklage_eur_month: row.ruecklage_eur_month },
+        costs: { area_m2: row.area_m2, commission_free: facts.commission_free, monthly_charges_eur: stated.monthly_charges_eur,
+          betriebskosten: stated.betriebskosten, betriebskosten_estimated: stated.betriebskosten_estimated, ruecklage_eur_month: stated.ruecklage_eur_month,
+          building_loan_eur_month: stated.building_loan_eur_month },
         area: Number(row.area_m2), price: Number(row.price_total), photo: detailPhotos(row)[0],
         source: SOURCE_LABELS[history.source] ?? new URL(url).hostname, url,
         previous: history.asks.at(-2), current: history.asks.at(-1)!,

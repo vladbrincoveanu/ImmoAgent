@@ -206,6 +206,7 @@ export function PropertyFacts({ listing, rental }: FactsProps) {
         ['Operating costs', listing.betriebskosten != null && listing.betriebskosten > 0
           && !(listing.betriebskosten_estimated && listing.monthly_charges_eur)
           ? (listing.betriebskosten_estimated ? 'Est. ' : '') + formatPrice(rental ? listing.betriebskosten : runningCosts(listing)) + ' / month' : null],
+        ['Building loan', listing.building_loan_eur_month ? formatPrice(listing.building_loan_eur_month) + ' / month' : null],
         ['Monthly reserve', listing.ruecklage_eur_month != null && listing.ruecklage_eur_month > 0 ? formatPrice(listing.ruecklage_eur_month) : null],
         ['Floor', floor === 0 ? 'Ground floor' : floor ?? missing],
         ['Lift', listing.lift_present ?? missing], ['Year built', listing.year_built], ['Condition', listing.condition ?? listing.building_condition],

@@ -49,13 +49,14 @@ function Costs({ row }: { row: ListingDetail }) {
   const running = plan.complete_bill ? 'the advertised monthly bill'
     : (plan.estimated_running ? 'estimated running costs' : 'advertised running costs')
       + (plan.estimated_reserve ? ' and an estimated reserve' : ' and the advertised reserve');
+  const loan = plan.building_loan_eur ? ' and the building loan of ' + eur(plan.building_loan_eur) : '';
   return <div className="my-2 tabular-nums">
     <p className="font-medium">Est. cash needed: {eur(plan.cash_needed_eur)}</p>
     <p className="font-medium">Est. monthly cost: {eur(plan.monthly_total_eur)}</p>
     <p className="text-xs text-neutral-600">
       {total !== row.price_total && eur(total) + ' with required extras. '}
       {plan.ltv_pct}% loan at {plan.annual_rate_pct}% over {plan.years} years. Cash includes fees and {plan.commission_free
-        ? 'no agent commission' : 'an assumed 3.6% agent commission'}. Monthly cost includes {running}.
+        ? 'no agent commission' : 'an assumed 3.6% agent commission'}. Monthly cost includes {running}{loan}.
     </p>
   </div>;
 }

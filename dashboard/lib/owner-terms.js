@@ -57,21 +57,40 @@ const restrictedUse = new RegExp([
   String.raw`\bnicht\s+ganzjährig\s+(?:bewohnbar|nutzbar)`,
   String.raw`\b(?<!nicht\s)(?:nur|ausschließlich)\s+(?:als\s+)?(?:ferien|zweit|neben|freizeit)wohnsitz`,
 ].join('|'), 'i');
-const renovation = /(?:sanierung|renovierung)s?bedürftig|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig/i;
+const works = String.raw`(?:sanierung|renovierung)`;
+const renovation = new RegExp([
+  String.raw`${works}s?(?:bedürftig|würdig)|zu (?:sanieren|renovieren)|unsaniert|sanierungsfall|rohbau|belagsfertig|rohdiamant`,
+  // Not "keine Sanierung erforderlich" and not "leichter Renovierungsbedarf".
+  String.raw`(?<!keine |keinerlei |ohne )\b(?:(?:komplett|general|total|voll|grund|kern)[ -]?)?${works} (?:ist |wäre )?(?:dringend |unbedingt )?(?:erforderlich|notwendig|nötig)`,
+  String.raw`(?:erheblich|groß|hoh|rückgestaut)e[mnrs]? (?:${works}s- und )?${works}sbedarf|(?<!leichte[mnrs]? |kleine[mnrs]? |keine[mnrs]? |kein )\b${works}sbedarf aufweist`,
+  String.raw`in die jahre gekommene[mnrs]? (?:[\p{L}-]+ )?(?:altbau|eigentums)?wohnung`,
+].join('|'), 'iu');
+// In the text, these words can describe the building or another flat.
+const forWork = /(?:sanierungs|renovierungs)(?:projekt|objekt)|\b(?:handwerker|bastler)|\bneeds? (?:of )?renovat/i;
 
 // Nobody can live in a raw attic or a shop yet, so its low price per m² is no bargain. A flat can be sold together
 // with an attic, and "Dachgeschossausbau" with a room count can be a finished home.
 const rawAttic = /\brohdach(?:boden|böden|gescho)/i;
-const project = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
+const atticProject = /\b(?:dachboden|dachgescho(?:ss|ß)|dg)[- ]?ausbau|\b(?:bau)?(?:bewilligt|genehmigt)e[mnrs]?\s+(?:dachboden|dachgescho|dg\b)|\baufstockung\b/i;
 const premises = /^[^\p{L}]*(?:(?:\p{L}+[ -]){0,2}geschäfts(?:lokal|fläche|räume)|büro(?:fläche|lokal|räume)?|ordination|gewerbe(?:fläche|lokal|objekt)|lager(?:raum|fläche|halle)?|hobbyraum)(?!\p{L})/iu;
 const dwelling = /wohn(?!haus)|zimmer|loft(?!stil)|apartment|gar[cç]onni|penthouse|maisonette/i;
 
-function unready({ title, rooms }) {
+// The building permit fixes the use of a room. "Als Büro geeignet" says nothing about it.
+const workplace = String.raw`(?:atelier|büro|geschäftslokal|ordination|gewerbe|lager|arbeitsr(?:aum|äume))`;
+const unapproved = new RegExp(String.raw`(?<!ehemals |früher |ursprünglich |einst |nicht |(?<!nicht )als wohn\p{L}* (?:oder|und) )\bals ${workplace}(?:(?!(?<!nicht )als wohn)[^.!?\n]){0,40}\bgewidmet|(?<!keine |ehemalige |ehemaligen |frühere |früheren |ohne )\b${workplace}s?widmung\b`, 'iu');
+
+// "Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen": nobody can buy this home for its price.
+const together = String.raw`(?:nur|ausschließlich) (?:gemeinsam|zusammen|im paket) mit (?:einer|der|dem|einem) [^.!?\n]{0,40}(?:wohnung|penthouse|haus)`;
+const bundled = new RegExp(String.raw`\b(?:verkauf|verkauft|abgabe)\b[^.!?\n]{0,20}\b${together}|\b${together}[^.!?\n]{0,20}\b(?:erhältlich|verkäuflich|verkauft|zu (?:kaufen|erwerben))`, 'i');
+
+function unready({ title, rooms }, body) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
-  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && project.test(text))
+  if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && atticProject.test(text))
     return 'Attic to convert';
-  return premises.test(text) && !dwelling.test(text) ? 'Business premises' : null;
+  if (premises.test(text) && !dwelling.test(text)) return 'Business premises';
+  if (bundled.test(body)) return 'Sold only with another home';
+  return unapproved.test(body) ? 'Not approved for living' : null;
 }
 
 // A marketing audience or VAT on legal fees does not identify a net ask.
@@ -115,7 +134,7 @@ function ownerTerms(ad) {
   const owner_price = values.size === 1 ? [...values][0] : null;
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad),
-    needs_work: renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
+    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad, text),
+    needs_work: forWork.test(ad.title ?? '') || renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
 }
 module.exports = { ownerTerms, restrictedUse };

@@ -39,6 +39,7 @@ export function monthlyPayment(loan: number, rate: number, years = loanYears) {
 type Costs = {
   commission_free?: boolean | null; area_m2?: number | null; betriebskosten?: number | null;
   betriebskosten_estimated?: boolean; ruecklage_eur_month?: number | null; monthly_charges_eur?: number | null;
+  building_loan_eur_month?: number | null;
 };
 const rounded = (value: number) => Math.round(value * 100) / 100;
 
@@ -61,11 +62,13 @@ function schedule(price: number, down: number, ltv: number, fees: number | undef
   const bill = costs.monthly_charges_eur;
   const running = bill ?? runningCosts(costs);
   const reserve = bill != null ? 0 : costs.ruecklage_eur_month ?? rounded(size * 1.2);
+  const buildingLoan = costs.building_loan_eur_month ?? 0;
   return {
     ltv_pct: ltv, fees_pct: fees, annual_rate_pct: rate, years: loanYears,
     loan_eur: loan, down_payment_eur: down, estimated_fees_eur: charges,
     cash_needed_eur: rounded(down + charges), monthly_payment_eur: payment,
-    monthly_total_eur: rounded(payment + running + reserve), operating_eur: running, reserve_eur: reserve,
+    monthly_total_eur: rounded(payment + running + reserve + buildingLoan), operating_eur: running, reserve_eur: reserve,
+    building_loan_eur: buildingLoan,
     complete_bill: bill != null, commission_free: !!costs.commission_free,
     estimated_running: bill == null && (costs.betriebskosten == null || !!costs.betriebskosten_estimated),
     estimated_reserve: bill == null && costs.ruecklage_eur_month == null,

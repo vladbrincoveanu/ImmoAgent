@@ -26,6 +26,8 @@ export function tenureExclusions(options: { include_indefinitely_rented?: boolea
 
 const evidence = ['unknown', 'advertised_available', 'tenancy', 'fixed_term_tenancy', 'open_ended_tenancy'];
 
+export const tiedSale = 'Sold only with another home';
+
 export function mergeTenure(row: Document, copy: Document) {
   row.completion ??= copy.completion;
   row.advertised_handover ??= copy.advertised_handover;
@@ -43,6 +45,7 @@ export function mergeTenure(row: Document, copy: Document) {
   if (copy.restricted_use) row.restricted_use = true;
   if (copy.guide_price) row.guide_price = true;
   row.not_a_home ??= copy.not_a_home;
+  if (copy.not_a_home === tiedSale) Object.assign(row, { not_a_home: tiedSale, parking_treatment: 'unclear', package_eur: null });
 }
 
 // A tenancy and leased land can apply to the same home. Name both.

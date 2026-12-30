@@ -182,3 +182,37 @@ test('package evidence keeps optional repeats and abstains on inconsistent price
   expect(rows[0].parking_treatment).toBe('optional');
   expect(rows[1].parking_treatment).toBe('included');
 });
+
+test('parking a buyer may skip leaves the price clear, and parking a buyer must take is added', async ({ mcp }) => {
+  const cases: [string, number | null, string | null][] = [
+    ['Zusätzlich besteht die Möglichkeit, einen Garagenstellplatz um EUR 48.000 zu erwerben.', 299000, 'optional'],
+    ['Beim Kauf kann ein Kfz-Stellplatz in der hauseigenen Tiefgarage um € 44.000,- erworben werden.', 299000, 'optional'],
+    ['Ein Stellplatz kann in der hauseigenen Tiefgarage für 25.000EUR erworben werden.', 299000, 'optional'],
+    ['Für ausgewählte Wohnungen steht ein Tiefgaragenstellplatz zum Kaufpreis von € 25.000,– zur Verfügung.', 299000, 'optional'],
+    ['Tiefgarage mit 19 Stellplätzen (Kaufpreis je Stellplatz: EUR 30.000).', 299000, 'optional'],
+    ['optional Stellplatz: € 27.600,00 zzgl. 20% USt. optional Stellplatz: € 30.000,00', 299000, 'optional'],
+    ['zzgl. PKW Stellplatz: 41.800EUR\nHWB: 26,90\nzzgl. PKW Stellplatz: 41.800EUR', 340800, 'required_extra'],
+    ['Garagenplatz muss für 20.000€ dazu gekauft werden', 319000, 'required_extra'],
+    ['Im Innenhof befindet sich ein Stellplatz welcher für EUR 25.000 erworben werden muss.', 324000, 'required_extra'],
+    ['Ein Garagenstellplatz ist verpflichtend anzukaufen. Kaufpreis EUR 25.900,- (nicht im Wohnungskaufpreis enthalten).', 324900, 'required_extra'],
+    ['Der Kauf eines Garagenstellplatzes (Nr. 4) ist verpflichtend. Der Kaufpreis von EUR 25.900,00 ist nicht enthalten.', 324900, 'required_extra'],
+    ['Garage Nr 25 (VERPFLICHTEND)EUR 25.900,00', 324900, 'required_extra'],
+    ['Die Wohnung kann nur gemeinsam mit dem Stellplatz erworben werden. Stellplatz: € 25.000.', 324000, 'required_extra'],
+    ['Die Wohnung kann ausschließlich gemeinsam mit dem Stellplatz erworben werden. Stellplatz: € 25.000.', 324000, 'required_extra'],
+    ['Zzgl. Stellplatz Nr. 12: EUR 25.000. Zzgl. Stellplatz Nr. 13: EUR 25.000.', null, 'unclear'],
+    ['Zzgl. Stellplatz Nr. 12: EUR 25.000. HWB: 26,90. Zzgl. Stellplatz Nr. 12: EUR 25.000.', 324000, 'required_extra'],
+    ['Zzgl. Stellplatz EUR 25.000,00 netto.', null, 'unclear'],
+    ['Zzgl. Stellplatz (Nr. 1): EUR 25.000. Zzgl. Stellplatz Nr. 2: EUR 25.000.', null, 'unclear'],
+    ['Die Wohnung kann ausschließlich gemeinsam mit dem Stellplatz erworben werden. Paketpreis: € 299.000. Davon entfallen auf den Stellplatz € 25.000.', null, 'unclear'],
+    ['Zzgl. Stellplatz Nr. 1: EUR 25.000. Zzgl. Stellplatz Nr. 2: EUR 25.000.', null, 'unclear'],
+    ['Garage Nr 25 (VERPFLICHTEND) EUR 25.900 netto zzgl. 20 % USt.', null, 'unclear'],
+    ['Ein Garagenplatz ist verpflichtend um EUR 80.000 mitzuerwerben. Optional kann ein zweiter Garagenplatz erworben werden.', null, 'unclear'],
+    ['Zzgl. Stellplatz EUR 19.000. Zzgl. Stellplatz EUR 25.000.', null, 'unclear'],
+    ['Ein Stellplatz in der Tiefgarage ist verpflichtend anzukaufen (Kaufpreis ab € 15.000).', null, 'unclear'],
+  ];
+  const rows = await mcp.db.aggregate([
+    { $documents: cases.map(([description]) => ({ price_total: 299000, description })) },
+    ...packageStages(),
+  ]).toArray();
+  expect(rows.map((row, i) => [cases[i][0], row.package_eur, row.parking_treatment])).toEqual(cases);
+});

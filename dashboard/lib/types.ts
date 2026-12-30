@@ -39,6 +39,7 @@ export interface PurchaseFacts extends Partial<Package>, Partial<ReturnType<type
   betriebskosten_estimated?: boolean;
   ruecklage_eur_month?: number | null;
   monthly_charges_eur?: number | null;
+  building_loan_eur_month?: number | null;
   price_warning?: 'project' | 'low';
   commission_free?: boolean | null;
   hwb_grade?: string | null;

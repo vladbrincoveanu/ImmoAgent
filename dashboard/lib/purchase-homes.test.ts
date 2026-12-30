@@ -1,5 +1,5 @@
 import { expect, it } from '@jest/globals';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Document } from 'mongodb';
 import { buyerAd, distinctHomes, earliestSeen, mergeCopies, pastSightings } from './purchase-homes';
 import { moveInStatus, tenureFacts } from './purchase-tenure';
 import { groupBuildings, publicScore } from './ranked-purchases';
@@ -215,9 +215,135 @@ it.each([
   ['Betriebskosten: 200 € und Rücklage: 50 €', { betriebskosten: 200, monthly_charges_eur: undefined }],
   ['Betriebskosten: € 180 monatlich (exkl. Rücklage)', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten und Rücklage: € 3,90/m²', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Betriebskosten betragen monatlich ca. EUR 1.151 (inkl. Rücklage und USt.).', { monthly_charges_eur: 1151 }],
+  ['Die aktuellen Betriebskosten betragen EUR 581,59 (inklusive Rücklage und Umsatzsteuer).', { monthly_charges_eur: 581.59 }],
+  ['Betriebskosten belaufen sich auf € 159,22 inklusive Reparaturrücklage.', { monthly_charges_eur: 159.22 }],
+  ['Betriebskosten belaufen sich gegenwärtig auf € 118,01 und inkludieren auch bereits anteilig den Beitrag für die Reparaturrücklage', { monthly_charges_eur: 118.01 }],
+  ['Betriebskosten inkl. Rücklage sowie Akonto KW/WW und Heizung/Kühlung: EUR 393,-- / Monat', { monthly_charges_eur: 393 }],
+  ['Betriebskosten inklusive Instandhaltungsfonds: € 133,58 monatlich', { monthly_charges_eur: 133.58 }],
+  ['Die monatlichen Kosten belaufen sich laut den vorliegenden Angaben derzeit auf ca. EUR 185,68 inklusive Umsatzsteuer.', { monthly_charges_eur: 185.68 }],
+  ['monatliche Kosten ab 01/2026: € 215,65 Stand Reparaturrücklage 2026: 6.103,31 €', { monthly_charges_eur: 215.65 }],
+  ['Heizkosten-Akonto: € 104,14 netto Gesamtvorschreibung brutto: € 401,00 / Monat', { monthly_charges_eur: 401 }],
+  ['Betriebskosten netto: € 177,50 zzgl. 10 % USt.: € 17,75 Rücklage: € 21,30 Gesamt: € 216,55', { betriebskosten: undefined, monthly_charges_eur: 216.55 }],
+  ['Betriebskosten: € 186,97 zzgl. Ust, Rücklagenbetrag: € 112,39, in Summe dzt. pro Monat: € 318,06', { monthly_charges_eur: 318.06 }],
+  ['Betriebskosten: Vorschreibung 2026 - 225,20 EUR / Monat', { betriebskosten: 225.2, monthly_charges_eur: undefined }],
+  ['Betriebskosten dzt. : 179,85 € zzgl. 10% Ust.', { betriebskosten: 197.84, monthly_charges_eur: undefined }],
+  ['Betriebskosten belaufen sich auf ca. EUR 190,- zzgl. Rücklage von ca. EUR 70,-', { betriebskosten: 190, monthly_charges_eur: undefined }],
+  ['Die monatlichen Kosten betragen EUR 215,00 zzgl. Rücklage von EUR 70,00.', { betriebskosten: 215, monthly_charges_eur: undefined }],
+  ['Monatliche Kosten: € 85 für Heizung und Warmwasser. Betriebskosten: EUR 220.', { betriebskosten: 220, monthly_charges_eur: undefined }],
+  ['Betriebskosten 2026 EUR 180,00', { betriebskosten: 180, monthly_charges_eur: undefined }],
+  ['Betriebskosten für die Top 40 belaufen sich auf ca 95EUR.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
   const ad = buyerAd({ ...flat, purchase_description });
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
+});
+
+it('makes no price claim for a home that is sold only with another one', () => {
+  for (const ad of [{ title: 'Rückzugsort zum Penthouse – nur gemeinsam mit einer Großwohnung erhältlich' },
+    { purchase_description: 'Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen.' }]) {
+    expect(buyerAd({ ...flat, ...ad })).toMatchObject({ not_a_home: 'Sold only with another home',
+      price_excluded: true, price_total: flat.price_total, package_eur: null, parking_treatment: 'unclear' });
+  }
+  const [tied, copy] = [{ purchase_description: 'Verkauf nur gemeinsam mit der Nachbarwohnung.' }, { source_enum: 'wohnnet', package_eur: flat.price_total, purchase_description: 'Es besteht eine Bürowidmung.' }]
+    .map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, _id: String(i) }));
+  expect(mergeCopies([tied, copy]).map(row => [row.package_eur, row.parking_treatment])).toEqual([[null, 'unclear'], [null, 'unclear']]);
+  for (const purchase_description of ['Besichtigung nur gemeinsam mit einer Nachbarwohnung.', 'Der Keller wird gemeinsam mit der Wohnung verkauft.']) {
+    expect(buyerAd({ ...flat, purchase_description }).not_a_home).toBeNull();
+  }
+});
+
+it.each([
+  ['Diese als Atelier gewidmete Liegenschaft im Dachgeschoss bietet eine helle Umgebung.', true],
+  ['Derzeit ist dieses Loft als Büro genutzt und gewidmet. Die Umwidmung zur Wohnung läuft.', true],
+  ['Die Aufenthaltsräume im Erdgeschoss sind als Arbeitsräume, nicht als Wohnräume gewidmet.', true],
+  ['Durch die Bürowidmung bietet die Wohnung vielfältige Nutzungsmöglichkeiten.', true],
+  ['Sämtliche Wohnungen sind für Wohnzwecke gewidmet.', false],
+  ['Die ehemals als Büro gewidmete Fläche wurde bereits zu Wohnzwecken umgewidmet.', false],
+  ['Im 1. und 2. Stock entstehen gewerblich gewidmete Apartments.', false],
+  ['Das Dachgeschoss ist dem Rückzug gewidmet, ein Raum eignet sich als Büro.', false],
+  ['Auch als Büro oder Ordination geeignet.', false],
+  ['Es besteht keine Bürowidmung.', false],
+  ['Die Wohnung ist nicht als Büro, sondern als Wohnung gewidmet.', false],
+  ['Die Räume sind als Büro und als Wohnung gewidmet.', false],
+  ['Die Räume sind als Wohnung oder als Büro gewidmet.', false],
+  ['Die Räume sind nicht als Wohnung, sondern als Büro gewidmet.', true],
+])('makes no price claim for rooms that are not approved for living: %s', (purchase_description, unapproved) => {
+  const ad = buyerAd({ ...flat, purchase_description });
+  expect([ad.not_a_home, ad.price_excluded]).toEqual([unapproved ? 'Not approved for living' : null, unapproved]);
+});
+
+it.each([
+  [{ title: 'Komplettsanierung erforderlich. Aber sehr gute Aufteilung.' }, true],
+  [{ title: 'One-Room Period Apartment in Need of Renovation in a Prime Location' }, true],
+  [{ title: 'Dein Sanierungsprojekt! 2-Zimmer-Altbau ohne Heizung' }, true],
+  [{ title: 'HANDWERKER HIGHLIGHT | 33 m² große 1-Zimmerwohnung' }, true],
+  [{ title: 'Diese Garçonnière ist Ihr Rohdiamant!' }, true],
+  [{ purchase_description: 'Diese sanierungswürdige Eigentumswohnung liegt im 2. OG.' }, true],
+  [{ purchase_description: 'Komplett Sanierung erforderlich.' }, true],
+  [{ purchase_description: 'Die Wohnung weist einen erheblichen rückgestauten Sanierungs- und Renovierungsbedarf auf.' }, true],
+  [{ purchase_description: 'Eine Einheit ist modernisiert, während die zweite Renovierungsbedarf aufweist.' }, true],
+  [{ purchase_description: 'So wird aus einer in die Jahre gekommenen Altbauwohnung Ihr Zuhause.' }, true],
+  [{ purchase_description: 'Sanierungsarbeiten sind nicht erforderlich.' }, false],
+  [{ purchase_description: 'Es ist keine Sanierung erforderlich.' }, false],
+  [{ purchase_description: 'Eine Sanierung ist nicht notwendig.' }, false],
+  [{ purchase_description: 'Es besteht leichter Renovierungsbedarf.' }, false],
+  [{ purchase_description: 'Andere Wohnungen weisen einen umfassenderen Sanierungsbedarf auf.' }, false],
+  [{ purchase_description: 'Das Sanierungsprojekt wurde 2024 abgeschlossen.' }, false],
+  [{ purchase_description: 'Two-Room Period Apartment in Need of Renovation: see our other ads.' }, false],
+  [{ purchase_description: 'Die Küche ist etwas in die Jahre gekommen.' }, false],
+  [{ title: 'Erstbezug nach Sanierung' }, false],
+])('tells a home that needs renovation from a finished one: %j', (ad, needs_work) => {
+  expect(buyerAd({ ...flat, ...ad }).needs_work).toBe(needs_work);
+});
+
+it.each([
+  ['Voraussichtlich anteilig ca. 84.200 € Kosten. Dies kann in Darlehensraten (monatlich 942 €) oder mit Einmalerlag beglichen werden.', 942],
+  ['Eine thermische Sanierung wurde bereits beschlossen. Dies verursacht 434,61 € an zusätzlichen monatlichen Kosten ca. 15,4 Jahre lang.', 434.61],
+  ['Zu den monatlichen Kosten kommen 80EUR Darlehensrückzahlung dazu.', 80],
+  ['Betriebskosten: EUR 129,01\nRücklagen: EUR 26,55\nDarlehen: EUR 85,92', 85.92],
+  ['Betriebskosten brutto: € 153,82 Darlehen: € 52,38 Strom wird separat abgerechnet.', 52.38],
+  ['Es ist ein Sanierungsdarlehen der Eigentümergemeinschaft zu übernehmen, welches mtl. € 92,- beträgt.', 92],
+  ['Gesamtvorschreibung: € 320,00 pro Monat. Hinzu kommt eine Sanierungsdarlehensrate von monatlich € 85,00.', 85],
+  ['Darlehensrate: € 90,00 monatlich. Das Darlehen wird beim Verkauf nicht getilgt.', 90],
+  ['Gesamtvorschreibung: € 320. Zzgl. Sanierungsdarlehen: € 85 monatlich.', 85],
+  ['Darlehensrate: € 90,00 monatlich. Das Darlehen wird nicht vom Verkäufer getilgt.', 90],
+  ['Die Sanierung wurde zum Teil aus Eigenmitteln bezahlt. Gesamtvorschreibung: € 320. Hinzu kommt eine Sanierungsdarlehensrate von monatlich € 85.', 85],
+  ['Darlehensrate: € 90,00 monatlich. Es ist 2035 vollständig getilgt.', 90],
+  // The stated bill already contains these.
+  ['Gesamt: EUR 557,98 bestehend aus: Betriebskosten: EUR 262,75 Rücklage: EUR 159,24 Sanierungsdarlehen: EUR 135,99', 0, 557.98],
+  ['BK € 114,80 + Rücklagen € 111,12 + Darlehen € 92,15 + USt. € 11,48 = gesamt € 329,55.', 0],
+  ['monatliche Kosten (inkl. MWSt): 194,66 Eur\nKosten "Sonstiges":- Darlehen Statik Keller: 28,30 EUR', 0, 194.66],
+  ['Die Gesamtvorschreibung von € 320 setzt sich aus Betriebskosten, Rücklage und einem Sanierungsdarlehen von monatlich € 85 zusammen. Heizkosten zzgl. nach Verbrauch.', 0, 320],
+  ['Betriebskosten 100,00 EUR, Rücklage 50,00 EUR, Darlehen 30,00 EUR', 0, 180],
+  ['BK inkl. Sanierungsdarlehen: 212€', undefined],
+  // The seller pays it off, or it is the buyer's own loan.
+  ['Das Darlehen der Gemeinschaft: monatlich € 85,31. Der offene Betrag wird vom Verkäufer vollständig getilgt.', 0],
+  ['Darlehensrate: € 90,00 monatlich. Der Verkäufer tilgt das Darlehen beim Verkauf.', 0],
+  ['Sanierungsdarlehen: EUR 1200 jährlich', undefined],
+  ['Jährliche Darlehensrate: EUR 960,00', undefined],
+  ['Finanzierungsbeispiel\nEigenmittel: € 60.000\nDarlehensrate: € 950 monatlich', undefined],
+  ['Finanzierungsvorschlag: Darlehen, monatlich EUR 556,--', undefined],
+  ['Kreditrate monatlich € 900', undefined],
+  ['Das Darlehen von € 85.000 läuft bis 2041.', undefined],
+])('adds a building loan that comes on top of the bill: %s', (purchase_description, loan, bill: number | undefined = undefined) => {
+  const ad = buyerAd({ ...flat, purchase_description, monthly_charges_eur: bill });
+  expect(ad.building_loan_eur_month).toBe(loan);
+  expect(ad.price_excluded).toBe(!!loan);
+});
+
+it('does not count a building loan twice across copies of one home', () => {
+  const [included, separate, silent] = [
+    { monthly_charges_eur: 557.98, purchase_description: 'Gesamt: EUR 557,98 bestehend aus: Betriebskosten: EUR 262,75 Sanierungsdarlehen: EUR 135,99' },
+    { purchase_description: 'Betriebskosten: € 262,75 Darlehen: € 135,99' }, {},
+  ].map((ad, i) => buyerAd({ ...flat, property_id: 'same', ...ad, source_enum: String(i), _id: String(i) }));
+  const copies = (...ads: Document[]) => mergeCopies(structuredClone(ads)).map(row => [row.monthly_charges_eur, row.building_loan_eur_month]);
+  expect(copies(included, separate)).toEqual([[557.98, 0], [557.98, 0]]);
+  expect(copies(separate, silent)).toEqual([[undefined, 135.99], [undefined, 135.99]]);
+  // A bill without a word about the loan: included if the other copy's parts fit into it, on top if they do not.
+  const bill = (monthly_charges_eur: number) => ({ ...silent, monthly_charges_eur });
+  expect(copies(bill(398.74), separate)[0]).toEqual([398.74, 0]);
+  expect(copies(bill(264), separate)[0]).toEqual([264, 135.99]);
+  expect(copies(bill(264), separate)[1]).toEqual([264, 135.99]);
 });
 
 it('does not present project floors, reserve balances, operating rates or numeric HWB as unit facts', () => {

@@ -2,7 +2,7 @@ import { advertisedFacts } from './ad-facts';
 import type { Document } from 'mongodb';
 import { timestamp } from './market-history';
 import { isCommissionFree, hasCommissionConflict } from './commission-free';
-import { mergeTenure, tenureFacts } from './purchase-tenure';
+import { mergeTenure, tenureFacts, tiedSale } from './purchase-tenure';
 import { listingLocation } from './listing-location';
 import { districts } from './district-names';
 import { validateDistrict } from './validators';
@@ -43,7 +43,8 @@ export function buyerAd(ad: Document): Document {
     .flat().some(text => typeof text === 'string' && requestMarker.test(text));
   const price = facts.investor_only || facts.is_auction ? null : facts.owner_price ?? ad.price_total ?? null;
   // A published total may agree with the owner price but not the investor headline.
-  const parking_treatment = facts.owner_price && ad.owner_parking_candidate &&
+  // Nobody can buy a tied home alone, and the price of the other one is unknown.
+  const parking_treatment = facts.not_a_home === tiedSale ? 'unclear' : facts.owner_price && ad.owner_parking_candidate &&
     ad.stated_package_eur === price + ad.parking_eur ? 'required_extra' : ad.parking_treatment;
   const total = parking_treatment === 'unclear' || price == null ? null :
     price + (parking_treatment === 'required_extra' ? ad.parking_eur : 0);
@@ -58,7 +59,7 @@ export function buyerAd(ad: Document): Document {
     first_scraped_at: earliestSeen(ad), processed_at: (timestamp(ad.processed_at, Date.now() + 300000) ?? 0) / 1000 });
   identify(row, ad);
   row.price_excluded = facts.is_auction || facts.investor_only || facts.guide_price || !!facts.not_a_home || facts.restricted_use || facts.leasehold_disclosed ||
-    facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear';
+    facts.possession.endsWith('tenancy') || facts.completion != null || parking_treatment === 'unclear' || row.building_loan_eur_month > 0;
   return row;
 }
 
@@ -279,6 +280,18 @@ function linkPortalCopies(ads: Document[], first: Map<string, number>) {
   }
 }
 
+// The ad with the bill says whether it contains the building loan. If it does not, compare the bill with the parts in the other ad.
+function buildingLoan(row: Document, copies: Document[]): number | undefined {
+  const billed = [row, ...copies].find(ad => ad.monthly_charges_eur != null);
+  if (billed?.building_loan_eur_month != null) return billed.building_loan_eur_month;
+  const lent = [row, ...copies].find(ad => ad.building_loan_eur_month != null);
+  if (!billed || !lent) return lent?.building_loan_eur_month;
+  const { betriebskosten, betriebskosten_estimated, ruecklage_eur_month, building_loan_eur_month: loan } = lent;
+  const fits = betriebskosten > 0 && !betriebskosten_estimated &&
+    betriebskosten + (ruecklage_eur_month ?? 0) + loan <= billed.monthly_charges_eur + 1;
+  return fits ? 0 : loan;
+}
+
 // Keep one observation per source for source-specific searches. Inherit
 // missing facts from a linked copy.
 export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
@@ -322,6 +335,8 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
       sources.add(source);
       if (linked.length > 1) row.linked_terms = linked;
       if (dates.length) row.first_scraped_at = Math.min(...dates);
+      const loan = buildingLoan(row, copies);
+      if (loan != null) row.building_loan_eur_month = loan;
       for (const copy of copies) {
         if (copy.commission_free && !row.commission_conflict) row.commission_free = true;
         for (const key of fill) if (row[key] == null && copy[key] != null) row[key] = copy[key];
@@ -331,7 +346,7 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
         }
       }
       for (const copy of related) mergeTenure(row, copy);
-      row.price_excluded ||= row.guide_price || !!row.not_a_home || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion;
+      row.price_excluded ||= row.guide_price || !!row.not_a_home || row.leasehold_disclosed || row.restricted_use || row.possession.endsWith('tenancy') || !!row.completion || row.building_loan_eur_month > 0;
       rows.push(row);
     }
   }

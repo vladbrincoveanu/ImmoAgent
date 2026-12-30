@@ -8,6 +8,7 @@ export function FinancingEstimate({ plan }: { plan: Financing }) {
     ['Loan payment', plan.monthly_payment_eur],
     [plan.complete_bill ? 'Monthly bill incl. reserve' : (plan.estimated_running ? 'Est. running costs' : 'Running costs'), plan.operating_eur],
     ...(!plan.complete_bill ? [[plan.estimated_reserve ? 'Est. reserve' : 'Reserve', plan.reserve_eur] as const] : []),
+    ...(plan.building_loan_eur ? [['Building loan', plan.building_loan_eur] as const] : []),
   ] as const;
   return <section className="rounded-lg border border-neutral-200 p-4" data-testid="financing-estimate">
     <div className="flex items-baseline justify-between gap-2 flex-wrap">
