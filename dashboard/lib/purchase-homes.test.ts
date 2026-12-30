@@ -236,6 +236,16 @@ it.each([
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
 });
 
+it('makes no price claim for a home that is sold only with another one', () => {
+  for (const ad of [{ title: 'Rückzugsort zum Penthouse – nur gemeinsam mit einer Großwohnung erhältlich' },
+    { purchase_description: 'Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen.' }]) {
+    expect(buyerAd({ ...flat, ...ad })).toMatchObject({ not_a_home: 'Sold only with another home', price_excluded: true });
+  }
+  for (const purchase_description of ['Besichtigung nur gemeinsam mit einer Nachbarwohnung.', 'Der Keller wird gemeinsam mit der Wohnung verkauft.']) {
+    expect(buyerAd({ ...flat, purchase_description }).not_a_home).toBeNull();
+  }
+});
+
 it.each([
   ['Diese als Atelier gewidmete Liegenschaft im Dachgeschoss bietet eine helle Umgebung.', true],
   ['Derzeit ist dieses Loft als Büro genutzt und gewidmet. Die Umwidmung zur Wohnung läuft.', true],

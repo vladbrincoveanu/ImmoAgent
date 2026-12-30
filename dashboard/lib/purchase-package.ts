@@ -8,11 +8,21 @@ const packageSignal = new RegExp(parking + '|gesamtkaufpreis', 'i');
 const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. ]\d{3}){1,2}|\d{4,8})(?!\d|[.]\d|,\d*[1-9])`;
 const total = new RegExp(String.raw`\bgesamtkaufpreis\s*(?:beträgt|von|:|=)?\s*${amount}`, 'i');
 const plus = String.raw`(?:zzgl\.?|zuzüglich)`;
-const space = new RegExp(String.raw`\b(?:${parking})\b(?:\s*\(optional zu erwerben\))?[\s:(,–-]*(?:(?:um|für|kostet|zum (?:kauf)?preis von|verpflichtend zu kaufen)\s+)?(?:${plus}\s*)?${amount}`, 'i');
+// "Garage Nr 25 (VERPFLICHTEND) EUR 25.900" and "Der Kauf eines Stellplatzes ist verpflichtend. Der Kaufpreis von EUR 25.900"
+const linked = String.raw`(?:es)?(?:\s*\(?nr\.?\s*\d+\)?)?(?:\s*\((?:optional zu erwerben|verpflichtend)\)|\s+ist\s+verpflichtend(?:\s+anzukaufen)?\.\s+(?:der\s+)?kaufpreis(?:\s+von)?|(?:\s+welcher)?(?:\s+muss)?(?=\s+für\s))?`;
+const space = new RegExp(String.raw`\b(?:${parking})${linked}[\s:(,–-]*(?:(?:um|für|kostet|zum (?:kauf)?preis von|verpflichtend zu kaufen)\s+)?(?:${plus}\s*)?${amount}`, 'i');
 // A trailing "zzgl. USt." describes tax on the space, not an obligation to buy it.
-const extra = String.raw`(?<!nicht\s|kein\s|keine\s)(?:verpflichtend\w*|obligatorisch\w*|mitzukaufen|mitzuerwerben|muss (?:mit)?(?:gekauft|erworben) werden)`;
-const compulsory = new RegExp(String.raw`(?:${plus}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})\b(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
-const optional = new RegExp(String.raw`(?<!nicht\s)optional[^.!?;]{0,60}\b(?:${parking})\b|\b(?:${parking})\b(?:[^.!?;]|\.(?=\d)){0,45}?(?<!nicht\s)optional`, 'i');
+const extra = String.raw`(?<!nicht\s|kein\s|keine\s)(?:verpflichtend\w*|obligatorisch\w*|mitzukaufen|mitzuerwerben|muss (?:für [^.!?;]{0,12}(?:\.\d{3})?[^.!?;]{0,8})?(?:mit|dazu ?)?(?:gekauft|erworben) werden|(?:gekauft|erworben) werden muss)`;
+const compulsory = new RegExp(String.raw`(?:${plus}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})(?:es)?(?![a-zäöüß])(?:\s*\(nr\.?\s*\d+\))?(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
+// A buyer may take the space: "kann um € 44.000 erworben werden", "besteht die Möglichkeit", "steht zur Verfügung", "je Stellplatz".
+const inSentence = String.raw`(?:[^.!?;]|\.(?=\d))`;
+const optional = new RegExp([
+  String.raw`(?<!nicht\s)optional[^.!?;]{0,60}\b(?:${parking})\b|\b(?:${parking})\b${inSentence}{0,45}?(?<!nicht\s)optional`,
+  String.raw`(?:\bkann${inSentence}{0,60}?\b(?:${parking})|\b(?:${parking})\s+kann)\b${inSentence}{0,90}?\b(?:gekauft|erworben) werden`,
+  String.raw`\bmöglichkeit\b${inSentence}{0,40}?\b(?:${parking})\b${inSentence}{0,40}?\b(?:erwerben|kaufen)`,
+  String.raw`\bsteht ein(?:\s+\w+)?\s+(?:${parking})\b${inSentence}{0,60}?\bzur verfügung`,
+  String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b`,
+].join('|'), 'i');
 const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
 
 function prices(regex: RegExp) {
@@ -40,7 +50,9 @@ export function packageStages(): Document[] {
   const agrees = { $eq: [stated, additional] };
   const ambiguous = { $or: [
     { $gt: [{ $size: '$_totals' }, 1] },
-    { $gt: [{ $size: { $cond: ['$_optional', { $setUnion: ['$_spaces', []] }, '$_spaces'] } }, 1] },
+    // Different prices for a space that a buyer may skip do not change the price of the home.
+    // Ads repeat the clause for a compulsory space, so count equal prices once.
+    { $and: [{ $not: ['$_optional'] }, { $gt: [{ $size: { $cond: ['$_required', { $setUnion: ['$_spaces', []] }, '$_spaces'] } }, 1] }] },
     { $and: ['$_included', '$_optional'] },
     { $and: [{ $not: [stated] }, matches(/\bgesamtkaufpreis\s*[:=]/i)] },
     { $and: ['$_required', { $or: ['$_optional', '$_included', { $not: ['$parking_eur'] }] }] },

@@ -79,12 +79,17 @@ const dwelling = /wohn(?!haus)|zimmer|loft(?!stil)|apartment|gar[cç]onni|pentho
 const workplace = String.raw`(?:atelier|büro|geschäftslokal|ordination|gewerbe|lager|arbeitsr(?:aum|äume))`;
 const unapproved = new RegExp(String.raw`(?<!ehemals |früher |ursprünglich |einst )\bals ${workplace}[^.!?\n]{0,40}\bgewidmet|(?<!keine |ehemalige |ehemaligen |frühere |früheren |ohne )\b${workplace}s?widmung\b`, 'i');
 
+// "Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen": nobody can buy this home for its price.
+const together = String.raw`(?:nur|ausschließlich) (?:gemeinsam|zusammen|im paket) mit (?:einer|der|dem|einem) [^.!?\n]{0,40}(?:wohnung|penthouse|haus)`;
+const bundled = new RegExp(String.raw`\b(?:verkauf|verkauft|abgabe)\b[^.!?\n]{0,20}\b${together}|\b${together}[^.!?\n]{0,20}\b(?:erhältlich|verkäuflich|verkauft|zu (?:kaufen|erwerben))`, 'i');
+
 function unready({ title, rooms }, body) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
   if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && atticProject.test(text))
     return 'Attic to convert';
   if (premises.test(text) && !dwelling.test(text)) return 'Business premises';
+  if (bundled.test(body)) return 'Sold only with another home';
   return unapproved.test(body) ? 'Not approved for living' : null;
 }
 
