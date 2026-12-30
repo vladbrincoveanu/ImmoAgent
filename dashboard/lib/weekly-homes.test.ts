@@ -12,22 +12,22 @@ const flat = (n: number, extra = {}) => ({ _id: 'flat' + n, home: 'home/' + n, t
   package_eur: 400000 + n * 1000, area_m2: 80, rooms: 3, image_url: 'https://fixture.invalid/' + n + '.jpg', unit_count: 1, ...extra });
 
 // One account, with the same conditions on the write as MongoDB applies.
-function database(account: Document = {}, searches: Document[] = [], listings: Document[] = []) {
+function database(account: Document = {}, searches: Document[] = [], listings: Document[] = [], houses: Document[] = []) {
   const row: Document = { _id: 'acct_1', name: 'Anna', email: 'buyer@example.invalid', weekly: { start: new Date('2026-12-01') }, ...account };
   const find = jest.fn(async function* (query: Document) {
     if (row.weekly.day !== query['weekly.day'].$ne) yield structuredClone(row);
   });
   const web_accounts = { find, async updateOne(query: Document, { $set, $addToSet }: Document) {
-    if (row.weekly.day === query['weekly.day'].$ne || row.weekly.mail) return { modifiedCount: 0 };
+    if (row.weekly.day === query['weekly.day'].$ne) return { modifiedCount: 0 };
     Object.assign(row.weekly, { day: $set['weekly.day'], mail: $set['weekly.mail'],
       sent: [...(row.weekly.sent ?? []), ...$addToSet['weekly.sent'].$each] });
     return { modifiedCount: 1 };
   } };
   const saved_searches = { find: () => ({ sort: () => ({ toArray: async () => searches }) }) };
   const found = { find: () => ({ toArray: async () => listings }) };
-  const db = { collection: (name: string) => ({ web_accounts, saved_searches, listings: found })[name] } as unknown as Db;
+  const vienna_houses = { find: ({ processed_at }: Document) => ({ toArray: async () => processed_at.$gte ? houses : [] }) };
+  const db = { collection: (name: string) => ({ web_accounts, saved_searches, listings: found, vienna_houses })[name] } as unknown as Db;
   const send = async (now: Date) => {
-    delete row.weekly.mail; // Last week's was delivered.
     return await queueWeeklyMails(db, now) ? row.weekly.mail : null;
   };
   return { db, send, find };
@@ -75,10 +75,22 @@ test('without a saved search, watched homes and then preferred areas decide', as
   await database({ watching: [{ id }], ranking }, [], [{ bezirk: '1050', price_total: 400000, area_m2: 80 }, { bezirk: '1070', price_total: 300000, area_m2: 60 }]).send(thursday);
   expect(Object.fromEntries(ranked.mock.lastCall![1])).toMatchObject({ district: '1050,1070', max_price: '440000', min_area: '54' });
   expect(ranked.mock.lastCall![2]).toEqual(ranking);
-  expect((await database({ ranking }).send(thursday))!.text).toContain('IN THE AREAS YOU PREFER');
+  ranked.mockResolvedValue({ rows: [[1, 8], [2, 15], [3, null]].map(([n, preference]) => flat(n!, { ranking: { preference } })) });
+  const mail = (await database({ ranking }).send(thursday))!;
+  expect(mail.text).toContain('IN THE AREAS YOU PREFER');
+  expect(homes(mail)).toEqual(['flat2']);
   ranked.mockClear();
   expect(await database().send(thursday)).toBeNull();
   expect(ranked).not.toHaveBeenCalled();
+});
+
+test('a search for flats and houses can send a house, and an unreadable photo address costs only the photo', async () => {
+  ranked.mockResolvedValue({ rows: [flat(1, { image_url: 'https://[bad/photo.jpg' })] });
+  const house = { _id: 'https://fixture.invalid/house', source: 'wohnnet', title: 'Garden house', postcode: '1220', price_total: 600000, area_m2: 140, rooms: 5 };
+  const mail = (await database({}, [search('Either', { min_rooms: '3' })], [], [house]).send(thursday))!;
+  expect(mail.text.match(/listings\/flat1|https:\/\/fixture.invalid\/house/g)).toEqual(['listings/flat1', house._id]);
+  expect(mail.html).not.toContain('<img');
+  expect((await database({}, [search('Flats only')], [], [house]).send(thursday))!.text).not.toContain('Garden house');
 });
 
 test('the email leaves out private settings and escapes text from ads and names', async () => {
