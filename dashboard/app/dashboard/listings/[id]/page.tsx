@@ -1,3 +1,4 @@
+import { AskMuse } from '@/components/AskMuse'
 import { ChoiceButtons } from '@/components/Shortlist'
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
@@ -229,6 +230,9 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <Link href={'/dashboard' + (!coop && mapSearch.size ? '?' + mapSearch : '')} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
+          {offer && <AskMuse className={styles.muse} source={offer} kind={transfer ? 'transfer' : builder ? 'coop' : 'sale'}
+            coopPath={builder ? '/dashboard/listings/' + listing._id : undefined}
+            district={listing.bezirk} rooms={listing.rooms} area={area} price={listing.price_is_estimated ? null : price} />}
           <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing search={coop ? undefined : (highestShare != null ? mapSearch : listingSearch(search, estimate)).toString()} />
         </div>
         <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing)} entrance={exact} title={title} />

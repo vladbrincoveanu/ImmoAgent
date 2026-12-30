@@ -41,6 +41,13 @@ async function checkOverview(page: Page, overview: Locator) {
   }
 }
 
+async function musePrompt(overview: Locator) {
+  const href = new URL((await overview.getByRole('link', { name: 'Ask Muse' }).getAttribute('href'))!);
+  expect(href.origin + href.pathname).toBe('https://muse.ai/chat');
+  expect([...href.searchParams.keys()]).toEqual(['prompt']);
+  return href.searchParams.get('prompt');
+}
+
 test('listing details put the photo, costs and provider first, with an aerial fallback only for verified entrances', async ({ page, data }) => {
   const { homes, run, url } = data;
   const index = 'https://mygewo.at/genossenschaftswohnungen/angebot/' + run;
@@ -109,7 +116,9 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await main.getByRole('button', { name: 'Share listing' }).click();
   await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
-  await expect(overview.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
+  // The provider's link may be a shared homepage, so the request also names our page for this flat.
+  expect(await musePrompt(overview)).toMatch(new RegExp('^Message the co-op provider in German.*\\n\\n1100 Wien · 2 rooms · 45 m² · €465.18 / month\\n'
+    + 'Listing https://immo-wien.xyz' + path + '\\nProvider ' + home.builder_url + '$'));
   await image.click();
   await expect(page.getByRole('dialog').getByRole('img')).toHaveAttribute('src', '/vienna-small.webp');
   await page.keyboard.press('Escape');
@@ -192,6 +201,48 @@ test('a purchase keeps both links and costs on screen, preserving financing and 
   await page.goto('/dashboard/listings/' + insertedId + '?ltv=62.5&max_ltv=80&fees_pct=11&rate=4');
   await expect(page.getByTestId('financing-estimate')).toContainText('62.5% LTV');
   await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/dashboard' + query);
+});
+
+test('Ask Muse sits at the photo and opens Muse with the request filled in and copied', async ({ browser, baseURL, data }) => {
+  const { homes, run, url } = data;
+  const { insertedId } = await homes.insertOne({
+    run, title: 'Private publisher text', url, address: 'Schottengasse 1, 1010 Wien', bezirk: '1010', rooms: 3, area_m2: 76.51,
+    price_total: 495000, image_url: '/vienna-small.webp', processed_at: Math.floor(Date.now() / 1000),
+  });
+  const context = await browser.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 },
+    permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    await context.route('https://muse.ai/**', route => route.fulfill({ contentType: 'text/html', body: 'Muse' }));
+    const page = await context.newPage();
+    await page.goto('/dashboard/listings/' + insertedId + '?ltv=80&dest_name=Private&token=secret');
+    const overview = page.getByRole('region', { name: 'Listing overview' });
+    const muse = overview.getByRole('link', { name: 'Ask Muse' });
+    const request = await musePrompt(overview);
+    expect(request).toBe('Message the owner or agent in German. Say I’m interested and ask about availability and viewing times. '
+      + 'Show me the message before you send it, and ask me before booking or sharing documents.\n\n'
+      + '1010 Wien · 3 rooms · 76.51 m² · €495,000\n' + url);
+    // On the photo on a phone, right above it on a wide screen.
+    const photo = overview.getByRole('button', { name: 'Enlarge listing photo' });
+    const [button, picture] = [(await muse.boundingBox())!, (await photo.boundingBox())!];
+    expect(button.y).toBeGreaterThanOrEqual(picture.y);
+    expect(button.y + button.height).toBeLessThan(picture.y + picture.height);
+
+    const opened = context.waitForEvent('page');
+    await muse.tap();
+    const app = await opened;
+    await app.waitForURL('https://muse.ai/**');
+    expect(new URL(app.url()).searchParams.get('prompt')).toBe(request);
+    await page.bringToFront();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(request);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const [wide, above] = [(await muse.boundingBox())!, (await photo.boundingBox())!];
+    expect(wide.x).toBeGreaterThanOrEqual(above.x);
+    expect(wide.x + wide.width).toBeLessThanOrEqual(above.x + above.width);
+    expect(above.y - wide.y - wide.height).toBeLessThanOrEqual(16);
+  } finally {
+    await context.close();
+  }
 });
 
 test('long district and street names keep the provider fallback reachable in landscape', async ({ page, data }) => {
