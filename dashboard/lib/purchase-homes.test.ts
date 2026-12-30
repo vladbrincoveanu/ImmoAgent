@@ -215,6 +215,22 @@ it.each([
   ['Betriebskosten: 200 € und Rücklage: 50 €', { betriebskosten: 200, monthly_charges_eur: undefined }],
   ['Betriebskosten: € 180 monatlich (exkl. Rücklage)', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten und Rücklage: € 3,90/m²', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Betriebskosten betragen monatlich ca. EUR 1.151 (inkl. Rücklage und USt.).', { monthly_charges_eur: 1151 }],
+  ['Die aktuellen Betriebskosten betragen EUR 581,59 (inklusive Rücklage und Umsatzsteuer).', { monthly_charges_eur: 581.59 }],
+  ['Betriebskosten belaufen sich auf € 159,22 inklusive Reparaturrücklage.', { monthly_charges_eur: 159.22 }],
+  ['Betriebskosten belaufen sich gegenwärtig auf € 118,01 und inkludieren auch bereits anteilig den Beitrag für die Reparaturrücklage', { monthly_charges_eur: 118.01 }],
+  ['Betriebskosten inkl. Rücklage sowie Akonto KW/WW und Heizung/Kühlung: EUR 393,-- / Monat', { monthly_charges_eur: 393 }],
+  ['Betriebskosten inklusive Instandhaltungsfonds: € 133,58 monatlich', { monthly_charges_eur: 133.58 }],
+  ['Die monatlichen Kosten belaufen sich laut den vorliegenden Angaben derzeit auf ca. EUR 185,68 inklusive Umsatzsteuer.', { monthly_charges_eur: 185.68 }],
+  ['monatliche Kosten ab 01/2026: € 215,65 Stand Reparaturrücklage 2026: 6.103,31 €', { monthly_charges_eur: 215.65 }],
+  ['Heizkosten-Akonto: € 104,14 netto Gesamtvorschreibung brutto: € 401,00 / Monat', { monthly_charges_eur: 401 }],
+  ['Betriebskosten netto: € 177,50 zzgl. 10 % USt.: € 17,75 Rücklage: € 21,30 Gesamt: € 216,55', { betriebskosten: undefined, monthly_charges_eur: 216.55 }],
+  ['Betriebskosten: € 186,97 zzgl. Ust, Rücklagenbetrag: € 112,39, in Summe dzt. pro Monat: € 318,06', { monthly_charges_eur: 318.06 }],
+  ['Betriebskosten: Vorschreibung 2026 - 225,20 EUR / Monat', { betriebskosten: 225.2, monthly_charges_eur: undefined }],
+  ['Betriebskosten dzt. : 179,85 € zzgl. 10% Ust.', { betriebskosten: 197.84, monthly_charges_eur: undefined }],
+  ['Betriebskosten belaufen sich auf ca. EUR 190,- zzgl. Rücklage von ca. EUR 70,-', { betriebskosten: 190, monthly_charges_eur: undefined }],
+  ['Betriebskosten 2026 EUR 180,00', { betriebskosten: 180, monthly_charges_eur: undefined }],
+  ['Betriebskosten für die Top 40 belaufen sich auf ca 95EUR.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
   const ad = buyerAd({ ...flat, purchase_description });
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);

@@ -11,14 +11,23 @@ const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|(?:lift
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
 // "Fernwärme und Lift geplant" plans the lift, "Fernwärme und Fußbodenheizung geplant" both systems.
 const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.source}))[^.!?,;\n]){0,45}\b(?:geplant|möglich|vorgesehen)\b`, 'i');
-const amount = /^(?:\s|:|derzeit |ca\. |rund |beträgt |monatlich |inkl\.? ust\.?|brutto)*(?:€|eur)?\s*(\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)\s*(?:,[-–]+)?\s*(€|eur)?/i;
+// "belaufen sich derzeit auf ca." and "ab 01/2026" can stand between the label and its amount.
+const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|laut den vorliegenden angaben)(?=[\s:€\d])` +
+  String.raw`|inkl\.? ust\.?|(?:0?[1-9]|1[0-2])\/20\d\d|20\d\d(?!\d|[.,]\d|\s*(?:€|eur)(?!\s*\d)))*`;
+const sum = String.raw`(\d{1,2}\.\d{3}(?:,\d{1,2})?|\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)`;
+const amount = new RegExp(String.raw`^${lead}(?:€|eur)?\s*${sum}\s*(?:,[-–]+)?\s*(€|eur)?`, 'i');
+const number = (value: string) => Number(value.replace(/\.(?=\d{3})/, '').replace(',', '.'));
 
 const vat = String.raw`(?:ust|mwst|umsatzsteuer|mehrwertsteuer)\b\.?`;
 const including = String.raw`(?:inkl\.?|inklusive|samt|mit)`;
-const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?rücklagen?|rr)\b`;
+const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?(?:rücklagen?|fonds|umlage)|rr)\b`;
 // "Betriebskosten inkl. Rücklage", "Betriebskosten, Steuer und RR" and "Betriebskosten (inkl. USt.)" qualify the amount after them.
-const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${reserve})(?: und ${vat})?\)?)(?=[\s:])`, 'i');
-const reserveAfter = new RegExp(String.raw`^(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including} ${reserve}`, 'i');
+// So does "Betriebskosten inkl. Rücklage sowie Akonto Heizung: EUR 393".
+const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${reserve})(?: und ${vat}| sowie [^:.€0-9]{1,60}(?=:))?\)?)(?=[\s:])`, 'i');
+const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including}|und inkludieren[^.€0-9]{0,60}) ${reserve}`, 'i');
+const reserveOnTop = new RegExp(String.raw`^(?:exkl|zzgl)\.? ${reserve}`, 'i');
+// "179,85 € zzgl. 10% USt." is net. Running costs carry 10% VAT.
+const plusVat = new RegExp(String.raw`^(?:zzgl\.?|zuzüglich|exkl\.?|\+|plus) (?:10 ?% ?)?${vat}`, 'i');
 
 // "10 % Umsatzsteuer auf die Betriebskosten: 14,35 €" states the tax alone.
 const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 'i');
@@ -26,28 +35,31 @@ const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 
 // A colon after the label claims the amount that follows.
 const amountFirst = /(?:€|eur)\s*\d{1,4}(?:,\d{1,2})?\s*$/i;
 const nextLabel = new RegExp(String.raw`^(?:betriebskosten\b|${vat})`, 'i');
-// "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill.
-const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*(?:€|eur)\s+(?:monatlich|pro monat) ${including} ${reserve}`, 'gi');
+// "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill. So is a sum behind its parts: "Rücklage: € 21,30 Gesamt: € 216,55".
+const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*(?:€|eur)\s+(?:monatlich|pro monat) ${including} ${reserve}` +
+  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:]|dzt\.?|pro monat|monatlich|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)`, 'gi');
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
   const bill = new Set<number>();
-  const totals = new Set([...text.matchAll(totalBill)].map(m => Number(m[1].replace(',', '.'))));
+  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m[1] ?? m[2])));
   const costs = new Set<number>();
-  for (const match of text.matchAll(/\b(monatliche (?:gesamt)?(?:vorschreibung|belastung|kosten)|betriebskosten)(?=[\s:,€\d])/gi)) {
+  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamtvorschreibung|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
     const before = text.slice(Math.max(0, match.index! - 40), match.index);
     if (taxOn.test(before)) continue;
+    const whole = /^(?:monatlich|gesamt)/i.test(match[1]);
     const rest = text.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
     const qualified = rest.match(qualifier);
     const labelled = qualified ? rest.slice(qualified[0].length)
-      : /^monatliche/i.test(match[1]) ? rest.replace(/^ inklusive [^:.€0-9]{1,65}: */i, '') : rest;
+      : whole ? rest.replace(/^ inklusive [^:.€0-9]{1,65}: */i, '') : rest;
     const value = labelled.match(amount);
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
-    const euros = Number(value[1].replace(',', '.'));
     const after = labelled.slice(value[0].length).trimStart();
+    const net = !whole && plusVat.test(after);
+    const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
-    if (!(euros >= 10 && euros < 5000) || /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
-    if (/^monatliche/i.test(match[1]) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
+    if (!(euros >= 10 && euros < 5000) || !net && !reserveOnTop.test(after) && /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
+    if (whole || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   const stated = totals.size ? totals : bill;
