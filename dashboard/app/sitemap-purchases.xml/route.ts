@@ -1,6 +1,9 @@
-import { sitemapXml } from '@/lib/sitemap-xml';
+import { listingSitemap } from '@/lib/listing-sitemap';
+import { indexableCuts } from '@/lib/price-cuts';
 
-// Keep old sitemap URLs valid without advertising third-party listing copies.
+export const revalidate = 300;
+
 export function GET() {
-  return sitemapXml(['/dashboard']);
+  return listingSitemap('/dashboard', async db =>
+    (await indexableCuts(db)).map(cut => '/dashboard/listings/' + cut.id));
 }

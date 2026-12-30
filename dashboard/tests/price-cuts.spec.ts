@@ -43,6 +43,29 @@ test.afterAll(async () => {
   await client.close();
 });
 
+test('only the representative with a verified price cut is discoverable', async ({ request, page }) => {
+  const xml = await (await request.get('/sitemap-purchases.xml')).text();
+  for (const name of ['small', 'same-home', 'rise', 'reserved', 'catchup', 'repost', 'net', 'let']) {
+    const ad = await listings().findOne({ url: prefix + name });
+    const path = '/dashboard/listings/' + ad!._id;
+    if (name === 'small') {
+      expect(xml).toContain('<loc>https://immo-wien.xyz' + path + '</loc>');
+      await page.goto(path + '?utm_source=x_cuts_01');
+      await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://immo-wien.xyz' + path);
+      await expect(page.locator('meta[name=robots][content*=noindex]')).toHaveCount(0);
+      await expect(page.locator('meta[name=description]')).toHaveAttribute('content', /€315,000.*€299,000/);
+      await expect(page.getByRole('heading', { name: 'Asking price down €16,000 (5.1%)' })).toBeVisible();
+    } else {
+      expect(xml).not.toContain(path);
+      if (name !== 'same-home' && name !== 'rise') continue;
+      await page.goto(path);
+      await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
+      await expect(page.locator('link[rel=canonical]')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: /Asking price down/ })).toHaveCount(0);
+    }
+  }
+});
+
 for (const { path, other, heading, row, language } of [
   { path: '/price-cuts', other: '/de/preissenkungen', language: 'en', heading: 'Price cuts on Vienna apartments for sale',
     row: ['Brigittenau', '1200 Vienna', '€319,000', '−12.5%', '€279,000'] },
