@@ -11,6 +11,7 @@ import { priceCheck, type PriceContext } from './price-check';
 import { dayOf, distribution, type DistrictPrices } from './market-history';
 import { buildingKey, buyerAd, distinctHomes, distinctiveHeadline, earliest, earliestSeen, headline, mergeCopies, pastSightings, rankingInput, reconciledLifts, relistKey } from './purchase-homes';
 import { floorWords, withoutLiftClaim } from './ad-facts';
+import { ACTIVE_LISTING_QUERY } from './listing-queries';
 import { listingPhoto } from './listing-photo';
 import { purchaseChecks } from './default-tab-cache';
 import { BUYER_VERSION } from './dashboard-snapshot';
@@ -87,11 +88,11 @@ const copyFields = ('_id lift_present property_id home building entrance unit_nu
 // Compare the buyer facts parsed from the original ad, before linking. Even moving a lift
 // sentence can change the interpretation of a nearby price, parking clause or tenancy.
 function saleRevisions(row: Document) {
-  const { description, purchase_description, lift_present, terms_revision, copy_revision,
+  const { title, description, purchase_description, lift_present, terms_revision, copy_revision,
     processed_at, first_scraped_at, first_seen_at, ...facts } = row;
   // A publisher can insert a whole sentence or just a phrase. Compare both readings
   // without discarding amounts or persisting either description in the snapshot.
-  const descriptions = [description ?? '', purchase_description ?? ''];
+  const descriptions = [title ?? '', description ?? '', purchase_description ?? ''];
   if (descriptions.some(value => typeof value !== 'string')) return [];
   const prose = descriptions.map((value: string) => value.split(/(?<=[.!?;|\n])/)
     .map(s => s.trim().replace(/[ \t\u00a0\u202f]+/g, ' ')).filter(Boolean)
@@ -138,9 +139,11 @@ async function linkAds(db: Db, district: string, ads: Document[], signal: AbortS
       if (date) first.set(peer.property_id, Math.min(date, first.get(peer.property_id) ?? Infinity));
     }
   }
-  return mergeCopies(ads, first, detailId).filter(row => !row.is_auction && !row.investor_only &&
-    (row.price_on_request ? row.price_total == null : plausiblePurchaseRate(row.price_total / row.area_m2)));
+  return mergeCopies(ads, first, detailId).filter(searchable);
 }
+
+const searchable = (row: Document) => !row.is_auction && !row.investor_only &&
+  (row.price_on_request ? row.price_total == null : plausiblePurchaseRate(row.price_total / row.area_m2));
 
 // Score only the fresh rows. Prepared rows belong to the shared market and must not change.
 function assess(rows: Document[], fresh = rows): PriceContext {
@@ -382,6 +385,56 @@ async function currentIds(db: Db, matches: Document[]) {
     part.ids.map((id, i) => [String(id), part.revisions[i]] as const)));
 }
 
+// Check the publisher's own terms before borrowing facts from another copy.
+async function recheckCopies(db: Db, markets: Market[], expected: Map<string, string>) {
+  const known = new Map(markets.flatMap(m => m.ads ?? []).filter(ad => expected.has(ad._id)).map(ad => [ad._id, ad.sale]));
+  const fresh: Document[] = [];
+  const ads = await currentAds(db, null, AbortSignal.timeout(15_000),
+    { _id: { $in: [...expected.keys()].map(id => new ObjectId(id)) } }, fresh);
+  const same = new Set(fresh.filter(ad => ad.sale.some((key: string) => known.get(ad._id)?.includes(key))).map(ad => ad._id));
+  return new Map(ads.filter(ad => ad.terms_revision === expected.get(ad._id) || same.has(ad._id)).map(ad => [ad._id, ad]));
+}
+
+// A withdrawn publisher may have supplied facts to every other row. Rebuild only those homes,
+// before applying any source or amenity filter. Never modify the shared ranking.
+async function afterWithdrawals(db: Db, markets: Market[]) {
+  if (!process.env.VERCEL && !process.env.PREPARED_PURCHASES) return markets;
+  const linked = markets.flatMap(market => market.rows.filter(row => row.linked_terms));
+  if (!linked.length) return markets;
+  const ids = [...new Set(linked.flatMap(copies).map(copy => copy._id))];
+  // A reserved or stale ad still vetoes the old offer. Only a removal releases its siblings.
+  const [active] = await db.collection('listings').aggregate([
+    { $match: { _id: { $in: ids.map(id => new ObjectId(id)) }, ...ACTIVE_LISTING_QUERY } },
+    { $group: { _id: null, ids: { $push: '$_id' } } },
+  ], { timeoutMS: 15000 }).toArray();
+  const live = new Set<string>((active?.ids ?? []).map(String));
+  if (live.size === ids.length) return markets;
+  const affected = new Map<Document, Document[]>();
+  for (const row of linked) {
+    const keep = copies(row).filter(copy => live.has(copy._id));
+    if (keep.length < copies(row).length) affected.set(row, keep);
+  }
+  const remaining = new Map([...affected.values()].flat().map(copy => [copy._id, copy.terms_revision]));
+  const byId = await recheckCopies(db, markets, remaining);
+  return markets.map(market => {
+    const changed = market.rows.filter(row => affected.has(row));
+    if (!changed.length) return market;
+    const survivors = new Set<Document>();
+    for (const row of changed) {
+      const keep = affected.get(row)!;
+      if (keep.some(copy => !byId.has(copy._id))) continue;
+      for (const copy of keep) {
+        const ad = byId.get(copy._id)!;
+        ad.first_scraped_at = earliest(ad.first_scraped_at, row.first_scraped_at);
+        survivors.add(ad);
+      }
+    }
+    const rebuilt = mergeCopies([...survivors]).filter(searchable);
+    const rows = [...market.rows.filter(row => !affected.has(row)), ...rebuilt];
+    return { ...market, rows, prices: assess(rows, rebuilt) };
+  });
+}
+
 async function changedIds(db: Db, rows: Document[], markets: Market[]) {
   const live = await currentIds(db, rows);
   // Only reread edited copies. A lift-only change can keep its ranking, but a missing ad
@@ -389,26 +442,27 @@ async function changedIds(db: Db, rows: Document[], markets: Market[]) {
   const edited = new Map(rows.flatMap(copies).filter(c => live.has(c._id) && live.get(c._id) !== c.terms_revision)
     .map(c => [c._id, c.terms_revision]));
   if (edited.size) {
-    const known = new Map(markets.flatMap(m => m.ads ?? []).filter(ad => edited.has(ad._id)).map(ad => [ad._id, ad.sale]));
-    const fresh: Document[] = [];
-    await currentAds(db, null, AbortSignal.timeout(15_000), { _id: { $in: [...edited.keys()].map(id => new ObjectId(id)) } }, fresh);
-    for (const ad of fresh) if (ad.sale.some((key: string) => known.get(ad._id)?.includes(key)))
-      live.set(ad._id, edited.get(ad._id));
+    const verified = await recheckCopies(db, markets, edited);
+    for (const id of verified.keys()) live.set(id, edited.get(id)!);
   }
   return new Set(rows.filter(row => !unchanged(row, live)).map(row => row._id as string));
 }
 
 const generations = new WeakMap<Market, string>();
-// Checking the city reads the full text of every ad. Share that result between searches for a minute, by published ranking.
-// It decides the count and the order. A search still checks the homes on its own page.
-async function sharedChanges(db: Db) {
-  const markets = await preparedMarkets(db, districts, loadMarket);
-  const rows = markets.flatMap(market => market.rows);
-  let generation = generations.get(markets[0]);
+// Only districts rebuilt after a withdrawal need a new fingerprint between ranking updates.
+function marketGeneration(market: Market) {
+  let generation = generations.get(market);
   if (!generation) {
-    generation = createHash('sha256').update(JSON.stringify(rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]))).digest('hex');
-    generations.set(markets[0], generation);
+    generation = createHash('sha256').update(JSON.stringify(market.rows.flatMap(copies).map(copy => [copy._id, copy.terms_revision]))).digest('hex');
+    generations.set(market, generation);
   }
+  return generation;
+}
+
+// Share the check for a minute. A search still checks the homes on its own page.
+async function sharedChanges(db: Db, markets: Market[]) {
+  const rows = markets.flatMap(market => market.rows);
+  const generation = createHash('sha256').update(markets.map(marketGeneration).join('')).digest('hex');
   const { page } = await purchaseChecks.read(BUYER_VERSION + '-' + generation, async () => [...await changedIds(db, rows, markets)]);
   return new Set(page);
 }
@@ -436,7 +490,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const f = filtersFromParams(params);
   const selected = [...new Set(f.district.split(',').map(validateDistrict).filter((d): d is string => !!d))];
   const names = selected.length ? selected : districts;
-  const markets = await preparedMarkets(db, names, loadMarket);
+  const markets = await afterWithdrawals(db, await preparedMarkets(db, names, loadMarket));
   const sources = selectedSources(f.sources);
   const minimum = validateMinScore(f.minScore);
   const grade = energyGradeParam(f.minEnergyClass);
@@ -504,7 +558,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.
   const shared = page && matches.length > sharedFrom && (process.env.VERCEL || process.env.PREPARED_PURCHASES);
-  const changed = shared ? await sharedChanges(db) : await changedIds(db, matches, markets);
+  const changed = shared ? await sharedChanges(db, markets) : await changedIds(db, matches, markets);
   const current = matches.filter(row => !changed.has(row._id));
   let rows = distinctHomes(current);
   // Without the linked home, its neighbours outside the area have no reason to stay.
