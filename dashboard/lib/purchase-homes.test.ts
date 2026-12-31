@@ -224,7 +224,7 @@ it.each([
   ['Die monatlichen Kosten belaufen sich laut den vorliegenden Angaben derzeit auf ca. EUR 185,68 inklusive Umsatzsteuer.', { monthly_charges_eur: 185.68 }],
   ['monatliche Kosten ab 01/2026: € 215,65 Stand Reparaturrücklage 2026: 6.103,31 €', { monthly_charges_eur: 215.65 }],
   ['Heizkosten-Akonto: € 104,14 netto Gesamtvorschreibung brutto: € 401,00 / Monat', { monthly_charges_eur: 401 }],
-  ['Betriebskosten netto: € 177,50 zzgl. 10 % USt.: € 17,75 Rücklage: € 21,30 Gesamt: € 216,55', { betriebskosten: undefined, monthly_charges_eur: 216.55 }],
+  ['Betriebskosten netto: € 177,50 zzgl. 10 % USt.: € 17,75 Rücklage: € 21,30 Gesamt: € 216,55', { betriebskosten: 195.25, monthly_charges_eur: 216.55 }],
   ['Betriebskosten: € 186,97 zzgl. Ust, Rücklagenbetrag: € 112,39, in Summe dzt. pro Monat: € 318,06', { monthly_charges_eur: 318.06 }],
   ['Betriebskosten: Vorschreibung 2026 - 225,20 EUR / Monat', { betriebskosten: 225.2, monthly_charges_eur: undefined }],
   ['Betriebskosten dzt. : 179,85 € zzgl. 10% Ust.', { betriebskosten: 197.84, monthly_charges_eur: undefined }],
@@ -234,9 +234,65 @@ it.each([
   ['Gesamt: EUR 264,00 bestehend aus: Betriebskosten: EUR 150,00 Rücklage: EUR 60,00 Darlehen: EUR 54,00', { monthly_charges_eur: 264 }],
   ['Betriebskosten 2026 EUR 180,00', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten für die Top 40 belaufen sich auf ca 95EUR.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Die monatlichen Betriebskosten inklusive Reparaturrücklage betragen gesamt nur € 94,20.', { monthly_charges_eur: 94.2 }],
+  ['Betriebskosten: 132,53 + 10% UST= € 145,78 + Rep. Rücklage € 63,87 Gesamtbruttobetriebskosten € 209,65', { monthly_charges_eur: 209.65 }],
+  ['Die monatlichen Kosten (Stand April 2026) belaufen sich aktuell auf rund € 239,94 brutto.', { monthly_charges_eur: 239.94 }],
+  ['Monatliche Kosten:\nWE-Rücklage: 198,28 €\nBetriebskosten dzt.: netto 163,60 € + 10% USt 16,36 € = brutto 179,96 €', { betriebskosten: 179.96, monthly_charges_eur: undefined }],
+  ['BK derzeit netto € 138,23 Heizung netto €113,00 Rücklage €39,- Gesamt brutto/Monat €326,66 inkl. Rücklage', { monthly_charges_eur: 326.66 }],
+  ['Betriebskosten: EUR 19,93 Reparaturrücklage EUR 88,28 Betriebskosten EUR 34,97 Betriebskosten Heizung EUR 6,99 20% USt. EUR 170,74 gesamt Nebenkosten:', { monthly_charges_eur: 170.74 }],
+  ['Betriebskosten: 141,57 Betriebskosten 68,16 Reparaturrücklage 14,16 USt. (10 %) --------------- 223,89 Gesamt Kaufpreis: EUR 429.000,--', { monthly_charges_eur: 223.89 }],
+  ['• Rücklage EUR 117,74 • Betriebskosten EUR 148,72 GESAMT Vorschreibung EUR 281,33 sowie Gas', { monthly_charges_eur: 281.33 }],
+  ['Gesamtvorschreibung Wohnung: EUR 143,71 Gesamtvorschreibung Garage: EUR 50,88', { monthly_charges_eur: 143.71 }],
+  ['Die monatliche Vorschreibung für die Wohnung beträgt laut Vorschreibung für das Jahr 2026 derzeit insgesamt € 343,57. Darin sind Betriebskosten enthalten.', { monthly_charges_eur: 343.57 }],
+  ['Energieklasse B und den monatlichen Gesamtvorschreibungen von € 368,18 inklusive Heizung und Warmwasser', { monthly_charges_eur: 368.18 }],
+  ['Monatliche Betriebskosten gesamt: EUR 548,75 , bestehend aus: Betriebskosten inkl. USt: EUR 258,40 Reparaturrücklage: EUR 156,61', { betriebskosten: 258.4, monthly_charges_eur: 548.75 }],
+  ['Betriebskosten: EUR 193,52\nHeizkosten: EUR 183,26\nReparaturrücklage: EUR 72,70\nGesamt: EUR 524,81 brutto', { monthly_charges_eur: 524.81 }],
+  ['* Betriebskosten: € 176\n* Instandhaltung: € 78\n* Summe: € 254 monatlich', { betriebskosten: 176, monthly_charges_eur: 254 }],
+  ['Die monatlichen Betriebskosten inklusive Reparaturumlage betragen netto € 166,13.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Rücklage: € 65.364\nGesamt: € 299 pro m²', { monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
   const ad = buyerAd({ ...flat, purchase_description });
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
+});
+
+it.each([
+  ['Ein Lift ist derzeit nicht vorhanden. Sollte ein Dachausbau folgen, kommt einer.', false],
+  ['Derzeit verfügt das Haus über keinen Lift, wobei sich der Verkäufer verpflichtet, bis 2028 einen zu errichten.', false],
+  ['ALTBAU-TRAUM IN WÄHRING * LIFT KOMMT! * TOP LAGE', false],
+  ['Im Rahmen des bereits genehmigten Dachausbaus ist auch die Errichtung des Personenaufzuges geplant.', false],
+  ['Im Zuge dessen ist auch der Einbau eines Aufzugs geplant, wodurch der Wohnkomfort steigt.', false],
+  ['Der Einbau eines Aufzugs ist genehmigt.', false],
+  ['Die Errichtung des Personenaufzuges wird seitens der Verkäuferin binnen 24 Monaten zugesagt!', false],
+  ['Die Wohnung liegt im 2. Stock (Lifteinbau bis 2028) eines Altbaus.', false],
+  ['Ein Lift ist bereits in Planung und wird demnächst eingebaut.', false],
+  ['Ein Lift wird zu einem späteren Zeitpunkt im Zuge eines Dachausbaus errichtet.', false],
+  ['Ein Liftausbau ist bereits bewilligt und wird demnächst realisiert.', false],
+  ['Im Zuge des Dachgeschossausbaus wird ein Aufzug eingebaut (voraussichtlich Anfang 2027).', false],
+  ['Im Gebäude wird demnächst ein Lift eingebaut, welcher einen barrierefreien Zugang ermöglicht.', false],
+  ['Ein Lift (für jeden nutzbar) wird aktuell eingebaut, ohne dass Ihnen Errichtungskosten entstehen!', false],
+  ['Der Personenaufzug und die Balkonflächen werden bis spätestens Ende 2029 errichtet.', false],
+  ['Zukünftiger Ausbau des Dachgeschosses inklusive Einbau eines Personenaufzugs.', false],
+  ['Im Zuge der Sanierung wurde ein Lift eingebaut.', true],
+  ['Der Lift wird derzeit modernisiert.', true],
+  ['1. Liftstock - Balkon geplant, Bewilligung offen', true],
+  ['Der Zugang ist über den bestehenden Lift möglich, der mit einem Schlüssel bedient wird.', true],
+  ['Der Dachgeschossausbau umfasste den Einbau eines Personenaufzugs.', true],
+  ['Erneuerung der Haustechnik, Einbau eines Liftes und Sanierung der Fassade.', true],
+  ['Im 3. Stock mit Lift. Im Hoftrakt ist der Einbau eines Aufzugs geplant.', true],
+  ['Lift, Fahrradraum. Ein Dachausbau ist geplant.', true],
+])('shows no lift while the ad only plans one: %s', (purchase_description, lift_present) => {
+  // Portals tick the box as soon as an ad mentions a lift.
+  expect(buyerAd({ ...flat, lift_present: true, purchase_description }).lift_present).toBe(lift_present);
+});
+
+it('keeps the planned lift of a building that is not finished yet', () => {
+  expect(buyerAd({ ...flat, lift_present: true, purchase_description: 'Fertigstellung: Q3 2028. Ein Lift ist geplant.' }).lift_present).toBe(true);
+});
+
+it('adds the separate bill of a garage that the buyer must take', () => {
+  const ad = { ...flat, purchase_description: 'Gesamtvorschreibung Wohnung: EUR 143,71 Monatsvorschreibung Garagenplatz: Rücklage EUR 29,93 Gesamtvorschreibung Garage: EUR 50,88' };
+  expect(buyerAd(ad).monthly_charges_eur).toBe(143.71);
+  expect(buyerAd({ ...ad, parking_treatment: 'required_extra', parking_eur: 11000 }).monthly_charges_eur).toBe(194.59);
 });
 
 it('makes no price claim for a home that is sold only with another one', () => {
@@ -273,6 +329,15 @@ it.each([
   expect([ad.not_a_home, ad.price_excluded]).toEqual([unapproved ? 'Not approved for living' : null, unapproved]);
 });
 
+it('makes no price claim for rooms that the ad calls unsuited to living', () => {
+  const ad = (purchase_description: string) => buyerAd({ ...flat, purchase_description });
+  expect(ad('Aufgrund der Souterrainlage und der Feuchtigkeit ist das Objekt aus unserer Sicht nicht als klassische Wohnung für eine dauerhafte Wohnnutzung zu positionieren.'))
+    .toMatchObject({ not_a_home: 'Not suited to living', price_excluded: true });
+  expect(ad('Die Fläche ist nicht als Wohnung geeignet.').not_a_home).toBe('Not suited to living');
+  for (const text of ['Nicht nur als Wohnung, auch als Büro geeignet.', 'Der Keller ist nicht als Wohnung geeignet.'])
+    expect(ad(text).not_a_home).toBeNull();
+});
+
 it.each([
   [{ title: 'Komplettsanierung erforderlich. Aber sehr gute Aufteilung.' }, true],
   [{ title: 'One-Room Period Apartment in Need of Renovation in a Prime Location' }, true],
@@ -284,6 +349,19 @@ it.each([
   [{ purchase_description: 'Die Wohnung weist einen erheblichen rückgestauten Sanierungs- und Renovierungsbedarf auf.' }, true],
   [{ purchase_description: 'Eine Einheit ist modernisiert, während die zweite Renovierungsbedarf aufweist.' }, true],
   [{ purchase_description: 'So wird aus einer in die Jahre gekommenen Altbauwohnung Ihr Zuhause.' }, true],
+  [{ title: 'ADAPTIERUNGSBEDÜRFTIGE - ALTBAUWOHNUNG MIT CHARME' }, true],
+  [{ purchase_description: 'Sie befindet sich in einem modernisierungsbedürftigen Zustand.' }, true],
+  [{ purchase_description: 'Die Wohnung verfügt über keine Heizung.' }, true],
+  [{ purchase_description: 'Ein Kostenvoranschlag für den Einbau einer Heizung liegt vor.' }, true],
+  [{ purchase_description: 'Es ist eine Erneuerung der Sanitär- sowie der Elektro- und Heizungsinstallation erforderlich.' }, true],
+  [{ purchase_description: 'Der Modernisierungsbedarf eröffnet die Möglichkeit, die Wohnung umfassend zu erneuern.' }, true],
+  [{ purchase_description: 'Für alle, die bereit sind, durch gezielte Sanierungsmaßnahmen neues Leben in die Wohnung zu bringen.' }, true],
+  [{ purchase_description: 'Die Wohnung bedarf einer Modernisierung, bietet aber viel Potenzial.' }, true],
+  [{ purchase_description: 'Die Wohnung bedarf keiner Sanierung.' }, false],
+  [{ purchase_description: 'Die Wohnung ist teilweise modernisierungsbedürftig.' }, false],
+  [{ purchase_description: 'Die Wohnung weist einen überschaubaren Modernisierungsbedarf auf.' }, false],
+  [{ purchase_description: 'Im Zuge der Sanierung erfolgte der Einbau einer Heizung.' }, false],
+  [{ purchase_description: 'Im Keller gibt es keine Heizung.' }, false],
   [{ purchase_description: 'Sanierungsarbeiten sind nicht erforderlich.' }, false],
   [{ purchase_description: 'Es ist keine Sanierung erforderlich.' }, false],
   [{ purchase_description: 'Eine Sanierung ist nicht notwendig.' }, false],
@@ -370,7 +448,7 @@ it.each([
   ['Lift vorhanden: nein', { lift_present: false }],
   ['Lift verfügbar Balkon: nein', { lift_present: true }],
   ['Fernwärme und Fußbodenheizung sind geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
-  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme' }],
+  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme', lift_present: false }],
   ['Die Wohnung ist nicht mit dem Lift erreichbar.', { lift_present: undefined }],
   ['Keine Fußbodenheizung, geheizt wird mit Fernwärme.', { heating: 'Fernwärme' }],
   ['Ein Anschluss an die Fernwärme ist geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],

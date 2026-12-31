@@ -50,7 +50,7 @@ export function buyerAd(ad: Document): Document {
     price + (parking_treatment === 'required_extra' ? ad.parking_eur : 0);
   const commission_free = isCommissionFree(ad);
   const commission_conflict = hasCommissionConflict(ad);
-  const row = rankingInput({ ...ad, ...advertisedFacts(ad), ...facts, commission_free, commission_conflict, price_on_request: enquiry && !facts.owner_price,
+  const row = rankingInput({ ...ad, ...advertisedFacts(ad, facts.completion != null), ...facts, commission_free, commission_conflict, price_on_request: enquiry && !facts.owner_price,
     headline_price: ad.price_total ?? null, price_total: price, package_eur: total, parking_treatment,
     estimated_equity_eur: facts.owner_price && total !== ad.package_eur
       ? total && Number.isFinite(ad.estimated_down_pct) ? Math.round(total * ad.estimated_down_pct / 100) : null

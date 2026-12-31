@@ -63,6 +63,11 @@ const renovation = new RegExp([
   // Not "keine Sanierung erforderlich" and not "leichter Renovierungsbedarf".
   String.raw`(?<!keine |keinerlei |ohne )\b(?:(?:komplett|general|total|voll|grund|kern)[ -]?)?${works} (?:ist |wäre )?(?:dringend |unbedingt )?(?:erforderlich|notwendig|nötig)`,
   String.raw`(?:erheblich|groß|hoh|rückgestaut)e[mnrs]? (?:${works}s- und )?${works}sbedarf|(?<!leichte[mnrs]? |kleine[mnrs]? |keine[mnrs]? |kein )\b${works}sbedarf aufweist`,
+  String.raw`(?<!teilweise |leicht )\b(?:modernisierungs|adaptierungs)bedürftig`,
+  String.raw`(?:wohnung|einheit) (?:verfügt über|hat|besitzt) (?:derzeit |aktuell )?keine heizung|(?:kostenvoranschlag|angebot) für den einbau einer heizung`,
+  String.raw`erneuerung der [^.!?\n]{0,60}installation(?:en)? (?:ist )?(?:erforderlich|notwendig|nötig)`,
+  String.raw`\b(?:wohnung|ausstattung) bedarf einer (?:umfassenden |kompletten |vollständigen )?(?:modernisierung|${works})`,
+  String.raw`\bdie wohnung (?:umfassend|komplett|vollständig) zu (?:erneuern|modernisieren)|durch gezielte ${works}smaßnahmen neues leben`,
   String.raw`in die jahre gekommene[mnrs]? (?:[\p{L}-]+ )?(?:altbau|eigentums)?wohnung`,
 ].join('|'), 'iu');
 // In the text, these words can describe the building or another flat.
@@ -83,6 +88,9 @@ const unapproved = new RegExp(String.raw`(?<!ehemals |früher |ursprünglich |ei
 const together = String.raw`(?:nur|ausschließlich) (?:gemeinsam|zusammen|im paket) mit (?:einer|der|dem|einem) [^.!?\n]{0,40}(?:wohnung|penthouse|haus)`;
 const bundled = new RegExp(String.raw`\b(?:verkauf|verkauft|abgabe)\b[^.!?\n]{0,20}\b${together}|\b${together}[^.!?\n]{0,20}\b(?:erhältlich|verkäuflich|verkauft|zu (?:kaufen|erwerben))`, 'i');
 
+// "Das Objekt ist nicht als klassische Wohnung für eine dauerhafte Wohnnutzung zu positionieren", as an ad for a damp basement says.
+const unsuited = /(?:(?:objekt|einheit|fläche|räumlichkeiten) (?:ist|sind)|(?:ist|sind) (?:das|die) (?:objekt|einheit|fläche|räumlichkeiten))\b(?:(?!\bnur\b)[^.!?\n]){0,40}\bnicht als (?:klassische |reguläre )?wohnung (?:für [^.!?\n]{0,40})?(?:zu positionieren|geeignet|nutzbar)/i;
+
 function unready({ title, rooms }, body) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
@@ -90,7 +98,8 @@ function unready({ title, rooms }, body) {
     return 'Attic to convert';
   if (premises.test(text) && !dwelling.test(text)) return 'Business premises';
   if (bundled.test(body)) return 'Sold only with another home';
-  return unapproved.test(body) ? 'Not approved for living' : null;
+  if (unapproved.test(body)) return 'Not approved for living';
+  return unsuited.test(body) ? 'Not suited to living' : null;
 }
 
 // A marketing audience or VAT on legal fees does not identify a net ask.

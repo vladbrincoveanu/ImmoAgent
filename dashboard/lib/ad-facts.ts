@@ -8,11 +8,23 @@ export const floorWords = String.raw`(?:stock(?:werk)?\b|gescho(?:ss|ß)|etage(?
 const floorWord = new RegExp(floorWords, 'i');
 const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|(?<!nicht )\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:hat|besitzt|verfügt über) einen (?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?(?:vorhanden|verfügbar)|zum |zugang))/i;
 const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|(?:lift|aufzug)(?: vorhanden| verfügbar)?\s*:?\s*nein\b|(?:lift|aufzug)\b(?!\s*:?\s*(?:ja|vorhanden|verfügbar)\b)[^.!?,;|\n]{0,25}\bnicht vorhanden\b)/i;
+// Portals tick "Lift" as soon as an ad mentions one, also for "Lift kommt 2028" and "Einbau eines Aufzugs geplant".
+const elevator = String.raw`(?:personen)?(?:lift|aufzug)(?:e?s)?`;
+const plannedLift = new RegExp([
+  String.raw`\b${elevator}\s+kommt\b|\blifteinbau (?:bis|ab|geplant)\b`,
+  String.raw`\b(?:${elevator}|liftausbau) (?:für das gebäude |im zuge [^.!?,;\n]{3,60} )?(?:ist |sind )?(?:auch |bereits |schon |derzeit )*(?:in planung|geplant|vorgesehen|bewilligt|genehmigt)\b`,
+  String.raw`\b(?:einbau|errichtung) (?:eines|des) (?:barrierefreien |neuen )?${elevator}\b(?: in alle stockwerke)?(?: ist| sind| wird)?(?: bereits| schon)?(?: seitens der verkäufer(?:in|seite)?)?(?: binnen \d+ monaten[^.!?,;\n]{0,30})? (?:geplant|vorgesehen|genehmigt|bewilligt|zugesagt|zugesichert)\b`,
+  String.raw`\b${elevator} (?:wird|soll) (?:zu einem späteren zeitpunkt|später|noch|demnächst|künftig|in kürze|bis )`,
+  // "Wurde eingebaut" is done. "Wird eingebaut" is not.
+  String.raw`\b(?:wird|werden)\b[^.!?;\n]{0,60}\bein ${elevator} (?:eingebaut|errichtet|nachgerüstet)\b`,
+  String.raw`\b${elevator}\b[^.!?;\n]{0,50} (?:wird|werden) (?:aktuell |derzeit |bis [^.!?;\n]{4,25} )?(?:eingebaut|errichtet|nachgerüstet)\b`,
+  String.raw`\bzukünftiger ausbau\b[^.!?;\n]{0,40} einbau eines ${elevator}\b`,
+].join('|'), 'i');
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
 // "Fernwärme und Lift geplant" plans the lift, "Fernwärme und Fußbodenheizung geplant" both systems.
 const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.source}))[^.!?,;\n]){0,45}\b(?:geplant|möglich|vorgesehen)\b`, 'i');
 // "belaufen sich derzeit auf ca." and "ab 01/2026" can stand between the label and its amount.
-const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|laut den vorliegenden angaben)(?=[\s:€\d])` +
+const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|laut den vorliegenden angaben|laut vorschreibung für das jahr|(?:ins)?gesamt|nur|netto|für die wohnung|wohnung|\(stand [^)€]{4,20}\))(?=[\s:€\d])` +
   String.raw`|inkl\.? ust\.?|(?:0?[1-9]|1[0-2])\/20\d\d|20\d\d(?!\d|[.,]\d|\s*(?:€|eur)(?!\s*\d)))*`;
 const sum = String.raw`(\d{1,2}\.\d{3}(?:,\d{1,2})?|\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)`;
 const amount = new RegExp(String.raw`^${lead}(?:€|eur)?\s*${sum}\s*(?:,[-–]+)?\s*(€|eur)?`, 'i');
@@ -36,16 +48,22 @@ const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 
 const amountFirst = /(?:€|eur)\s*\d{1,4}(?:,\d{1,2})?\s*$/i;
 const nextLabel = new RegExp(String.raw`^(?:betriebskosten\b|${vat})`, 'i');
 // "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill. So is a sum before or behind its parts: "Rücklage: € 21,30 Gesamt: € 216,55".
+// So is the last amount of a list: "Betriebskosten EUR 34,97 20% USt. EUR 170,74 gesamt" and "* Instandhaltung: € 78 * Summe: € 254 monatlich".
 const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*(?:€|eur)\s+(?:monatlich|pro monat) ${including} ${reserve}` +
-  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:]|dzt\.?|pro monat|monatlich|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)` +
-  String.raw`|\bgesamt\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)\s*,?\s*bestehend aus`, 'gi');
+  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:/]|dzt\.?|pro monat|monatlich|monat|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)` +
+  String.raw`|\bgesamt\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)\s*,?\s*bestehend aus` +
+  String.raw`|\bust\b\.?(?: ?\(10 ?%\))?[\s-]*(?:(?:€|eur)\s*)?(\d{2,4},\d{2})\s*gesamt\b(?!\s*(?:€|eur|\d))` +
+  String.raw`|(?:rücklagen?|instandhaltung)\s*:?\s*(?:€|eur)\s*\d{1,3}(?:,\d{1,2})?\s*\n\W*(?:gesamt|summe)\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)\s*(?:brutto|monatlich|pro monat)`, 'gi');
+
+// The bill of a garage that comes with the home: "Gesamtvorschreibung Wohnung: EUR 143,71 … Gesamtvorschreibung Garage: EUR 50,88".
+const garageBill = /\bgesamtvorschreibung (?:garagen?(?:stell)?(?:platz|box)?|stellplatz): (?:€|eur) ?(\d{1,3},\d{2})/i;
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
   const bill = new Set<number>();
-  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m[1] ?? m[2] ?? m[3])));
+  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m.slice(1).find(Boolean)!)));
   const costs = new Set<number>();
-  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamtvorschreibung|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
+  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamt ?vorschreibung(?:en)?|gesamtbruttobetriebskosten|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
     const before = text.slice(Math.max(0, match.index! - 40), match.index);
     if (taxOn.test(before)) continue;
     const whole = /^(?:monatlich|gesamt)/i.test(match[1]);
@@ -59,10 +77,11 @@ function monthlyCosts(text: string) {
     // "Monatliche Kosten: € 85 für Heizung" is one part of the bill.
     if (whole && /^für /i.test(after)) continue;
     const net = !whole && plusVat.test(after);
+    if (!net && /\bnetto\b/i.test(value[0])) continue;
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || !net && !reserveOnTop.test(after) && /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
-    if (whole && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
+    if ((whole || /^,? ?bestehend aus/i.test(after)) && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   const stated = totals.size ? totals : bill;
@@ -111,7 +130,7 @@ function buildingLoan(text: string, bill?: number | null) {
   }
 }
 
-export function advertisedFacts(ad: Document) {
+export function advertisedFacts(ad: Document, unfinished = false) {
   const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
   const row: Document = {};
   if (ad.floor == null && ad.floor_level == null) {
@@ -124,10 +143,8 @@ export function advertisedFacts(ad: Document) {
     // "Im dritten Stock" or two floors: the ad states a floor that we cannot read.
     else if (levels.size || floorWord.test(text)) row.floors_unclear = true;
   }
-  if (ad.lift_present == null) {
-    if (noLift.test(text)) row.lift_present = false;
-    else if (lift.test(text)) row.lift_present = true;
-  }
+  if (noLift.test(text) || !unfinished && plannedLift.test(text) && !lift.test(text)) row.lift_present = false;
+  else if (ad.lift_present == null && lift.test(text)) row.lift_present = true;
   for (const field of ['heating', 'heating_type']) {
     if (ad[field] && (!/[a-zäöü]/i.test(ad[field]) || /heizungheizungsart/i.test(ad[field]))) row[field] = null;
   }
@@ -137,7 +154,10 @@ export function advertisedFacts(ad: Document) {
     if (systems.length) row.heating = [...new Set(systems)].join(', ');
   }
   const { bill, costs } = monthlyCosts(text);
-  if (ad.monthly_charges_eur == null && bill != null) row.monthly_charges_eur = bill;
+  if (ad.monthly_charges_eur == null && bill != null) {
+    const garage = ad.parking_treatment === 'required_extra' && text.match(garageBill);
+    row.monthly_charges_eur = garage ? Math.round((bill + number(garage[1])) * 100) / 100 : bill;
+  }
   if (costs != null && costs !== (ad.monthly_charges_eur ?? bill) && (ad.betriebskosten == null || ad.betriebskosten_estimated)) {
     row.betriebskosten = costs;
     row.betriebskosten_estimated = false;
