@@ -316,6 +316,15 @@ it.each([
   expect([ad.not_a_home, ad.price_excluded]).toEqual([unapproved ? 'Not approved for living' : null, unapproved]);
 });
 
+it('makes no price claim for rooms that the ad calls unsuited to living', () => {
+  const ad = (purchase_description: string) => buyerAd({ ...flat, purchase_description });
+  expect(ad('Aufgrund der Souterrainlage und der Feuchtigkeit ist das Objekt aus unserer Sicht nicht als klassische Wohnung für eine dauerhafte Wohnnutzung zu positionieren.'))
+    .toMatchObject({ not_a_home: 'Not suited to living', price_excluded: true });
+  expect(ad('Die Fläche ist nicht als Wohnung geeignet.').not_a_home).toBe('Not suited to living');
+  for (const text of ['Nicht nur als Wohnung, auch als Büro geeignet.', 'Der Keller ist nicht als Wohnung geeignet.'])
+    expect(ad(text).not_a_home).toBeNull();
+});
+
 it.each([
   [{ title: 'Komplettsanierung erforderlich. Aber sehr gute Aufteilung.' }, true],
   [{ title: 'One-Room Period Apartment in Need of Renovation in a Prime Location' }, true],
@@ -327,6 +336,17 @@ it.each([
   [{ purchase_description: 'Die Wohnung weist einen erheblichen rückgestauten Sanierungs- und Renovierungsbedarf auf.' }, true],
   [{ purchase_description: 'Eine Einheit ist modernisiert, während die zweite Renovierungsbedarf aufweist.' }, true],
   [{ purchase_description: 'So wird aus einer in die Jahre gekommenen Altbauwohnung Ihr Zuhause.' }, true],
+  [{ title: 'ADAPTIERUNGSBEDÜRFTIGE - ALTBAUWOHNUNG MIT CHARME' }, true],
+  [{ purchase_description: 'Sie befindet sich in einem modernisierungsbedürftigen Zustand.' }, true],
+  [{ purchase_description: 'Die Wohnung verfügt über keine Heizung.' }, true],
+  [{ purchase_description: 'Ein Kostenvoranschlag für den Einbau einer Heizung liegt vor.' }, true],
+  [{ purchase_description: 'Es ist eine Erneuerung der Sanitär- sowie der Elektro- und Heizungsinstallation erforderlich.' }, true],
+  [{ purchase_description: 'Der Modernisierungsbedarf eröffnet die Möglichkeit, die Wohnung umfassend zu erneuern.' }, true],
+  [{ purchase_description: 'Für alle, die bereit sind, durch gezielte Sanierungsmaßnahmen neues Leben in die Wohnung zu bringen.' }, true],
+  [{ purchase_description: 'Die Wohnung ist teilweise modernisierungsbedürftig.' }, false],
+  [{ purchase_description: 'Die Wohnung weist einen überschaubaren Modernisierungsbedarf auf.' }, false],
+  [{ purchase_description: 'Im Zuge der Sanierung erfolgte der Einbau einer Heizung.' }, false],
+  [{ purchase_description: 'Im Keller gibt es keine Heizung.' }, false],
   [{ purchase_description: 'Sanierungsarbeiten sind nicht erforderlich.' }, false],
   [{ purchase_description: 'Es ist keine Sanierung erforderlich.' }, false],
   [{ purchase_description: 'Eine Sanierung ist nicht notwendig.' }, false],
