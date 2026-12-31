@@ -323,10 +323,26 @@ async function currentIds(db: Db, matches: Document[]) {
     part.ids.map((id, i) => [String(id), part.revisions[i]] as const)));
 }
 
-async function changedIds(db: Db, rows: Document[]) {
-  const live = await currentIds(db, rows);
+async function changedIds(db: Db, rows: Document[], cityCheck?: CityCheck) {
+  const live = await (cityCheck && rows.length > sharedFrom ? cityCheck() : currentIds(db, rows));
   return new Set(rows.filter(row => !unchanged(row, live)).map(row => row._id as string));
 }
+
+/** For a job that searches the city many times. Its searches share one check of all ads for a minute, as on the site. */
+export function cityCheck(db: Db) {
+  let checked = -Infinity;
+  let live: ReturnType<typeof currentIds>;
+  return () => {
+    if (Date.now() - checked > 60_000) {
+      checked = Date.now();
+      live = preparedMarkets(db, districts, loadMarket).then(markets => currentIds(db, markets.flatMap(market => market.rows)));
+      // The next search tries again after a failure.
+      live.catch(() => { checked = -Infinity; });
+    }
+    return live;
+  };
+}
+export type CityCheck = ReturnType<typeof cityCheck>;
 
 const generations = new WeakMap<Market, string>();
 // Checking the city reads the full text of every ad. Share that result between searches for a minute, by published ranking.
@@ -361,8 +377,8 @@ export function groupBuildings(rows: Document[]) {
 }
 
 export async function rankedPurchases(db: Db, params: URLSearchParams, preferences: RankingPreferences = {},
-  { since = 0, focus = '', bounds, page }: { since?: number; focus?: string; bounds?: number[];
-    page?: { offset: number; limit: number } } = {}) {
+  { since = 0, focus = '', bounds, page, cityCheck }: { since?: number; focus?: string; bounds?: number[];
+    cityCheck?: CityCheck; page?: { offset: number; limit: number } } = {}) {
   const f = filtersFromParams(params);
   const selected = [...new Set(f.district.split(',').map(validateDistrict).filter((d): d is string => !!d))];
   const names = selected.length ? selected : districts;
@@ -428,7 +444,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.
   const shared = page && matches.length > sharedFrom && (process.env.VERCEL || process.env.PREPARED_PURCHASES);
-  const changed = shared ? await sharedChanges(db) : await changedIds(db, matches);
+  const changed = shared ? await sharedChanges(db) : await changedIds(db, matches, cityCheck);
   const current = matches.filter(row => !changed.has(row._id));
   let rows = distinctHomes(current);
   // Without the linked home, its neighbours outside the area have no reason to stay.
