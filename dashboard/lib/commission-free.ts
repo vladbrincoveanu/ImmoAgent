@@ -52,7 +52,7 @@ const conflict = new RegExp([
   String.raw`${paid}\s*${fee}(?!\s*:\s*(?:keine\b(?!\s+angabe)|${free}|0(?:[,.]0{1,4})?(?![\d.,])))`,
 ].join('|'), 'i');
 
-const waiverWords = /(?:provisions?|courtage)(?:[ -]?frei|\s*:?\s*(?:keine|entfällt|0|(?:be)?zahlt|trägt|übernimmt))|(?:ohne|keine|keinerlei|%|€|eur)\s*[a-zäöü]{0,12}(?:provision|courtage)/i;
+const waiverWords = /(?:provisions?|courtage)(?:[ -]?frei|\s*:?\s*(?:keine|entfällt|0|(?:be)?(?:zahlt|trägt|übernimmt)))|(?:ohne|keine|keinerlei|%|€|eur)\s*[a-zäöü]{0,12}(?:provision|courtage)/i;
 
 // Project just the decision for MCP searches. Missing and malformed fields
 // must match the JS checks below, including when a source sends an array.
