@@ -32,6 +32,24 @@ test.each([
   { description: '- Provisionsfrei - direkt vom Bauträger - Lift' },
   { description: 'Highlights:\n- Lift\n- Provisionsfrei\n- Balkon' },
   { description: 'Ihre Vorteile: Provisionsfrei direkt vom Bauträger' },
+  // Wohnnet ends nearly every ad with this note, whatever its fee field says.
+  { title: 'PROVISIONSFREI - Wohntraum', description: 'Etage: 3, Anzahl Etagen: 5 Provisionspflichtig.' },
+  { description: 'Provisionsfrei für den Käufer! Fahrradraum vorhanden. Provisionspflichtig.', purchase_description: 'Provisionsfrei für den Käufer!' },
+  { title: 'PROVISIONSFREI - 2 Zimmer', description: 'Reparaturrücklage: EUR 71,38\nGESAMT: EUR 228,42\nProvision: KEINE\nKontakt: Bei Fragen' },
+  { title: '3 Zimmer - provisionsfrei', description: 'Kaufpreis: 425.000 € Maklerprovision: 0 %' },
+  { description: 'Grundbuch: 1,1% Provision: Provisionsfrei für Käufer' },
+  { description: 'Kamin vorhanden. Provision: keine' },
+  { description: 'Provision: KEINE!' },
+  { description: 'Makleranfragen werden nicht beantwortet.\nProvision: 0' },
+  { description: 'Ihre Vorteile auf einen Blick Provisionsfreier Verkauf Sofort beziehbar' },
+  { description: 'Provisionsfreier Privatverkauf. Keine Makleranfragen.' },
+  { description: 'Fertigstellung Q3 2028 Provisionsfreier Erwerb für KäuferInnen!' },
+  { description: 'Es fällt keine Maklerprovision an, da es sich um ein Eigengeschäft handelt.' },
+  { description: 'Privatverkauf – keine Maklerprovision!' },
+  { description: 'Der Kauf erfolgt provisionsfrei direkt vom Bauträger!' },
+  { description: 'Die Wohnung (Dachausbau 2013) wird provisionsfrei direkt vom Eigentümer verkauft.' },
+  { description: 'Reale Fotos. Provisionsfrei direkt von den Eigentümern, bitte keine Makleranfragen.' },
+  { title: 'Gartenwohnung provisionsfrei_Ihr neues Zuhause' },
 ])('accepts explicit evidence of no buyer commission %j', row => {
   expect(isCommissionFree(row)).toBe(true);
 });
@@ -88,6 +106,15 @@ test.each([
   { title: 'Provisionsfrei', description: '3,6 % Maklerprovision' },
   { is_provisionsfrei: true, title: 'Wohnung zzgl. Provision' },
   { maklerprovision_pct: 0, description: 'Verkauf ist provisionspflichtig.' },
+  { description: 'Lift vorhanden. Provisionspflichtig.' },
+  { title: 'Provisionsfrei', description: 'Provisionspflichtig. Käuferprovision: 3 %' },
+  { title: 'Provisionsfrei', description: 'Provisionspflichtig: 3 % zzgl. USt.' },
+  { description: 'Provision: keine Angabe' },
+  { description: 'Provision: 0,5 % des Kaufpreises' },
+  { description: 'Kein provisionsfreier Verkauf.' },
+  { description: 'Provisionsfreier Verkauf, wenn Sie bis Freitag zusagen.' },
+  { description: 'Der Erwerb ist bis Baubeginn für Sie provisionsfrei!' },
+  { title: 'Provisionsfrei', description: 'Kaufpreis 425.000 €, 3 % Maklerprovision: zahlbar bei Vertragsabschluss' },
 ])('excludes missing, generic or conflicting evidence %j', row => {
   expect(isCommissionFree(row)).toBe(false);
 });
