@@ -113,6 +113,7 @@ test.each([
   { description: 'Provision: 0,5 % des Kaufpreises' },
   { description: 'Kein provisionsfreier Verkauf.' },
   { description: 'Provisionsfreier Verkauf, wenn Sie bis Freitag zusagen.' },
+  { description: 'Provision: Provisionsfrei für Käufer\nBis zum Baubeginn erfolgt die Vermittlung für den Käufer provisionsfrei. Ab Baubeginn wird eine Provision fällig.' },
   { description: 'Der Erwerb ist bis Baubeginn für Sie provisionsfrei!' },
   { title: 'Provisionsfrei', description: 'Kaufpreis 425.000 €, 3 % Maklerprovision: zahlbar bei Vertragsabschluss' },
 ])('excludes missing, generic or conflicting evidence %j', row => {

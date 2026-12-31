@@ -66,6 +66,7 @@ const renovation = new RegExp([
   String.raw`(?<!teilweise |leicht )\b(?:modernisierungs|adaptierungs)bedürftig`,
   String.raw`(?:wohnung|einheit) (?:verfügt über|hat|besitzt) (?:derzeit |aktuell )?keine heizung|(?:kostenvoranschlag|angebot) für den einbau einer heizung`,
   String.raw`erneuerung der [^.!?\n]{0,60}installation(?:en)? (?:ist )?(?:erforderlich|notwendig|nötig)`,
+  String.raw`\b(?:wohnung|ausstattung) bedarf einer (?:umfassenden |kompletten |vollständigen )?(?:modernisierung|${works})`,
   String.raw`\bdie wohnung (?:umfassend|komplett|vollständig) zu (?:erneuern|modernisieren)|durch gezielte ${works}smaßnahmen neues leben`,
   String.raw`in die jahre gekommene[mnrs]? (?:[\p{L}-]+ )?(?:altbau|eigentums)?wohnung`,
 ].join('|'), 'iu');

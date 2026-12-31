@@ -216,7 +216,7 @@ test('parking a buyer may skip leaves the price clear, and parking a buyer must 
     ['Der Kaufpreis für den zugehörigen KFZ-Stapelparkplatz beträgt € 15.000 und ist für kleine Autos geeignet.', 314000, 'required_extra'],
     ['Grundsätzlich ist zu jeder Wohnung ein Stellplatz zu erwerben. (€ 32.500,- Fixparkplatz, € 14.500,- Stapelparkplatz)', null, 'unclear'],
     ['AUF WUNSCH GARAGENBOX EUR 25.000.-', 299000, 'optional'],
-    ['Die Wohnung wird mit einem Garagenstellplatz verkauft. Betriebskosten EUR 2.000 pro Jahr.', 299000, null],
+    ['Die Wohnung wird mit einem Garagenstellplatz verkauft (Kaufpreis EUR 26.000 netto zzgl. 20 % USt.).', null, 'unclear'],
   ];
   const rows = await mcp.db.aggregate([
     { $documents: cases.map(([description]) => ({ price_total: 299000, description })) },

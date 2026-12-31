@@ -16,7 +16,7 @@ export function purchaseWarning(facts: PurchaseFacts, price: number | null) {
   if (facts.investor_only) warnings.push('Investor pricing only. Confirm the owner-occupier price before budgeting.');
   if (facts.guide_price) warnings.push('Guide price. Buyers make offers, so the final price can be higher or lower.');
   if (facts.not_a_home === 'Not suited to living') warnings.push('The ad itself says that these rooms are not suited to living there permanently.');
-  if (facts.not_a_home === 'Not approved for living') warnings.push('The ad says that rooms are approved as a studio or workplace, not as a home. Ask whether you may live there.');
+  else if (facts.not_a_home === 'Not approved for living') warnings.push('The ad says that rooms are approved as a studio or workplace, not as a home. Ask whether you may live there.');
   else if (facts.not_a_home === tiedSale) warnings.push('You cannot buy this home alone. Ask for the price of both.');
   else if (facts.not_a_home) warnings.push('Not a finished home. Ask for the permits and the cost of the work.');
   if (facts.restricted_use) warnings.push('Full-time residence is prohibited.');

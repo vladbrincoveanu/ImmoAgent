@@ -15,6 +15,10 @@ const plannedLift = new RegExp([
   String.raw`\b(?:${elevator}|liftausbau) (?:für das gebäude |im zuge [^.!?,;\n]{3,60} )?(?:ist |sind )?(?:auch |bereits |schon |derzeit )*(?:in planung|geplant|vorgesehen|bewilligt|genehmigt)\b`,
   String.raw`\b(?:einbau|errichtung) (?:eines|des) (?:barrierefreien |neuen )?${elevator}\b(?: in alle stockwerke)?(?: ist| sind| wird)?(?: bereits| schon)?(?: seitens der verkäufer(?:in|seite)?)?(?: binnen \d+ monaten[^.!?,;\n]{0,30})? (?:geplant|vorgesehen|genehmigt|bewilligt|zugesagt|zugesichert)\b`,
   String.raw`\b${elevator} (?:wird|soll) (?:zu einem späteren zeitpunkt|später|noch|demnächst|künftig|in kürze|bis )`,
+  // "Wurde eingebaut" is done. "Wird eingebaut" is not.
+  String.raw`\b(?:wird|werden)\b[^.!?;\n]{0,60}\bein ${elevator} (?:eingebaut|errichtet|nachgerüstet)\b`,
+  String.raw`\b${elevator}\b[^.!?;\n]{0,50} (?:wird|werden) (?:aktuell |derzeit |bis [^.!?;\n]{4,25} )?(?:eingebaut|errichtet|nachgerüstet)\b`,
+  String.raw`\bzukünftiger ausbau\b[^.!?;\n]{0,40} einbau eines ${elevator}\b`,
 ].join('|'), 'i');
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
 // "Fernwärme und Lift geplant" plans the lift, "Fernwärme und Fußbodenheizung geplant" both systems.
@@ -50,6 +54,9 @@ const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*
   String.raw`|\bgesamt\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)\s*,?\s*bestehend aus` +
   String.raw`|\bust\b\.?(?: ?\(10 ?%\))?[\s-]*(?:(?:€|eur)\s*)?(\d{2,4},\d{2})\s*gesamt\b(?!\s*(?:€|eur|\d))` +
   String.raw`|(?:rücklagen?|instandhaltung)\s*:?\s*(?:€|eur)\s*\d{1,3}(?:,\d{1,2})?\s*\n\W*(?:gesamt|summe)\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)\s*(?:brutto|monatlich|pro monat)`, 'gi');
+
+// The bill of a garage that comes with the home: "Gesamtvorschreibung Wohnung: EUR 143,71 … Gesamtvorschreibung Garage: EUR 50,88".
+const garageBill = /\bgesamtvorschreibung (?:garagen?(?:stell)?(?:platz|box)?|stellplatz): (?:€|eur) ?(\d{1,3},\d{2})/i;
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
@@ -147,7 +154,10 @@ export function advertisedFacts(ad: Document, unfinished = false) {
     if (systems.length) row.heating = [...new Set(systems)].join(', ');
   }
   const { bill, costs } = monthlyCosts(text);
-  if (ad.monthly_charges_eur == null && bill != null) row.monthly_charges_eur = bill;
+  if (ad.monthly_charges_eur == null && bill != null) {
+    const garage = ad.parking_treatment === 'required_extra' && text.match(garageBill);
+    row.monthly_charges_eur = garage ? Math.round((bill + number(garage[1])) * 100) / 100 : bill;
+  }
   if (costs != null && costs !== (ad.monthly_charges_eur ?? bill) && (ad.betriebskosten == null || ad.betriebskosten_estimated)) {
     row.betriebskosten = costs;
     row.betriebskosten_estimated = false;

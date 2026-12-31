@@ -267,6 +267,13 @@ it.each([
   ['Ein Lift ist bereits in Planung und wird demnächst eingebaut.', false],
   ['Ein Lift wird zu einem späteren Zeitpunkt im Zuge eines Dachausbaus errichtet.', false],
   ['Ein Liftausbau ist bereits bewilligt und wird demnächst realisiert.', false],
+  ['Im Zuge des Dachgeschossausbaus wird ein Aufzug eingebaut (voraussichtlich Anfang 2027).', false],
+  ['Im Gebäude wird demnächst ein Lift eingebaut, welcher einen barrierefreien Zugang ermöglicht.', false],
+  ['Ein Lift (für jeden nutzbar) wird aktuell eingebaut, ohne dass Ihnen Errichtungskosten entstehen!', false],
+  ['Der Personenaufzug und die Balkonflächen werden bis spätestens Ende 2029 errichtet.', false],
+  ['Zukünftiger Ausbau des Dachgeschosses inklusive Einbau eines Personenaufzugs.', false],
+  ['Im Zuge der Sanierung wurde ein Lift eingebaut.', true],
+  ['Der Lift wird derzeit modernisiert.', true],
   ['1. Liftstock - Balkon geplant, Bewilligung offen', true],
   ['Der Zugang ist über den bestehenden Lift möglich, der mit einem Schlüssel bedient wird.', true],
   ['Der Dachgeschossausbau umfasste den Einbau eines Personenaufzugs.', true],
@@ -280,6 +287,12 @@ it.each([
 
 it('keeps the planned lift of a building that is not finished yet', () => {
   expect(buyerAd({ ...flat, lift_present: true, purchase_description: 'Fertigstellung: Q3 2028. Ein Lift ist geplant.' }).lift_present).toBe(true);
+});
+
+it('adds the separate bill of a garage that the buyer must take', () => {
+  const ad = { ...flat, purchase_description: 'Gesamtvorschreibung Wohnung: EUR 143,71 Monatsvorschreibung Garagenplatz: Rücklage EUR 29,93 Gesamtvorschreibung Garage: EUR 50,88' };
+  expect(buyerAd(ad).monthly_charges_eur).toBe(143.71);
+  expect(buyerAd({ ...ad, parking_treatment: 'required_extra', parking_eur: 11000 }).monthly_charges_eur).toBe(194.59);
 });
 
 it('makes no price claim for a home that is sold only with another one', () => {
@@ -343,6 +356,8 @@ it.each([
   [{ purchase_description: 'Es ist eine Erneuerung der Sanitär- sowie der Elektro- und Heizungsinstallation erforderlich.' }, true],
   [{ purchase_description: 'Der Modernisierungsbedarf eröffnet die Möglichkeit, die Wohnung umfassend zu erneuern.' }, true],
   [{ purchase_description: 'Für alle, die bereit sind, durch gezielte Sanierungsmaßnahmen neues Leben in die Wohnung zu bringen.' }, true],
+  [{ purchase_description: 'Die Wohnung bedarf einer Modernisierung, bietet aber viel Potenzial.' }, true],
+  [{ purchase_description: 'Die Wohnung bedarf keiner Sanierung.' }, false],
   [{ purchase_description: 'Die Wohnung ist teilweise modernisierungsbedürftig.' }, false],
   [{ purchase_description: 'Die Wohnung weist einen überschaubaren Modernisierungsbedarf auf.' }, false],
   [{ purchase_description: 'Im Zuge der Sanierung erfolgte der Einbau einer Heizung.' }, false],

@@ -36,7 +36,7 @@ const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:$
 
 // "Stellplatz Nr. 1 … Stellplatz Nr. 2 …" are two spaces, even at one price. "€ 25.900 netto" is not what a buyer pays.
 const several = new RegExp(String.raw`\b(?:${parking})\s*\(?nr\.?\s*(\d+)\b[\s\S]{0,400}?\b(?:${parking})\s*\(?nr\.?\s*(?!\1\b)\d|\b(?:zwei|beide|zweite[rnms]?) (?:${parking})`, 'i');
-const netPrice = new RegExp(String.raw`(?:${space.source})(?:,\d{2})?[\s,–-]*(?:(?:€|eur(?:o)?)\s*)?(?:netto|(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst))`, 'i');
+const netPrice = new RegExp(String.raw`(?:${space.source}|${belongs.source})(?:,\d{2})?[\s,–-]*(?:(?:€|eur(?:o)?)\s*)?(?:netto|(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst))`, 'i');
 
 function prices(regex: RegExp) {
   return { $map: {

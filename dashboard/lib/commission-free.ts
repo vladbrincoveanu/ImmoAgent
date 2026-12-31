@@ -46,6 +46,7 @@ const conflict = new RegExp([
   // Wohnnet ends nearly every ad with "Provisionspflichtig.", also if its own fee field says "Provisionsfrei für den Käufer!".
   String.raw`\b(?:provisions|courtage)pflichtig(?!\.\s*$)|\b(?:ist|sind)\s+(?:provisions|courtage)pflichtig|(?:zzgl\.?|zuzüglich|plus|\+)\s*${fee}`,
   String.raw`\b${fee}\s+entfällt\s+nicht\b`,
+  String.raw`\bbis\s+(?:zum\s+)?baubeginn\b[^.!?\n]{0,60}\b(?:${free}|${waived})`,
   String.raw`\b${fee}(?:\s+${buyer})?\s*(?:(?:beträgt|von|:|i\.h\.v\.)\s*)?${paid}`,
   // In "GESAMT: EUR 228,42 Provision: KEINE" the amount belongs to the label before it.
   String.raw`${paid}\s*${fee}(?!\s*:\s*(?:keine\b(?!\s+angabe)|${free}|0(?:[,.]0{1,4})?(?![\d.,])))`,
