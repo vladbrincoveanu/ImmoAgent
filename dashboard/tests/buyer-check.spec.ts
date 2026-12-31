@@ -209,6 +209,14 @@ test('parking a buyer may skip leaves the price clear, and parking a buyer must 
     ['Ein Garagenplatz ist verpflichtend um EUR 80.000 mitzuerwerben. Optional kann ein zweiter Garagenplatz erworben werden.', null, 'unclear'],
     ['Zzgl. Stellplatz EUR 19.000. Zzgl. Stellplatz EUR 25.000.', null, 'unclear'],
     ['Ein Stellplatz in der Tiefgarage ist verpflichtend anzukaufen (Kaufpreis ab € 15.000).', null, 'unclear'],
+    ['Zur Wohnung gehört auch ein Garagenstellplatz, der EUR 11.000,- kostet.', 310000, 'required_extra'],
+    ['Die Wohnung wird mit einem Garagenstellplatz verkauft (Kaufpreis EUR 26.000,-).', 325000, 'required_extra'],
+    ['Die Garagenbox wird gemeinsam mit der Wohnung veräußert. Der Kaufpreis für die Garagenbox beträgt € 25.000,-- und ist im Wohnungskaufpreis nicht enthalten.', 324000, 'required_extra'],
+    ['KFZ-Stellplatz (Stapelparker in der Tiefgarage): € 15.000 zuzüglich zum Kaufpreis der Wohnung', 314000, 'required_extra'],
+    ['Der Kaufpreis für den zugehörigen KFZ-Stapelparkplatz beträgt € 15.000 und ist für kleine Autos geeignet.', 314000, 'required_extra'],
+    ['Grundsätzlich ist zu jeder Wohnung ein Stellplatz zu erwerben. (€ 32.500,- Fixparkplatz, € 14.500,- Stapelparkplatz)', null, 'unclear'],
+    ['AUF WUNSCH GARAGENBOX EUR 25.000.-', 299000, 'optional'],
+    ['Die Wohnung wird mit einem Garagenstellplatz verkauft. Betriebskosten EUR 2.000 pro Jahr.', 299000, null],
   ];
   const rows = await mcp.db.aggregate([
     { $documents: cases.map(([description]) => ({ price_total: 299000, description })) },
