@@ -1791,6 +1791,7 @@ def sweep_willhaben(rows, pages, probe=None):
     handler.record_availability.side_effect = record
     with patch('repair_willhaben_prices.catalogue_page', side_effect=pages) as load, \
             patch('Application.cleanup.probe_listing', side_effect=detail):
+        handler.stale_purchase_urls.return_value = iter(())
         stats = scheduled_revalidation(handler, delay=0)
     return stats, saved, read, load.call_count
 
@@ -1833,6 +1834,87 @@ def test_a_pause_on_the_results_pages_stops_willhaben_and_keeps_what_was_confirm
 def test_a_few_due_ads_do_not_load_every_results_page():
     _, saved, read, loaded = sweep_willhaben(willhaben_ads(1, 2), [results_page(400, (8, 'active'), (9, 'active'))])
     assert loaded == 1 and sorted(read) == ['1', '2'] and len(saved) == 2
+
+
+def reread_stale(pages, urls=('1', '2', '3'), deadline=None, **kwargs):
+    """Read these stale ads again with a scraper that returns `pages`. Give the counts and the saved batches."""
+    scraper = MagicMock()
+    scraper.scrape_single_listing.side_effect = pages
+    scraper.meets_criteria.return_value = True
+    mongo, saved = MagicMock(), []
+    mongo.stale_purchase_urls.return_value = iter([WILLHABEN_FLAT % number for number in urls])
+
+    def save(batch, **_):
+        saved.append([ad.url.rsplit('-', 1)[1].rstrip('/') for ad in batch])
+        main.scan_run['updated'] = len(batch)
+
+    with patch.object(main, 'WillhabenScraper', return_value=scraper), \
+            patch.object(main, 'save_listings_to_mongodb', side_effect=save):
+        stats = main.refresh_stale_willhaben(mongo, time.monotonic() + 60 if deadline is None else deadline,
+                                              limit=100, **kwargs)
+    return stats, saved, scraper
+
+
+def stale_flat(number, **fields):
+    ad = Listing(WILLHABEN_FLAT % number, Source.WILLHABEN, title='Three rooms', bezirk='1020', area_m2=70, rooms=3,
+                 price_total=300000, processed_at=time.time())
+    ad.validated_url = ad.url
+    vars(ad).update(fields)
+    return ad
+
+
+def test_stale_willhaben_ads_are_read_again_and_saved_in_batches():
+    stats, saved, _ = reread_stale([stale_flat('1'), stale_flat('2'), stale_flat('3')], batch_size=2)
+    assert saved == [['1', '2'], ['3']]
+    assert stats == {'reread': 3, 'refreshed': 3}
+
+
+def test_only_complete_exact_ads_count_as_read_again():
+    pages = [None, stale_flat('2', price_total=None), stale_flat('3', validated_url=WILLHABEN_FLAT % '9')]
+    stats, saved, _ = reread_stale(pages)
+    assert saved == [] and stats == {'reread': 3}
+
+
+def test_a_pause_keeps_the_ads_that_were_already_read_again():
+    from Application.scraping.willhaben_rate import WillhabenPaused
+
+    stats, saved, scraper = reread_stale([stale_flat('1'), WillhabenPaused('429'), stale_flat('3')])
+    assert saved == [['1']] and stats['refreshed'] == 1 and scraper.scrape_single_listing.call_count == 2
+
+
+def test_no_stale_ad_is_claimed_after_the_deadline():
+    stats, saved, scraper = reread_stale([], deadline=time.monotonic() - 1)
+    assert not stats and not saved
+    scraper.scrape_single_listing.assert_not_called()
+
+
+@pytest.mark.parametrize('pages, called', [
+    ([results_page(2, (1, 'active'), (2, 'active'))], True), (None, False)])
+def test_the_sweep_reads_stale_ads_again_only_after_willhaben_is_done(monkeypatch, pages, called):
+    from Application.scraping.willhaben_rate import WillhabenPaused
+
+    monkeypatch.setenv('STALE_REREADS_PER_RUN', '200')
+    if pages is None:
+        pages = [WillhabenPaused('429')]
+    with patch.object(main, 'refresh_stale_willhaben', side_effect=RuntimeError('optional')) as reread:
+        stats, saved, _, _ = sweep_willhaben(willhaben_ads(1, 2), pages)
+    assert reread.called is called and stats['checked'] == (2 if called else 0)
+    if called:
+        assert reread.call_args.kwargs == {'limit': 200}
+
+
+@pytest.mark.parametrize('value, limit', [(None, 0), ('', 0), ('0', 0), ('-5', 0), ('many', 0), ('200', 200), ('9999', 1200)])
+def test_reading_stale_ads_again_is_off_unless_set(monkeypatch, value, limit):
+    from Application.cleanup import stale_reread_limit
+
+    monkeypatch.delenv('STALE_REREADS_PER_RUN', raising=False)
+    if value is not None:
+        monkeypatch.setenv('STALE_REREADS_PER_RUN', value)
+    assert stale_reread_limit() == limit
+    if not limit:
+        with patch.object(main, 'refresh_stale_willhaben') as reread:
+            stats, _, _, _ = sweep_willhaben(willhaben_ads(1, 2), [results_page(2, (1, 'active'), (2, 'active'))])
+        assert stats['checked'] == 2 and not reread.called
 
 
 @pytest.mark.integration

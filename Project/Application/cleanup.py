@@ -4,6 +4,7 @@ Contains all database cleanup and maintenance functions.
 """
 
 import math
+import os
 import time
 import logging
 import requests
@@ -332,6 +333,16 @@ def listed_as_active(scraper, due, deadline):
         page += 1
 
 
+def stale_reread_limit() -> int:
+    """Older Willhaben ads to read again per sweep. Off by default, because each one can put a home back on the site."""
+    value = os.getenv('STALE_REREADS_PER_RUN') or '0'
+    try:
+        return max(0, min(1200, int(value)))
+    except ValueError:
+        logger.warning('Invalid STALE_REREADS_PER_RUN, not reading older ads again')
+        return 0
+
+
 def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5):
     """Bound wall time, reuse connections and checkpoint per host even on partial runs."""
     deadline = time.monotonic() + budget_seconds
@@ -406,6 +417,13 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                     counts['saved'] += mongo_handler.record_availability(batch)
                 if not host_stopped and counts['checked'] < counts['due']:
                     pending.put((host, rows, failures))
+                elif not host_stopped and host == 'willhaben.at' and (limit := stale_reread_limit()):
+                    # Use the time that's left to keep these homes visible.
+                    from Application.main import refresh_stale_willhaben  # That module imports this one.
+                    try:
+                        counts.update(refresh_stale_willhaben(mongo_handler, deadline, limit=limit))
+                    except Exception as exc:  # Optional work must not fail the availability run.
+                        logger.warning('Reading stale Willhaben ads again failed (%s)', type(exc).__name__)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         workers = [pool.submit(sweep) for _ in range(min(4, len(totals)))]
