@@ -255,6 +255,33 @@ it.each([
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
 });
 
+it.each([
+  ['Ein Lift ist derzeit nicht vorhanden. Sollte ein Dachausbau folgen, kommt einer.', false],
+  ['Derzeit verfügt das Haus über keinen Lift, wobei sich der Verkäufer verpflichtet, bis 2028 einen zu errichten.', false],
+  ['ALTBAU-TRAUM IN WÄHRING * LIFT KOMMT! * TOP LAGE', false],
+  ['Im Rahmen des bereits genehmigten Dachausbaus ist auch die Errichtung des Personenaufzuges geplant.', false],
+  ['Im Zuge dessen ist auch der Einbau eines Aufzugs geplant, wodurch der Wohnkomfort steigt.', false],
+  ['Der Einbau eines Aufzugs ist genehmigt.', false],
+  ['Die Errichtung des Personenaufzuges wird seitens der Verkäuferin binnen 24 Monaten zugesagt!', false],
+  ['Die Wohnung liegt im 2. Stock (Lifteinbau bis 2028) eines Altbaus.', false],
+  ['Ein Lift ist bereits in Planung und wird demnächst eingebaut.', false],
+  ['Ein Lift wird zu einem späteren Zeitpunkt im Zuge eines Dachausbaus errichtet.', false],
+  ['Ein Liftausbau ist bereits bewilligt und wird demnächst realisiert.', false],
+  ['1. Liftstock - Balkon geplant, Bewilligung offen', true],
+  ['Der Zugang ist über den bestehenden Lift möglich, der mit einem Schlüssel bedient wird.', true],
+  ['Der Dachgeschossausbau umfasste den Einbau eines Personenaufzugs.', true],
+  ['Erneuerung der Haustechnik, Einbau eines Liftes und Sanierung der Fassade.', true],
+  ['Im 3. Stock mit Lift. Im Hoftrakt ist der Einbau eines Aufzugs geplant.', true],
+  ['Lift, Fahrradraum. Ein Dachausbau ist geplant.', true],
+])('shows no lift while the ad only plans one: %s', (purchase_description, lift_present) => {
+  // Portals tick the box as soon as an ad mentions a lift.
+  expect(buyerAd({ ...flat, lift_present: true, purchase_description }).lift_present).toBe(lift_present);
+});
+
+it('keeps the planned lift of a building that is not finished yet', () => {
+  expect(buyerAd({ ...flat, lift_present: true, purchase_description: 'Fertigstellung: Q3 2028. Ein Lift ist geplant.' }).lift_present).toBe(true);
+});
+
 it('makes no price claim for a home that is sold only with another one', () => {
   for (const ad of [{ title: 'Rückzugsort zum Penthouse – nur gemeinsam mit einer Großwohnung erhältlich' },
     { purchase_description: 'Verkauf ausschließlich gemeinsam mit einer der großen Penthousewohnungen.' }]) {
@@ -386,7 +413,7 @@ it.each([
   ['Lift vorhanden: nein', { lift_present: false }],
   ['Lift verfügbar Balkon: nein', { lift_present: true }],
   ['Fernwärme und Fußbodenheizung sind geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
-  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme' }],
+  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme', lift_present: false }],
   ['Die Wohnung ist nicht mit dem Lift erreichbar.', { lift_present: undefined }],
   ['Keine Fußbodenheizung, geheizt wird mit Fernwärme.', { heating: 'Fernwärme' }],
   ['Ein Anschluss an die Fernwärme ist geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],

@@ -8,6 +8,14 @@ export const floorWords = String.raw`(?:stock(?:werk)?\b|gescho(?:ss|ß)|etage(?
 const floorWord = new RegExp(floorWords, 'i');
 const lift = /(?:\bliftstock\b|\d\.\s*liftstock\b|(?<!nicht )\bmit (?:dem |einem )?(?:personen)?(?:lift|aufzug)\b|\b(?:hat|besitzt|verfügt über) einen (?:personen)?(?:lift|aufzug)\b|\b(?:personen)?(?:lift|aufzug)\s*(?::\s*ja|(?:ist )?(?:vorhanden|verfügbar)|zum |zugang))/i;
 const noLift = /(?:\b(?:ohne|kein(?:en)?) (?:personen)?(?:lift|aufzug)\b|(?:lift|aufzug)(?: vorhanden| verfügbar)?\s*:?\s*nein\b|(?:lift|aufzug)\b(?!\s*:?\s*(?:ja|vorhanden|verfügbar)\b)[^.!?,;|\n]{0,25}\bnicht vorhanden\b)/i;
+// Portals tick "Lift" as soon as an ad mentions one, also for "Lift kommt 2028" and "Einbau eines Aufzugs geplant".
+const elevator = String.raw`(?:personen)?(?:lift|aufzug)(?:e?s)?`;
+const plannedLift = new RegExp([
+  String.raw`\b${elevator}\s+kommt\b|\blifteinbau (?:bis|ab|geplant)\b`,
+  String.raw`\b(?:${elevator}|liftausbau) (?:für das gebäude |im zuge [^.!?,;\n]{3,60} )?(?:ist |sind )?(?:auch |bereits |schon |derzeit )*(?:in planung|geplant|vorgesehen|bewilligt|genehmigt)\b`,
+  String.raw`\b(?:einbau|errichtung) (?:eines|des) (?:barrierefreien |neuen )?${elevator}\b(?: in alle stockwerke)?(?: ist| sind| wird)?(?: bereits| schon)?(?: seitens der verkäufer(?:in|seite)?)?(?: binnen \d+ monaten[^.!?,;\n]{0,30})? (?:geplant|vorgesehen|genehmigt|bewilligt|zugesagt|zugesichert)\b`,
+  String.raw`\b${elevator} (?:wird|soll) (?:zu einem späteren zeitpunkt|später|noch|demnächst|künftig|in kürze|bis )`,
+].join('|'), 'i');
 const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizung|gas(?:etagen)?heizung|zentralheizung|luft(?:-wasser)?wärmepumpe|wärmepumpe|erdwärme)\b/gi;
 // "Fernwärme und Lift geplant" plans the lift, "Fernwärme und Fußbodenheizung geplant" both systems.
 const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.source}))[^.!?,;\n]){0,45}\b(?:geplant|möglich|vorgesehen)\b`, 'i');
@@ -115,7 +123,7 @@ function buildingLoan(text: string, bill?: number | null) {
   }
 }
 
-export function advertisedFacts(ad: Document) {
+export function advertisedFacts(ad: Document, unfinished = false) {
   const text = [ad.title, ad.purchase_description || ad.description].join('\n').replace(/[ \t\u00a0\u202f]+/g, ' ');
   const row: Document = {};
   if (ad.floor == null && ad.floor_level == null) {
@@ -128,10 +136,8 @@ export function advertisedFacts(ad: Document) {
     // "Im dritten Stock" or two floors: the ad states a floor that we cannot read.
     else if (levels.size || floorWord.test(text)) row.floors_unclear = true;
   }
-  if (ad.lift_present == null) {
-    if (noLift.test(text)) row.lift_present = false;
-    else if (lift.test(text)) row.lift_present = true;
-  }
+  if (noLift.test(text) || !unfinished && plannedLift.test(text) && !lift.test(text)) row.lift_present = false;
+  else if (ad.lift_present == null && lift.test(text)) row.lift_present = true;
   for (const field of ['heating', 'heating_type']) {
     if (ad[field] && (!/[a-zäöü]/i.test(ad[field]) || /heizungheizungsart/i.test(ad[field]))) row[field] = null;
   }
