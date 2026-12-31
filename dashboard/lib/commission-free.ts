@@ -52,23 +52,22 @@ const conflict = new RegExp([
   String.raw`${paid}\s*${fee}(?!\s*:\s*(?:keine\b(?!\s+angabe)|${free}|0(?:[,.]0{1,4})?(?![\d.,])))`,
 ].join('|'), 'i');
 
+const waiverWords = /(?:provisions?|courtage)(?:[ -]?frei|\s*:?\s*(?:keine|entfällt|0|(?:be)?zahlt|trägt|übernimmt))|(?:ohne|keine|keinerlei|%|€|eur)\s*[a-zäöü]{0,12}(?:provision|courtage)/i;
+
 // Project just the decision for MCP searches. Missing and malformed fields
 // must match the JS checks below, including when a source sends an array.
 export function commissionFreeExpression(): Document {
-  function matches(field: string, regex: RegExp) {
+  function matches(field: string, regex: RegExp, likely = /provision|courtage/i) {
     const input = { $cond: [{ $eq: [{ $type: field }, 'string'] }, field, ''] };
     const check = { $regexMatch: { input, regex } };
-    // Both the waiver and conflict patterns require one of these words.
-    // Skip the full expressions for long descriptions without either term.
-    return field === '$description'
-      ? { $cond: [{ $regexMatch: { input, regex: /provision|courtage/i } }, check, false] }
-      : check;
+    // Every match contains one of these words. Skip the full expressions for long texts without them.
+    return field === '$title' ? check : { $cond: [{ $regexMatch: { input, regex: likely } }, check, false] };
   }
   return { $and: [
     { $in: [{ $ifNull: ['$maklerprovision_pct', null] }, [null, 0]] },
     { $or: [
       { $in: ['$is_provisionsfrei', [true, 1]] }, { $eq: ['$maklerprovision_pct', 0] },
-      matches('$title', headline), matches('$description', disclosure), matches('$purchase_description', disclosure),
+      matches('$title', headline), matches('$description', disclosure, waiverWords), matches('$purchase_description', disclosure, waiverWords),
     ] },
     { $not: [matches('$title', conflict)] },
     { $not: [matches('$description', conflict)] }, { $not: [matches('$purchase_description', conflict)] },
