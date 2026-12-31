@@ -305,13 +305,20 @@ it('reloads the district when three rounds do not find every copy', async () => 
   await expectFull(shown);
 });
 
-it.each(['on a server', 'locally'])('works without any prepared ranking %s', async place => {
-  if (place === 'locally') delete process.env.VERCEL;
+it('works locally without any prepared ranking', async () => {
+  delete process.env.VERCEL;
   const [shown, other] = pair();
   // Without a ranking the market is read live. It leaves out this older copy from the same source.
   const left = ad({ property_id: 'p', processed_at: now - 9000, purchase_description: 'Unbefristet vermietet.' });
   ads = [shown, other, left, ...others()];
   expect((await view(left)).row).toMatchObject({ _id: String(left._id), possession: 'open_ended_tenancy', linked_terms: { length: 3 } });
+});
+
+it('does not read the market for a home while a server has no prepared ranking', async () => {
+  const [shown, copy] = pair();
+  ads = [shown, copy, ...others()];
+  await expect(view(shown)).rejects.toThrow('No prepared ranking');
+  expect(reads).toEqual([]);
 });
 
 it('fails rather than show earlier terms when a read fails', async () => {

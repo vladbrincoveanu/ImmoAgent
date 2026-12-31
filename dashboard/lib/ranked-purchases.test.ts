@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
+import { RankingUnavailable } from './ranking-snapshot';
 import { topListings } from './top-listings';
 import { mapListings } from './map-listings';
 import { listingLocation } from './listing-location';
@@ -247,17 +248,30 @@ describe('location-led purchase search', () => {
     expect(row.estimated_down_pct).toBe(32);
   });
 
-  it('ignores a previous schema and computes the market with current terms', async () => {
+  it('reports a missing ranking without calculating one, and recovers once it is published', async () => {
+    const homes = [home(9)];
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
     process.env.VERCEL = '1';
     try {
       stored.clear();
+      // An earlier version's ranking can lack warnings that this version shows.
       stored.set('buyer-v3', { generation: 'incompatible' });
+      const db = database(homes, homes);
+      const listings = jest.spyOn(db.collection('listings'), 'aggregate');
       const read = jest.spyOn(snapshots, 'findOne');
+      const find = () => topListings(db, new URLSearchParams('ranking=location&sort=score_desc&district=1020'));
       try {
-        expect((await search([home(9)], [], {}, 'district=1020')).listings).toHaveLength(1);
+        await expect(find()).rejects.toThrow(RankingUnavailable);
+        // Neither part of a damaged ranking may start a calculation.
+        stored.set('buyer-v4', { generation: 'damaged', previous: 'expired' });
+        await expect(find()).rejects.toThrow(RankingUnavailable);
         expect(read).not.toHaveBeenCalledWith({ _id: 'buyer-v3' }, expect.anything());
-      } finally { read.mockRestore(); }
-    } finally { delete process.env.VERCEL; }
+        expect(listings).not.toHaveBeenCalled();
+      } finally { read.mockRestore(); listings.mockRestore(); }
+      await publishRankings(database([], homes));
+      expect((await find()).page.listings).toHaveLength(1);
+    } finally { delete process.env.VERCEL; info.mockRestore(); error.mockRestore(); mockCache.clear(); }
   });
 
   it('serves every search from the prepared market, but never a home that has since been sold', async () => {

@@ -39,11 +39,15 @@ export async function publishMarkets(db: Db, load: Load) {
   return total;
 }
 
+export class RankingUnavailable extends Error {
+  constructor() { super(`No prepared ranking for ${version}. Run "Warm dashboard tabs", or prepare-purchases with --publish.`); }
+}
+
 type Bundle = { generation: string; data: Map<string, Market> };
 const hot = new WeakMap<Db, Bundle>();
 const pending = new WeakMap<Db, Promise<Bundle>>();
 
-async function readBundle(db: Db, load: Load) {
+async function readBundle(db: Db) {
   const collection = snapshots(db);
   const latest = await collection.findOne({ _id: version }, { timeoutMS: 3000 });
   const last = hot.get(db);
@@ -63,11 +67,9 @@ async function readBundle(db: Db, load: Load) {
     }
   }
   if (last) return last;
-  // First installation only. Use the same calculator, never a second score.
-  const data = new Map<string, Market>();
-  const signal = AbortSignal.timeout(50_000);
-  await Promise.all(districts.map(async name => data.set(name, await load(db, name, signal))));
-  return { generation: 'bootstrap', data };
+  // Calculating every district here takes over 30 seconds of processor time, for each new server. An older version's
+  // ranking may lack a warning that this version shows. Let the page say that the data is unavailable instead.
+  throw new RankingUnavailable();
 }
 
 export async function preparedMarkets(db: Db, names: string[], load: Load) {
@@ -78,7 +80,7 @@ export async function preparedMarkets(db: Db, names: string[], load: Load) {
   }
   let read = pending.get(db);
   if (!read) {
-    read = readBundle(db, load).then(bundle => {
+    read = readBundle(db).then(bundle => {
       hot.set(db, bundle);
       return bundle;
     }).catch(error => {
