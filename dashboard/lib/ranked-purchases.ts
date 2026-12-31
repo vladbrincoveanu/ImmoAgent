@@ -223,7 +223,16 @@ async function reloadLinked(db: Db, district: string, market: Market, opened: Do
 }
 
 export const publishRankings = (db: Db) => publishMarkets(db, loadMarket);
-export const warmRankings = (db: Db) => preparedMarkets(db, districts, loadMarket);
+export async function warmRankings(db: Db) {
+  await preparedMarkets(db, districts, loadMarket);
+  // Also store the check that every citywide search needs, or the first visitor after each new ranking waits for it.
+  // The ranking is ready without it, so a slow or failed check must not fail the job.
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The check took over 10 seconds')), 10_000); });
+  await Promise.race([sharedChanges(db), limit])
+    .catch(error => console.error('Could not store the citywide check', error))
+    .finally(() => clearTimeout(timer));
+}
 
 export async function districtMedians(db: Db): Promise<DistrictPrices | undefined> {
   const names = districts.filter(name => name !== UNKNOWN_DISTRICT);
