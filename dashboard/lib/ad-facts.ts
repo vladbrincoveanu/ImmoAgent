@@ -12,7 +12,7 @@ const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizu
 // "Fernwärme und Lift geplant" plans the lift, "Fernwärme und Fußbodenheizung geplant" both systems.
 const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.source}))[^.!?,;\n]){0,45}\b(?:geplant|möglich|vorgesehen)\b`, 'i');
 // "belaufen sich derzeit auf ca." and "ab 01/2026" can stand between the label and its amount.
-const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|laut den vorliegenden angaben)(?=[\s:€\d])` +
+const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|laut den vorliegenden angaben|laut vorschreibung für das jahr|(?:ins)?gesamt|nur|netto|für die wohnung|wohnung|\(stand [^)€]{4,20}\))(?=[\s:€\d])` +
   String.raw`|inkl\.? ust\.?|(?:0?[1-9]|1[0-2])\/20\d\d|20\d\d(?!\d|[.,]\d|\s*(?:€|eur)(?!\s*\d)))*`;
 const sum = String.raw`(\d{1,2}\.\d{3}(?:,\d{1,2})?|\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)`;
 const amount = new RegExp(String.raw`^${lead}(?:€|eur)?\s*${sum}\s*(?:,[-–]+)?\s*(€|eur)?`, 'i');
@@ -36,16 +36,19 @@ const taxOn = new RegExp(String.raw`${vat}\s+(?:auf|für|von) (?:die |den )?$`, 
 const amountFirst = /(?:€|eur)\s*\d{1,4}(?:,\d{1,2})?\s*$/i;
 const nextLabel = new RegExp(String.raw`^(?:betriebskosten\b|${vat})`, 'i');
 // "Gesamt: 273,51 € monatlich inklusive Rücklage" is the whole bill. So is a sum before or behind its parts: "Rücklage: € 21,30 Gesamt: € 216,55".
+// So is the last amount of a list: "Betriebskosten EUR 34,97 20% USt. EUR 170,74 gesamt" and "* Instandhaltung: € 78 * Summe: € 254 monatlich".
 const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*(?:€|eur)\s+(?:monatlich|pro monat) ${including} ${reserve}` +
-  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:]|dzt\.?|pro monat|monatlich|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)` +
-  String.raw`|\bgesamt\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)\s*,?\s*bestehend aus`, 'gi');
+  String.raw`|(?:rücklagen?(?:betrag)?|fonds|darlehen)\b[^\n]{0,60}?\b(?:gesamt|in summe|total)\b(?:[\s:/]|dzt\.?|pro monat|monatlich|monat|brutto)*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)` +
+  String.raw`|\bgesamt\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)\s*,?\s*bestehend aus` +
+  String.raw`|\bust\b\.?(?: ?\(10 ?%\))?[\s-]*(?:(?:€|eur)\s*)?(\d{2,4},\d{2})\s*gesamt\b(?!\s*(?:€|eur|\d))` +
+  String.raw`|(?:rücklagen?|instandhaltung)\s*:?\s*(?:€|eur)\s*\d{1,3}(?:,\d{1,2})?\s*\n\W*(?:gesamt|summe)\s*:\s*(?:€|eur)\s*(\d{2,4}(?:,\d{1,2})?)(?![.,]?\d)\s*(?:brutto|monatlich|pro monat)`, 'gi');
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
   const bill = new Set<number>();
-  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m[1] ?? m[2] ?? m[3])));
+  const totals = new Set([...text.matchAll(totalBill)].map(m => number(m.slice(1).find(Boolean)!)));
   const costs = new Set<number>();
-  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamtvorschreibung|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
+  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamt ?vorschreibung(?:en)?|gesamtbruttobetriebskosten|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
     const before = text.slice(Math.max(0, match.index! - 40), match.index);
     if (taxOn.test(before)) continue;
     const whole = /^(?:monatlich|gesamt)/i.test(match[1]);
@@ -59,10 +62,11 @@ function monthlyCosts(text: string) {
     // "Monatliche Kosten: € 85 für Heizung" is one part of the bill.
     if (whole && /^für /i.test(after)) continue;
     const net = !whole && plusVat.test(after);
+    if (!net && /\bnetto\b/i.test(value[0])) continue;
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || !net && !reserveOnTop.test(after) && /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
-    if (whole && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
+    if ((whole || /^,? ?bestehend aus/i.test(after)) && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   const stated = totals.size ? totals : bill;
