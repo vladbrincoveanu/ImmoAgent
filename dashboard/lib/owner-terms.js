@@ -91,15 +91,34 @@ const bundled = new RegExp(String.raw`\b(?:verkauf|verkauft|abgabe)\b[^.!?\n]{0,
 // "Das Objekt ist nicht als klassische Wohnung für eine dauerhafte Wohnnutzung zu positionieren", as an ad for a damp basement says.
 const unsuited = /(?:(?:objekt|einheit|fläche|räumlichkeiten) (?:ist|sind)|(?:ist|sind) (?:das|die) (?:objekt|einheit|fläche|räumlichkeiten))\b(?:(?!\bnur\b)[^.!?\n]){0,40}\bnicht als (?:klassische |reguläre )?wohnung (?:für [^.!?\n]{0,40})?(?:zu positionieren|geeignet|nutzbar)/i;
 
-function unready({ title, rooms }, body) {
+// The patterns are slow, and most ads mention only a few of their subjects. Look for plain words in lower case first.
+// Every match of a pattern contains one of its words. Update both together.
+const lower = text => text.toLowerCase().replaceAll('ſ', 's'); // Patterns with the u flag read "ſ" as "s".
+const words = {
+  owner: /nutzer|eigenbedarf|eigennutzung|endverbraucher/,
+  investorAd: /anleger|vorsorgewohnung|anlagewohnung|investment|investieren/,
+  auction: /versteiger|bieterverfahren|geringstes gebot|schätzwert/,
+  offers: /angebotsverfahren|richtpreis|startpreis/,
+  restrictedUse: /wohnsitz|ganzj|dauerwohn|dauerhaft|residence/,
+  renovation: /sanierung|renovierung|zu sanieren|zu renovieren|unsaniert|rohbau|belagsfertig|rohdiamant|in die jahre gekommene|modernisierung|adaptierungs|keine heizung|einbau einer heizung|erneuerung der|zu erneuern|zu modernisieren/,
+  bundled: /gemeinsam mit|zusammen mit|im paket mit/,
+  unapproved: /gewidmet|widmung/,
+  unsuited: /nicht als/,
+};
+// A net price says "netto", or a word for "plus" and a word for the tax.
+const plus = /netto|zzgl|zuzüglich|exkl|plus|\+/;
+const tax = /netto|u\.?\s*st|mwst|umsatzsteuer|vat/;
+const forInvestors = low => words.investorAd.test(low) || (plus.test(low) && tax.test(low));
+
+function unready({ title, rooms }, body, low) {
   const text = typeof title === 'string' ? title : '';
   const attic = text.search(rawAttic);
   if (attic >= 0 ? !dwelling.test(text.slice(0, attic)) : !(rooms > 0) && atticProject.test(text))
     return 'Attic to convert';
   if (premises.test(text) && !dwelling.test(text)) return 'Business premises';
-  if (bundled.test(body)) return 'Sold only with another home';
-  if (unapproved.test(body)) return 'Not approved for living';
-  return unsuited.test(body) ? 'Not suited to living' : null;
+  if (words.bundled.test(low) && bundled.test(body)) return 'Sold only with another home';
+  if (words.unapproved.test(low) && unapproved.test(body)) return 'Not approved for living';
+  return words.unsuited.test(low) && unsuited.test(body) ? 'Not suited to living' : null;
 }
 
 // A marketing audience or VAT on legal fees does not identify a net ask.
@@ -114,20 +133,27 @@ function withoutMarketing(text) {
 
 function ownerTerms(ad) {
   const values = new Set();
+  let text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
+    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ');
+  if (/[-–—] ?\n/.test(text)) text = text.replace(brokenRange, start => start.trimEnd() + ' ');
+  const low = lower(text);
+  const investors = forInvestors(low);
   // A garage in the headline is a feature of the home, unless the headline offers just the garage to investors.
   // In the text, the investor price may be for the garage alone.
-  const headline = typeof ad.title === 'string' ? withoutMarketing(ad.title)
+  const headline = investors && typeof ad.title === 'string' ? withoutMarketing(ad.title)
     .replace(/(?:stellplatz|garage)\w*\s*(?:für|:)\s*(?:die |den )?(?:anleger|kaufpreis netto)\w*/gi, '') : '';
   let investor = investorAd.test(headline) || /\bkaufpreis\s+netto\b/i.test(headline);
-  const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
-    .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ')
-    .replace(brokenRange, start => start.trimEnd() + ' ');
-  for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
+  const parts = !investors && !words.owner.test(low) ? []
+    : text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu);
+  for (const part of parts) {
+    const lowPart = lower(part);
+    const forOwners = words.owner.test(lowPart);
+    if (!forOwners && !forInvestors(lowPart)) continue;
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
     const priced = withoutMarketing(part);
     if ((investorAd.test(priced) || netPrice.test(priced)) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
         || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
-    if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;
+    if (!forOwners) continue;
     for (const pattern of patterns) {
       for (const found of part.matchAll(pattern)) {
         const before = part.slice(0, found.index);
@@ -141,9 +167,15 @@ function ownerTerms(ad) {
     }
   }
   const owner_price = values.size === 1 ? [...values][0] : null;
-  const is_auction = auction.test(text);
+  const is_auction = words.auction.test(low) && auction.test(text);
+  const state = [ad.title, ad.condition, ad.building_condition, text].join(' ');
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
-    is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad, text),
-    needs_work: forWork.test(ad.title ?? '') || renovation.test([ad.title, ad.condition, ad.building_condition, text].join(' ')) };
+    is_auction, guide_price: words.offers.test(low) && offers.test(text),
+    restricted_use: words.restrictedUse.test(low) && restrictedUse.test(text), not_a_home: unready(ad, text, low),
+    needs_work: forWork.test(ad.title ?? '') || (words.renovation.test(lower(state)) && renovation.test(state)) };
 }
-module.exports = { ownerTerms, restrictedUse };
+module.exports = { lower, ownerTerms, restrictedUse, wordLists: [
+  [investorAd, words.investorAd], [netPrice, plus], [netPrice, tax], [auction, words.auction], [offers, words.offers],
+  [restrictedUse, words.restrictedUse], [renovation, words.renovation], [bundled, words.bundled], [unapproved, words.unapproved],
+  [unsuited, words.unsuited],
+] };
