@@ -1766,6 +1766,75 @@ def test_scheduled_sweep_checkpoints_progress_without_renewing_prices():
             rows.drop()
 
 
+def results_page(total, *ads):
+    """A Willhaben results page with (ad ID, status) pairs."""
+    return {'rowsFound': total, 'rowsRequested': 2, 'advertSummaryList': {'advertSummary': [
+        {'id': str(number), **({'advertStatus': {'id': status}} if status else {})} for number, status in ads]}}
+
+
+def sweep_willhaben(rows, pages, probe=None):
+    """Run the scheduled sweep on these ads and return its counts, the saved states and the ads read one by one."""
+    from Application.cleanup import scheduled_revalidation
+
+    saved, read = {}, []
+    handler = MagicMock()
+    handler.active_listing_snapshots.return_value = rows
+
+    def record(batch):
+        saved.update({row['url'].rstrip('/').rsplit('-', 1)[1]: state for row, state, _ in batch})
+        return len(batch)
+
+    def detail(row, *args, **kwargs):
+        read.append(row['url'].rstrip('/').rsplit('-', 1)[1])
+        return (probe or {}).get(read[-1], 'active')
+
+    handler.record_availability.side_effect = record
+    with patch('repair_willhaben_prices.catalogue_page', side_effect=pages) as load, \
+            patch('Application.cleanup.probe_listing', side_effect=detail):
+        stats = scheduled_revalidation(handler, delay=0)
+    return stats, saved, read, load.call_count
+
+
+def willhaben_ads(*numbers, **fields):
+    return [dict(url=f'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1100/flat-{number}/',
+                 source_enum='willhaben', processed_at=time.time(), **fields) for number in numbers]
+
+
+def test_results_pages_confirm_active_ads_and_leave_the_rest_to_detail_checks():
+    rows = willhaben_ads(1, 2, 3, 4, 5, 6) + willhaben_ads(7, purchase_reserved=True)
+    rows.append(dict(willhaben_ads(8)[0], url='https://www.willhaben.at/iad/immobilien/d/haus-kaufen/wien/house-8/'))
+    pages = [results_page(8, (1, 'active'), (2, 'active')), results_page(8, (3, 'reserved'), (4, 'active')),
+             results_page(8, (5, None), (7, 'active')), results_page(8, (8, 'active'), (99, 'active'))]
+    stats, saved, read, loaded = sweep_willhaben(rows, pages, {'3': 'reserved', '6': 'removed', '7': 'reserved'})
+    assert loaded == 4
+    assert sorted(read) == ['3', '5', '6', '7', '8']
+    assert saved == {'1': 'active', '2': 'active', '3': 'reserved', '4': 'active', '5': 'active',
+                     '6': 'removed', '7': 'reserved', '8': 'active'}
+    assert stats['due'] == stats['checked'] == stats['saved'] == 8 and stats['listed'] == 3
+
+
+@pytest.mark.parametrize('second', [RuntimeError('down'), KeyError('props'), results_page(6, (3, None), (4, None))])
+def test_unreadable_results_pages_fall_back_to_detail_checks(second):
+    stats, saved, read, loaded = sweep_willhaben(
+        willhaben_ads(1, 2, 3, 4, 5), [results_page(6, (1, 'active'), (2, 'active')), second])
+    assert loaded == 2 and sorted(read) == ['3', '4', '5']
+    assert len(saved) == stats['checked'] == 5
+
+
+def test_a_pause_on_the_results_pages_stops_willhaben_and_keeps_what_was_confirmed():
+    from Application.scraping.willhaben_rate import WillhabenPaused
+
+    rows = willhaben_ads(1, 2, 3, 4) + [dict(url='https://example.org/9-9', source_enum='wohnnet', processed_at=time.time())]
+    stats, saved, read, _ = sweep_willhaben(rows, [results_page(4, (1, 'active'), (2, 'active')), WillhabenPaused('429')])
+    assert saved == {'1': 'active', '2': 'active', '9': 'active'} and read == ['9']
+    assert stats['due'] == 5 and stats['checked'] == 3
+
+
+def test_a_few_due_ads_do_not_load_every_results_page():
+    _, saved, read, loaded = sweep_willhaben(willhaben_ads(1, 2), [results_page(400, (8, 'active'), (9, 'active'))])
+    assert loaded == 1 and sorted(read) == ['1', '2'] and len(saved) == 2
+
+
 @pytest.mark.integration
 def test_same_portal_ads_keep_independent_removal_dates_and_sellers():
     from pymongo import MongoClient

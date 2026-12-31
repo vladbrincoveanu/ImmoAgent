@@ -1007,6 +1007,7 @@ class MongoDBHandler:
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
             "availability_checked_at": 1, "price_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
+            "purchase_reserved": 1,
             # Only co-op checks compare the rent. Keep it out of the much larger purchase rows.
             "price_total": {"$cond": [{"$eq": ["$is_genossenschaft", True]}, "$price_total", "$$REMOVE"]},
         }, batch_size=_SNAPSHOT_BATCH_SIZE))
