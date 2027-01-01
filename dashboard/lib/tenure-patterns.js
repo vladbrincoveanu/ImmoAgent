@@ -1,6 +1,6 @@
 // Shared by the dashboard and the offline scorer. Read who can live in a home,
 // from when and on whose land. Only explicit statements count.
-const { ownerTerms, restrictedUse } = require('./owner-terms');
+const { lower, ownerTerms, paired, restrictedUse, wordLists: ownerWords } = require('./owner-terms');
 
 // Exclude explicit disclosures only. Keep the negations fixed-width for
 // MongoDB's regex engine, and scope them to the term they precede.
@@ -138,6 +138,24 @@ const estimate = /möglich|erzielbar|poten[zt]i|prognos|kalkul|erwart|realistisc
 const amount = /miet(?:zins|einnahme|erlös|ertrag|e\b)/i;
 const parkingRent = new RegExp(parking, 'i');
 
+// Every match of a pattern contains one of its words. Update both together. Use single words here, as a removed
+// remark leaves a space behind. A date also needs a digit.
+const words = {
+  parking: /garage|stellpl|parkpl|keller|geschäftslokal/,
+  others: /übrigen|anderen|restlichen/,
+  earlier: /vermietet/,
+  indefinitelyRented: /befristet|unbestimmte|indefinite|open-ended/,
+  fixedTerm: /befristet|fixed/,
+  existingTenant: /miete|mietvertr|mietverh|mietzins|bestandsverh|tenan|rented|currently|until/,
+  letUntil: /miet|bestandsverh|befristung|tenancy/,
+  vacant: /bestandfrei|bestandsfrei|bezugsfrei|mieterfrei|leer|geräumt|mietern|bestandsrechten|vacant/,
+  immediate: /sofort|available/,
+  leasedLand: /baurecht|pacht|difikat|fremd|mitverkauft|eigentum|eigengrund|grundanteil|lease|rented/,
+  handover: /fertig|completion|übergabe|beziehbar|bezug|leerstehend|frei|verfügbar|handover|available/,
+};
+const remarks = [words.parking, words.others, words.earlier];
+const tenancyEnd = [words.letUntil, words.existingTenant, words.fixedTerm];
+
 // Report only the section with the disclosure. Never send publisher text to an assistant.
 /**
  * @param {Record<string, any>} ad
@@ -148,34 +166,44 @@ const parkingRent = new RegExp(parking, 'i');
  */
 function tenureFacts(ad, now = Date.now()) {
   const fields = ['title', 'description', 'purchase_description', 'special_features', 'available_from'];
-  const clauses = fields.flatMap(key => [ad[key]].flat().filter(text => typeof text === 'string')
-    .flatMap(text => text.replace(/[^\S\n]+/g, ' ')
+  const texts = fields.map(key => [ad[key]].flat().filter(text => typeof text === 'string'));
+  const all = lower(texts.flat().join('\n'));
+  const clauses = fields.flatMap((key, i) => texts[i]
+    .flatMap(text => {
+      const line = text.replace(/[^\S\n]+/g, ' ');
       // Portals can put a rent on the line below its label.
-      .replace(/\s*\n\s*(?=(?:€|eur)\s*\d)/gi, ' ').split(sentence)).map(text => ({ key, text })));
-  const current = clauses.map(({ key, text }) => ({ key, text: elsewhere.reduce((rest, p) => rest.replace(p, ' '), text) }));
-  const find = (pattern, rows = current) => rows.find(({ text }) => pattern.test(text))?.key;
+      return (/\n\s*(?:€|eur)/i.test(line) ? line.replace(/\s*\n\s*(?=(?:€|eur)\s*\d)/gi, ' ') : line).split(sentence);
+    }).map(text => ({ key, text, low: lower(text) })));
+  const used = remarks.map(list => list.test(all));
+  const current = clauses.map(({ key, text, low }) => ({ key, low,
+    text: elsewhere.reduce((rest, p, i) => used[i] && remarks[i].test(low) ? rest.replace(p, ' ') : rest, text) }));
+  /** @type {(pattern: RegExp, list: RegExp, rows?: typeof current) => string | undefined} */
+  const find = (pattern, list, rows = current) => list.test(all)
+    ? rows.find(({ text, low }) => list.test(low) && pattern.test(text))?.key : undefined;
   const status = ad.availability_status;
-  const open = status === 'rented_unbefristet' ? 'availability_status' : find(indefinitelyRented);
+  const open = status === 'rented_unbefristet' ? 'availability_status' : find(indefinitelyRented, words.indefinitelyRented);
   let end = null, dated;
-  for (const { key, text } of current) {
+  for (const { key, text, low } of current) {
+    if (!tenancyEnd.some(list => list.test(low))) continue;
     // Remove the handover and land deadlines in place. The tenancy may end on the same date.
     const tenancy = text.replace(dateAfter, ' ').replace(landEnd, (term, _date, offset, clause) =>
       rentalSubject.test(clause.slice(0, offset)) ? term : ' ');
     const found = [letUntil, existingTenant, fixedTerm].some(p => p.test(tenancy)) && tenancy.match(leaseEnd);
     if (found) { end = shown(found[1]); dated = key; break; }
   }
-  const fixed = status === 'rented_befristet' ? 'availability_status' : find(fixedTerm) || dated;
-  const explicit = status === 'vacant' ? 'availability_status' : find(vacant);
+  const fixed = status === 'rented_befristet' ? 'availability_status' : find(fixedTerm, words.fixedTerm) || dated;
+  const explicit = status === 'vacant' ? 'availability_status' : find(vacant, words.vacant);
   // A stated rent alone is weaker evidence than a promise of vacant handover.
-  const rented = status === 'rented' ? 'availability_status' : current.find(({ text }) => {
-    const said = text.match(existingTenant)?.[0];
+  const rented = status === 'rented' ? 'availability_status' : current.find(({ text, low }) => {
+    const said = words.existingTenant.test(low) && text.match(existingTenant)?.[0];
     return said && (!amount.test(said) || (!explicit && !estimate.test(text) && !(/^miete\b/i.test(said) && parkingRent.test(text))));
   })?.key;
-  const land = ad.leasehold === true || ad.ownership === 'leasehold' ? 'ownership' : find(leasedLand, clauses);
+  const land = ad.leasehold === true || ad.ownership === 'leasehold' ? 'ownership' : find(leasedLand, words.leasedLand, clauses);
 
   const field = typeof ad.available_from === 'string' ? ad.available_from.trim() : '';
   let completion = null, handover = null;
-  for (const { key, text } of current) {
+  for (const { key, text, low } of current) {
+    if (key !== 'available_from' && !(/\d/.test(text) && words.handover.test(low))) continue;
     const after = (key === 'available_from' ? 'Verfügbar ' + text : text).match(dateAfter);
     const before = after ? null : text.match(dateBefore);
     const token = after?.[2] ?? before?.[1];
@@ -188,7 +216,7 @@ function tenureFacts(ad, now = Date.now()) {
   if (!completion && !handover && new RegExp('^(?:ab\\s+)?' + quarter + '$', 'i').test(field)) {
     completion = shown(field.replace(/^ab\s+/i, '') + ' 2000').slice(0, 2) + ', year not stated';
   }
-  const immediately = /^(?:ab )?sofort\b/i.test(field) ? 'available_from' : find(immediate);
+  const immediately = /^(?:ab )?sofort\b/i.test(field) ? 'available_from' : find(immediate, words.immediate);
   const past = handover && over(handover, now);
   if (past && (explicit || immediately)) handover = null;
   const available = explicit || immediately;
@@ -211,4 +239,8 @@ function tenureFacts(ad, now = Date.now()) {
   };
 }
 
-module.exports = { existingTenant, fixedTerm, indefinitelyRented, isDate, leasedLand, restrictedUse, tenureFacts };
+const [parked, others, earlier] = elsewhere;
+module.exports = { existingTenant, fixedTerm, indefinitelyRented, isDate, leasedLand, restrictedUse, tenureFacts, wordLists: [
+  ...ownerWords, ...paired(words, { parking: parked, others, earlier, indefinitelyRented, fixedTerm, existingTenant, letUntil,
+    vacant, immediate, leasedLand, handover: [dateAfter, dateBefore] }),
+] };

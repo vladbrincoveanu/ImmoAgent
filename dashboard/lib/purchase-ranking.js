@@ -200,17 +200,20 @@ const total = points => Math.max(0, Math.min(100, Number(points.toFixed(8))));
 // Partition once so citywide ranking only compares like-sized, same-room homes.
 function purchaseScorer(market, preferences = {}) {
   const buckets = new Map();
+  // The scheduled report scores the market itself. Read each ad's text only once.
+  const described = new Map();
   const bucket = h => h.district + '/' + h.ad.rooms;
   for (const ad of market) {
     if (!(ad.area_m2 > 0 && ad.price_total > 0 && ad.rooms > 0) || ad.price_on_request) continue;
     const home = describe(ad);
+    described.set(ad, home);
     if (home.excluded) continue;
     const key = bucket(home);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(home);
   }
   return ad => {
-    const home = describe(ad);
+    const home = described.get(ad) ?? describe(ad);
     const { district, place } = home;
     const { exception, preference } = areaPreference(preferences, district, place.id);
     const access = walks(place.routes);
