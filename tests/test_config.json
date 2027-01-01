@@ -58,12 +58,5 @@
     "districts": [
       "1010", "1020", "1030", "1040", "1050", "1060", "1070", "1080", "1090", "1100"
     ]
-  },
-  "minio": {
-    "endpoint": "localhost:9000",
-    "access_key": "test_access_key",
-    "secret_key": "test_secret_key",
-    "bucket_name": "test-immo-images",
-    "secure": false
   }
 } 

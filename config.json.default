@@ -52,13 +52,6 @@
     "candidate_pool": 75
   },
   "criteria": {},
-  "minio": {
-    "endpoint": "localhost:9000",
-    "access_key": "minioadmin",
-    "secret_key": "minioadmin",
-    "bucket_name": "immo-images",
-    "secure": false
-  },
   "api": {
     "host": "0.0.0.0",
     "port": 5000,

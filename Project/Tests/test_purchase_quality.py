@@ -456,7 +456,6 @@ def scan(monkeypatch, fake, *flags, available=True, sources='willhaben,immo_kuri
          patch.object(main, 'MongoDBHandler', return_value=fake), \
          patch('Integration.mongodb_handler.MongoDBHandler', return_value=fake), \
          patch.object(main, 'geocode_listing'), \
-         patch.object(main, 'download_images_for_listings', return_value=0), \
          patch.object(main, 'scrape_willhaben', return_value=([], 'willhaben', available)), \
          patch.object(main, 'scrape_immo_kurier', return_value=(ads, 'immo_kurier', True)):
         main.main()
