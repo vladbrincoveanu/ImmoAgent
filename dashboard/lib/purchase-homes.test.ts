@@ -183,13 +183,13 @@ it.each([
   'Die Wohnungen eignen sich ebenso hervorragend als wertbeständige Vorsorgewohnungen für Singles.', 'Perfekt als Investment oder zur Eigennutzung', 'Für Eigennutzer:innen und Anleger:innen',
   'Ein Zuhause für Paare, Familien oder auch Anleger', 'Auch Anleger sind hier bestens aufgehoben', 'Hinweis: Die Wohnung kann alternativ auch als Anlegerwohnung erworben werden',
   'Anlegerpreis auf Anfrage', 'Gerne übermitteln wir Ihnen auf Anfrage auch die Preisliste für Anleger', 'Option für Anleger: Diese Wohnung kann als Vorsorgewohnung erworben werden',
-  'Suchagent anlegen - https://beispiel-investment.at/registrieren'])('shows a home that owners and investors may buy: %s', purchase_description => {
+  'Ideal für: • Familien mit Platzbedarf • Lifestyle-orientierte Eigennutzer • sowie Anleger, die Wert auf Stabilität legen', 'Suchagent anlegen - https://beispiel-investment.at/registrieren'])('shows a home that owners and investors may buy: %s', purchase_description => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
 });
 
 it.each(['Diese 2-Zimmer-Vorsorgewohnung bietet Platz für Paare', 'Nicht zum Selbstbezug, sondern für Anleger mit Weitblick', 'Ausschließlich für Anleger, auch ohne Erfahrung', 'Das Projekt ist wie gemacht für Anleger',
   'Ihr neues Investment für Anleger (Eigennutzung ist derzeit nicht möglich)', 'Auch für Familien. Der Anlegerpreis beträgt € 254.200', 'Auch für Familien. Anlegerpreis netto',
-  '* Platz für Familien * Diese Vorsorgewohnung wird zur Vermietung erworben'])('still hides an offer for investors: %s', purchase_description => {
+  '* Platz für Familien * Nur für Anleger geeignet', '* Platz für Familien * Diese Vorsorgewohnung wird zur Vermietung erworben'])('still hides an offer for investors: %s', purchase_description => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
 });
 
@@ -223,7 +223,7 @@ it('uses an advertised price that is the stated net price with VAT', () => {
   expect(buyerAd({ ...flat, price_total: 305040, purchase_description: 'Kaufpreis (exkl. MWSt): 254200 Eur' })).toMatchObject({ price_total: 305040, investor_only: false });
 });
 
-it.each(['Der Kaufpreis beläuft sich für Endnutzer auf Euro 274.800,-- und für Anleger auf Euro 254.200,-- zzgl. 20% USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 274.800,-.',
+it.each(['Der Kaufpreis beläuft sich für Endnutzer auf Euro 274.800,-- und für Anleger auf Euro 254.200,-- zzgl. 20% USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 274.800,-.', 'Kaufpreis (Eigennutzer): € 274.800,-- Kaufpreis (Anleger): € 254.200,92 zzgl. 20% USt.',
   'Die Wohnung kann auch als Eigennutzer für274.800,-- erworben werden. Ein Garagenstellplatz kostet 26.500,-- bzw. 30.000,-- als Eigennutzer.',
   'Kaufpreis Eigennutzer (WHG): € 274.800,00\nKaufpreis TG-Stellplatz Eigennutzer: € 30.000,00', 'Der Preis zur Eigennutzung beträgt EUR 274.800,-\nStellplatz\nEigennutzer 35.000,-'])(
   'reads the owner price of the home next to other prices: %s', purchase_description => {

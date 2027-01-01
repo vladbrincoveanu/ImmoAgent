@@ -3,7 +3,7 @@
 const owner = String.raw`(?:end(?:verbraucher|nutzer)|eigen(?:nutzer|bedarf|nutzung)|selbstnutzer)(?:innen|in)?(?:kauf)?(?:preis)?`;
 const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. '\u2019]\d{3}){1,2}|\d{5,8})(?:,(\d{1,2})|[.,][–-]+)?(?!\d|[.,]\d)\s*(?:€|eur(?:o)?)?`;
 const patterns = [
-  new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|\(whg\)|beträgt|beläuft sich auf|liegt bei|auf|für|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
+  new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?\(?)?${owner}\b\)?(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|\(whg\)|beträgt|beläuft sich auf|liegt bei|auf|für|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
   new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
 ];
 // "274.800 – 350.000" is a project range in either order. The dash in "€ 274.800,–" only stands for the cents.
@@ -133,17 +133,19 @@ const alsoInvestorHome = new RegExp(also + '[^.]{0,60}?' + investorHome, 'i');
 const onEnquiry = /\b(?:speziell\w*\s+)?anleger(?:kauf)?preis(?:liste)?\s+auf\s+anfrage\b|\bauf\s+anfrage\b[^.;|\n]{0,60}?(?:\banleger(?:kauf)?preis\w*|\bpreisliste\s+für\s+anleger)|\banlegerpreisliste\b[^.;|\n]{0,30}\banfrage\b/gi;
 
 function withoutInvitations(text, headline) {
-  return (headline ? text : text.replace(onEnquiry, '')).split(/\s[*•●▪✓✔]\S?\s/).filter(line => {
+  return (headline ? text : text.replace(onEnquiry, '')).split(/\s[*•●▪✓✔]\S?\s/).filter((line, i, lines) => {
     if (exclusive.test(line) || investorPrice.test(line)) return true;
     if (new RegExp(investorHome, 'i').test(line)) return !(alsoInvestorHome.test(line) && (resident.test(line) || /\b(?:auch|ebenso|alternativ|option)\b/i.test(line)));
     // "Ein sicheres Investment" praises any home, unless it is the headline of the ad.
-    return !(resident.test(line) || /\bauch\b/i.test(line) || !headline && !/anleger|investier/i.test(line));
+    // A list can name its audiences one by one: "• Familien • Eigennutzer • sowie Anleger".
+    const nearby = lines.slice(Math.max(0, i - 2), i + 2).join(' ');
+    return !(resident.test(nearby) || /\bauch\b/i.test(line) || !headline && !/anleger|investier/i.test(line));
   }).join(' * ');
 }
 
 // "Kaufpreis für Anleger: EUR 254.200 netto" in an ad for EUR 274.800: the advertised price is the one for owners.
 const investorLabel = new RegExp(String.raw`(?:\b(?:anleger|investor)(?::?innen|en|in)?(?:kauf)?(?:preis)?|\bnetto[- ]?(?:(?:ver)?kauf|preis|kaufpreis)|preis\s*\(?${net}\)?)` +
-  String.raw`(?:\s*(?:\(?${net}\)?|\(netto\)|netto|zzgl\.?\s*20\s*%|(?:kauf)?preis|für diese wohnung|erhältlich und kostet|beträgt|beläuft sich auf|liegt bei|ist|von|um|auf)(?=[\s:]))*\s*[:=–-]?\s*$`, 'i');
+  String.raw`(?:\s*(?:\(?${net}\)?|\(netto\)|netto|zzgl\.?\s*20\s*%|(?:kauf)?preis|\)|für diese wohnung|erhältlich und kostet|beträgt|beläuft sich auf|liegt bei|ist|von|um|auf)(?=[\s:]))*\s*[:=–-]?\s*$`, 'i');
 const anyAmount = new RegExp(String.raw`(?<![\d.,])(?=[€e\d])${amount}`, 'gi');
 const statedForOwners = new RegExp(String.raw`\b(?:angegeben|angeführt|ausgewiesen|genannt)e[mnrs]? (?:verkaufs|kauf)?preis (?:handelt es sich um|ist|versteht sich als) (?:de[nr] |einen? )?(?:brutto-?)?${owner}\b`, 'i');
 
