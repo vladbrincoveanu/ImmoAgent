@@ -92,8 +92,10 @@ def main(archive, version):
        'timeout 30 bash -c "until docker exec mongo mongosh --port 27018 --quiet --eval 1 >/dev/null 2>&1; do sleep 1; done"')
     database()
 
-    web.front = lambda: False  # Never ask for a real certificate, wherever the domain points.
     web.install(Path(archive), version)
+    # A timer can start a separate updater immediately on an already booted runner.
+    assert not web.active('immo-web-update.timer')
+    assert not web.active('immo-caddy')
     database()
     # No real certificate here. Everything else about Caddy is as in production.
     Path('/etc/immo-web/none.caddy').write_text('# none\n')
