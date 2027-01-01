@@ -168,3 +168,10 @@ def test_https_starts_only_once_the_domain_points_here(host, monkeypatch, answer
     monkeypatch.setattr(web.subprocess, 'run', lambda args, **_: subprocess.CompletedProcess(args, 0, answer))
     assert web.front() is started
     assert bool(host) is started
+
+
+def test_the_live_check_follows_the_release_workflow():
+    """GitHub links the two by name only. A rename would silently end the deployment records."""
+    workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
+    name = (workflows / web.WORKFLOW).read_text().splitlines()[0].removeprefix('name: ')
+    assert f'workflows: [{name}]' in (workflows / 'web-live.yml').read_text()

@@ -103,6 +103,7 @@ def main(archive, version):
         systemctl daemon-reload; systemctl start immo-caddy; sleep 3""")
     for path in ('/', '/de', '/dashboard', '/dashboard/map', '/coop', '/legal', '/api/listings/top?limit=1'):
         assert page(path)[0] == 200, path
+    assert page('/revision.txt')[2].strip() == version  # web-live.yml compares this with the release.
     script = re.search(r'/_next/static/chunks/app/[^"\\]+\.js', page('/dashboard')[2])[0]
     assert page(script)[0] == 200
     assert page('/api/saved-searches/confirm')[1] == f'https://{web.SITE}/?confirmed=error'

@@ -1,0 +1,58 @@
+name: Dashboard live on the VPS
+
+# Records each release as a GitHub deployment and checks from outside that visitors get it.
+# The VPS fetches releases by itself, so this needs no access to it.
+on:
+  workflow_run:
+    workflows: [Dashboard release for the VPS]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  deployments: write
+
+concurrency:
+  group: web-live
+  cancel-in-progress: true  # The VPS goes straight to the newest release.
+
+jobs:
+  live:
+    name: VPS
+    # A fork can also name its branch main.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPLOYMENTS: repos/${{ github.repository }}/deployments
+      SITE: https://immo-wien.xyz
+      VERSION: ${{ github.event.workflow_run.head_sha }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Announce the deployment
+        id: deployment
+        run: |
+          set -euo pipefail
+          id=$(jq -n --arg ref "$VERSION" '{ref: $ref, environment: "Production", description: "VPS",
+            auto_merge: false, required_contexts: [], production_environment: true}' |
+            gh api "$DEPLOYMENTS" --input - --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          gh api "$DEPLOYMENTS/$id/statuses" -f state=in_progress -f log_url="$RUN" --silent
+      - name: Wait until visitors get this release
+        run: |
+          # The VPS looks every five minutes, then starts and checks the release before it switches.
+          for _ in {1..60}; do
+            live=$(curl -fsS --max-time 10 "$SITE/revision.txt" 2>&1) || true
+            if [[ $live == "$VERSION" ]]; then echo "$SITE serves $VERSION"; exit 0; fi
+            sleep 15
+          done
+          echo "::error::$SITE does not serve $VERSION. Last answer: ${live:0:200}"
+          exit 1
+      - name: Record the result
+        if: always() && steps.deployment.outputs.id
+        env:
+          ID: ${{ steps.deployment.outputs.id }}
+          STATE: ${{ job.status == 'cancelled' && 'inactive' || job.status }}
+        run: gh api "$DEPLOYMENTS/$ID/statuses" -f state="$STATE" -f environment_url="$SITE" -f log_url="$RUN" --silent

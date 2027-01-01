@@ -22,6 +22,13 @@ newest successful build of `main` every five minutes, compares the download
 with GitHub's digest and switches. A release that fails its check is not
 tried again. Anyone who can push to `main` can change the site, as on Vercel.
 
+On GitHub this replaces Vercel. The check **VPS release** on a pull request
+builds the dashboard and installs it on a disposable machine. After the merge,
+**Dashboard live on the VPS** records a `Production` deployment, which succeeds once
+<https://immo-wien.xyz/revision.txt> shows the merged commit. It fails after 15
+minutes, also while the domain does not point here yet. The VPS itself never runs
+code from a pull request: the repository is public and the database lives there.
+
 ## Install
 
 1. Wait for **Dashboard release for the VPS** to succeed on `main`.
