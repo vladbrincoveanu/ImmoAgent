@@ -1813,7 +1813,8 @@ def test_results_pages_confirm_active_ads_and_leave_the_rest_to_detail_checks():
     assert stats['due'] == stats['checked'] == stats['saved'] == 8 and stats['listed'] == 3
 
 
-@pytest.mark.parametrize('second', [RuntimeError('down'), KeyError('props'), results_page(6, (3, None), (4, None))])
+@pytest.mark.parametrize('second', [RuntimeError('down'), KeyError('props'), results_page(6, (3, None), (4, None)),
+                                    dict(results_page(6, (3, 'active')), rowsRequested=0)])
 def test_unreadable_results_pages_fall_back_to_detail_checks(second):
     stats, saved, read, loaded = sweep_willhaben(
         willhaben_ads(1, 2, 3, 4, 5), [results_page(6, (1, 'active'), (2, 'active')), second])
