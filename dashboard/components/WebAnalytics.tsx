@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { campaignLink } from '@/lib/campaign';
 import { ownDevice } from '@/lib/own-device';
+import { onVps } from '@/lib/hosting';
 import { entryChannel, entrySource, listingLabels, listingPath, publicPagePath } from '@/lib/search-entry';
 import { site } from '@/lib/site';
 import { AnalyticsChoice } from './AnalyticsChoice';
@@ -72,7 +73,8 @@ export function WebAnalytics({ optional }: { optional: boolean }) {
   // Keep local tests, preview builds and checks on deployment URLs out of the totals.
   useEffect(() => setLive(location.origin === site), []);
   return live ? <>
-    <Analytics beforeSend={publicPage} />
+    {/* Only Vercel serves this script. */}
+    {!onVps && <Analytics beforeSend={publicPage} />}
     {optional && pathname !== '/legal' && publicPagePath(pathname) &&
       <AnalyticsChoice de={pathname === '/de' || pathname.startsWith('/de/')} onAllow={() => setGranted(true)} />}
   </> : null;
