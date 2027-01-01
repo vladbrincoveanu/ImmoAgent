@@ -73,10 +73,12 @@ function knownCheaper(price: number, since: number, copy: Document, now: number)
 export function rankCuts(rows: Document[], now = Date.now(), linked: Document[] = []) {
   const seen = new Set<string>();
   const cuts = rows.flatMap(row => {
+    // Few homes have a recent cut. Check that before reading the whole ad.
+    const cut = recentCut(row, now);
+    if (!cut) return [];
     const terms = tenureFacts(row);
     if (differentTerms(terms) || terms.investor_only || (terms.owner_price && terms.owner_price !== row.price_total)) return [];
-    const cut = recentCut(row, now);
-    if (cut && row.property_id) {
+    if (row.property_id) {
       // A new, more expensive duplicate catching up with a cheaper offer
       // does not lower the price of the home, even within the last 14 days.
       const since = Math.max(now - cutDays * 86_400_000, timestamp(row.first_scraped_at, cut.at) ?? cut.at, lastReplacement(row, now));
@@ -84,7 +86,7 @@ export function rankCuts(rows: Document[], now = Date.now(), linked: Document[] 
         knownCheaper(cut.price, since, copy, now))) return [];
     }
     const district = districts[(Number(row.bezirk) - 1010) / 10];
-    return cut && district ? [{ ...cut, district, id: String(row._id), postcode: String(row.bezirk),
+    return district ? [{ ...cut, district, id: String(row._id), postcode: String(row.bezirk),
       rooms: Number(row.rooms), area: Number(row.area_m2), source: SOURCE_LABELS[row.source_enum] ?? '',
       revision: typeof row.terms_revision === 'string' ? row.terms_revision : null, property: row.property_id }] : [];
   }).sort((a, b) => b.pct - a.pct || b.at - a.at || a.id.localeCompare(b.id));
@@ -104,8 +106,10 @@ export async function loadPriceCuts(db: Db) {
     // In one query Mongo runs the sale rules' text checks on every fresh ad, which takes seconds.
     const changed = await listings.find({ 'price_history.0': { $exists: true } }, { projection: { _id: 1 }, timeoutMS: 5000 }).toArray();
     const rows = await listings.aggregate([
-      { $match: { _id: { $in: changed.map(row => row._id) }, ...currentPurchase(), $and: [PHOTO_QUERY, ...tenureExclusions({})],
+      { $match: { _id: { $in: changed.map(row => row._id) }, ...currentPurchase(), $and: [PHOTO_QUERY],
         price_is_estimated: { $ne: true }, price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 } } },
+      // The limit is never reached. Without it, Mongo merges both matches and reads old ads for a tenancy too.
+      { $limit: 1e6 }, { $match: { $and: tenureExclusions({}) } },
       { $set: { terms_revision: termsRevision } }, ...livingAreaStages,
       { $project: { terms_revision: 1, title: 1, description: 1, purchase_description: 1, special_features: 1, bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
         url: 1, relist_events: 1, price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1 } },
