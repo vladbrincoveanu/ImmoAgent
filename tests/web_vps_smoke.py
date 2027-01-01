@@ -53,9 +53,9 @@ def database():
 
 
 def page(path='/api/destinations', scheme='https'):
-    context = ssl._create_unverified_context()
-    with urllib.request.urlopen(urllib.request.Request(f'{scheme}://{web.SITE}{path}'), timeout=20,
-                                context=context if scheme == 'https' else None) as response:
+    # Redirects from http end on https, so both need to accept the throwaway certificate.
+    with urllib.request.urlopen(f'{scheme}://{web.SITE}{path}', timeout=20,
+                                context=ssl._create_unverified_context()) as response:
         return response.status, response.geturl(), response.read().decode()
 
 
