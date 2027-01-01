@@ -121,6 +121,27 @@ describe('a lift claim that changes after the ranking', () => {
   const claims = (shown: Document) => ({ lift_present: true, image_url: '/photo.jpg', ...shown });
   const door = { title: 'Neu inseriert, Top 7', image_url: '/photo.jpg', source_enum: 'immo_sn' };
 
+  it.each(['two withdrawals', 'no negative copy', 'new disclosure'])('checks a newly linked tenancy after %s', async scenario => {
+    const flat = { title: 'Helle Altbauwohnung mit Balkon in ruhiger Lage', area_m2: 71.5, image_url: '/photo.jpg' };
+    const shown = ad({ ...flat, unit_number: '7', lift_present: true });
+    const copy = ad({ ...door, lift_present: false });
+    const other = ad({ ...flat, source_enum: 'findmyhome', address: 'Taborstraße 99' });
+    const rented = ad({ ...flat, source_enum: 'immo_kurier', address: 'Taborstraße', description: 'Unbefristet vermietet.' });
+    await publish(shown, other, ...(scenario === 'no negative copy' ? [] : [copy]), ...(scenario === 'new disclosure' ? [] : [rented]));
+    expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+    // Without No. 99, the unnumbered publisher can only be referring to No. 9.
+    if (scenario === 'new disclosure') ads.push(rented);
+    other.withdrawn = copy.withdrawn = true;
+    for (const query of ['', 'sources=willhaben', 'lift=true', 'lift=true&sources=willhaben']) expect(await search(query)).toEqual([]);
+    const params = new URLSearchParams('district=1020&sources=willhaben&include_indefinitely_rented=true');
+    expect((await rankedPurchases(open(), params)).homes).toMatchObject([
+      { _id: String(shown._id), possession: 'open_ended_tenancy', lift_present: true },
+    ]);
+    expect(reads.every(read => read.bounded)).toBe(true);
+    other.withdrawn = false;
+    expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+  });
+
   it('keeps only the active offers and their facts when the negative publisher withdraws', async () => {
     const [shown, copy] = pair();
     Object.assign(shown, claims({}));
