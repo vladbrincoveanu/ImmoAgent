@@ -65,6 +65,7 @@ proTest('purchase surfaces use fresh, distinct, non-auction homes and sourced wa
       row('removed-auction', { listing_status: 'taken', taken_at: new Date(), title: 'Versteigerung in Wien' }),
       row('estimate', { purchase_description: 'Schätzwert: 343.000 EUR Geringstes Gebot: 171.500 EUR', price_total: 170000 }),
       row('reserved', { title: 'RESERVIERT - Altbau in Wien', price_total: 200000 }),
+      row('sold', { title: 'VERKAUFT! - Objektnr. 5711262', price_total: 200000 }),
     ]);
     const filter = { districts: ['1010'], max_price_eur: 400000 };
     const pins = await call('search_listings', filter);
