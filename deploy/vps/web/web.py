@@ -72,9 +72,10 @@ def replace(path, text, mode=0o644):
 # --- Settings ---
 
 def quote(value):
-    if not value.strip() or any(ord(character) < 32 for character in value):
+    value = value.strip()
+    if not value or any(ord(character) < 32 for character in value):
         raise SystemExit('Expected one non-empty line')
-    return '"' + re.sub(r'(["\\$`])', r'\\\1', value.strip()) + '"'
+    return '"' + re.sub(r'(["\\$`])', r'\\\1', value) + '"'
 
 
 def settings():

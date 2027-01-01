@@ -49,7 +49,7 @@ def release(version, name='server.js'):
 
 
 def test_settings_are_private_quoted_and_limited(host):
-    web.save({'SITE_OPERATOR_NAME': ' A "B" $C `d` \\e '})
+    web.save({'SITE_OPERATOR_NAME': ' A "B" $C `d` \\e\n'})
     path = web.ETC / 'env'
     assert path.read_text() == 'SITE_OPERATOR_NAME="A \\"B\\" \\$C \\`d\\` \\\\e"\n'
     assert path.stat().st_mode & 0o777 == 0o600
