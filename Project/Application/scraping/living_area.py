@@ -5,8 +5,8 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[3] / 'dashboard/data'
 RULES = json.loads((DATA / 'living-area-rules.json').read_text(encoding='utf-8'))
-LABELS = {key: re.compile(RULES[key], re.I) for key in ('living', 'weighted', 'outside')}
-MEASUREMENTS = re.compile(RULES['measurement'].replace('LABEL', '|'.join(p.pattern for p in LABELS.values()))
+LABELS = {key: re.compile(RULES[key], re.I) for key in ('living', 'weighted', 'outside', 'open', 'loggia')}
+MEASUREMENTS = re.compile(RULES['measurement'].replace('LABEL', '|'.join(RULES[key] for key in ('living', 'weighted', 'outside')))
                           .replace('AMOUNT', RULES['amount']), re.I)
 VERIFIED = json.loads((DATA / 'verified-living-areas.json').read_text(encoding='utf-8'))
 
@@ -29,10 +29,12 @@ def _attribute(attrs, name):
 
 def disclosed_area(raw, text, *, usable=None, free=None):
     """Corroborate a smaller, separately reported figure. Never subtract an estimated balcony."""
-    if not isinstance(raw, (int, float)) or not raw or re.search(RULES['range'], text, re.I):
+    if not isinstance(raw, (int, float)) or not raw:
         return None
     fields = _measurements(text)
-    sizes = fields['living']
+    # "Wohnungen von 37 bis 100 m²" gives the sizes of a project.
+    ends = {float(end.replace(',', '.')) for pair in re.findall(RULES['range'], text, re.I) for end in pair}
+    sizes = fields['living'] - ends
     if usable and usable < raw:
         sizes.add(usable)
     if len(sizes) != 1:
@@ -46,12 +48,13 @@ def disclosed_area(raw, text, *, usable=None, free=None):
     outside = fields['outside']
     if isinstance(free, (int, float)) and free > 0:
         outside.add(free)
-    if len(outside) == 1:
-        # Publishers round the combined figure to hundredths of a square metre.
-        extra = outside.pop()
-        if any(abs(raw - living - extra * share) <= RULES['rounding_m2'] for share in RULES['shares']):
-            return living
-    return None
+    sums = [extra * share for extra in outside for share in RULES['shares']] if len(outside) == 1 else []
+    if len(fields['loggia']) == 1:
+        # A loggia counts in full, alone or with a share of one balcony or terrace.
+        loggia, = fields['loggia']
+        sums += [loggia] + [loggia + extra * share for extra in fields['open'] for share in RULES['shares']]
+    # Publishers round the combined figure to hundredths of a square metre.
+    return living if any(abs(raw - living - extra) <= RULES['rounding_m2'] for extra in sums) else None
 
 
 def willhaben_area(raw, text, attrs):

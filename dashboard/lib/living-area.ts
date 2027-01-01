@@ -19,18 +19,28 @@ function measurements(label: string) {
 }
 
 const field = (name: string) => ({ $cond: [{ $eq: [{ $type: '$' + name }, 'string'] }, '$' + name, ''] });
+const input = { $concat: [field('title'), ' | ', field('description'), ' | ', field('purchase_description')] };
+// "Wohnungen von 37 bis 100 m²" gives the sizes of a project.
+const ends = { $reduce: { input: { $regexFindAll: { input, regex: new RegExp(rules.range, 'i') } }, initialValue: [],
+  in: { $concatArrays: ['$$value', { $map: { input: '$$this.captures', as: 'end',
+    in: { $toDouble: { $replaceAll: { input: '$$end', find: ',', replacement: '.' } } } } }] } } };
 const outside = { $setUnion: [measurements(rules.outside), { $cond: [
   { $and: [{ $isNumber: '$free_area_m2' }, { $gt: ['$free_area_m2', 0] }] }, ['$free_area_m2'], [],
 ] }] };
 // A balcony can confirm a separately stated size. Never estimate one by subtraction.
-const reconciles = { $and: [
-  { $eq: [{ $size: '$$outside' }, 1] },
-  { $or: rules.shares.map(share => ({ $lte: [{ $abs: { $subtract: [
-    { $subtract: ['$area_m2', '$$size'] }, { $multiply: [share, { $first: '$$outside' }] },
-  ] } }, rules.rounding_m2] })) },
+// A loggia counts in full, alone or with a share of one balcony or terrace.
+const extra = { $subtract: ['$area_m2', '$$size'] };
+const agrees = (sum: unknown) => ({ $lte: [{ $abs: { $subtract: [extra, sum] } }, rules.rounding_m2] });
+const reconciles = { $or: [
+  { $and: [{ $eq: [{ $size: '$$outside' }, 1] }, { $or: rules.shares.map(share => agrees({ $multiply: [share, { $first: '$$outside' }] })) }] },
+  { $and: [{ $eq: [{ $size: '$$loggia' }, 1] }, { $or: [
+    agrees({ $first: '$$loggia' }),
+    { $anyElementTrue: [{ $map: { input: '$$open', as: 'open', in: { $or: rules.shares.map(share =>
+      agrees({ $add: [{ $first: '$$loggia' }, { $multiply: [share, '$$open'] }] })) } } }] },
+  ] }] },
 ] };
 const corroborated = { $let: {
-  vars: { weighted: measurements(rules.weighted), outside, size: { $first: '$$sizes' } },
+  vars: { weighted: measurements(rules.weighted), outside, open: measurements(rules.open), loggia: measurements(rules.loggia), size: { $first: '$$sizes' } },
   in: { $cond: [
     { $cond: [
       { $gt: [{ $size: '$$weighted' }, 0] },
@@ -40,7 +50,6 @@ const corroborated = { $let: {
   ] },
 } };
 
-const input = { $concat: [field('title'), ' | ', field('description'), ' | ', field('purchase_description')] };
 const mentions = (label: string) => ({ $regexMatch: { input, regex: new RegExp(label, 'i') } });
 // Parsing every ad took longer than the rest of a citywide search. An area can only be
 // corrected when the text names a living area and there is something to corroborate it.
@@ -50,11 +59,12 @@ const disclosed = { $cond: [{ $and: [
 ] }, { $let: {
   vars: { hits: { $regexFindAll: { input, regex } } },
   in: { $let: {
-    vars: { sizes: measurements(rules.living) },
-    in: { $cond: [{ $and: [
-      { $eq: [{ $size: '$$sizes' }, 1] },
-      { $not: [{ $regexMatch: { input, regex: new RegExp(rules.range, 'i') } }] },
-    ] }, corroborated, null] },
+    vars: { stated: measurements(rules.living) },
+    // Most ads state the size that we already have. Skip the other measurements for them.
+    in: { $cond: [{ $anyElementTrue: [{ $map: { input: '$$stated', as: 'size', in: { $lt: ['$$size', '$area_m2'] } } }] }, { $let: {
+      vars: { sizes: { $setDifference: ['$$stated', ends] } },
+      in: { $cond: [{ $eq: [{ $size: '$$sizes' }, 1] }, corroborated, null] },
+    } }, null] },
   } },
 } }, null] };
 
