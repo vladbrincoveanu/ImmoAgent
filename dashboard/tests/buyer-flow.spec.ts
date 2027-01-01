@@ -71,6 +71,27 @@ test('a dashed project range never meets a budget, but a single owner price does
   } finally { await listings.deleteOne({ _id: insertedId }); await client.close(); }
 });
 
+test('a budget search finds homes for owners that also mention investors or VAT on a fee', async ({ request }) => {
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const listings = client.db('immo').collection('listings');
+  const { insertedId } = await listings.insertOne({ ...purchases()[0], title: 'Helle Wohnung', address: 'Invitationgasse 7',
+    url: 'https://example.com/invitation', bezirk: '1230', price_total: 274800 });
+  const found = async (query: string) => (await (await request.get('/api/listings/top?refresh=1&district=1230' + query)).json())
+    .listings.map((row: { price_total: number }) => row.price_total);
+  try {
+    for (const [purchase_description, prices] of [
+      ['Honorar: 1,8 % vom Kaufpreis zzgl. 20 % USt.', [274800]],
+      ['Es entstehen 33 Eigentums- und Vorsorgewohnungen.', [274800]],
+      ['Der Kaufpreis beträgt für Anleger EUR 254.200 Netto zzgl. 20% USt.', [274800]],
+      ['Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer.', []],
+    ] as [string, number[]][]) {
+      await listings.updateOne({ _id: insertedId }, { $set: { purchase_description } });
+      expect(await found('&max_price=275000'), purchase_description).toEqual(prices);
+      expect(await found('&max_price=270000')).toEqual([]);
+    }
+  } finally { await listings.deleteOne({ _id: insertedId }); await client.close(); }
+});
+
 test('guest hearts, notes, hiding, and a shared list without private notes', async ({ page, browser, baseURL }) => {
   await page.goto('/dashboard?type=apartment&district=1100');
   await page.getByRole('button', { name: 'Shortlist', exact: true }).click();
