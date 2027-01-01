@@ -174,7 +174,7 @@ it.each([
 });
 
 it.each(['Kaufpreis: EUR 254.200,00\n(zzgl. 20% USt)', 'Kaufpreis EUR 254 200 zzgl. 20% USt', 'Der Kaufpreis beträgt 1.254.200 EUR zzgl. USt', 'Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer',
-  'Kaufpreis: € 5.400 zzgl. USt pro m²'])('still reads a price without VAT as an investor price: %s', purchase_description => {
+  'Kaufpreis: € 5.400 zzgl. USt pro m²', 'Kaufpreis: € 55.000 zzgl. 20 % USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 254.200 zzgl. 20 % USt.'])('still reads a price without VAT as an investor price: %s', purchase_description => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
 });
 
@@ -196,7 +196,7 @@ it.each(['Diese 2-Zimmer-Vorsorgewohnung bietet Platz für Paare', 'Nicht zum Se
 it('reads a headline that invites owners and investors', () => {
   const investor = (title: string) => buyerAd({ ...flat, title, description: title.toLowerCase() }).investor_only;
   for (const title of ['Loggiawohnung – ideal für Singles, Paare oder als Investment', 'Wohnen auf Eigengrund ++ ANLEGER und EIGENNUTZER']) expect(investor(title)).toBe(false);
-  for (const title of ['Ihr sicheres Investment', 'Anlegerwohnung für Singles', 'Vorsorgewohnung, auch für Familien']) expect(investor(title)).toBe(true);
+  for (const title of ['Ihr sicheres Investment', 'Anlegerwohnung für Singles', 'Vorsorgewohnung, auch für Familien', 'Anlegerpreis auf Anfrage – Wohnung mit Balkon']) expect(investor(title)).toBe(true);
 });
 
 it.each([
@@ -210,7 +210,9 @@ it.each([
 
 it.each([
   ['Anlegerpreis', { title: 'Wohnen am Park - Anlegerpreis' }], ['the investor price itself', { price_total: 254200 }], ['a far higher price', { price_total: 400000 }],
-  ['a project list', { purchase_description: 'Anlegerpreis: € 254.200\nAnlegerpreis: € 261.000' }], ['a parking price', { purchase_description: 'Nettopreis. Stellplatz für Anleger: € 26.000 zzgl. USt' }],
+  ['the investor price itself, with cents', { price_total: 254200.5, purchase_description: 'Anlegerpreis: € 254.200,50 netto' }],
+  ['a price only for investors', { purchase_description: 'Nur für Anleger! Anlegerpreis: € 254.200 netto' }], ['a price that the ad calls net', { purchase_description: 'Der angegebene Kaufpreis versteht sich netto zzgl. 20% USt. Anlegerpreis ab € 254.200' }],
+  ['the end of an investor range', { purchase_description: 'Anlegerpreis: € 254.200 bis € 274.800 netto' }], ['a project list', { purchase_description: 'Anlegerpreis: € 254.200\nAnlegerpreis: € 261.000' }], ['a parking price', { purchase_description: 'Nettopreis. Stellplatz für Anleger: € 26.000 zzgl. USt' }],
 ])('does not take %s for the price of an owner', (_, ad) => {
   expect(buyerAd({ ...flat, price_total: 274800, purchase_description: 'Anlegerpreis: € 254.200 zzgl. USt', ...ad })).toMatchObject({ price_total: null, investor_only: true });
 });
@@ -237,6 +239,7 @@ it.each([
 });
 
 it.each([['Betriebskosten: 283,41 Euro zzgl. Rücklage', 283.41], ['Betriebskosten: 154,20 Euro\nRücklage: 40 Euro', 154.2], ['Betriebskosten: € 245,00 inkl. Heizung und Warmwasser. Die Rücklage beträgt € 80', 245],
+  ['Die monatliche Vorschreibung für Hausbetriebskosten und Lift beläuft sich auf € 250. Die Rücklage beträgt € 60.', 224.25], ['Die Betriebskosten von € 250 setzen sich zusammen aus Wasser und Müll.', 250],
   ['Betriebskosten: € 224,25 exkl. USt.', 246.68]])('keeps running costs without the reserve apart from the whole bill: %s', (purchase_description, betriebskosten) => {
   const ad = buyerAd({ ...flat, betriebskosten: 224.25, betriebskosten_estimated: true, purchase_description });
   expect([ad.monthly_charges_eur, ad.betriebskosten]).toEqual([undefined, betriebskosten]);

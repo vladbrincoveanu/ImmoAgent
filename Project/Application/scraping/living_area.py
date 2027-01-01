@@ -31,6 +31,7 @@ def disclosed_area(raw, text, *, usable=None, free=None):
     """Corroborate a smaller, separately reported figure. Never subtract an estimated balcony."""
     if not isinstance(raw, (int, float)) or not raw:
         return None
+    text = text.replace('\xa0', ' ')
     fields = _measurements(text)
     # "Wohnungen von 37 bis 100 m²" gives the sizes of a project.
     ends = {float(end.replace(',', '.')) for pair in re.findall(RULES['range'], text, re.I) for end in pair}

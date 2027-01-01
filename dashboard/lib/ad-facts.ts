@@ -40,6 +40,7 @@ const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?(?:rücklag
 const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${items}${reserve})(?: und (?:steuern?\b|${vat})|(?:\s?\+\s?(?:lift|${vat}))+| sowie [^:.€0-9]{1,60}(?=:))?\)?)(?=[\s:])`, 'i');
 const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?(?:bereits )?${including}|und inkludieren[^.€0-9]{0,60}) ${items}${reserve}|^(?:${including} ${vat} ?)?\((?:bk|betriebskosten), ${items}${reserve}|^${including} ${vat}, einschließlich ${reserve}`, 'i');
 const reserveOnTop = new RegExp(String.raw`^\(?(?:exkl\.?|zzgl\.?|zuzüglich) ${reserve}`, 'i');
+const madeUp = new RegExp(String.raw`^setzen sich (?:wie folgt )?zusammen aus\b.{0,60}?${reserve}`, 'i');
 // "179,85 € zzgl. 10% USt." is net. Running costs carry 10% VAT.
 const plusVat = new RegExp(String.raw`^(?:zzgl\.?|zuzüglich|exkl\.?|\+|plus) (?:10 ?% ?)?${vat}`, 'i');
 
@@ -65,12 +66,12 @@ function monthlyCosts(text: string) {
   const bill = new Set<number>();
   const totals = new Set([...text.matchAll(totalBill)].map(m => number(m.slice(1).find(Boolean)!)));
   const costs = new Set<number>();
-  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamt ?vorschreibung(?:en)?|gesamtbruttobetriebskosten|(?<=\bmonatlichen )gesamtkosten|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
+  for (const match of text.matchAll(/\b(monatlichen? (?:gesamt)?(?:vorschreibung|belastung|kosten)|gesamt ?vorschreibung(?:en)?|gesamtbruttobetriebskosten|betriebskosten|bk-vorschreibung)(?=[\s:,€\d])/gi)) {
     const before = text.slice(Math.max(0, match.index! - 40), match.index);
     if (taxOn.test(before)) continue;
     const whole = /^(?:monatlich|gesamt)/i.test(match[1]);
     const rest = text.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
-    const unlabelled = whole ? rest.replace(/^ (?:inklusive [^:.€0-9]{1,65}: *|für (?:die )?(?:haus)?betriebskosten und \S+(?= ))/i, '') : rest;
+    const unlabelled = whole ? rest.replace(/^ (?:inklusive [^:.€0-9]{1,65}: *|für (?:die )?(?:haus)?betriebskosten und \S*(?:rücklage|fonds)(?= ))/i, '') : rest;
     const qualified = unlabelled === rest ? rest.match(qualifier) : null;
     const labelled = qualified ? rest.slice(qualified[0].length) : unlabelled;
     const value = labelled.match(amount);
@@ -83,7 +84,7 @@ function monthlyCosts(text: string) {
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || !net && !reserveOnTop.test(after) && /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
-    if ((whole || /^,? ?(?:bestehend|setzen sich (?:wie folgt )?zusammen) aus/i.test(after)) && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
+    if ((whole || (/^,? ?bestehend aus/i.test(after) || madeUp.test(after))) && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   const stated = totals.size ? totals : bill;

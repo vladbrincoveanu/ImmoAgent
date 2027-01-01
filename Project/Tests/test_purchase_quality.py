@@ -2303,6 +2303,7 @@ def test_top5_uses_the_verified_living_area_only_for_the_matching_weighted_measu
     ({'description': 'Wohnfläche: ca. 94,38 m² Nutzfläche: ca. 98,15 m² Loggia: ca. 3,77 m²'}, 94.38),
     ({'description': 'Wohnungen von 37 bis 100 m². Top 15 mit ca. 90,23 m² Wohnfläche zzgl. ca. 9,13 m² Balkon + ca. 3,36 m² Loggia'}, 90.23),
     ({'description': '94,38 m² Wohnfläche und eine 3,77 m² große, hofseitig ausgerichtete Loggia'}, 94.38),
+    ({'description': 'Wohnfläche ca. 94,38\u00a0m², Loggia 3,77\u00a0m²'}, 94.38),
     ({'description': '94,38 m² Wohnfläche, 3,77 m² Balkon'}, 98.15),
     ({'description': 'ca. 94 m² Wohnfläche, ca. 4 m² Loggia'}, 98.15),
     ({'description': '94,38 m² Wohnfläche, 3,77 m² Loggia, 5 m² Loggia'}, 98.15),

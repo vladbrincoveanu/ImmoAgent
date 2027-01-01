@@ -19,7 +19,8 @@ function measurements(label: string) {
 }
 
 const field = (name: string) => ({ $cond: [{ $eq: [{ $type: '$' + name }, 'string'] }, '$' + name, ''] });
-const input = { $concat: [field('title'), ' | ', field('description'), ' | ', field('purchase_description')] };
+// MongoDB does not count a nonbreaking space as white space.
+const input = { $replaceAll: { input: { $concat: [field('title'), ' | ', field('description'), ' | ', field('purchase_description')] }, find: '\u00a0', replacement: ' ' } };
 // "Wohnungen von 37 bis 100 m²" gives the sizes of a project.
 const ends = { $reduce: { input: { $regexFindAll: { input, regex: new RegExp(rules.range, 'i') } }, initialValue: [],
   in: { $concatArrays: ['$$value', { $map: { input: '$$this.captures', as: 'end',
