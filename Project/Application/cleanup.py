@@ -367,7 +367,7 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                         counts[name] += len(rows)
         except WillhabenPaused:
             raise
-        except (requests.RequestException, RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        except (requests.RequestException, RuntimeError, ArithmeticError, ValueError, TypeError, KeyError, AttributeError) as exc:
             logger.warning('Willhaben results pages stopped early (%s). Using detail checks.', type(exc).__name__)
         return [item for item in queue if item[0]['url'] not in confirmed]
 
