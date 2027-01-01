@@ -3,7 +3,7 @@
 const owner = String.raw`(?:end(?:verbraucher|nutzer)|eigen(?:nutzer|bedarf|nutzung)|selbstnutzer)(?:innen|in)?(?:kauf)?(?:preis)?`;
 const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. '\u2019]\d{3}){1,2}|\d{5,8})(?:,(\d{1,2})|[.,][–-]+)?(?!\d|[.,]\d)\s*(?:€|eur(?:o)?)?`;
 const patterns = [
-  new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|beträgt|beläuft sich auf|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
+  new RegExp(String.raw`\b(?:kaufpreis\s*(?:für\s*)?(?:den\s*)?)?${owner}\b(?:\s*[-–:]?\s*(?:kaufpreis|preis|brutto|inkl\.?\s*(?:ust|mwst)\.?|\(whg\)|beträgt|beläuft sich auf|liegt bei|auf|für|ist|von)){0,3}\s*[:=–-]?\s*${amount}`, 'gi'),
   new RegExp(String.raw`(?<![\d.,])${amount}\s*(?:[,(–-]\s*)?(?:für\s+(?:den |die )?|als )?${owner}\b`, 'gi'),
 ];
 // "274.800 – 350.000" is a project range in either order. The dash in "€ 274.800,–" only stands for the cents.
@@ -141,6 +141,22 @@ function withoutInvitations(text, headline) {
   }).join(' * ');
 }
 
+// "Kaufpreis für Anleger: EUR 254.200 netto" in an ad for EUR 274.800: the advertised price is the one for owners.
+const investorLabel = new RegExp(String.raw`(?:\b(?:anleger|investor)(?::?innen|en|in)?(?:kauf)?(?:preis)?|\bnetto[- ]?(?:(?:ver)?kauf|preis|kaufpreis)|preis\s*\(?${net}\)?)` +
+  String.raw`(?:\s*(?:\(?${net}\)?|\(netto\)|netto|zzgl\.?\s*20\s*%|(?:kauf)?preis|für diese wohnung|erhältlich und kostet|beträgt|beläuft sich auf|liegt bei|ist|von|um|auf)(?=[\s:]))*\s*[:=–-]?\s*$`, 'i');
+const anyAmount = new RegExp(String.raw`(?<![\d.,])(?=[€e\d])${amount}`, 'gi');
+const statedForOwners = new RegExp(String.raw`\b(?:angegeben|angeführt|ausgewiesen|genannt)e[mnrs]? (?:verkaufs|kauf)?preis (?:handelt es sich um|ist|versteht sich als) (?:de[nr] |einen? )?(?:brutto-?)?${owner}\b`, 'i');
+
+function advertisedToOwners({ title, price_total: price }, text) {
+  if (!(price >= flatPrice) || /(?:anleger|investor|netto)[- ]?\S*preis|\bnetto\b/i.test(title ?? '')) return null;
+  if (statedForOwners.test(text)) return price;
+  const asks = new Set([...text.matchAll(anyAmount)].filter(found => euros(found[1]) >= flatPrice && investorLabel.test(text.slice(Math.max(0, found.index - 100), found.index)))
+    .map(found => euros(found[1])));
+  const [ask] = asks;
+  // VAT is 20 percent, and investors rarely pay the full difference.
+  return asks.size === 1 && price > ask && price <= ask * 1.25 ? price : null;
+}
+
 function ownerTerms(ad) {
   const values = new Set();
   // A garage in the headline is a feature of the home, unless the headline offers just the garage to investors.
@@ -167,11 +183,12 @@ function ownerTerms(ad) {
             || (/anleger(?:kauf)?preis\s*:?\s*$/i.test(before) && !/^\s*(?:kaufpreis|end|eigen|selbst)/i.test(found[0]))
             || /^(?:\s*bis\b|\s*\/m²)/i.test(part.slice(found.index + found[0].length))) continue;
         const price = Number(found[1].replace(/\D/g, '') + '.' + (found[2] || '0'));
-        if (price >= 10000) values.add(price);
+        // Less is the price of a parking space.
+        if (price >= flatPrice) values.add(price);
       }
     }
   }
-  const owner_price = values.size === 1 ? [...values][0] : null;
+  const owner_price = values.size === 1 ? [...values][0] : values.size || !investor ? null : advertisedToOwners(ad, text);
   const is_auction = auction.test(text);
   return { owner_price, investor_only: !owner_price && (investor || values.size > 1),
     is_auction, guide_price: offers.test(text), restricted_use: restrictedUse.test(text), not_a_home: unready(ad, text),

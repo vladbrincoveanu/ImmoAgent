@@ -199,6 +199,29 @@ it('reads a headline that invites owners and investors', () => {
   for (const title of ['Ihr sicheres Investment', 'Anlegerwohnung für Singles', 'Vorsorgewohnung, auch für Familien']) expect(investor(title)).toBe(true);
 });
 
+it.each([
+  'Der Kaufpreis beträgt für Anleger EUR 254.200 Netto zzgl. 20% USt.', 'Anlegerpreis: EUR 254.200,-- zzgl. USt', 'Anlegerpreis zzgl 20 % = 254.200EUR',
+  'Der Anlegerpreis für diese Wohnung liegt bei € 254.200,- zuz. 20% USt.', 'Der Kaufpreis beträgt: EUR 274.800.- Der Kaufpreis für Anleger beträgt: EUR 254.200.- zzgl. 20 % USt.',
+  'Kaufpreis (exkl. MWSt): 254200 Eur', 'Für Anleger ist auch ein Netto-Verkauf um € 254.200,- zuz. 20% USt. möglich', 'Die Wohnung ist auch zum Anlegerpreis erhältlich und kostet 254.200 EUR zzgl. 20 % USt.',
+  'Bei dem angegebenen Kaufpreis handelt es sich um den Eigennutzerpreis . Anlegerpreis auf Anfrage. Attraktiv für Anleger.'])(
+  'uses the advertised price if the investor price is a lower one: %s', purchase_description => {
+    expect(buyerAd({ ...flat, price_total: 274800, purchase_description })).toMatchObject({ price_total: 274800, investor_only: false, price_excluded: false });
+  });
+
+it.each([
+  ['Anlegerpreis', { title: 'Wohnen am Park - Anlegerpreis' }], ['the investor price itself', { price_total: 254200 }], ['a far higher price', { price_total: 400000 }],
+  ['a project list', { purchase_description: 'Anlegerpreis: € 254.200\nAnlegerpreis: € 261.000' }], ['a parking price', { purchase_description: 'Nettopreis. Stellplatz für Anleger: € 26.000 zzgl. USt' }],
+])('does not take %s for the price of an owner', (_, ad) => {
+  expect(buyerAd({ ...flat, price_total: 274800, purchase_description: 'Anlegerpreis: € 254.200 zzgl. USt', ...ad })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it.each(['Der Kaufpreis beläuft sich für Endnutzer auf Euro 274.800,-- und für Anleger auf Euro 254.200,-- zzgl. 20% USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 274.800,-.',
+  'Die Wohnung kann auch als Eigennutzer für274.800,-- erworben werden. Ein Garagenstellplatz kostet 26.500,-- bzw. 30.000,-- als Eigennutzer.',
+  'Kaufpreis Eigennutzer (WHG): € 274.800,00\nKaufpreis TG-Stellplatz Eigennutzer: € 30.000,00', 'Der Preis zur Eigennutzung beträgt EUR 274.800,-\nStellplatz\nEigennutzer 35.000,-'])(
+  'reads the owner price of the home next to other prices: %s', purchase_description => {
+    expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({ price_total: 274800, investor_only: false });
+  });
+
 it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {
   for (const purchase_description of [
     'Der Verkauf wird über das *) digitale Angebotsverfahren / DAVE abgewickelt.',
