@@ -1847,6 +1847,47 @@ def test_an_ad_confirmed_by_the_results_still_gets_its_own_page_read_every_two_d
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize('failed', ['unknown', 'blocked'])
+def test_a_failed_page_check_is_repeated_in_the_next_run_after_the_other_ads(failed):
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from Application.cleanup import scheduled_revalidation
+
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['own_page_' + uuid4().hex]
+        rows.insert_many([dict(ad, processed_at=time.time() - days * 86400)
+                          for ad, days in zip(willhaben_ads(1, 2, 3), (6, 5, 4))])
+        page = results_page(3, (1, 'active'), (2, 'active'), (3, 'active'))
+
+        def sweep(states):
+            # Four hours pass between two runs.
+            rows.update_many({}, {'$unset': {'availability_checked_at': ''}})
+            with patch('repair_willhaben_prices.catalogue_page', return_value=page), \
+                    patch('Application.scraping.willhaben_scraper.WillhabenScraper'), \
+                    patch('Application.cleanup.paced_session'), \
+                    patch('Application.cleanup.probe_listing', side_effect=states) as probe:
+                scheduled_revalidation(handler, delay=0)
+            return [call.args[0]['url'].rstrip('/')[-1] for call in probe.call_args_list]
+
+        try:
+            if failed == 'blocked':  # A block ends the run for this site.
+                assert sweep(['blocked']) == ['1']
+                assert sweep(['active', 'active', 'reserved']) == ['2', '3', '1']
+            else:
+                assert sweep(['unknown', 'active', 'active']) == ['1', '2', '3']
+                assert sweep(['reserved']) == ['1']
+            assert sweep(['reserved']) == ['1']  # The others were read. A reserved ad is checked in every run.
+            assert rows.count_documents({'purchase_reserved': True}) == 1
+        finally:
+            rows.drop()
+
+
+@pytest.mark.integration
 def test_both_checks_of_one_run_are_saved_and_only_an_own_page_counts_as_read():
     from pymongo import MongoClient
     from uuid import uuid4

@@ -309,9 +309,9 @@ def due_checks(rows, now):
 OWN_PAGE_SECONDS = 44 * 3600
 
 
-def own_page_read(row):
+def own_page_read(row, *tried):
     """When a full scan or a detail check last read the ad's own page."""
-    return max(timestamp_seconds(row.get(key)) or 0 for key in ('processed_at', 'page_checked_at'))
+    return max(timestamp_seconds(row.get(key)) or 0 for key in ('processed_at', 'page_checked_at', *tried))
 
 
 def listed_as_active(scraper, due, deadline):
@@ -365,7 +365,8 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
     def without_listed(queue, counts):
         """Save what the results pages confirm and return the ads that still need a detail check.
 
-        Visible ads whose own page wasn't read for two days come last, oldest first.
+        Visible ads whose own page wasn't read for two days come last, oldest first. A failed try stays overdue,
+        but goes behind the ads that nobody tried since, so a few broken pages can't hold up the others.
         """
         from Application.scraping.willhaben_scraper import WillhabenScraper
 
@@ -386,7 +387,8 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
         except (requests.RequestException, RuntimeError, ArithmeticError, ValueError, TypeError, KeyError, AttributeError) as exc:
             logger.warning('Willhaben results pages stopped early (%s). Using detail checks.', type(exc).__name__)
         overdue = sorted((item for item in queue if item[1] and item[0]['url'] in confirmed
-                          and time.time() - own_page_read(item[0]) >= OWN_PAGE_SECONDS), key=lambda x: own_page_read(x[0]))
+                          and time.time() - own_page_read(item[0]) >= OWN_PAGE_SECONDS),
+                         key=lambda x: own_page_read(x[0], 'page_tried_at'))
         counts['due'] += len(overdue)  # These get two checks in this run.
         counts['own_page_due'] = len(overdue)
         return [item for item in queue if item[0]['url'] not in confirmed] + overdue
