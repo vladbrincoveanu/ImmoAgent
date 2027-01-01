@@ -24,20 +24,23 @@ const heating = /\b(?:fu(?:ß|ss)bodenheizung|fernwärme|gastherme|infrarotheizu
 // "Fernwärme und Lift geplant" plans the lift, "Fernwärme und Fußbodenheizung geplant" both systems.
 const planned = new RegExp(String.raw`^(?:(?! (?:und|mit|sowie) (?!${heating.source}))[^.!?,;\n]){0,45}\b(?:geplant|möglich|vorgesehen)\b`, 'i');
 // "belaufen sich derzeit auf ca." and "ab 01/2026" can stand between the label and its amount.
-const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|laut den vorliegenden angaben|laut vorschreibung für das jahr|(?:ins)?gesamt|nur|netto|für die wohnung|wohnung|\(stand [^)€]{4,20}\))(?=[\s:€\d])` +
+const lead = String.raw`(?:[\s:()–-]|(?:derzeit|dzt\.?|aktuell|gegenwärtig|ca\.?|rund|etwa|beträgt|betragen|(?:belaufen|beläuft) sich|auf|von|ab|monatlich|brutto|vorschreibung|liegen bei|in (?:der )?höhe von|der hausverwaltung|laut (?:jänner|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)|laut den vorliegenden angaben|laut vorschreibung für das jahr|(?:ins)?gesamt|nur|netto|für die wohnung|wohnung|\(stand [^)€]{4,20}\))(?=[\s:€\d])` +
   String.raw`|inkl\.? ust\.?|(?:0?[1-9]|1[0-2])\/20\d\d|20\d\d(?!\d|[.,]\d|\s*(?:€|eur)(?!\s*\d)))*`;
 const sum = String.raw`(\d{1,2}\.\d{3}(?:,\d{1,2})?|\d{1,4}(?:[.,]\d{1,2})?)(?![.,]?\d)`;
-const amount = new RegExp(String.raw`^${lead}(?:€|eur)?\s*${sum}\s*(?:,[-–]+)?\s*(€|eur)?`, 'i');
+const amount = new RegExp(String.raw`^${lead}(?:€|euro?)?\s*${sum}\s*(?:,[-–]+)?\s*(€|euro?)?`, 'i');
 const number = (value: string) => Number(value.replace(/\.(?=\d{3})/, '').replace(',', '.'));
 
 const vat = String.raw`(?:ust|mwst|umsatzsteuer|mehrwertsteuer)\b\.?`;
 const including = String.raw`(?:inkl\.?|inklusive|samt|mit)`;
+// "inklusive Heizung, Warmwasser und Rücklage" and "inkl. BK+Rücklage"
+const items = String.raw`(?:(?:bk|heizung|(?:warm)?wasser|lift|haus|verwaltung|betriebskosten|verwaltungskosten)(?:\s?[,+]\s?| und )){0,4}`;
 const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?(?:rücklagen?|fonds|umlage)|rr)\b`;
 // "Betriebskosten inkl. Rücklage", "Betriebskosten, Steuer und RR" and "Betriebskosten (inkl. USt.)" qualify the amount after them.
 // So does "Betriebskosten inkl. Rücklage sowie Akonto Heizung: EUR 393".
-const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${reserve})(?: und ${vat}| sowie [^:.€0-9]{1,60}(?=:))?\)?)(?=[\s:])`, 'i');
-const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?${including}|und inkludieren[^.€0-9]{0,60}) ${reserve}`, 'i');
+const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${items}${reserve})(?: und (?:steuern?\b|${vat})|(?:\s?\+\s?(?:lift|${vat}))+| sowie [^:.€0-9]{1,60}(?=:))?\)?)(?=[\s:])`, 'i');
+const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?(?:bereits )?${including}|und inkludieren[^.€0-9]{0,60}) ${items}${reserve}|^(?:${including} ${vat} ?)?\((?:bk|betriebskosten), ${items}${reserve}|^${including} ${vat}, einschließlich ${reserve}`, 'i');
 const reserveOnTop = new RegExp(String.raw`^\(?(?:exkl\.?|zzgl\.?|zuzüglich) ${reserve}`, 'i');
+const madeUp = new RegExp(String.raw`^setzen sich (?:wie folgt )?zusammen aus\b(?:[^.!?\n]|\.(?=\d)){0,60}?${reserve}`, 'i');
 // "179,85 € zzgl. 10% USt." is net. Running costs carry 10% VAT.
 const plusVat = new RegExp(String.raw`^(?:zzgl\.?|zuzüglich|exkl\.?|\+|plus) (?:10 ?% ?)?${vat}`, 'i');
 
@@ -57,6 +60,8 @@ const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*
 
 // The bill of a garage that comes with the home: "Gesamtvorschreibung Wohnung: EUR 143,71 … Gesamtvorschreibung Garage: EUR 50,88".
 const garageBill = /\bgesamtvorschreibung (?:garagen?(?:stell)?(?:platz|box)?|stellplatz): (?:€|eur) ?(\d{1,3},\d{2})/i;
+// "EUR 590,98 … für die Wohnung und EUR 75,77 … für den Parkplatz"
+const parkingBill = /\bfür die wohnung und (?:€|eur) ?(\d{1,3},\d{2})(?:[^.\n]|inkl\.){0,60}? für den (?:tiefgaragen-?|garagen)?(?:park|stell)?platz\b/i;
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
@@ -68,9 +73,9 @@ function monthlyCosts(text: string) {
     if (taxOn.test(before)) continue;
     const whole = /^(?:monatlich|gesamt)/i.test(match[1]);
     const rest = text.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
-    const qualified = rest.match(qualifier);
-    const labelled = qualified ? rest.slice(qualified[0].length)
-      : whole ? rest.replace(/^ inklusive [^:.€0-9]{1,65}: */i, '') : rest;
+    const unlabelled = whole ? rest.replace(/^ (?:inklusive [^:.€0-9]{1,65}: *|für (?:die )?(?:haus)?betriebskosten und \S*(?:rücklage|fonds)(?= ))/i, '') : rest;
+    const qualified = unlabelled === rest ? rest.match(qualifier) : null;
+    const labelled = qualified ? rest.slice(qualified[0].length) : unlabelled;
     const value = labelled.match(amount);
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
     const after = labelled.slice(value[0].length).trimStart();
@@ -81,7 +86,7 @@ function monthlyCosts(text: string) {
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
     if (!/^\s*:/.test(rest) && amountFirst.test(before) && nextLabel.test(after)) continue;
     if (!(euros >= 10 && euros < 5000) || !net && !reserveOnTop.test(after) && /^(?:netto|exkl|zzgl|pro m(?!on)|\/\s*m(?!on)|jährlich|pro jahr)/i.test(after)) continue;
-    if ((whole || /^,? ?bestehend aus/i.test(after)) && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
+    if ((whole || (/^,? ?bestehend aus/i.test(after) || madeUp.test(after))) && !reserveOnTop.test(after) || qualified?.[1] || reserveAfter.test(after)) bill.add(euros);
     else costs.add(euros);
   }
   const stated = totals.size ? totals : bill;
@@ -155,7 +160,7 @@ export function advertisedFacts(ad: Document, unfinished = false) {
   }
   const { bill, costs } = monthlyCosts(text);
   if (ad.monthly_charges_eur == null && bill != null) {
-    const garage = ad.parking_treatment === 'required_extra' && text.match(garageBill);
+    const garage = ad.parking_treatment === 'required_extra' && text.match(garageBill) || ad.parking_treatment !== 'optional' && text.match(parkingBill);
     row.monthly_charges_eur = garage ? Math.round((bill + number(garage[1])) * 100) / 100 : bill;
   }
   if (costs != null && costs !== (ad.monthly_charges_eur ?? bill) && (ad.betriebskosten == null || ad.betriebskosten_estimated)) {
