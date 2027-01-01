@@ -164,6 +164,20 @@ it('reads an investor headline that also lists a garage, without hiding homes ov
   }
 });
 
+it.each([
+  'Honorar: 1,8 % vom Kaufpreis zzgl. 20 % USt., Barauslagen und Beglaubigung', 'Treuhandentgelt in Höhe von 1,5% vom Gesamt-Kaufpreis (zzgl. USt und Barauslagen)',
+  'Maklerhonorar: 3% des Brutto. Kaufpreises + 20% MwSt', '3,0% Maklerhonorar + 20% USt.', 'Kosten: 2.000 EUR + Barauslagen + 20 % USt, ansonsten 1,5% plus Barauslagen plus 20% USt',
+  'Minimum fee: EUR2,000 + disbursements + 20% VAT, otherwise 1.5% of the purchase price + disbursements + 20% VAT', 'Abwicklung der Finanzierung: pauschal EUR 800, netto zzgl. USt.',
+  'Vertragskosten, mind. EUR 2.500,00 (zzgl. 20% USt)', 'Gebühr: 0,25% vom Finanzierungsbetrag\n(zzgl. 20% USt)', 'Beglaubigung: EUR 260,- zzgl. 20% USt',
+  '2 Bruttomonatsmieten bei Wohnungen zzgl. 20% MwSt'])('does not take VAT on a fee for VAT on the price of the home: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
+});
+
+it.each(['Kaufpreis: EUR 254.200,00\n(zzgl. 20% USt)', 'Kaufpreis EUR 254 200 zzgl. 20% USt', 'Der Kaufpreis beträgt 1.254.200 EUR zzgl. USt', 'Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer',
+  'Kaufpreis: € 5.400 zzgl. USt pro m²'])('still reads a price without VAT as an investor price: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
+});
+
 it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {
   for (const purchase_description of [
     'Der Verkauf wird über das *) digitale Angebotsverfahren / DAVE abgewickelt.',

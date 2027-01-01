@@ -102,6 +102,16 @@ function unready({ title, rooms }, body) {
   return unsuited.test(body) ? 'Not suited to living' : null;
 }
 
+// "1,8 % vom Kaufpreis zzgl. 20 % USt.", "EUR 2.500,00 (zzgl. 20% USt)" and "2.000 EUR + Barauslagen + 20 % USt" are fees.
+// No flat costs a share of its price or less than 60,000 euros. The end of "254 200" is not a sum of its own.
+const plusVat = String.raw`(?:(?:\+|plus|zzgl\.?)\s*(?:barauslagen|cash expenses|disbursements)\s*(?:und\s*)?)?(?:zzgl\.?|zuzüglich|plus|\+)?\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer|vat)\b`;
+const feeTax = new RegExp([
+  String.raw`\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:\p{L}*honorar\s*)?(?:(?:des|vom|of the)\s+(?:\p{L}+betrag(?:e?s)?|(?:gesamt-?|brutto-?)?(?:kauf)?preis(?:es)?|purchase price)\s*)?(?:netto\s*)?\(?(?=[zp+])${plusVat}`,
+  String.raw`\b(?:gesamt|brutto)?kaufpreises\s*(?:netto\s*)?(?=[zp+])${plusVat}`,
+  String.raw`(?<![\d.,]|\d[ '’])(?:[1-5]?\d[., ]\d{3}|[1-5]?\d{1,4})(?!\d)(?:,\d{2}|,[-–]+)?\s*(?:€|eur(?:o)?)?\s*,?\s*(?:netto\s*)?\(?(?=[zp+])${plusVat}(?!\.?\)?\s*(?:pro|je|\/)\s*m)`,
+  String.raw`\bbruttomonatsmieten?\b[^;|\n]{0,80}?(?=[zp+])${plusVat}`,
+].join('|'), 'giu');
+
 // A marketing audience or VAT on legal fees does not identify a net ask.
 function withoutMarketing(text) {
   return text.replace(/\b(?:vertragserrichtung|notar|treuhand)\w*(?:(?!(?<!des |vom )\b(?:netto)?(?:kauf)?preis)[^|;\n]){0,80}?(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '')
@@ -109,7 +119,7 @@ function withoutMarketing(text) {
     .replace(/\bideal für anleger\s*(?:,|und|oder)\s*(?:singles|paare|familien|studenten)\b/gi, '')
     .replace(/\berstvermietung ihrer anlegerwohnung kostenlos\b/gi, '')
     .replace(/\b(?:monatliche|sonstige) kosten\s*\(\s*exkl\.?\s*(?:mwst|ust)\.?\s*\)/gi, '')
-    .replace(/\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:des (?:kauf)?preises\s*)?(?:netto\s*)?(?:\+\s*barauslagen\s*)?(?:zzgl\.?|zuzüglich|plus|\+)\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer)/gi, '');
+    .replace(feeTax, '');
 }
 
 function ownerTerms(ad) {
@@ -121,6 +131,8 @@ function ownerTerms(ad) {
   let investor = investorAd.test(headline) || /\bkaufpreis\s+netto\b/i.test(headline);
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
     .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ')
+    // "0,25% vom Finanzierungsbetrag", with "(zzgl. 20% USt)" on the next line.
+    .replace(/\s*\n\s*(?=\((?:zzgl|zuzüglich|exkl)\b)/gi, ' ')
     .replace(brokenRange, start => start.trimEnd() + ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
