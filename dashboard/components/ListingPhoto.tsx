@@ -40,6 +40,19 @@ export function useGallery(gallery: string[], fallback: string[]) {
   const index = Math.min(selected, Math.max(count - 1, 0));
   const step = (by: number) => setSelected((index + by + count) % count);
 
+  // Load the photos around this one, so the next tap or swipe shows a picture instead of an empty box.
+  // Look further ahead once the buyer starts browsing.
+  const nearby = count < 2 ? '' : (selected ? [1, -1, 2, 3] : [1, -1])
+    .map(by => photos[(index + by + count) % count]).join('\n');
+  useEffect(() => {
+    for (const src of new Set(nearby.split('\n').filter(Boolean))) {
+      const image = new Image();
+      image.referrerPolicy = 'no-referrer';
+      image.fetchPriority = 'low';
+      image.src = src;
+    }
+  }, [nearby]);
+
   return {
     src: photos[index] as string | undefined, index, count, step,
     onPhotoError: (src: string) => setFailed(previous => [...previous, src]),
@@ -98,7 +111,8 @@ export function ListingPhoto({ src, onPhotoError, className, testId, alt = '', l
   }, [src, onPhotoError]);
 
   return (
-    <img key={src} ref={image} src={src} alt={alt} width={640} height={400} loading={loading} referrerPolicy="no-referrer"
+    <img key={src} ref={image} src={src} alt={alt} width={640} height={400} loading={loading}
+      decoding={loading === 'eager' ? 'sync' : undefined} referrerPolicy="no-referrer"
       data-testid={testId} className={className} onLoad={event => markThumbnail(event.currentTarget)}
       onError={() => onPhotoError(src)} />
   );

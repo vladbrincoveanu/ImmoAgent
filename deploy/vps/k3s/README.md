@@ -60,6 +60,60 @@ systemctl is-active k3s immo-db-tls immo-top5.path
 restic --no-cache -r /var/lib/immo-jobs/repository --password-file /etc/immo-mongod/restic.password snapshots --latest 2
 ```
 
+## Update the scan workers
+
+A merge to main does not reach the scans on the VPS. They keep their image
+until an administrator runs `update.py`. It changes only the image of the nine
+scan CronJobs. It never touches the backup, the database, Secrets, schedules
+or limits. If a release changes a schedule or a limit, it stops, and that
+change needs its own handoff. Co-op workers in `immo-coop` keep their image.
+
+1. Choose a commit on main that has a build. GitHub builds one after a merge
+   that changes `deploy/vps/k3s/` and keeps it for 7 days. To build the newest
+   commit on main, run this and wait for the workflow to succeed:
+
+   ```sh
+   gh workflow run mongodb-k3s.yml --repo vladbrincoveanu/ImmoAgent --ref main -f build_jobs=true
+   ```
+
+2. As root, get the reviewed scripts of that commit into a private directory.
+   Never run a user-writable checkout as root.
+
+   ```sh
+   commit=<full SHA>
+   cd "$(mktemp -d -p /root)"
+   curl -fsSL "https://codeload.github.com/vladbrincoveanu/ImmoAgent/tar.gz/$commit" |
+     tar -xz --strip-components=1 --wildcards '*/deploy/vps'
+   ```
+
+3. Look first. This changes nothing. Then start the update. It can wait up to
+   six hours for a gap between scans; `--wait-minutes` changes that.
+
+   ```sh
+   python3 -IB deploy/vps/k3s/update.py update "$commit" --dry-run
+   systemd-run --collect --unit=immo-k3s-update /usr/bin/python3 -IBu "$PWD/deploy/vps/k3s/update.py" update "$commit"
+   cat /run/immo-k3s-update.status
+   journalctl -fu immo-k3s-update
+   ```
+
+The script checks that this repository's workflow built the image from that
+commit on main and compares the download with GitHub's digest. It imports the
+image only once no worker or backup runs, because K3s can remove an unused
+image during a long wait. It protects the new and the previous image from that
+clean-up. A read-only job then checks the database, name resolution and the
+browser with the new image. Only after that does it switch the schedules and
+compare each one with its state before. A failed step goes back by itself.
+
+Success ends with "Verified 9 scan schedules". To return to the previous image:
+
+```sh
+python3 -IB deploy/vps/k3s/update.py rollback
+```
+
+Running jobs finish on their own image. After an interruption, such as a reboot
+during the switch, run the same rollback. `/var/lib/immo-jobs/worker-image.json`
+names the current and the previous image.
+
 ## Co-op alerts and mail
 
 This is a separate handoff. Keep the external dispatch trigger available for
@@ -148,10 +202,15 @@ journalctl -fu immo-k3s-coop
 
 ### Verify either deployment
 
-A preflight Job checks database permissions, SMTP authentication and posting
-rights on both channels without sending a message. The installer then disables
-only `coop-fast-poll.yml` and waits for existing runs to finish. Each single-replica
-Deployment must complete a poll before the mail and transfer CronJobs start.
+A preflight Job checks database permissions, SMTP authentication and both
+Telegram destinations without sending a message. For a direct chat, start the
+bot in Telegram first. The check confirms the chat is private and the bot is
+a member. Only a real delivery can confirm the recipient accepts messages.
+Broadcast channels require an administrator with **Post Messages** enabled.
+
+The installer then disables only `coop-fast-poll.yml` and waits for existing
+runs to finish. Each single-replica Deployment must complete a poll before
+the mail and transfer CronJobs start.
 Check both feeds, the first mail run and the next transfer sweep.
 
 ```sh

@@ -1,3 +1,4 @@
+import { AskMuse } from '@/components/AskMuse'
 import { ChoiceButtons } from '@/components/Shortlist'
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
@@ -9,6 +10,7 @@ import { ListingVisit, WatchListing } from '@/components/AccountStatus'
 import { BuyerSummary } from '@/components/BuyerSummary'
 import { PriceHistory } from '@/components/PriceHistory'
 import { propertyPrices } from '@/lib/property-prices'
+import { indexableCuts, recentCut } from '@/lib/price-cuts'
 import { purchaseFacts } from '@/lib/purchase-listing-query'
 import { conflictingHwb } from '@/lib/energy-grade'
 import { Neighbourhood, PlaceCredit } from '@/components/Neighbourhood'
@@ -17,7 +19,7 @@ import { TransitCredit } from '@/components/TransitDistances'
 import { ShareSearch } from '@/components/ShareSearch'
 import { ListingMedia } from './ListingMedia'
 import { filtersFromParams, listingSearch, paramsFromFilters } from '@/lib/filters'
-import { detailPhotos, photoGallery } from '@/lib/listing-photo'
+import { detailPhotos, listingPhoto, photoGallery } from '@/lib/listing-photo'
 import { districts } from '@/lib/district-names'
 import { addressSource, entranceMapUrl, listingMapUrl, locationLabel } from '@/lib/location-label'
 import styles from './listing.module.css'
@@ -50,6 +52,23 @@ const getListing = cache(async (id: string) => {
   return currentListingById(db, new ObjectId(id))
 })
 
+const getCut = cache(async (id: string) => {
+  const listing = await getListing(id)
+  const db = getDb()
+  if (!listing || !db || listing.price_is_estimated || !listing.price_history?.length || !listingPhoto(listing)) return null
+  const current = recentCut(listing)
+  if (!current) return null
+  try {
+    const cuts = await indexableCuts(db)
+    return cuts.find(cut => cut.id === String(listing._id) && cut.revision === listing.terms_revision &&
+      cut.rooms === listing.rooms && cut.area === listing.area_m2 &&
+      cut.price === current.price && cut.before === current.before && cut.at === current.at)
+  } catch (error) {
+    console.error('[listing] Price comparison unavailable', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
+})
+
 export async function generateMetadata({ params }: Props) {
   const { id } = await params
   const listing = await getListing(id)
@@ -68,6 +87,10 @@ export async function generateMetadata({ params }: Props) {
     return pageInfo(rentalPath(home), title,
       `${home.provider} · ${quantity(home.area)} m² · ${euros(home.rent)} Miete pro Monat · ${funds}. Details, Lage und Link zum Inserat.`)
   }
+  const cut = await getCut(id)
+  if (cut) return pageInfo('/dashboard/listings/' + cut.id,
+    `${quantity(cut.area, 'en')} m² home for sale in ${cut.postcode} Vienna · Asking price down ${cut.pct.toFixed(1)}%`,
+    `The asking price in ${cut.district} fell from ${money(cut.before)} to ${money(cut.price)} on ${shortDate(cut.at)}. Compare the price history and current ad.`)
   return { ...hidden, title: { absolute: [listing.title, listing.area_m2 && quantity(listing.area_m2) + ' m²',
     listing.bezirk && listing.bezirk + ' Wien', brand].filter(Boolean).join(' · ') } }
 }
@@ -134,6 +157,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ? originalShareLabel(listing.original_contribution_eur) : null
   const price = transfer ? privateTransferRent(listing) : listing.price_total
   const coop = transfer || listing.is_genossenschaft
+  const cut = !coop && await getCut(id)
   const comparable = coop && comparableLabel(listing)
   const moveIn = coop && moveInCosts(listing)
   const checked = coop && lastChecked(listing)
@@ -186,7 +210,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
     ? listing.special_features.filter((s: unknown) => typeof s === 'string').join(' · ') : null
   const floor = listing.floor ?? listing.floor_level
   const profile = buyerProfile(coop ? null : query.profile)
-  const gallery = coop ? await photoGallery(db, listing.url) : []
+  const gallery = await photoGallery(db, listing.url)
   const score = ranking ? null : profileScore(listing, profile.key)
   const scoreLabel = profile.key === DEFAULT_PROFILE ? 'Score' : profile.label + ' score'
   const details = [
@@ -229,9 +253,12 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
           <Link href={'/dashboard' + (!coop && mapSearch.size ? '?' + mapSearch : '')} aria-label="Back to Dashboard">
             <Icon path="M20 12H4m7-7-7 7 7 7" /> Dashboard
           </Link>
+          {offer && <AskMuse className={styles.muse} source={offer} kind={transfer ? 'transfer' : builder ? 'coop' : 'sale'}
+            coopPath={builder ? '/dashboard/listings/' + listing._id : undefined}
+            district={listing.bezirk} rooms={listing.rooms} area={area} price={listing.price_is_estimated ? null : price} />}
           <ShareSearch pathname={'/dashboard/listings/' + listing._id} listing search={coop ? undefined : (highestShare != null ? mapSearch : listingSearch(search, estimate)).toString()} />
         </div>
-        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing).slice(0, coop ? 2 : 1)} entrance={exact} title={title} />
+        <ListingMedia key={String(listing._id)} gallery={gallery} fallback={detailPhotos(listing)} entrance={exact} title={title} />
         <div className={styles.summary}>
           <div>
             <h1>{title}</h1>
@@ -247,6 +274,8 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
                 {listing.rooms} {listing.rooms === 1 ? 'room' : 'rooms'}</li>}
               {area > 0 && <li><Icon path="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6m4 2L17 7m-5 0h5v5" />
                 {amount.format(area)} m²</li>}
+              {!coop && facts.hwb_grade && <li><Icon path="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" />
+                HWB {facts.hwb_grade}</li>}
               <li>
                 <Icon path="M3 21h18M5 21V4h9v17m0-12h5v12M8.5 8h2m-2 4h2m-2 4h2" />
                 {coop ? <Link href={transfer ? '/coop/private' : '/coop'} aria-label={rentalType + ' · Back to co-ops'}>
@@ -306,6 +335,13 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
         <div className={styles.about}>
           {!coop && <ChoiceButtons id={String(listing._id)} hide={false} />}
           {!coop && <BuyerSummary facts={facts} id={String(listing._id)} price={price} plan={estimate} />}
+          {cut && <section>
+            <h2>Asking price down {money(cut.before - cut.price)} ({cut.pct.toFixed(1)}%)</h2>
+            <p>On {shortDate(cut.at)} we recorded a change from {money(cut.before)} to {money(cut.price)}.
+              The new asking price is about {money(Math.round(cut.price / cut.area))} per m².
+              The final sale price is unknown.</p>
+            <Link className="underline" href={'/price-cuts?district=' + cut.postcode}>Compare price cuts in {cut.district}</Link>
+          </section>}
           {!coop && <PriceHistory sources={await propertyPrices(db, raw)} />}
           {details.length > 0 && <section>
             <h2>{coop ? 'Rental details' : 'Property details'}</h2>

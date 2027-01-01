@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { onVps } from '@/lib/hosting';
 
 type Stats = { days: { date: string; counts: Record<string, number> }[]; totals: Record<string, number>;
   mcp: { name: string; requests: number; searches: number; refused: number }[]; limited: { action: string; blocked: number }[] };
@@ -81,7 +82,7 @@ export function Usage({ marker }: { marker: string }) {
         <tbody>{stats.limited.map(row => <tr key={row.action}><th scope="row">{row.action}</th><td>{row.blocked}</td></tr>)}</tbody>
       </table></div>}
     </>}
-    <p>Page views are counted by Vercel Analytics and are not stored here. <a className="beta-link"
-      href="https://vercel.com/vladbrincoveanus-projects/immo-agent/analytics" target="_blank" rel="noreferrer">Open Vercel Analytics</a></p>
+    {!onVps && <p>Page views are counted by Vercel Analytics and are not stored here. <a className="beta-link"
+      href="https://vercel.com/vladbrincoveanus-projects/immo-agent/analytics" target="_blank" rel="noreferrer">Open Vercel Analytics</a></p>}
   </section>;
 }

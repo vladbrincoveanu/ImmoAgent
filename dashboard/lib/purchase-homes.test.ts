@@ -164,6 +164,94 @@ it('reads an investor headline that also lists a garage, without hiding homes ov
   }
 });
 
+it.each([
+  'Honorar: 1,8 % vom Kaufpreis zzgl. 20 % USt., Barauslagen und Beglaubigung', 'Treuhandentgelt in Höhe von 1,5% vom Gesamt-Kaufpreis (zzgl. USt und Barauslagen)',
+  'Maklerhonorar: 3% des Brutto. Kaufpreises + 20% MwSt', '3,0% Maklerhonorar + 20% USt.', 'Kosten: 2.000 EUR + Barauslagen + 20 % USt, ansonsten 1,5% plus Barauslagen plus 20% USt',
+  'Minimum fee: EUR2,000 + disbursements + 20% VAT, otherwise 1.5% of the purchase price + disbursements + 20% VAT', 'Abwicklung der Finanzierung: pauschal EUR 800, netto zzgl. USt.',
+  'Vertragskosten, mind. EUR 2.500,00 (zzgl. 20% USt)', 'Gebühr: 0,25% vom Finanzierungsbetrag\n(zzgl. 20% USt)', 'Beglaubigung: EUR 260,- zzgl. 20% USt',
+  '2 Bruttomonatsmieten bei Wohnungen zzgl. 20% MwSt', 'Provision Euro: 3.00 % exkl. MwSt'])('does not take VAT on a fee for VAT on the price of the home: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
+});
+
+it.each(['Kaufpreis: EUR 254.200,00\n(zzgl. 20% USt)', 'Kaufpreis EUR 254 200 zzgl. 20% USt', 'Der Kaufpreis beträgt 1.254.200 EUR zzgl. USt', 'Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer',
+  'Kaufpreis: € 5.400 zzgl. USt pro m²', 'Kaufpreis: € 55.000 zzgl. 20 % USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 254.200 zzgl. 20 % USt.', '€ 254.200 für Eigennutzer zzgl. 20 % USt.'])('still reads a price without VAT as an investor price: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it.each([
+  'Es entstehen 33 hochwertige Eigentums- und Vorsorgewohnungen.', 'Ideal als modernes Eigenheim oder als Vorsorgewohnung', 'Eine gute Wahl und ein sicheres Investment.',
+  'Die Wohnungen eignen sich ebenso hervorragend als wertbeständige Vorsorgewohnungen für Singles.', 'Perfekt als Investment oder zur Eigennutzung', 'Für Eigennutzer:innen und Anleger:innen',
+  'Ein Zuhause für Paare, Familien oder auch Anleger', 'Auch Anleger sind hier bestens aufgehoben', 'Hinweis: Die Wohnung kann alternativ auch als Anlegerwohnung erworben werden',
+  'Anlegerpreis auf Anfrage', 'Gerne übermitteln wir Ihnen auf Anfrage auch die Preisliste für Anleger', 'Option für Anleger: Diese Wohnung kann als Vorsorgewohnung erworben werden',
+  'Ideal für: • Familien mit Platzbedarf • Lifestyle-orientierte Eigennutzer • sowie Anleger, die Wert auf Stabilität legen', 'Suchagent anlegen - https://beispiel-investment.at/registrieren'])('shows a home that owners and investors may buy: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
+});
+
+it.each(['Diese 2-Zimmer-Vorsorgewohnung bietet Platz für Paare', 'Nicht zum Selbstbezug, sondern für Anleger mit Weitblick', 'Ausschließlich für Anleger, auch ohne Erfahrung', 'Das Projekt ist wie gemacht für Anleger',
+  'Ihr neues Investment für Anleger (Eigennutzung ist derzeit nicht möglich)', 'Auch für Familien. Der Anlegerpreis beträgt € 254.200', 'Auch für Familien. Anlegerpreis netto',
+  '* Platz für Familien * Nur für Anleger geeignet', '* Platz für Familien * Diese Vorsorgewohnung wird zur Vermietung erworben'])('still hides an offer for investors: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it('reads a headline that invites owners and investors', () => {
+  const investor = (title: string) => buyerAd({ ...flat, title, description: title.toLowerCase() }).investor_only;
+  for (const title of ['Loggiawohnung – ideal für Singles, Paare oder als Investment', 'Wohnen auf Eigengrund ++ ANLEGER und EIGENNUTZER']) expect(investor(title)).toBe(false);
+  for (const title of ['Ihr sicheres Investment', 'Anlegerwohnung für Singles', 'Vorsorgewohnung, auch für Familien', 'Anlegerpreis auf Anfrage – Wohnung mit Balkon']) expect(investor(title)).toBe(true);
+});
+
+it.each([
+  'Der Kaufpreis beträgt für Anleger EUR 254.200 Netto zzgl. 20% USt.', 'Anlegerpreis: EUR 254.200,-- zzgl. USt', 'Anlegerpreis zzgl 20 % = 254.200EUR',
+  'Der Anlegerpreis für diese Wohnung liegt bei € 254.200,- zuz. 20% USt.', 'Der Kaufpreis beträgt: EUR 274.800.- Der Kaufpreis für Anleger beträgt: EUR 254.200.- zzgl. 20 % USt.',
+  'Für Anleger ist auch ein Netto-Verkauf um € 254.200,- zuz. 20% USt. möglich', 'Die Wohnung ist auch zum Anlegerpreis erhältlich und kostet 254.200 EUR zzgl. 20 % USt.',
+  'Bei dem angegebenen Kaufpreis handelt es sich um den Eigennutzerpreis . Anlegerpreis auf Anfrage. Attraktiv für Anleger.'])(
+  'uses the advertised price if the investor price is a lower one: %s', purchase_description => {
+    expect(buyerAd({ ...flat, price_total: 274800, purchase_description })).toMatchObject({ price_total: 274800, investor_only: false, price_excluded: false });
+  });
+
+it.each([
+  ['Anlegerpreis', { title: 'Wohnen am Park - Anlegerpreis' }], ['the investor price itself', { price_total: 254200 }], ['a far higher price', { price_total: 400000 }],
+  ['the investor price itself, with cents', { price_total: 254200.5, purchase_description: 'Anlegerpreis: € 254.200,50 netto' }],
+  ['a price only for investors', { purchase_description: 'Nur für Anleger! Anlegerpreis: € 254.200 netto' }], ['a price that the ad calls net', { purchase_description: 'Der angegebene Kaufpreis versteht sich netto zzgl. 20% USt. Anlegerpreis ab € 254.200' }],
+  ['the end of an investor range', { purchase_description: 'Anlegerpreis: € 254.200 bis € 274.800 netto' }],
+  ['the end of a range with a tax note', { purchase_description: 'Anlegerpreis: € 254.200 netto bis € 274.800 netto' }], ['a net price that does not match', { purchase_description: 'Kaufpreis (exkl. MWSt): 254200 Eur' }],
+  ['a project list', { purchase_description: 'Anlegerpreis: € 254.200\nAnlegerpreis: € 261.000' }], ['a parking price', { purchase_description: 'Nettopreis. Stellplatz für Anleger: € 26.000 zzgl. USt' }],
+])('does not take %s for the price of an owner', (_, ad) => {
+  expect(buyerAd({ ...flat, price_total: 274800, purchase_description: 'Anlegerpreis: € 254.200 zzgl. USt', ...ad })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it('uses an advertised price that is the stated net price with VAT', () => {
+  expect(buyerAd({ ...flat, price_total: 305040, purchase_description: 'Kaufpreis (exkl. MWSt): 254200 Eur' })).toMatchObject({ price_total: 305040, investor_only: false });
+});
+
+it.each(['Der Kaufpreis beläuft sich für Endnutzer auf Euro 274.800,-- und für Anleger auf Euro 254.200,-- zzgl. 20% USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 274.800,-.', 'Kaufpreis (Eigennutzer): € 274.800,-- Kaufpreis (Anleger): € 254.200,92 zzgl. 20% USt.',
+  'Die Wohnung kann auch als Eigennutzer für274.800,-- erworben werden. Ein Garagenstellplatz kostet 26.500,-- bzw. 30.000,-- als Eigennutzer.',
+  'Kaufpreis Eigennutzer (WHG): € 274.800,00\nKaufpreis TG-Stellplatz Eigennutzer: € 30.000,00', 'Der Preis zur Eigennutzung beträgt EUR 274.800,-\nStellplatz\nEigennutzer 35.000,-'])(
+  'reads the owner price of the home next to other prices: %s', purchase_description => {
+    expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({ price_total: 274800, investor_only: false });
+  });
+
+it.each([
+  ['Betriebskosten: 283,41 Euro inkl. Rücklage und Steuer', 283.41], ['Die Betriebskosten inkl. Rücklage und Steuer beträgt 342,48 Euro im Monat.', 342.48],
+  ['Monatliche Vorschreibung Euro 175,53 (BK, Verwaltungskosten und Rücklage)', 175.53], ['Die monatlichen Gesamtkosten inkl. BK+Rücklage+Lift+USt. betragen € 405,02.', 405.02],
+  ['Die monatliche Vorschreibung der Hausverwaltung beträgt aktuell EUR 590,98 inkl. Betriebskosten, Rücklage und USt für die Wohnung', 590.98],
+  ['Die monatliche Vorschreibung für Hausbetriebskosten und Reparaturrücklage beläuft sich derzeit auf € 647,51.', 647.51],
+  ['Monatliche Betriebskosten: ca. € 227,- (bereits inklusive Heizung, Warmwasser und Reparaturrücklage)', 227], ['Die monatlichen Betriebskosten inkl. Wasser und Reparaturrücklage betragen EUR 201,94.', 201.94],
+  ['Monatliche Betriebskosten: € 227,07 inkl. USt. (Betriebskosten, Verwaltung und Rücklage, ab 01.12.2026)', 227.07], ['Die laufenden Betriebskosten liegen bei ca. 250,- EUR inklusive Rücklagen.', 250],
+  ['Monatliche Vorschreibung laut Oktober 2026: 292,33 € inklusive Umsatzsteuer, einschließlich Instandhaltungsfonds', 292.33],
+  ['Monatliche Gesamtkosten inklusive Heizung und Reparaturrücklage laut vorliegenden Unterlagen: EUR 292,28', 292.28],
+  ['Die monatliche Vorschreibung beträgt EUR 590,98 inkl. Betriebskosten, Rücklage und USt für die Wohnung und EUR 75,77 inkl. Betriebskosten, Rücklage und USt für den Parkplatz.', 666.75],
+  ['Die Betriebskosten in der Höhe von € 251,74 setzen sich zusammen aus: Reparaturfonds € 66,92; Betriebskosten € 168,02, Umsatzsteuer € 16,80.', 251.74],
+])('reads the whole monthly bill, with the reserve, from: %s', (purchase_description, bill) => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ monthly_charges_eur: bill });
+});
+
+it.each([['Betriebskosten: 283,41 Euro zzgl. Rücklage', 283.41], ['Betriebskosten: 154,20 Euro\nRücklage: 40 Euro', 154.2], ['Betriebskosten: € 245,00 inkl. Heizung und Warmwasser. Die Rücklage beträgt € 80', 245],
+  ['Die monatliche Vorschreibung für Hausbetriebskosten und Lift beläuft sich auf € 250. Die Rücklage beträgt € 60.', 224.25], ['Die Betriebskosten von € 250 setzen sich zusammen aus Wasser und Müll. Die Rücklage beträgt € 60.', 250],
+  ['Betriebskosten: € 224,25 exkl. USt.', 246.68]])('keeps running costs without the reserve apart from the whole bill: %s', (purchase_description, betriebskosten) => {
+  const ad = buyerAd({ ...flat, betriebskosten: 224.25, betriebskosten_estimated: true, purchase_description });
+  expect([ad.monthly_charges_eur, ad.betriebskosten]).toEqual([undefined, betriebskosten]);
+});
+
 it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {
   for (const purchase_description of [
     'Der Verkauf wird über das *) digitale Angebotsverfahren / DAVE abgewickelt.',
@@ -224,7 +312,7 @@ it.each([
   ['Die monatlichen Kosten belaufen sich laut den vorliegenden Angaben derzeit auf ca. EUR 185,68 inklusive Umsatzsteuer.', { monthly_charges_eur: 185.68 }],
   ['monatliche Kosten ab 01/2026: € 215,65 Stand Reparaturrücklage 2026: 6.103,31 €', { monthly_charges_eur: 215.65 }],
   ['Heizkosten-Akonto: € 104,14 netto Gesamtvorschreibung brutto: € 401,00 / Monat', { monthly_charges_eur: 401 }],
-  ['Betriebskosten netto: € 177,50 zzgl. 10 % USt.: € 17,75 Rücklage: € 21,30 Gesamt: € 216,55', { betriebskosten: undefined, monthly_charges_eur: 216.55 }],
+  ['Betriebskosten netto: € 177,50 zzgl. 10 % USt.: € 17,75 Rücklage: € 21,30 Gesamt: € 216,55', { betriebskosten: 195.25, monthly_charges_eur: 216.55 }],
   ['Betriebskosten: € 186,97 zzgl. Ust, Rücklagenbetrag: € 112,39, in Summe dzt. pro Monat: € 318,06', { monthly_charges_eur: 318.06 }],
   ['Betriebskosten: Vorschreibung 2026 - 225,20 EUR / Monat', { betriebskosten: 225.2, monthly_charges_eur: undefined }],
   ['Betriebskosten dzt. : 179,85 € zzgl. 10% Ust.', { betriebskosten: 197.84, monthly_charges_eur: undefined }],
@@ -234,9 +322,65 @@ it.each([
   ['Gesamt: EUR 264,00 bestehend aus: Betriebskosten: EUR 150,00 Rücklage: EUR 60,00 Darlehen: EUR 54,00', { monthly_charges_eur: 264 }],
   ['Betriebskosten 2026 EUR 180,00', { betriebskosten: 180, monthly_charges_eur: undefined }],
   ['Betriebskosten für die Top 40 belaufen sich auf ca 95EUR.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Die monatlichen Betriebskosten inklusive Reparaturrücklage betragen gesamt nur € 94,20.', { monthly_charges_eur: 94.2 }],
+  ['Betriebskosten: 132,53 + 10% UST= € 145,78 + Rep. Rücklage € 63,87 Gesamtbruttobetriebskosten € 209,65', { monthly_charges_eur: 209.65 }],
+  ['Die monatlichen Kosten (Stand April 2026) belaufen sich aktuell auf rund € 239,94 brutto.', { monthly_charges_eur: 239.94 }],
+  ['Monatliche Kosten:\nWE-Rücklage: 198,28 €\nBetriebskosten dzt.: netto 163,60 € + 10% USt 16,36 € = brutto 179,96 €', { betriebskosten: 179.96, monthly_charges_eur: undefined }],
+  ['BK derzeit netto € 138,23 Heizung netto €113,00 Rücklage €39,- Gesamt brutto/Monat €326,66 inkl. Rücklage', { monthly_charges_eur: 326.66 }],
+  ['Betriebskosten: EUR 19,93 Reparaturrücklage EUR 88,28 Betriebskosten EUR 34,97 Betriebskosten Heizung EUR 6,99 20% USt. EUR 170,74 gesamt Nebenkosten:', { monthly_charges_eur: 170.74 }],
+  ['Betriebskosten: 141,57 Betriebskosten 68,16 Reparaturrücklage 14,16 USt. (10 %) --------------- 223,89 Gesamt Kaufpreis: EUR 429.000,--', { monthly_charges_eur: 223.89 }],
+  ['• Rücklage EUR 117,74 • Betriebskosten EUR 148,72 GESAMT Vorschreibung EUR 281,33 sowie Gas', { monthly_charges_eur: 281.33 }],
+  ['Gesamtvorschreibung Wohnung: EUR 143,71 Gesamtvorschreibung Garage: EUR 50,88', { monthly_charges_eur: 143.71 }],
+  ['Die monatliche Vorschreibung für die Wohnung beträgt laut Vorschreibung für das Jahr 2026 derzeit insgesamt € 343,57. Darin sind Betriebskosten enthalten.', { monthly_charges_eur: 343.57 }],
+  ['Energieklasse B und den monatlichen Gesamtvorschreibungen von € 368,18 inklusive Heizung und Warmwasser', { monthly_charges_eur: 368.18 }],
+  ['Monatliche Betriebskosten gesamt: EUR 548,75 , bestehend aus: Betriebskosten inkl. USt: EUR 258,40 Reparaturrücklage: EUR 156,61', { betriebskosten: 258.4, monthly_charges_eur: 548.75 }],
+  ['Betriebskosten: EUR 193,52\nHeizkosten: EUR 183,26\nReparaturrücklage: EUR 72,70\nGesamt: EUR 524,81 brutto', { monthly_charges_eur: 524.81 }],
+  ['* Betriebskosten: € 176\n* Instandhaltung: € 78\n* Summe: € 254 monatlich', { betriebskosten: 176, monthly_charges_eur: 254 }],
+  ['Die monatlichen Betriebskosten inklusive Reparaturumlage betragen netto € 166,13.', { betriebskosten: undefined, monthly_charges_eur: undefined }],
+  ['Rücklage: € 65.364\nGesamt: € 299 pro m²', { monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
   const ad = buyerAd({ ...flat, purchase_description });
   expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
+});
+
+it.each([
+  ['Ein Lift ist derzeit nicht vorhanden. Sollte ein Dachausbau folgen, kommt einer.', false],
+  ['Derzeit verfügt das Haus über keinen Lift, wobei sich der Verkäufer verpflichtet, bis 2028 einen zu errichten.', false],
+  ['ALTBAU-TRAUM IN WÄHRING * LIFT KOMMT! * TOP LAGE', false],
+  ['Im Rahmen des bereits genehmigten Dachausbaus ist auch die Errichtung des Personenaufzuges geplant.', false],
+  ['Im Zuge dessen ist auch der Einbau eines Aufzugs geplant, wodurch der Wohnkomfort steigt.', false],
+  ['Der Einbau eines Aufzugs ist genehmigt.', false],
+  ['Die Errichtung des Personenaufzuges wird seitens der Verkäuferin binnen 24 Monaten zugesagt!', false],
+  ['Die Wohnung liegt im 2. Stock (Lifteinbau bis 2028) eines Altbaus.', false],
+  ['Ein Lift ist bereits in Planung und wird demnächst eingebaut.', false],
+  ['Ein Lift wird zu einem späteren Zeitpunkt im Zuge eines Dachausbaus errichtet.', false],
+  ['Ein Liftausbau ist bereits bewilligt und wird demnächst realisiert.', false],
+  ['Im Zuge des Dachgeschossausbaus wird ein Aufzug eingebaut (voraussichtlich Anfang 2027).', false],
+  ['Im Gebäude wird demnächst ein Lift eingebaut, welcher einen barrierefreien Zugang ermöglicht.', false],
+  ['Ein Lift (für jeden nutzbar) wird aktuell eingebaut, ohne dass Ihnen Errichtungskosten entstehen!', false],
+  ['Der Personenaufzug und die Balkonflächen werden bis spätestens Ende 2029 errichtet.', false],
+  ['Zukünftiger Ausbau des Dachgeschosses inklusive Einbau eines Personenaufzugs.', false],
+  ['Im Zuge der Sanierung wurde ein Lift eingebaut.', true],
+  ['Der Lift wird derzeit modernisiert.', true],
+  ['1. Liftstock - Balkon geplant, Bewilligung offen', true],
+  ['Der Zugang ist über den bestehenden Lift möglich, der mit einem Schlüssel bedient wird.', true],
+  ['Der Dachgeschossausbau umfasste den Einbau eines Personenaufzugs.', true],
+  ['Erneuerung der Haustechnik, Einbau eines Liftes und Sanierung der Fassade.', true],
+  ['Im 3. Stock mit Lift. Im Hoftrakt ist der Einbau eines Aufzugs geplant.', true],
+  ['Lift, Fahrradraum. Ein Dachausbau ist geplant.', true],
+])('shows no lift while the ad only plans one: %s', (purchase_description, lift_present) => {
+  // Portals tick the box as soon as an ad mentions a lift.
+  expect(buyerAd({ ...flat, lift_present: true, purchase_description }).lift_present).toBe(lift_present);
+});
+
+it('keeps the planned lift of a building that is not finished yet', () => {
+  expect(buyerAd({ ...flat, lift_present: true, purchase_description: 'Fertigstellung: Q3 2028. Ein Lift ist geplant.' }).lift_present).toBe(true);
+});
+
+it('adds the separate bill of a garage that the buyer must take', () => {
+  const ad = { ...flat, purchase_description: 'Gesamtvorschreibung Wohnung: EUR 143,71 Monatsvorschreibung Garagenplatz: Rücklage EUR 29,93 Gesamtvorschreibung Garage: EUR 50,88' };
+  expect(buyerAd(ad).monthly_charges_eur).toBe(143.71);
+  expect(buyerAd({ ...ad, parking_treatment: 'required_extra', parking_eur: 11000 }).monthly_charges_eur).toBe(194.59);
 });
 
 it('makes no price claim for a home that is sold only with another one', () => {
@@ -273,6 +417,15 @@ it.each([
   expect([ad.not_a_home, ad.price_excluded]).toEqual([unapproved ? 'Not approved for living' : null, unapproved]);
 });
 
+it('makes no price claim for rooms that the ad calls unsuited to living', () => {
+  const ad = (purchase_description: string) => buyerAd({ ...flat, purchase_description });
+  expect(ad('Aufgrund der Souterrainlage und der Feuchtigkeit ist das Objekt aus unserer Sicht nicht als klassische Wohnung für eine dauerhafte Wohnnutzung zu positionieren.'))
+    .toMatchObject({ not_a_home: 'Not suited to living', price_excluded: true });
+  expect(ad('Die Fläche ist nicht als Wohnung geeignet.').not_a_home).toBe('Not suited to living');
+  for (const text of ['Nicht nur als Wohnung, auch als Büro geeignet.', 'Der Keller ist nicht als Wohnung geeignet.'])
+    expect(ad(text).not_a_home).toBeNull();
+});
+
 it.each([
   [{ title: 'Komplettsanierung erforderlich. Aber sehr gute Aufteilung.' }, true],
   [{ title: 'One-Room Period Apartment in Need of Renovation in a Prime Location' }, true],
@@ -284,6 +437,19 @@ it.each([
   [{ purchase_description: 'Die Wohnung weist einen erheblichen rückgestauten Sanierungs- und Renovierungsbedarf auf.' }, true],
   [{ purchase_description: 'Eine Einheit ist modernisiert, während die zweite Renovierungsbedarf aufweist.' }, true],
   [{ purchase_description: 'So wird aus einer in die Jahre gekommenen Altbauwohnung Ihr Zuhause.' }, true],
+  [{ title: 'ADAPTIERUNGSBEDÜRFTIGE - ALTBAUWOHNUNG MIT CHARME' }, true],
+  [{ purchase_description: 'Sie befindet sich in einem modernisierungsbedürftigen Zustand.' }, true],
+  [{ purchase_description: 'Die Wohnung verfügt über keine Heizung.' }, true],
+  [{ purchase_description: 'Ein Kostenvoranschlag für den Einbau einer Heizung liegt vor.' }, true],
+  [{ purchase_description: 'Es ist eine Erneuerung der Sanitär- sowie der Elektro- und Heizungsinstallation erforderlich.' }, true],
+  [{ purchase_description: 'Der Modernisierungsbedarf eröffnet die Möglichkeit, die Wohnung umfassend zu erneuern.' }, true],
+  [{ purchase_description: 'Für alle, die bereit sind, durch gezielte Sanierungsmaßnahmen neues Leben in die Wohnung zu bringen.' }, true],
+  [{ purchase_description: 'Die Wohnung bedarf einer Modernisierung, bietet aber viel Potenzial.' }, true],
+  [{ purchase_description: 'Die Wohnung bedarf keiner Sanierung.' }, false],
+  [{ purchase_description: 'Die Wohnung ist teilweise modernisierungsbedürftig.' }, false],
+  [{ purchase_description: 'Die Wohnung weist einen überschaubaren Modernisierungsbedarf auf.' }, false],
+  [{ purchase_description: 'Im Zuge der Sanierung erfolgte der Einbau einer Heizung.' }, false],
+  [{ purchase_description: 'Im Keller gibt es keine Heizung.' }, false],
   [{ purchase_description: 'Sanierungsarbeiten sind nicht erforderlich.' }, false],
   [{ purchase_description: 'Es ist keine Sanierung erforderlich.' }, false],
   [{ purchase_description: 'Eine Sanierung ist nicht notwendig.' }, false],
@@ -370,7 +536,7 @@ it.each([
   ['Lift vorhanden: nein', { lift_present: false }],
   ['Lift verfügbar Balkon: nein', { lift_present: true }],
   ['Fernwärme und Fußbodenheizung sind geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],
-  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme' }],
+  ['Fernwärme und Lift geplant.', { heating: 'Fernwärme', lift_present: false }],
   ['Die Wohnung ist nicht mit dem Lift erreichbar.', { lift_present: undefined }],
   ['Keine Fußbodenheizung, geheizt wird mit Fernwärme.', { heating: 'Fernwärme' }],
   ['Ein Anschluss an die Fernwärme ist geplant. Derzeit Gastherme.', { heating: 'Gastherme' }],

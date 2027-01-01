@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { BeforeSend } from '@vercel/analytics/next';
 import { site } from '../lib/site';
 
@@ -12,7 +12,7 @@ test('local visits leave analytics off', async ({ page }) => {
   await expect(page.locator('script[data-sdkn]')).toHaveCount(0);
 });
 
-test('public page views keep only the campaign source and group listing IDs', async ({ page, baseURL }) => {
+async function localSite(page: Page, baseURL: string, optional = false) {
   // Serve the production origin entirely from local fixtures. Never send test visits.
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -24,8 +24,41 @@ test('public page views keep only the campaign source and group listing IDs', as
       return route.fulfill({ contentType: 'application/javascript', body: '' });
     }
     const response = await route.fetch({ url: baseURL + url.pathname + url.search, maxRedirects: 0 });
+    if (optional && route.request().resourceType() === 'document') {
+      // Enable the prompt in the local server-component fixture only.
+      const body = (await response.text()).replace('\\"optional\\":false', '\\"optional\\":true');
+      return route.fulfill({ response, body });
+    }
     await route.fulfill({ response });
   });
+}
+
+test('the mobile analytics choice is visible before content, optional and remembered', async ({ page, baseURL }) => {
+  await localSite(page, baseURL!, true);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(site + '/de');
+  const prompt = page.getByRole('complementary', { name: 'Optionale Analyse' });
+  await expect(prompt.getByRole('button', { name: 'Erlauben' })).toBeInViewport();
+  const decline = prompt.getByRole('button', { name: 'Ablehnen' });
+  await expect(decline).toBeInViewport();
+  const choice = async () => (await page.context().cookies()).find(c => c.name === 'immo_analytics')?.value;
+  expect(await choice()).toBeUndefined();
+  await decline.click();
+  await expect(prompt).toHaveCount(0);
+  expect(await choice()).toBe('decline');
+  await page.reload();
+  await expect(page.locator('script[data-sdkn]')).toHaveCount(1);
+  await expect(prompt).toHaveCount(0);
+  await page.context().clearCookies();
+  await page.addInitScript(() => Object.defineProperty(navigator, 'doNotTrack', { value: '1' }));
+  await page.reload();
+  await expect(page.locator('script[data-sdkn]')).toHaveCount(1);
+  await expect(prompt).toHaveCount(0);
+  expect(await choice()).toBeUndefined();
+});
+
+test('public page views keep only the campaign source and group listing IDs', async ({ page, baseURL }) => {
+  await localSite(page, baseURL!);
   await page.goto(site + '/de?utm_source=Wien&dest_name=private#compare');
   await expect(page.locator('script[data-sdkn="@vercel/analytics/next"]')).toHaveCount(1);
   await expect(page.locator('meta[name=referrer]')).toHaveAttribute('content', 'strict-origin');

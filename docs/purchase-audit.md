@@ -64,12 +64,6 @@ This review assumes one purchase job at a time, hundreds of ads per run, a separ
    - **Fix** — Track count and elapsed time. If a day approaches the budget, page by ID and save the last completed page so the next run can resume.
    - **Consequence** — A timed-out job starting at the same place can repeatedly miss the last ads. No production inventory count was assumed.
 
-10. **Manual image maintenance uses a different database target. Open.** `Project/Application/main.py:266–278,336`
-    - **Role** — This optional command copies remote photos into MinIO.
-    - **Problem** — It defaults to localhost and imports lowercase `integration`. The package on case-sensitive runners is `Integration`.
-    - **Fix** — Scheduled scans use the ad's photo URL and skip this optional step. Before enabling manual mirroring, use the configured handler, correct the import and verify against a test bucket.
-    - **Consequence** — Manual mirroring can fail or look at the wrong database. The live dashboard test used publisher images.
-
 ## Nice to have
 
 11. **Two launchers give different results. Open.** `main.py:29–45`, `Project/run.py:11`

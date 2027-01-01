@@ -5,7 +5,7 @@ import { COLLECTIONS } from './listing-queries';
 import { PHOTO_QUERY } from './listing-photo';
 import { timestamp } from './market-history';
 import { priceTimeline } from './property-prices';
-import { currentPurchase, livingAreaStages, ordinarySale } from './purchase-quality';
+import { currentPurchase, livingAreaStages, ordinarySale, termsRevision } from './purchase-quality';
 import { tenureExclusions, tenureFacts } from './purchase-tenure';
 import { SOURCE_LABELS } from './utils';
 
@@ -86,8 +86,8 @@ export function rankCuts(rows: Document[], now = Date.now(), linked: Document[] 
     const district = districts[(Number(row.bezirk) - 1010) / 10];
     return cut && district ? [{ ...cut, district, id: String(row._id), postcode: String(row.bezirk),
       rooms: Number(row.rooms), area: Number(row.area_m2), source: SOURCE_LABELS[row.source_enum] ?? '',
-      property: row.property_id }] : [];
-  }).sort((a, b) => b.pct - a.pct || b.at - a.at);
+      revision: typeof row.terms_revision === 'string' ? row.terms_revision : null, property: row.property_id }] : [];
+  }).sort((a, b) => b.pct - a.pct || b.at - a.at || a.id.localeCompare(b.id));
   return cuts.filter(({ property, postcode, before, price, area }) => {
     // Agents repeat a flat across sites, sometimes before we have matched the ads.
     const keys = [[postcode, before, price, Math.round(area)].join('/'), ...(property ? [String(property)] : [])];
@@ -106,8 +106,8 @@ export async function loadPriceCuts(db: Db) {
     const rows = await listings.aggregate([
       { $match: { _id: { $in: changed.map(row => row._id) }, ...currentPurchase(), $and: [PHOTO_QUERY, ...tenureExclusions({})],
         price_is_estimated: { $ne: true }, price_total: { $gt: 0 }, area_m2: { $gt: 0 }, rooms: { $gt: 0 } } },
-      ...livingAreaStages,
-      { $project: { title: 1, description: 1, purchase_description: 1, special_features: 1, bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
+      { $set: { terms_revision: termsRevision } }, ...livingAreaStages,
+      { $project: { terms_revision: 1, title: 1, description: 1, purchase_description: 1, special_features: 1, bezirk: 1, source_enum: 1, property_id: 1, rooms: 1, area_m2: 1, price_total: 1, price_history: 1,
         url: 1, relist_events: 1, price_at_scrape: 1, first_scraped_at: 1, price_checked_at: 1, processed_at: 1 } },
     ], { timeoutMS: 5000 }).toArray();
     const now = Date.now();
@@ -121,4 +121,12 @@ export async function loadPriceCuts(db: Db) {
     return rankCuts(rows, now, linked);
   });
   return { cuts: page, loadedAt };
+}
+
+// Only advertise a representative from the public report. Its cache can
+// outlive the 14-day window or a change to the terms on the detail page.
+export async function indexableCuts(db: Db) {
+  const { cuts } = await loadPriceCuts(db);
+  const since = Date.now() - cutDays * 86_400_000;
+  return cuts.filter(cut => cut.at >= since && cut.revision && /^[a-f0-9]{24}$/.test(cut.id));
 }

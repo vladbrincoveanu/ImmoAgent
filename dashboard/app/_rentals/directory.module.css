@@ -19,6 +19,12 @@
 .areas a { gap: 5px; padding: 8px 14px; border: 1px solid var(--rule); border-radius: 22px; font-size: .95rem; }
 .areas a:is(:hover, [aria-current]) { background-color: var(--p-ink); color: var(--p-bg); }
 .guide { margin-top: 32px; }
+.guide p + p { margin-top: 10px; }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 16px;
+  padding: 16px 20px; background: var(--p-surface); border-radius: 12px; }
+.example > div { flex: 1 1 420px; }
+.example p { margin-top: 4px; font-size: .9375rem; }
+.example :is(button, a) { display: inline-flex; align-items: center; min-height: 44px; color: var(--p-action); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 .guide a, .more a, .filters button { font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 .top a:hover, .guide a:hover, .more a:hover, .filters button:hover, .results a:hover .facts strong { color: var(--p-action); }
 .filters { margin: 20px 0; display: grid; align-items: end; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(205px, 1.25fr) auto; }

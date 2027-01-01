@@ -33,6 +33,11 @@ test('a cut after a repost, or on the same returned ad, still counts', () => {
 const linked = (change: object) => ({ ...ad, _id: 'linked', property_id: 'p', price_history: [], ...change });
 const genuine = { ...ad, property_id: 'p' };
 
+test('equal cuts use the same representative regardless of database order', () => {
+  const copy = { ...genuine, _id: 'b' };
+  expect(rankCuts([copy, genuine], now)).toEqual(rankCuts([genuine, copy], now));
+});
+
 test('a genuine reduction across linked offers counts once', () => {
   const second = linked({ source_enum: 'immo_kurier', price_history: [{ price_total: 315000, recorded_at: at(3) }] });
   const lagging = linked({ _id: 'lagging', price_total: 315000 });

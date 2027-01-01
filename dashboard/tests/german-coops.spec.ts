@@ -57,6 +57,8 @@ test('German and English rental pages share the same eligibility, deduplication 
     expect(await reopened.json()).toMatchObject({ transfer_status: 'active', own_funds: 2300, abloese_eur: 25000 });
     const html = await (await request.get(district)).text();
     expect(html).toContain('href="' + path(0) + '"');
+    expect(html).toContain('Gefördert oder freifinanziert');
+    expect(html).toContain('Beispiel anwenden');
     for (const [url, facts] of [[district, /3 Angebote.*1220 Wien.*798,56 bis .*945,00 im Monat, Eigenmittel ab .*0,00/],
       [enDistrict, /3 co-op flat listings.*1220 Vienna.*€798\.56 to €945\.00 a month, upfront contribution from €0\.00/]] as const) {
       await page.goto(url);
@@ -88,6 +90,14 @@ test('German and English rental pages share the same eligibility, deduplication 
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + district);
     await expect(page.locator('meta[name=robots][content*=noindex]')).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('1220 Wien · Donaustadt');
+    await expect(page.getByRole('heading', { name: /Gefördert oder freifinanziert in 1220 Wien/ })).toBeVisible();
+    await expect(page.getByText('2 von 3 Angeboten', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Beispiel anwenden' }).click();
+    await expect(page.getByLabel('Miete bis')).toHaveValue('900');
+    await expect(page.getByLabel('Eigenmittel bis')).toHaveValue('10000');
+    await expect(page.locator('main [role=status]')).toHaveText('2 Treffer · 0 über dem Eigenmittellimit · 0 ohne genauen Betrag');
+    await expect(page).toHaveURL(district + '?utm_source=Gruppe&budget=secret');
+    await page.getByRole('button', { name: 'Zurücksetzen' }).click();
     await expect(page.getByRole('link', { name: /Pro ansehen/ })).toHaveAttribute('href', '/de?utm_source=gruppe#access');
     const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
     expect(schema.breadcrumb.itemListElement.at(-1).item).toBe(site + district);
@@ -110,7 +120,10 @@ test('German and English rental pages share the same eligibility, deduplication 
     await expect(page).toHaveTitle(site + district);
     await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', site + enDistrict);
     await expect(page.locator('link[hreflang=de-AT]')).toHaveAttribute('href', site + district);
+    // The full navigation can paint the English form before React handles input.
+    const ready = page.waitForResponse(r => r.url().endsWith('/api/account'));
     await page.getByRole('link', { name: 'English' }).click();
+    await ready;
     await expect(page).toHaveURL(baseURL + enDistrict + '?utm_source=gruppe');
     await expect(page.locator('main')).toHaveAttribute('lang', 'en');
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + enDistrict);
@@ -162,6 +175,15 @@ test('German and English rental pages share the same eligibility, deduplication 
     for (const [url, label] of [[district, 'ca. 0–2'], [enDistrict, 'Est. €0–€2,500']]) {
       await page.goto(url);
       await expect(page.locator('main a[href="' + path(1) + '"]')).toContainText(label);
+      if (url === district) {
+        await expect(page.getByText('0 von 2 Angeboten', { exact: true })).toBeVisible();
+        await expect(page.getByText(/1 bis 900 € Miete .* 1 ohne genauen Beitrag/)).toBeVisible();
+        await page.getByRole('button', { name: 'Nur nach Miete filtern' }).click();
+        await expect(page.getByLabel('Miete bis')).toHaveValue('900');
+        await expect(page.getByLabel('Eigenmittel bis')).toHaveValue('');
+        await expect(page.locator('main [role=status]')).toHaveText('1 Treffer');
+        await expect(page.locator('main a[href="' + path(1) + '"]')).toContainText(label);
+      }
     }
     await page.goto(enZero);
     await expect(page.locator('main a[href="' + path(1) + '"]')).toHaveCount(0);

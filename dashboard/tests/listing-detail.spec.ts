@@ -41,6 +41,13 @@ async function checkOverview(page: Page, overview: Locator) {
   }
 }
 
+async function musePrompt(overview: Locator) {
+  const href = new URL((await overview.getByRole('link', { name: 'Ask Muse' }).getAttribute('href'))!);
+  expect(href.origin + href.pathname).toBe('https://muse.ai/chat');
+  expect([...href.searchParams.keys()]).toEqual(['prompt']);
+  return href.searchParams.get('prompt');
+}
+
 test('listing details put the photo, costs and provider first, with an aerial fallback only for verified entrances', async ({ page, data }) => {
   const { homes, run, url } = data;
   const index = 'https://mygewo.at/genossenschaftswohnungen/angebot/' + run;
@@ -109,7 +116,9 @@ test('listing details put the photo, costs and provider first, with an aerial fa
   await main.getByRole('button', { name: 'Share listing' }).click();
   await expect(main.getByRole('button', { name: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://immo-wien.xyz' + path);
-  await expect(overview.getByRole('button', { name: 'Ask Muse' })).toHaveCount(0);
+  // The provider's link may be a shared homepage, so the request also names our page for this flat.
+  expect(await musePrompt(overview)).toContain('\n\n1100 Wien · 2 rooms · 45 m² · €465.18 / month\n'
+    + 'Listing https://immo-wien.xyz' + path + '\nProvider ' + home.builder_url);
   await image.click();
   await expect(page.getByRole('dialog').getByRole('img')).toHaveAttribute('src', '/vienna-small.webp');
   await page.keyboard.press('Escape');
@@ -194,6 +203,42 @@ test('a purchase keeps both links and costs on screen, preserving financing and 
   await expect(overview.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/dashboard' + query);
 });
 
+test('Ask Muse sits at the photo and opens Muse with the request filled in and copied', async ({ browser, baseURL, data }) => {
+  const { homes, run, url } = data;
+  const { insertedId } = await homes.insertOne({
+    run, title: 'Private publisher text', url, address: 'Schottengasse 1, 1010 Wien', bezirk: '1010', rooms: 3, area_m2: 76.51,
+    price_total: 495000, image_url: '/vienna-small.webp', processed_at: Math.floor(Date.now() / 1000),
+  });
+  const context = await browser.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 },
+    permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    await context.route('https://muse.ai/**', route => route.fulfill({ contentType: 'text/html', body: 'Muse' }));
+    const page = await context.newPage();
+    await page.goto('/dashboard/listings/' + insertedId + '?ltv=80&dest_name=Private&token=secret');
+    const overview = page.getByRole('region', { name: 'Listing overview' });
+    const muse = overview.getByRole('link', { name: 'Ask Muse' });
+    const request = await musePrompt(overview);
+    expect(request).toBe('Message the owner or agent in German. Say I’m interested and ask about availability and viewing times. '
+      + 'Show me the message before you send it, and ask me before booking or sharing documents.\n\n'
+      + '1010 Wien · 3 rooms · 76.51 m² · €495,000\n' + url);
+    // On the photo itself, not just somewhere in the overview.
+    const photo = overview.getByRole('button', { name: 'Enlarge listing photo' });
+    const [button, picture] = [(await muse.boundingBox())!, (await photo.boundingBox())!];
+    expect(button.y).toBeGreaterThanOrEqual(picture.y);
+    expect(button.y + button.height).toBeLessThan(picture.y + picture.height);
+
+    const opened = context.waitForEvent('page');
+    await muse.tap();
+    const app = await opened;
+    await app.waitForURL('https://muse.ai/**');
+    expect(new URL(app.url()).searchParams.get('prompt')).toBe(request);
+    await page.bringToFront();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(request);
+  } finally {
+    await context.close();
+  }
+});
+
 test('long district and street names keep the provider fallback reachable in landscape', async ({ page, data }) => {
   const { homes, run, url } = data;
   const { insertedId } = await homes.insertOne({
@@ -274,11 +319,15 @@ test('one result links publisher histories without inventing cuts between sites'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
 
-test('the full page and its API keep one purchase photo even with a stored gallery', async ({ page, request, data }) => {
+test('the purchase panel and full page show the stored gallery in publisher order', async ({ page, request, data }) => {
   const { homes, run } = data;
   const path = '/immobilien/wohnung-' + run.replaceAll('-', '').toUpperCase();
   const photos = [1, 2, 3].map(n => `https://photos.invalid/${run}/${n}.webp`);
-  await page.route('https://photos.invalid/**', r => r.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' }));
+  const loaded = new Set<string>();
+  await page.route('https://photos.invalid/**', r => {
+    loaded.add(r.request().url());
+    return r.fulfill({ path: 'public/vienna-small.webp', contentType: 'image/webp' });
+  });
   const { insertedId } = await homes.insertOne({
     run, url: 'https://immo.sn.at' + path, source_enum: 'immo_sn', title: 'Helle Wohnung mit Balkon', bezirk: '1210',
     address: '1210 Wien', price_total: 349500, area_m2: 62.5, rooms: 2, image_url: '/vienna-small.webp',
@@ -289,14 +338,43 @@ test('the full page and its API keep one purchase photo even with a stored galle
   const _id = 'https://immobilien.nachrichten.at' + path;
   await galleries.insertOne({ _id, photos });
   try {
-    expect((await (await request.get('/api/listings/' + insertedId)).json()).photos).toEqual([]);
+    expect((await (await request.get('/api/listings/' + insertedId)).json()).photos).toEqual(photos);
+    await page.goto('/dashboard?district=1210');
+    await page.getByRole('link', { name: 'Helle Wohnung mit Balkon' }).click();
+    const panel = page.getByRole('dialog', { name: 'Property details' });
+    await panel.getByRole('button', { name: 'Next photo' }).click();
+    await expect(panel.getByRole('button', { name: 'Enlarge photo' }).locator('img')).toHaveAttribute('src', photos[1]);
+
+    loaded.clear();
     await page.goto('/dashboard/listings/' + insertedId);
     const main = page.getByRole('main');
     const overview = main.getByRole('region', { name: 'Listing overview' });
-    await expect(overview.locator('img[src*="vienna-small.webp"]').first()).toBeVisible();
+    const image = overview.getByRole('img', { name: /^Listing image/, includeHidden: true });
+    await expect(image).toHaveAttribute('src', photos[0]);
+    // The photos on both sides load before the buyer asks for them.
+    await expect.poll(() => [...loaded].sort()).toEqual(photos);
+    // Focus on the page itself must not draw lines down both sides.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(main).toBeFocused();
+    await expect(main).toHaveCSS('outline-style', 'none');
+    // On a short phone, no other control covers the arrows.
+    await page.setViewportSize({ width: 320, height: 568 });
+    const box = async (target: Locator) => (await target.boundingBox())!;
+    const next = await box(overview.getByRole('button', { name: 'Next photo' }));
+    const share = await box(overview.getByRole('button', { name: 'Share listing' }));
+    expect(share.y + share.height).toBeLessThanOrEqual(next.y);
+    await expect(overview.getByRole('button', { name: 'Enlarge listing photo' }).locator('svg')).toBeHidden();
     await checkOverview(page, overview);
-    await expect(overview.getByRole('button', { name: 'Previous photo' })).toHaveCount(0);
-    await expect(overview.locator('img[src*="photos.invalid"]')).toHaveCount(0);
+    await overview.getByRole('button', { name: 'Previous photo' }).click();
+    await expect(image).toHaveAttribute('src', photos[2]);
+    await expect(overview.getByRole('status').filter({ hasText: 'Photo 3 / 3' })).toBeVisible();
+    await overview.getByRole('button', { name: 'Enlarge listing photo' }).click();
+    const viewer = page.getByRole('dialog', { name: /^Listing photo/ });
+    await page.keyboard.press('ArrowRight');
+    await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[0]);
+    await viewer.getByRole('button', { name: 'Next photo' }).click();
+    await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[1]);
   } finally {
     await galleries.deleteOne({ _id });
   }

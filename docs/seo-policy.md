@@ -72,10 +72,12 @@ The following are release criteria. The live site still has gaps listed below. K
 | Filters, sort, campaigns, map position, personal searches | Link publicly to stable pages. Canonicalize equivalent variants to the clean URL. Keep materially different ad hoc results out of the index and sitemap. Avoid crawlable permutations. Preserve bookmarks and Back behaviour. |
 | Account, billing, member tools, admin, private Market and shortlist | Require access checks for private data. Exclude from the sitemap and use `noindex` on accessible entry screens. Keep the [local shortlist pilot](shortlist-local.md) out of public promises. Keep APIs outside discovery. |
 
-Use the [shared listing rules](../dashboard/lib/indexable-listings.ts) in HTML, metadata, internal links and the [rental](../dashboard/app/sitemap-rentals.xml/route.ts) and [purchase](../dashboard/app/sitemap-purchases.xml/route.ts) sitemaps.
+Use the same inventory for HTML, metadata, internal links and the [rental](../dashboard/app/sitemap-rentals.xml/route.ts) and [purchase](../dashboard/app/sitemap-purchases.xml/route.ts) sitemaps.
 
-- **Co-ops** require an observation or positive availability check within seven days. Use the monthly rent field for transfers and group alternate links by provider ID or source URL. A missing photo alone does not disqualify a rental.
-- **Purchases** require a photo and a fresh asking price observed within seven days. Apply the [sale and grouping rules](../dashboard/lib/purchase-quality.ts). The sitemap groups reposts, while [detail metadata](../dashboard/app/dashboard/listings/%5Bid%5D/page.tsx) checks the individual ad. Test two copies of the same unit and ensure only the chosen representative claims a canonical URL. Never merge homes on price alone.
+- **[Co-ops](../dashboard/lib/indexable-listings.ts)** require an observation or positive availability check within seven days. Use the monthly rent field for transfers and group alternate links by provider ID or source URL. A missing photo alone does not disqualify a rental. The German directory tests a €900 monthly rent and €10,000 contribution on the same rows as the filters. Count missing contributions separately and never infer funding type from this amount.
+- **Purchases** qualify only through the [14-day price cut report](../dashboard/lib/price-cuts.ts). It checks recency, photos, sale terms, duplicates and price history. The sitemap and [detail metadata](../dashboard/app/dashboard/listings/%5Bid%5D/page.tsx) use the same representative. The detail also checks the current terms and reduction against the cached report. Keep all other sale ads out of the index. The analysis shows asking prices and the recorded date of the change. It cannot establish a transaction price.
+
+If the price cut report fails to load, the purchase sitemap returns 503. A current listing remains readable with `noindex` and no canonical URL until its price cut can be verified again.
 
 Google documents how [filter combinations grow](https://developers.google.com/crawling/docs/faceted-navigation), when to [consolidate duplicates](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) and how to [handle removed pages](https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors). A page must remain crawlable for a crawler to see [`noindex`](https://developers.google.com/search/docs/crawling-indexing/block-indexing).
 
@@ -98,7 +100,7 @@ Three routes need attention. Check the rendered pages and existing traffic befor
 - [Map](https://immo-wien.xyz/dashboard/map) showed a loading message. Give it a public district summary and a list alternative, or keep it as a tool outside search.
 - [Alerts](https://immo-wien.xyz/alerts) checked membership. Keep the public explanation on the landing pages and reserve the management route for users unless it offers a useful signed-out experience of its own.
 
-The [static sitemap index](../dashboard/app/sitemap.xml/route.ts) points to three files. Check each file's status and URL count separately. The public pages file needs no database. The rentals file includes the eligible districts in both languages and the purchase file groups reposts. Investigate `[sitemap]` errors in Vercel if a file stops refreshing. Split purchases into additional files before the 45,000-ad cap discards eligible URLs.
+The [static sitemap index](../dashboard/app/sitemap.xml/route.ts) points to three files. Check each file's status and URL count separately. The public pages file needs no database. The rentals file includes eligible districts in both languages. The purchase file includes the dashboard and representatives from the 14-day price cut report. Both inventory files refresh on demand after five minutes. Investigate `[sitemap]` errors in Vercel if a file stops refreshing.
 
 ### Query baseline, 23 December 2026
 

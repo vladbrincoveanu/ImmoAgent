@@ -6,6 +6,7 @@ import { limited } from '@/lib/mcp/demand';
 import { searchOwner } from '@/lib/saved-searches';
 import { acceptsBuyerMail, buyerMail } from '@/lib/buyer-mail';
 import { site, brand } from '@/lib/site';
+import { stopWeeklyMail } from '@/lib/user';
 
 const request = z.union([
   z.object({ action: z.enum(['confirm', 'unsubscribe']), token: z.string().regex(/^[\w-]{43}$/) }),
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
       ? await searches.updateOne({ 'sale.confirm': hash(data.token), 'sale.expires': { $gt: now } },
         { $set: { 'sale.start': now }, $unset: { 'sale.confirm': '', 'sale.expires': '', 'sale.mail': '' } })
       : await searches.updateOne({ 'sale.stop': hash(data.token) }, { $unset: { sale: '' } });
-    return result.matchedCount ? ok() : error(410, 'This link has expired or was already used.');
+    // The weekly email uses the same page for its unsubscribe link.
+    return result.matchedCount || (data.action === 'unsubscribe' && await stopWeeklyMail(db, data.token)) ? ok() : error(410, 'This link has expired or was already used.');
   }
   const { id, changed } = await searchOwner(db, req);
   if (!id || changed) return error(403, 'Please reload your saved searches.');

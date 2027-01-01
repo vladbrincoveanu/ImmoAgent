@@ -35,7 +35,8 @@ export async function POST(req: NextRequest) {
   const oauth = client(req);
   const { codeVerifier, codeChallenge } = await oauth.generateCodeVerifierAsync();
   const ref = req.nextUrl.searchParams.get('shortlist');
-  const flow = Date.now() + '.' + codeVerifier + (enabled() && isId(ref) ? '.' + ref : '');
+  const weekly = (await req.formData().catch(() => null))?.get('weekly') === 'on';
+  const flow = [Date.now(), codeVerifier, enabled() && isId(ref) ? ref : '', weekly ? 'weekly' : ''].join('.');
   const url = new URL(oauth.generateAuthUrl({
     scope: ['openid', 'email', 'profile'], prompt: 'select_account',
     state: hash('state/' + flow), code_challenge_method: CodeChallengeMethod.S256, code_challenge: codeChallenge,
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
   const flow = req.cookies.get(flowCookie)?.value;
   const code = query.get('code');
   if (!flow || query.get('state') !== hash('state/' + flow)) return back(req, 'signin');
-  const [issued, codeVerifier, ref] = flow.split('.');
+  const [issued, codeVerifier, ref, weekly] = flow.split('.');
   const age = Date.now() - Number(issued);
   if (!codeVerifier || !Number.isFinite(age) || age < 0 || age > minutes * 60000) return back(req, 'signin');
   if (query.get('error') === 'access_denied') return back(req, 'cancelled');
@@ -70,7 +71,7 @@ export async function GET(req: NextRequest) {
 
     const res = back(req, '', ref);
     await signIn(db, req, res, { sub: claims.sub, email: claims.email,
-      name: claims.name?.trim().slice(0, 80) || claims.email.split('@')[0] });
+      name: claims.name?.trim().slice(0, 80) || claims.email.split('@')[0] }, weekly === 'weekly');
     return res;
   } catch {
     // OAuth errors may contain the authorization code or tokens.

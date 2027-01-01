@@ -46,11 +46,12 @@ export async function POST(req: NextRequest) {
   try {
     const account = await currentAccount(db, req.cookies, { history: action === 'export' });
     if (!account) return redirect('?error=session');
-    const { _id, name, email, created_at, last_sign_in, history_since, recent, watching } = account;
+    const { _id, name, email, created_at, last_sign_in, history_since, recent, watching, weekly } = account;
     const owner = { _id, ...active };
     const users = accounts(db);
     if (action === 'export') {
       return NextResponse.json({ name, email, created_at, last_sign_in, history_since, recent: recent ?? [],
+        weekly_email_since: weekly?.start,
         ranking: account.ranking, watching: watching?.map(({ id, price, since }) => ({ id, price, since })) ?? [],
         searches: await savedSearches(db, _id),
         ...(shortlists() && {
@@ -115,6 +116,10 @@ export async function POST(req: NextRequest) {
       const value = data.get('name');
       if (typeof value !== 'string' || !value.trim() || value.length > 80) return redirect('?error=name');
       await users.updateOne(owner, { $set: { name: value.trim() } });
+    } else if (action === 'weekly-on') {
+      await users.updateOne(owner, { $set: { 'weekly.start': new Date() } });
+    } else if (action === 'weekly-off') {
+      await users.updateOne(owner, { $unset: { weekly: '' } });
     } else if (action === 'enable') {
       await users.updateOne(owner, { $set: { history_since: new Date(), history_limit: historyLimit } });
     } else if (action === 'disable' || action === 'clear') {
