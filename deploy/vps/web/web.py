@@ -33,6 +33,8 @@ ETC = Path('/etc/immo-web')
 STATE = Path('/var/lib/immo-web')
 RELEASES = STATE / 'releases'
 RECORD = STATE / 'state.json'
+MARK = STATE / 'active-1'  # Caddy serves slot 1 while this exists, else slot 2.
+DRAIN = 290  # Live listing streams end by themselves after 270 seconds.
 UNITS = Path('/etc/systemd/system')
 GATEWAY = Path('/opt/immo-db-tls/haproxy.cfg')
 # The database-only configuration that this release knows how to replace.
@@ -165,7 +167,11 @@ def unpack(archive, version):
 # --- Two slots ---
 
 def record():
-    return json.loads(RECORD.read_text()) if RECORD.exists() else {'slot': None, 'version': None, 'previous': None, 'failed': None}
+    """What visitors get, read from what Caddy reads, so that an interruption cannot split the two."""
+    slot = 1 if MARK.exists() else 2 if (STATE / 'slot-2').is_symlink() else None
+    version = (STATE / f'slot-{slot}').readlink().name if slot else None
+    saved = json.loads(RECORD.read_text()) if RECORD.exists() else {'previous': None, 'failed': None}
+    return {'slot': slot, 'version': version} | saved
 
 
 def get(port, path, timeout=30):
@@ -198,11 +204,15 @@ def healthy(slot):
             print(f'Note: {path} has no homes yet. It tries again on the next visit.')
 
 
-def switch(version):
+def switch(version, failed=None):
     """Start the release beside the running one. Visitors move only once it is healthy."""
     now = record()
+    previous = now['version']
+    if version == previous:  # A restart with other settings.
+        previous, failed = now['previous'], now['failed']
     old, slot = now['slot'], 2 if now['slot'] == 1 else 1
     step(f'Starting {version[:8]} in slot {slot}')
+    subprocess.run(['systemctl', 'stop', f'immo-web-drain-{slot}.timer'], stderr=subprocess.DEVNULL)
     link = STATE / f'slot-{slot}'
     temporary = STATE / f'.slot-{slot}'
     temporary.unlink(missing_ok=True)
@@ -213,14 +223,18 @@ def switch(version):
         healthy(slot)
     except (SystemExit, subprocess.SubprocessError):
         subprocess.run(['systemctl', 'stop', f'immo-web@{slot}'])
-        replace(RECORD, json.dumps(now | {'failed': version}))
+        replace(RECORD, json.dumps({'previous': now['previous'], 'failed': version}))
         raise
     run('systemctl', 'enable', '--quiet', f'immo-web@{slot}')
-    previous = now['version'] if now['version'] != version else now['previous']
-    replace(RECORD, json.dumps({'slot': slot, 'version': version, 'previous': previous, 'failed': None}))
+    replace(RECORD, json.dumps({'previous': previous, 'failed': failed}))
+    if slot == 1:
+        MARK.touch()
+    else:
+        MARK.unlink()
     if old:
-        time.sleep(5)  # Caddy checks both slots every two seconds.
-        run('systemctl', 'disable', '--quiet', '--now', f'immo-web@{old}')
+        run('systemctl', 'disable', '--quiet', f'immo-web@{old}')
+        run('systemd-run', '--quiet', '--collect', f'--unit=immo-web-drain-{old}', f'--on-active={DRAIN}',
+            'systemctl', 'stop', f'immo-web@{old}')
     for path in RELEASES.iterdir():
         if path.name not in (version, previous):
             shutil.rmtree(path)
@@ -243,10 +257,8 @@ def rollback():
     now = record()
     if not now['previous']:
         raise SystemExit('No previous release on this machine')
-    bad = now['version']
-    switch(now['previous'])
     # The timer must not bring the same release back. The next one on main goes live as usual.
-    replace(RECORD, json.dumps(record() | {'failed': bad}))
+    switch(now['previous'], failed=now['version'])
 
 
 # --- HTTPS and the shared port 443 ---
@@ -279,11 +291,14 @@ def gateway():
     """Let the database gateway share port 443. Go back by itself if the database route changes."""
     new = (HERE / 'haproxy.cfg').read_text()
     old = GATEWAY.read_text()
-    if old == new:
+    before = certificate()
+    if old == new and before and certificate(SITE) != before:
+        return
+    if old == new:  # Interrupted before the restart, or the gateway is down.
+        run('systemctl', 'restart', 'immo-db-tls')
         return
     if hashlib.sha256(old.encode()).hexdigest() != OLD_GATEWAY_SHA256:
         raise SystemExit(f'{GATEWAY} differs from the reviewed configuration. Nothing changed.')
-    before = certificate()
     if not before:
         raise SystemExit('The database gateway does not answer. Nothing changed.')
     step('Sharing port 443 between the site and the database')

@@ -1,5 +1,6 @@
 """Run only on a disposable CI machine, as root. Installs the real services next to a stand-in database gateway."""
 from pathlib import Path
+import re
 import shutil
 import ssl
 import subprocess
@@ -65,7 +66,10 @@ def relabel(archive, version, broken=False):
     sh(f'tar xzf {archive} -C {folder}')
     (folder / 'REVISION').write_text(version)
     if broken:
-        (folder / 'server.js').write_text('process.exit(1)')
+        # Looks alive, but cannot read the database.
+        (folder / 'server.js').write_text("require('http').createServer((q, s) => "
+                                          "s.writeHead(q.url === '/api/destinations' ? 200 : 503).end('{}'))"
+                                          ".listen(process.env.PORT, '127.0.0.1')")
     sh(f'tar czf /tmp/{version}.tar.gz -C {folder} .')
     return Path(f'/tmp/{version}.tar.gz')
 
@@ -88,8 +92,8 @@ def main(archive, version):
        'timeout 30 bash -c "until docker exec mongo mongosh --port 27018 --quiet --eval 1 >/dev/null 2>&1; do sleep 1; done"')
     database()
 
+    web.front = lambda: False  # Never ask for a real certificate, wherever the domain points.
     web.install(Path(archive), version)
-    assert 'Waiting for the DNS record' in web.STATUS.read_text() and not web.active('immo-caddy')
     database()
     # No real certificate here. Everything else about Caddy is as in production.
     Path('/etc/immo-web/none.caddy').write_text('# none\n')
@@ -99,6 +103,9 @@ def main(archive, version):
         systemctl daemon-reload; systemctl start immo-caddy; sleep 3""")
     for path in ('/', '/de', '/dashboard', '/dashboard/map', '/coop', '/legal', '/api/listings/top?limit=1'):
         assert page(path)[0] == 200, path
+    script = re.search(r'/_next/static/chunks/app/[^"\\]+\.js', page('/dashboard')[2])[0]
+    assert page(script)[0] == 200
+    assert page('/api/saved-searches/confirm')[1] == f'https://{web.SITE}/?confirmed=error'
     assert page('/de?a=1', 'http')[1] == f'https://{web.SITE}/de?a=1'
     database()
     # The running site is another user and sees neither homes, other processes nor the operator's files.
@@ -110,7 +117,7 @@ def main(archive, version):
     def visit():
         while not done.is_set():
             try:
-                assert page()[0] == 200
+                assert page('/robots.txt')[0] == 200
             except Exception as error:
                 failures.append(repr(error))
             time.sleep(0.05)

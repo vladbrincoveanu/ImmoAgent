@@ -34,19 +34,41 @@ www.immo-wien.xyz {
 	redir https://immo-wien.xyz{uri} permanent
 }
 
+(slot) {
+	reverse_proxy 127.0.0.1:{args[0]} {
+		lb_try_duration 10s
+		# The dashboard trusts these two headers for its rate limits.
+		header_up X-Real-IP {remote_host}
+		header_up -X-Vercel-Forwarded-For
+	}
+}
+
 immo-wien.xyz {
 	import certificate
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=63072000"
-	# During an update both slots answer for a moment. The old one leaves last.
-	reverse_proxy 127.0.0.1:3101 127.0.0.1:3102 {
-		lb_policy first
-		lb_try_duration 10s
-		health_uri /api/destinations
-		health_interval 2s
-		health_timeout 5s
-		# The dashboard trusts these two headers for its rate limits.
-		header_up X-Real-IP {remote_host}
-		header_up -X-Vercel-Forwarded-For
+
+	# A tab opened before an update still asks for the scripts of the release before.
+	handle_path /_next/static/* {
+		root /var/lib/immo-web
+		@asset file /slot-1/.next/static{path} /slot-2/.next/static{path}
+		handle @asset {
+			rewrite {file_match.relative}
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		respond 404
+	}
+
+	# web.py creates or removes this file once the other slot has passed its checks.
+	@first file {
+		root /var/lib/immo-web
+		try_files /active-1
+	}
+	handle @first {
+		import slot 3101
+	}
+	handle {
+		import slot 3102
 	}
 }

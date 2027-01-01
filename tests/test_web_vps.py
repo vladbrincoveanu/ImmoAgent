@@ -24,6 +24,7 @@ def host(tmp_path, monkeypatch):
         monkeypatch.setattr(web, name, path)
     monkeypatch.setattr(web, 'RELEASES', web.STATE / 'releases')
     monkeypatch.setattr(web, 'RECORD', web.STATE / 'state.json')
+    monkeypatch.setattr(web, 'MARK', web.STATE / 'active-1')
     monkeypatch.setattr(web, 'STATUS', tmp_path / 'status')
     monkeypatch.setattr(web, 'GATEWAY', tmp_path / 'haproxy.cfg')
     monkeypatch.setattr(web.time, 'sleep', lambda _: None)
@@ -70,6 +71,8 @@ def test_releases_alternate_slots_and_keep_one_to_go_back_to(host):
     assert {path.name for path in web.RELEASES.iterdir()} == {B, C}
     web.rollback()
     assert web.record() == {'slot': 2, 'version': B, 'previous': C, 'failed': C}
+    web.switch(B)  # New settings. The release that was rolled back must stay away.
+    assert web.record() == {'slot': 1, 'version': B, 'previous': C, 'failed': C}
 
 
 def test_an_unhealthy_release_never_replaces_the_running_one(host, monkeypatch):
@@ -109,7 +112,9 @@ def test_only_this_repositorys_main_builds_go_live(host, monkeypatch):
     ({'version': A, 'failed': None}, 'ahead', True), ({'version': A, 'failed': None}, 'behind', False),
     ({'version': A, 'failed': B}, 'ahead', False), ({'version': B, 'failed': None}, 'ahead', False)])
 def test_updates_move_forward_and_skip_known_bad_releases(host, monkeypatch, state, status, expected):
-    web.RECORD.write_text(json.dumps({'slot': 1, 'previous': None} | state))
+    (web.STATE / 'slot-1').symlink_to(web.RELEASES / state['version'])
+    web.MARK.touch()
+    web.RECORD.write_text(json.dumps({'previous': None, 'failed': state['failed']}))
     monkeypatch.setattr(web, 'newest', lambda: build(2))
     monkeypatch.setattr(web, 'api', lambda path: {'status': status})
     monkeypatch.setattr(web, 'download', lambda *_: release(B))
@@ -135,6 +140,11 @@ def test_the_gateway_goes_back_when_the_database_route_changes(host, monkeypatch
     monkeypatch.setattr(web, 'certificate', lambda name=None: None if name else b'db')
     web.gateway()
     assert web.GATEWAY.read_text() == (web.HERE / 'haproxy.cfg').read_text()
+    # Interrupted between the new file and the restart: the site still gets the database's certificate.
+    monkeypatch.setattr(web, 'certificate', lambda name=None: b'db')
+    host.clear()
+    web.gateway()
+    assert host == [('systemctl', 'restart', 'immo-db-tls')]
 
 
 @pytest.mark.parametrize('answer, started', [('64.29.17.1\n216.198.79.1\n', False), ('', False),

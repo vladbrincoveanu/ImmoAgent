@@ -2,7 +2,8 @@
 
 The site runs beside its database as two systemd slots, `immo-web@1` and
 `immo-web@2`. Only one serves visitors. An update starts the other one, waits
-until it answers and reads the database, then stops the first.
+until it answers and reads the database, then moves visitors over. The first
+stops five minutes later, when its live listing streams have ended.
 
 ```text
 visitor -> HAProxy :443 -- names immo-wien.xyz --> Caddy :8443 -> slot 1 or 2
