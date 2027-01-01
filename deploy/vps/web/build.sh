@@ -9,8 +9,8 @@ app=.next/standalone
 [[ -f $app/server.js ]] || { echo 'Unexpected layout of the standalone build.' >&2; exit 1; }
 cp -r public "$app/"
 cp -r .next/static "$app/.next/"
-# The build has no database, so these two pages hold no homes. Next.js would serve them for the
+# The build has no database, so these pages hold no homes. Next.js would serve them for the
 # first minute after every start. Without them it renders the first request with live data.
-rm "$app"/.next/server/app/dashboard{,/map}.{html,meta,rsc}
+rm "$app"/.next/server/app/{index,de,dashboard,dashboard/map}.{html,meta,rsc}
 printf '%s\n' "$revision" | tee "$app/REVISION" > "$app/public/revision.txt"
 tar -C "$app" --owner=0 --group=0 --sort=name -czf "$out" .

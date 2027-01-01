@@ -147,15 +147,10 @@ it('is cleared with the purchase pages', async () => {
   expect(reads).toEqual(full);
 });
 
-it('keeps the last shared home page if a query fails, but does not fail a build', async () => {
-  expect((await sharedDetails(db)).home?.sale.id).toBe(String(homeId));
+it('keeps the last shared home page if a query fails, but shows a first page without it', async () => {
+  expect((await sharedDetails(db, true)).home?.sale.id).toBe(String(homeId));
   expect(mockCache.size).toBe(0);
   broken = ['co-ops'];
-  await expect(sharedDetails(db)).rejects.toThrow();
-  process.env.NEXT_PHASE = 'phase-production-build';
-  try {
-    expect(await sharedDetails(db)).toMatchObject({ flats: [], home: { sale: { id: String(homeId) } } });
-  } finally {
-    delete process.env.NEXT_PHASE;
-  }
+  await expect(sharedDetails(db, true)).rejects.toThrow();
+  expect(await sharedDetails(db, false)).toMatchObject({ flats: [], home: { sale: { id: String(homeId) } } });
 });

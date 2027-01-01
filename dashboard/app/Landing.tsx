@@ -20,6 +20,7 @@ import { directory, withoutFunds } from '@/lib/coop-directory';
 import { landingTag } from '@/lib/default-tab-cache';
 import { budgetCounts, sharedCounts } from '@/lib/landing-budget';
 import { landingDetails, sharedDetails } from '@/lib/landing-details';
+import { onVps } from '@/lib/hosting';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
@@ -51,14 +52,21 @@ export type LandingProps = {
   searchParams: Promise<{ confirmed?: string; utm_source?: string | string[] }>;
 };
 
+// A page without homes is replaced after a minute, so it is fine when there is no better one to keep: in a build,
+// and on our own server for the first page after a start. On Vercel, another server may have made an earlier page.
+const made = new Set<boolean>();
+const hasLastPage = (german: boolean) => process.env.NEXT_PHASE !== 'phase-production-build' && (!onVps || made.has(german));
+
 // Most visitors get one page from the edge. next.config.js sends signed-in visitors, campaign links and alert
 // confirmations to a page that is built for them. A failed read keeps the last good page.
-export async function SharedLanding({ german }: { german?: boolean }) {
+export async function SharedLanding({ german = false }: { german?: boolean }) {
   const db = getDb();
+  const keep = hasLastPage(german);
   // Next clears a page by the tags of the data in it.
   await unstable_cache(async () => null, [landingTag], { revalidate: 60, tags: [landingTag] })();
-  const counts = db && await sharedCounts(db);
-  return <LandingPage counts={counts} german={german} shared />;
+  const counts = db && await sharedCounts(db, keep);
+  made.add(german);
+  return <LandingPage counts={counts} german={german} shared={{ keep }} />;
 }
 
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
@@ -69,8 +77,8 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
   return <LandingPage counts={counts} german={de} confirmed={confirmed} utm_source={utm_source} />;
 }
 
-function LandingPage({ counts, german: de = false, shared = false, confirmed, utm_source }: {
-  counts: BudgetCounts | null; german?: boolean; shared?: boolean; confirmed?: string; utm_source?: string | string[];
+function LandingPage({ counts, german: de = false, shared, confirmed, utm_source }: {
+  counts: BudgetCounts | null; german?: boolean; shared?: { keep: boolean }; confirmed?: string; utm_source?: string | string[];
 }) {
   preload('/vienna-districts.geojson', { as: 'fetch', crossOrigin: 'anonymous' });
   const lang = de ? 'de-AT' : 'en';
@@ -106,10 +114,10 @@ function LandingPage({ counts, german: de = false, shared = false, confirmed, ut
   );
 }
 
-async function LandingDetails({ de, lang, mcpLink, contact, shared }: { de: boolean; lang: string; mcpLink: string; contact: string; shared: boolean }) {
+async function LandingDetails({ de, lang, mcpLink, contact, shared }: { de: boolean; lang: string; mcpLink: string; contact: string; shared?: { keep: boolean } }) {
   const db = getDb();
   const [{ flats, updated, home }, member, availability] = await Promise.all([
-    db ? (shared ? sharedDetails : landingDetails)(db) : { flats: [], updated: undefined, home: undefined },
+    db ? (shared ? sharedDetails(db, shared.keep) : landingDetails(db)) : { flats: [], updated: undefined, home: undefined },
     !shared && db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
   ]);
   const sourceLabel = de ? 'Nach Quelle suchen' : 'Browse by source';

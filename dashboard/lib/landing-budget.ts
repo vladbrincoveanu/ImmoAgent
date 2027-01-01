@@ -21,15 +21,14 @@ export async function countHomes(db: Db): Promise<BudgetCounts> {
   return counts;
 }
 
-// A page shared by all visitors waits for the count. Without one, the last page stays.
-export async function sharedCounts(db: Db) {
+// A page shared by all visitors waits for the count. Without one, the last page stays, if there is one.
+export async function sharedCounts(db: Db, hasLastPage: boolean) {
   try {
     const { page } = await budgetMap.read('counts', () => countHomes(db),
       { revalidate: refreshSeconds, maxAgeMs: maxAgeSeconds * 1000 });
     return Object.keys(page).length ? page : null;
   } catch (error) {
-    // A build has no last page. It is replaced after a minute.
-    if (process.env.NEXT_PHASE !== 'phase-production-build') throw error;
+    if (hasLastPage) throw error;
     console.error('[/] Could not count homes by budget', error);
     return null;
   }
