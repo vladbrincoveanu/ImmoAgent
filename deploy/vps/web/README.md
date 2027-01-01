@@ -55,6 +55,9 @@ code from a pull request: the repository is public and the database lives there.
 4. Open TCP 80 at the server provider, if its firewall blocks it. It only
    sends `http://` links to `https://`.
 
+5. In Vercel, disconnect the project from GitHub under **Settings, Git**. This
+   ends its failing status on pull requests and deployments of old `preview/` branches.
+
 `cat /run/immo-web.status` shows the last step.
 
 ## Settings

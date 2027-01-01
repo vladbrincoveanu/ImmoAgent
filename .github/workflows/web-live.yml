@@ -11,10 +11,6 @@ on:
 permissions:
   deployments: write
 
-concurrency:
-  group: web-live
-  cancel-in-progress: true  # The VPS goes straight to the newest release.
-
 jobs:
   live:
     name: VPS
@@ -22,6 +18,10 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository
+    # The VPS goes straight to the newest release. On the job, so that a failed build cancels nothing.
+    concurrency:
+      group: web-live
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -43,7 +43,7 @@ jobs:
       - name: Wait until visitors get this release
         run: |
           # The VPS looks every five minutes, then starts and checks the release before it switches.
-          for _ in {1..60}; do
+          while (( SECONDS < 900 )); do
             live=$(curl -fsS --max-time 10 "$SITE/revision.txt" 2>&1) || true
             if [[ $live == "$VERSION" ]]; then echo "$SITE serves $VERSION"; exit 0; fi
             sleep 15
