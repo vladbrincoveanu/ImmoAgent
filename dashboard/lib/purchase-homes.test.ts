@@ -222,6 +222,26 @@ it.each(['Der Kaufpreis beläuft sich für Endnutzer auf Euro 274.800,-- und fü
     expect(buyerAd({ ...flat, title: 'Vorsorgewohnung', purchase_description })).toMatchObject({ price_total: 274800, investor_only: false });
   });
 
+it.each([
+  ['Betriebskosten: 283,41 Euro inkl. Rücklage und Steuer', 283.41], ['Die Betriebskosten inkl. Rücklage und Steuer beträgt 342,48 Euro im Monat.', 342.48],
+  ['Monatliche Vorschreibung Euro 175,53 (BK, Verwaltungskosten und Rücklage)', 175.53], ['Die monatlichen Gesamtkosten inkl. BK+Rücklage+Lift+USt. betragen € 405,02.', 405.02],
+  ['Die monatliche Vorschreibung der Hausverwaltung beträgt aktuell EUR 590,98 inkl. Betriebskosten, Rücklage und USt für die Wohnung', 590.98],
+  ['Die monatliche Vorschreibung für Hausbetriebskosten und Reparaturrücklage beläuft sich derzeit auf € 647,51.', 647.51],
+  ['Monatliche Betriebskosten: ca. € 227,- (bereits inklusive Heizung, Warmwasser und Reparaturrücklage)', 227], ['Die monatlichen Betriebskosten inkl. Wasser und Reparaturrücklage betragen EUR 201,94.', 201.94],
+  ['Monatliche Betriebskosten: € 227,07 inkl. USt. (Betriebskosten, Verwaltung und Rücklage, ab 01.12.2026)', 227.07], ['Die laufenden Betriebskosten liegen bei ca. 250,- EUR inklusive Rücklagen.', 250],
+  ['Monatliche Vorschreibung laut Oktober 2026: 292,33 € inklusive Umsatzsteuer, einschließlich Instandhaltungsfonds', 292.33],
+  ['Monatliche Gesamtkosten inklusive Heizung und Reparaturrücklage laut vorliegenden Unterlagen: EUR 292,28', 292.28],
+  ['Die Betriebskosten in der Höhe von € 251,74 setzen sich zusammen aus: Reparaturfonds € 66,92; Betriebskosten € 168,02, Umsatzsteuer € 16,80.', 251.74],
+])('reads the whole monthly bill, with the reserve, from: %s', (purchase_description, bill) => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ monthly_charges_eur: bill });
+});
+
+it.each([['Betriebskosten: 283,41 Euro zzgl. Rücklage', 283.41], ['Betriebskosten: 154,20 Euro\nRücklage: 40 Euro', 154.2], ['Betriebskosten: € 245,00 inkl. Heizung und Warmwasser. Die Rücklage beträgt € 80', 245],
+  ['Betriebskosten: € 224,25 exkl. USt.', 246.68]])('keeps running costs without the reserve apart from the whole bill: %s', (purchase_description, betriebskosten) => {
+  const ad = buyerAd({ ...flat, betriebskosten: 224.25, betriebskosten_estimated: true, purchase_description });
+  expect([ad.monthly_charges_eur, ad.betriebskosten]).toEqual([undefined, betriebskosten]);
+});
+
 it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {
   for (const purchase_description of [
     'Der Verkauf wird über das *) digitale Angebotsverfahren / DAVE abgewickelt.',
