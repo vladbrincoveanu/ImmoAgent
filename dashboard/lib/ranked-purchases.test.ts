@@ -42,7 +42,9 @@ function database(homes: Document[], market: Document[], withdrawn: Document[] =
     // The market is grouped by home. Later queries look up its homes by ID. None of them has a property ID.
     const wanted: unknown[] | undefined = (_id ?? $or?.[0]._id)?.$in;
     const found = (wanted ? byId(homes, wanted) : market.filter(ad => bezirk?.$in.some((code: unknown) =>
-      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk))).map((ad): Document => ({ ...ad, terms_revision: revision(ad) }));
+      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk))).map((ad): Document => ({
+        ...ad, terms_revision: revision(ad), copy_revision: revision(ad),
+      }));
     return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision), copies: found.map(revision),
       projects: found.map(ad => ad.parent_project_id ?? null) }] : found;
   } }), find: ({ _id }: Document) => ({ toArray: async () => byId(market, _id.$in) }) };
@@ -305,12 +307,15 @@ describe('location-led purchase search', () => {
     };
     // Counts the ads that a search reads again, and its queries.
     const page = async (homes: Document[], offset = 0, limit = 3) => {
-      const db = database(homes, []);
+      const db = database(homes, homes);
       const listings = db.collection('listings');
       const aggregate = listings.aggregate as (stages?: Document[]) => ReturnType<typeof listings.aggregate>;
       const checked: number[] = [];
       jest.spyOn(listings, 'aggregate').mockImplementation(((stages: Document[]) => {
-        checked.push(stages[0].$match._id.$in.length);
+        const ids = stages[0].$match._id?.$in;
+        // A withdrawal can require a district comparison, but only IDs and revisions may come back.
+        if (!ids) expect(stages.at(-1)!.$group).toMatchObject({ ids: expect.anything(), copies: expect.anything() });
+        checked.push(ids ? ids.length : homes.length);
         return aggregate(stages);
       }) as never);
       const result = await topListings(db, params(offset, limit));
