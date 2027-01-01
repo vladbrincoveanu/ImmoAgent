@@ -104,11 +104,13 @@ const words = {
   bundled: /gemeinsam mit|zusammen mit|im paket mit/,
   unapproved: /gewidmet|widmung/,
   unsuited: /nicht als/,
+  // A net price says "netto", or a word for "plus" and a word for the tax.
+  plus: /netto|zzgl|zuzüglich|exkl|plus|\+/,
+  tax: /netto|u\.?\s*st|mwst|umsatzsteuer|vat/,
 };
-// A net price says "netto", or a word for "plus" and a word for the tax.
-const plus = /netto|zzgl|zuzüglich|exkl|plus|\+/;
-const tax = /netto|u\.?\s*st|mwst|umsatzsteuer|vat/;
-const forInvestors = low => words.investorAd.test(low) || (plus.test(low) && tax.test(low));
+const forInvestors = low => words.investorAd.test(low) || (words.plus.test(low) && words.tax.test(low));
+// Pair every list with its patterns for the test. A list without a pattern fails there.
+const paired = (lists, patterns) => Object.entries(lists).flatMap(([name, list]) => [patterns[name]].flat().map(x => [x, list]));
 
 function unready({ title, rooms }, body, low) {
   const text = typeof title === 'string' ? title : '';
@@ -239,8 +241,6 @@ function ownerTerms(ad) {
     restricted_use: words.restrictedUse.test(low) && restrictedUse.test(text), not_a_home: unready(ad, text, low),
     needs_work: forWork.test(ad.title ?? '') || (words.renovation.test(lower(state)) && renovation.test(state)) };
 }
-module.exports = { lower, ownerTerms, restrictedUse, wordLists: [
-  [investorAd, words.investorAd], [netPrice, plus], [netPrice, tax], [auction, words.auction], [offers, words.offers],
-  [restrictedUse, words.restrictedUse], [renovation, words.renovation], [bundled, words.bundled], [unapproved, words.unapproved],
-  [unsuited, words.unsuited],
-] };
+module.exports = { lower, ownerTerms, paired, restrictedUse, wordLists: paired(words, {
+  owner: patterns, investorAd, auction, offers, restrictedUse, renovation, bundled, unapproved, unsuited, plus: netPrice, tax: netPrice,
+}) };

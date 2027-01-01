@@ -1,6 +1,6 @@
 // Shared by the dashboard and the offline scorer. Read who can live in a home,
 // from when and on whose land. Only explicit statements count.
-const { lower, ownerTerms, restrictedUse, wordLists: ownerWords } = require('./owner-terms');
+const { lower, ownerTerms, paired, restrictedUse, wordLists: ownerWords } = require('./owner-terms');
 
 // Exclude explicit disclosures only. Keep the negations fixed-width for
 // MongoDB's regex engine, and scope them to the term they precede.
@@ -239,9 +239,8 @@ function tenureFacts(ad, now = Date.now()) {
   };
 }
 
+const [parked, others, earlier] = elsewhere;
 module.exports = { existingTenant, fixedTerm, indefinitelyRented, isDate, leasedLand, restrictedUse, tenureFacts, wordLists: [
-  ...ownerWords, ...elsewhere.map((pattern, i) => [pattern, remarks[i]]),
-  [indefinitelyRented, words.indefinitelyRented], [fixedTerm, words.fixedTerm], [existingTenant, words.existingTenant],
-  [letUntil, words.letUntil], [vacant, words.vacant], [immediate, words.immediate], [leasedLand, words.leasedLand],
-  [dateAfter, words.handover], [dateBefore, words.handover],
+  ...ownerWords, ...paired(words, { parking: parked, others, earlier, indefinitelyRented, fixedTerm, existingTenant, letUntil,
+    vacant, immediate, leasedLand, handover: [dateAfter, dateBefore] }),
 ] };
