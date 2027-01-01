@@ -205,10 +205,19 @@ def healthy(slot):
             print(f'Note: {path} has no homes yet. It tries again on the next visit.')
 
 
+def place(source, target):
+    """Visitors may be reading the target. Never rewrite it, and let a new file appear complete."""
+    if os.path.exists(target):
+        os.utime(target)
+    else:
+        shutil.copyfile(source, target + '.new')
+        os.replace(target + '.new', target)
+
+
 def publish(*versions):
     """Scripts and styles have unique names. Keep them for a month after their release was last live."""
     for version in versions:
-        shutil.copytree(RELEASES / version / '.next/static', STATIC, dirs_exist_ok=True, copy_function=shutil.copyfile)
+        shutil.copytree(RELEASES / version / '.next/static', STATIC, dirs_exist_ok=True, copy_function=place)
     for path in STATIC.rglob('*'):
         if path.is_file() and path.stat().st_mtime < time.time() - 30 * 86400:
             path.unlink()

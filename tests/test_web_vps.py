@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -64,9 +65,12 @@ def test_settings_are_private_quoted_and_limited(host):
 
 
 def test_releases_alternate_slots_and_keep_one_to_go_back_to(host):
+    served = None
     for version in (A, B, C):
         web.unpack(release(version), version)
         web.switch(version)
+        served = served or (web.STATIC / 'aaa.js').open()
+    assert os.fstat(served.fileno()).st_nlink and served.read() == 'x'  # Never replaced or cut short while in use.
     assert web.record() == {'slot': 1, 'version': C, 'previous': B, 'failed': None}
     assert (web.STATE / 'slot-1').resolve().name == C
     assert {path.name for path in web.RELEASES.iterdir()} == {B, C}
