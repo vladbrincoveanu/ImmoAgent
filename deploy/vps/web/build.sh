@@ -9,5 +9,5 @@ app=.next/standalone
 [[ -f $app/server.js ]] || { echo 'Unexpected layout of the standalone build.' >&2; exit 1; }
 cp -r public "$app/"
 cp -r .next/static "$app/.next/"
-printf '%s\n' "$revision" > "$app/REVISION"
+printf '%s\n' "$revision" | tee "$app/REVISION" > "$app/public/revision.txt"
 tar -C "$app" --owner=0 --group=0 --sort=name -czf "$out" .

@@ -22,6 +22,13 @@ newest successful build of `main` every five minutes, compares the download
 with GitHub's digest and switches. A release that fails its check is not
 tried again. Anyone who can push to `main` can change the site, as on Vercel.
 
+On GitHub this replaces Vercel. The check **VPS release** on a pull request
+builds the dashboard and installs it on a disposable machine. After the merge,
+**Dashboard live on the VPS** records a `Production` deployment, which succeeds once
+<https://immo-wien.xyz/revision.txt> shows the merged commit. It fails after 15
+minutes, also while the domain does not point here yet. The VPS itself never runs
+code from a pull request: the repository is public and the database lives there.
+
 ## Install
 
 1. Wait for **Dashboard release for the VPS** to succeed on `main`.
@@ -47,6 +54,9 @@ tried again. Anyone who can push to `main` can change the site, as on Vercel.
    when that record expires.
 4. Open TCP 80 at the server provider, if its firewall blocks it. It only
    sends `http://` links to `https://`.
+
+5. In Vercel, disconnect the project from GitHub under **Settings, Git**. This
+   ends its failing status on pull requests and deployments of old `preview/` branches.
 
 `cat /run/immo-web.status` shows the last step.
 
