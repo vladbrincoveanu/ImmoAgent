@@ -1,5 +1,4 @@
 import { LegalLinks } from '@/components/LegalLinks';
-import { unstable_cache } from 'next/cache';
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { preload } from 'react-dom';
@@ -17,10 +16,9 @@ import { CostComparison, ProPreview } from '@/components/ProPreview';
 import type { BudgetCounts } from '@/lib/budget-steps';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
-import { landingTag } from '@/lib/default-tab-cache';
+import { hasLastPage } from '@/lib/default-tab-cache';
 import { budgetCounts, sharedCounts } from '@/lib/landing-budget';
 import { landingDetails, sharedDetails } from '@/lib/landing-details';
-import { onVps } from '@/lib/hosting';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
@@ -52,20 +50,12 @@ export type LandingProps = {
   searchParams: Promise<{ confirmed?: string; utm_source?: string | string[] }>;
 };
 
-// A page without homes is replaced after a minute, so it is fine when there is no better one to keep: in a build,
-// and on our own server for the first page after a start. On Vercel, another server may have made an earlier page.
-const made = new Set<boolean>();
-const hasLastPage = (german: boolean) => process.env.NEXT_PHASE !== 'phase-production-build' && (!onVps || made.has(german));
-
 // Most visitors get one page from the edge. next.config.js sends signed-in visitors, campaign links and alert
 // confirmations to a page that is built for them. A failed read keeps the last good page.
 export async function SharedLanding({ german = false }: { german?: boolean }) {
   const db = getDb();
-  const keep = hasLastPage(german);
-  // Next clears a page by the tags of the data in it.
-  await unstable_cache(async () => null, [landingTag], { revalidate: 60, tags: [landingTag] })();
+  const keep = await hasLastPage(german);
   const counts = db && await sharedCounts(db, keep);
-  made.add(german);
   return <LandingPage counts={counts} german={german} shared={{ keep }} />;
 }
 

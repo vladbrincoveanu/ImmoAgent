@@ -28,6 +28,7 @@ export async function sharedCounts(db: Db, hasLastPage: boolean) {
       { revalidate: refreshSeconds, maxAgeMs: maxAgeSeconds * 1000 });
     return Object.keys(page).length ? page : null;
   } catch (error) {
+    // Next.js keeps the last page when a renewal throws. Returning here would replace it with one without counts.
     if (hasLastPage) throw error;
     console.error('[/] Could not count homes by budget', error);
     return null;

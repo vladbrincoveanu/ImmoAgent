@@ -59,8 +59,17 @@ export const budgetMap = tabCache('budget-map');
 // Used by lib/landing-details.ts, which checks each home again before showing it.
 export const landingPage = tabCache('landing-page', 300, 15 * 60_000);
 export const developerOffers = tabCache('coop-offers');
-// Clear the shared home page only after a withdrawal. A cleared page has no last copy to show if the database is down.
+// Clear the shared home page only after a withdrawal.
 export const landingTag = 'home-page';
+// Is there an earlier copy of the shared home page to keep if a read fails? The mark is stored and cleared together
+// with the page, because Next clears a page by the tags of the data in it. Without an earlier copy, a page without
+// homes is better than an error, and it is replaced after a minute. A build starts without one.
+export async function hasLastPage(german: boolean) {
+  let found = true;
+  await unstable_cache(async () => { found = false; return null; }, [landingTag, german ? 'de' : 'en'],
+    { revalidate: false, tags: [landingTag] })();
+  return found && process.env.NEXT_PHASE !== 'phase-production-build';
+}
 // Tenant handovers are first come, first served. Keep the oldest usable result under 30 seconds.
 export const privateTransfers = tabCache('coop-transfers', 15, 30_000);
 // Which ads changed since the ranking. Every search checks the homes it shows, so an older result can only affect the count.
