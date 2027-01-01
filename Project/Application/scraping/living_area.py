@@ -35,7 +35,9 @@ def disclosed_area(raw, text, *, usable=None, free=None):
     fields = _measurements(text)
     # "Wohnungen von 37 bis 100 m²" gives the sizes of a project.
     ends = {float(end.replace(',', '.')) for pair in re.findall(RULES['range'], text, re.I) for end in pair}
-    sizes = fields['living'] - ends
+    sizes = fields['living']
+    if sizes & ends:
+        return None
     if usable and usable < raw:
         sizes.add(usable)
     if len(sizes) != 1:

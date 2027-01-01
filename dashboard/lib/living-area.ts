@@ -63,8 +63,8 @@ const disclosed = { $cond: [{ $and: [
     vars: { stated: measurements(rules.living) },
     // Most ads state the size that we already have. Skip the other measurements for them.
     in: { $cond: [{ $anyElementTrue: [{ $map: { input: '$$stated', as: 'size', in: { $lt: ['$$size', '$area_m2'] } } }] }, { $let: {
-      vars: { sizes: { $setDifference: ['$$stated', ends] } },
-      in: { $cond: [{ $eq: [{ $size: '$$sizes' }, 1] }, corroborated, null] },
+      vars: { sizes: '$$stated', ends },
+      in: { $cond: [{ $and: [{ $eq: [{ $size: '$$sizes' }, 1] }, { $not: [{ $in: [{ $first: '$$sizes' }, '$$ends'] }] }] }, corroborated, null] },
     } }, null] },
   } },
 } }, null] };

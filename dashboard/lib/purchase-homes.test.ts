@@ -174,7 +174,7 @@ it.each([
 });
 
 it.each(['Kaufpreis: EUR 254.200,00\n(zzgl. 20% USt)', 'Kaufpreis EUR 254 200 zzgl. 20% USt', 'Der Kaufpreis beträgt 1.254.200 EUR zzgl. USt', 'Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer',
-  'Kaufpreis: € 5.400 zzgl. USt pro m²', 'Kaufpreis: € 55.000 zzgl. 20 % USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 254.200 zzgl. 20 % USt.'])('still reads a price without VAT as an investor price: %s', purchase_description => {
+  'Kaufpreis: € 5.400 zzgl. USt pro m²', 'Kaufpreis: € 55.000 zzgl. 20 % USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 254.200 zzgl. 20 % USt.', '€ 254.200 für Eigennutzer zzgl. 20 % USt.'])('still reads a price without VAT as an investor price: %s', purchase_description => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
 });
 
@@ -202,7 +202,7 @@ it('reads a headline that invites owners and investors', () => {
 it.each([
   'Der Kaufpreis beträgt für Anleger EUR 254.200 Netto zzgl. 20% USt.', 'Anlegerpreis: EUR 254.200,-- zzgl. USt', 'Anlegerpreis zzgl 20 % = 254.200EUR',
   'Der Anlegerpreis für diese Wohnung liegt bei € 254.200,- zuz. 20% USt.', 'Der Kaufpreis beträgt: EUR 274.800.- Der Kaufpreis für Anleger beträgt: EUR 254.200.- zzgl. 20 % USt.',
-  'Kaufpreis (exkl. MWSt): 254200 Eur', 'Für Anleger ist auch ein Netto-Verkauf um € 254.200,- zuz. 20% USt. möglich', 'Die Wohnung ist auch zum Anlegerpreis erhältlich und kostet 254.200 EUR zzgl. 20 % USt.',
+  'Für Anleger ist auch ein Netto-Verkauf um € 254.200,- zuz. 20% USt. möglich', 'Die Wohnung ist auch zum Anlegerpreis erhältlich und kostet 254.200 EUR zzgl. 20 % USt.',
   'Bei dem angegebenen Kaufpreis handelt es sich um den Eigennutzerpreis . Anlegerpreis auf Anfrage. Attraktiv für Anleger.'])(
   'uses the advertised price if the investor price is a lower one: %s', purchase_description => {
     expect(buyerAd({ ...flat, price_total: 274800, purchase_description })).toMatchObject({ price_total: 274800, investor_only: false, price_excluded: false });
@@ -212,9 +212,15 @@ it.each([
   ['Anlegerpreis', { title: 'Wohnen am Park - Anlegerpreis' }], ['the investor price itself', { price_total: 254200 }], ['a far higher price', { price_total: 400000 }],
   ['the investor price itself, with cents', { price_total: 254200.5, purchase_description: 'Anlegerpreis: € 254.200,50 netto' }],
   ['a price only for investors', { purchase_description: 'Nur für Anleger! Anlegerpreis: € 254.200 netto' }], ['a price that the ad calls net', { purchase_description: 'Der angegebene Kaufpreis versteht sich netto zzgl. 20% USt. Anlegerpreis ab € 254.200' }],
-  ['the end of an investor range', { purchase_description: 'Anlegerpreis: € 254.200 bis € 274.800 netto' }], ['a project list', { purchase_description: 'Anlegerpreis: € 254.200\nAnlegerpreis: € 261.000' }], ['a parking price', { purchase_description: 'Nettopreis. Stellplatz für Anleger: € 26.000 zzgl. USt' }],
+  ['the end of an investor range', { purchase_description: 'Anlegerpreis: € 254.200 bis € 274.800 netto' }],
+  ['the end of a range with a tax note', { purchase_description: 'Anlegerpreis: € 254.200 netto bis € 274.800 netto' }], ['a net price that does not match', { purchase_description: 'Kaufpreis (exkl. MWSt): 254200 Eur' }],
+  ['a project list', { purchase_description: 'Anlegerpreis: € 254.200\nAnlegerpreis: € 261.000' }], ['a parking price', { purchase_description: 'Nettopreis. Stellplatz für Anleger: € 26.000 zzgl. USt' }],
 ])('does not take %s for the price of an owner', (_, ad) => {
   expect(buyerAd({ ...flat, price_total: 274800, purchase_description: 'Anlegerpreis: € 254.200 zzgl. USt', ...ad })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it('uses an advertised price that is the stated net price with VAT', () => {
+  expect(buyerAd({ ...flat, price_total: 305040, purchase_description: 'Kaufpreis (exkl. MWSt): 254200 Eur' })).toMatchObject({ price_total: 305040, investor_only: false });
 });
 
 it.each(['Der Kaufpreis beläuft sich für Endnutzer auf Euro 274.800,-- und für Anleger auf Euro 254.200,-- zzgl. 20% USt.', 'Der Kaufpreis für Eigennutzer liegt bei € 274.800,-.',
@@ -233,13 +239,14 @@ it.each([
   ['Monatliche Betriebskosten: € 227,07 inkl. USt. (Betriebskosten, Verwaltung und Rücklage, ab 01.12.2026)', 227.07], ['Die laufenden Betriebskosten liegen bei ca. 250,- EUR inklusive Rücklagen.', 250],
   ['Monatliche Vorschreibung laut Oktober 2026: 292,33 € inklusive Umsatzsteuer, einschließlich Instandhaltungsfonds', 292.33],
   ['Monatliche Gesamtkosten inklusive Heizung und Reparaturrücklage laut vorliegenden Unterlagen: EUR 292,28', 292.28],
+  ['Die monatliche Vorschreibung beträgt EUR 590,98 inkl. Betriebskosten, Rücklage und USt für die Wohnung und EUR 75,77 inkl. Betriebskosten, Rücklage und USt für den Parkplatz.', 666.75],
   ['Die Betriebskosten in der Höhe von € 251,74 setzen sich zusammen aus: Reparaturfonds € 66,92; Betriebskosten € 168,02, Umsatzsteuer € 16,80.', 251.74],
 ])('reads the whole monthly bill, with the reserve, from: %s', (purchase_description, bill) => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ monthly_charges_eur: bill });
 });
 
 it.each([['Betriebskosten: 283,41 Euro zzgl. Rücklage', 283.41], ['Betriebskosten: 154,20 Euro\nRücklage: 40 Euro', 154.2], ['Betriebskosten: € 245,00 inkl. Heizung und Warmwasser. Die Rücklage beträgt € 80', 245],
-  ['Die monatliche Vorschreibung für Hausbetriebskosten und Lift beläuft sich auf € 250. Die Rücklage beträgt € 60.', 224.25], ['Die Betriebskosten von € 250 setzen sich zusammen aus Wasser und Müll.', 250],
+  ['Die monatliche Vorschreibung für Hausbetriebskosten und Lift beläuft sich auf € 250. Die Rücklage beträgt € 60.', 224.25], ['Die Betriebskosten von € 250 setzen sich zusammen aus Wasser und Müll. Die Rücklage beträgt € 60.', 250],
   ['Betriebskosten: € 224,25 exkl. USt.', 246.68]])('keeps running costs without the reserve apart from the whole bill: %s', (purchase_description, betriebskosten) => {
   const ad = buyerAd({ ...flat, betriebskosten: 224.25, betriebskosten_estimated: true, purchase_description });
   expect([ad.monthly_charges_eur, ad.betriebskosten]).toEqual([undefined, betriebskosten]);

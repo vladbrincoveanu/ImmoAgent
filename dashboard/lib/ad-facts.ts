@@ -40,7 +40,7 @@ const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?(?:rücklag
 const qualifier = new RegExp(String.raw`^\s*(?:\(?${including} ${vat}\)?|(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${items}${reserve})(?: und (?:steuern?\b|${vat})|(?:\s?\+\s?(?:lift|${vat}))+| sowie [^:.€0-9]{1,60}(?=:))?\)?)(?=[\s:])`, 'i');
 const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?(?:bereits )?${including}|und inkludieren[^.€0-9]{0,60}) ${items}${reserve}|^(?:${including} ${vat} ?)?\((?:bk|betriebskosten), ${items}${reserve}|^${including} ${vat}, einschließlich ${reserve}`, 'i');
 const reserveOnTop = new RegExp(String.raw`^\(?(?:exkl\.?|zzgl\.?|zuzüglich) ${reserve}`, 'i');
-const madeUp = new RegExp(String.raw`^setzen sich (?:wie folgt )?zusammen aus\b.{0,60}?${reserve}`, 'i');
+const madeUp = new RegExp(String.raw`^setzen sich (?:wie folgt )?zusammen aus\b(?:[^.!?\n]|\.(?=\d)){0,60}?${reserve}`, 'i');
 // "179,85 € zzgl. 10% USt." is net. Running costs carry 10% VAT.
 const plusVat = new RegExp(String.raw`^(?:zzgl\.?|zuzüglich|exkl\.?|\+|plus) (?:10 ?% ?)?${vat}`, 'i');
 
@@ -60,6 +60,8 @@ const totalBill = new RegExp(String.raw`\bgesamt\s*:\s*(\d{2,4}(?:,\d{1,2})?)\s*
 
 // The bill of a garage that comes with the home: "Gesamtvorschreibung Wohnung: EUR 143,71 … Gesamtvorschreibung Garage: EUR 50,88".
 const garageBill = /\bgesamtvorschreibung (?:garagen?(?:stell)?(?:platz|box)?|stellplatz): (?:€|eur) ?(\d{1,3},\d{2})/i;
+// "EUR 590,98 … für die Wohnung und EUR 75,77 … für den Parkplatz"
+const parkingBill = /\bfür die wohnung und (?:€|eur) ?(\d{1,3},\d{2})(?:[^.\n]|inkl\.){0,60}? für den (?:tiefgaragen-?|garagen)?(?:park|stell)?platz\b/i;
 
 function monthlyCosts(text: string) {
   // A reserve fund balance or price per square metre is not a monthly charge.
@@ -158,7 +160,7 @@ export function advertisedFacts(ad: Document, unfinished = false) {
   }
   const { bill, costs } = monthlyCosts(text);
   if (ad.monthly_charges_eur == null && bill != null) {
-    const garage = ad.parking_treatment === 'required_extra' && text.match(garageBill);
+    const garage = ad.parking_treatment === 'required_extra' && text.match(garageBill) || ad.parking_treatment !== 'optional' && text.match(parkingBill);
     row.monthly_charges_eur = garage ? Math.round((bill + number(garage[1])) * 100) / 100 : bill;
   }
   if (costs != null && costs !== (ad.monthly_charges_eur ?? bill) && (ad.betriebskosten == null || ad.betriebskosten_estimated)) {

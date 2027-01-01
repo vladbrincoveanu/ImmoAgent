@@ -150,21 +150,25 @@ const statedForOwners = new RegExp(String.raw`\b(?:angegeben|angeführt|ausgewie
 const taxed = new RegExp(String.raw`^\s*\(?${net}`, 'i');
 // "Nur für Anleger" and "der angegebene Kaufpreis versteht sich netto" settle it. So does a range of investor prices.
 const investorsOnly = new RegExp(String.raw`\b(?:nur|ausschließlich) (?:für|an) (?:anleger|investor)|\b(?:angegeben|angeführt|ausgewiesen|genannt)e[mnrs]? (?:verkaufs|kauf)?preise?\b[^.;|\n]{0,60}?(?:\bnetto|anlegerpreis|${net})`, 'i');
-const upTo = /^\s*(?:,?[-–]+\s*)?(?:bis|[-–—])\s*(?:€|eur(?:o)?)?\s*\d/i;
+const upTo = new RegExp(String.raw`^\s*(?:,?[-–]+\s*)?(?:\(?(?:${net}|netto)\)?\s*)*(?:bis|[-–—])\s*(?:€|eur(?:o)?)?\s*\d`, 'i');
 
 function advertisedToOwners({ title, price_total: price }, text) {
   if (!(price >= flatPrice) || /(?:anleger|investor|netto)[- ]?\S*preis|\bnetto\b/i.test(title ?? '')) return null;
   if (statedForOwners.test(text)) return price;
   if (investorsOnly.test(text)) return null;
   const asks = new Set();
+  let named = false;
   for (const found of text.matchAll(anyAmount)) {
-    if (euros(found[1]) < flatPrice || !investorLabel.test(text.slice(Math.max(0, found.index - 100), found.index))) continue;
+    const label = euros(found[1]) >= flatPrice && text.slice(Math.max(0, found.index - 100), found.index).match(investorLabel);
+    if (!label) continue;
     if (upTo.test(text.slice(found.index + found[0].length))) return null;
+    named ||= /anleger|investor/i.test(label[0]);
     asks.add(Number(found[1].replace(/\D/g, '') + '.' + (found[2] || '0')));
   }
   const [ask] = asks;
-  // VAT is 20 percent, and investors rarely pay the full difference.
-  return asks.size === 1 && price > ask && price <= ask * 1.25 ? price : null;
+  // Investors rarely pay the full VAT less. A price that is only called net must match the advertised one with 20 percent VAT.
+  const separate = named ? price > ask && price <= ask * 1.25 : Math.abs(price - ask * 1.2) <= 1;
+  return asks.size === 1 && separate ? price : null;
 }
 
 function ownerTerms(ad) {
@@ -189,7 +193,7 @@ function ownerTerms(ad) {
       for (const found of part.matchAll(pattern)) {
         const before = part.slice(0, found.index);
         if (inRange(part, found, pattern === patterns[0])) continue;
-        if (pattern === patterns[0] && taxed.test(part.slice(found.index + found[0].length))) continue;
+        if (taxed.test(part.slice(found.index + found[0].length))) continue;
         if (/(?:garage|stellplatz|parkplatz|\bab\b|\bbis\b)[^.;]{0,40}$/i.test(before)
             || (/anleger(?:kauf)?preis\s*:?\s*$/i.test(before) && !/^\s*(?:kaufpreis|end|eigen|selbst)/i.test(found[0]))
             || /^(?:\s*bis\b|\s*\/m²)/i.test(part.slice(found.index + found[0].length))) continue;
