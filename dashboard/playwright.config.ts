@@ -44,6 +44,7 @@ export default defineConfig({
       PORT: String(port),
       BUYER_MAIL_LOCAL: '1', SMTP_USER: '', SMTP_PASSWORD: '',
       MONGODB_URI: mongodbUri,
+      SKIP_BUILD_TYPE_CHECK: '1',
       ...testOperator,
     },
     port,
