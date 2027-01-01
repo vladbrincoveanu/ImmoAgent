@@ -169,13 +169,34 @@ it.each([
   'Maklerhonorar: 3% des Brutto. Kaufpreises + 20% MwSt', '3,0% Maklerhonorar + 20% USt.', 'Kosten: 2.000 EUR + Barauslagen + 20 % USt, ansonsten 1,5% plus Barauslagen plus 20% USt',
   'Minimum fee: EUR2,000 + disbursements + 20% VAT, otherwise 1.5% of the purchase price + disbursements + 20% VAT', 'Abwicklung der Finanzierung: pauschal EUR 800, netto zzgl. USt.',
   'Vertragskosten, mind. EUR 2.500,00 (zzgl. 20% USt)', 'Gebühr: 0,25% vom Finanzierungsbetrag\n(zzgl. 20% USt)', 'Beglaubigung: EUR 260,- zzgl. 20% USt',
-  '2 Bruttomonatsmieten bei Wohnungen zzgl. 20% MwSt'])('does not take VAT on a fee for VAT on the price of the home: %s', purchase_description => {
+  '2 Bruttomonatsmieten bei Wohnungen zzgl. 20% MwSt', 'Provision Euro: 3.00 % exkl. MwSt'])('does not take VAT on a fee for VAT on the price of the home: %s', purchase_description => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
 });
 
 it.each(['Kaufpreis: EUR 254.200,00\n(zzgl. 20% USt)', 'Kaufpreis EUR 254 200 zzgl. 20% USt', 'Der Kaufpreis beträgt 1.254.200 EUR zzgl. USt', 'Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer',
   'Kaufpreis: € 5.400 zzgl. USt pro m²'])('still reads a price without VAT as an investor price: %s', purchase_description => {
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it.each([
+  'Es entstehen 33 hochwertige Eigentums- und Vorsorgewohnungen.', 'Ideal als modernes Eigenheim oder als Vorsorgewohnung', 'Eine gute Wahl und ein sicheres Investment.',
+  'Die Wohnungen eignen sich ebenso hervorragend als wertbeständige Vorsorgewohnungen für Singles.', 'Perfekt als Investment oder zur Eigennutzung', 'Für Eigennutzer:innen und Anleger:innen',
+  'Ein Zuhause für Paare, Familien oder auch Anleger', 'Auch Anleger sind hier bestens aufgehoben', 'Hinweis: Die Wohnung kann alternativ auch als Anlegerwohnung erworben werden',
+  'Anlegerpreis auf Anfrage', 'Gerne übermitteln wir Ihnen auf Anfrage auch die Preisliste für Anleger', 'Option für Anleger: Diese Wohnung kann als Vorsorgewohnung erworben werden',
+  'Suchagent anlegen - https://beispiel-investment.at/registrieren'])('shows a home that owners and investors may buy: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
+});
+
+it.each(['Diese 2-Zimmer-Vorsorgewohnung bietet Platz für Paare', 'Nicht zum Selbstbezug, sondern für Anleger mit Weitblick', 'Ausschließlich für Anleger, auch ohne Erfahrung', 'Das Projekt ist wie gemacht für Anleger',
+  'Ihr neues Investment für Anleger (Eigennutzung ist derzeit nicht möglich)', 'Auch für Familien. Der Anlegerpreis beträgt € 254.200', 'Auch für Familien. Anlegerpreis netto',
+  '* Platz für Familien * Diese Vorsorgewohnung wird zur Vermietung erworben'])('still hides an offer for investors: %s', purchase_description => {
+  expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: null, investor_only: true });
+});
+
+it('reads a headline that invites owners and investors', () => {
+  const investor = (title: string) => buyerAd({ ...flat, title, description: title.toLowerCase() }).investor_only;
+  for (const title of ['Loggiawohnung – ideal für Singles, Paare oder als Investment', 'Wohnen auf Eigengrund ++ ANLEGER und EIGENNUTZER']) expect(investor(title)).toBe(false);
+  for (const title of ['Ihr sicheres Investment', 'Anlegerwohnung für Singles', 'Vorsorgewohnung, auch für Familien']) expect(investor(title)).toBe(true);
 });
 
 it('treats the price of a sale by online offers as a guide price without a bargain comparison', () => {

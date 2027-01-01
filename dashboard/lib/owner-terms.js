@@ -104,12 +104,12 @@ function unready({ title, rooms }, body) {
 
 // "1,8 % vom Kaufpreis zzgl. 20 % USt.", "EUR 2.500,00 (zzgl. 20% USt)" and "2.000 EUR + Barauslagen + 20 % USt" are fees.
 // No flat costs a share of its price or less than 60,000 euros. The end of "254 200" is not a sum of its own.
-const plusVat = String.raw`(?:(?:\+|plus|zzgl\.?)\s*(?:barauslagen|cash expenses|disbursements)\s*(?:und\s*)?)?(?:zzgl\.?|zuzüglich|plus|\+)?\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer|vat)\b`;
+const plusVat = String.raw`(?:(?:\+|plus|zzgl\.?)\s*(?:barauslagen|cash expenses|disbursements)\s*(?:und\s*)?)?(?:zzgl\.?|zuzüglich|exkl\.?|plus|\+)?\s*(?:20\s*%\s*)?(?:ust|mwst|umsatzsteuer|vat)\b`;
 const feeTax = new RegExp([
-  String.raw`\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:\p{L}*honorar\s*)?(?:(?:des|vom|of the)\s+(?:\p{L}+betrag(?:e?s)?|(?:gesamt-?|brutto-?)?(?:kauf)?preis(?:es)?|purchase price)\s*)?(?:netto\s*)?\(?(?=[zp+])${plusVat}`,
-  String.raw`\b(?:gesamt|brutto)?kaufpreises\s*(?:netto\s*)?(?=[zp+])${plusVat}`,
-  String.raw`(?<![\d.,]|\d[ '’])(?:[1-5]?\d[., ]\d{3}|[1-5]?\d{1,4})(?!\d)(?:,\d{2}|,[-–]+)?\s*(?:€|eur(?:o)?)?\s*,?\s*(?:netto\s*)?\(?(?=[zp+])${plusVat}(?!\.?\)?\s*(?:pro|je|\/)\s*m)`,
-  String.raw`\bbruttomonatsmieten?\b[^;|\n]{0,80}?(?=[zp+])${plusVat}`,
+  String.raw`\d+(?:[.,]\d+)?\s*%\s*(?:netto\s+)?(?:\p{L}*honorar\s*)?(?:(?:des|vom|of the)\s+(?:\p{L}+betrag(?:e?s)?|(?:gesamt-?|brutto-?)?(?:kauf)?preis(?:es)?|purchase price)\s*)?(?:netto\s*)?\(?(?=[ezp+])${plusVat}`,
+  String.raw`\b(?:gesamt|brutto)?kaufpreises\s*(?:netto\s*)?(?=[ezp+])${plusVat}`,
+  String.raw`(?<![\d.,]|\d[ '’])(?:[1-5]?\d[., ]\d{3}|[1-5]?\d{1,4})(?!\d)(?:,\d{2}|,[-–]+)?\s*(?:€|eur(?:o)?)?\s*,?\s*(?:netto\s*)?\(?(?=[ezp+])${plusVat}(?!\.?\)?\s*(?:pro|je|\/)\s*m)`,
+  String.raw`\bbruttomonatsmieten?\b[^;|\n]{0,80}?(?=[ezp+])${plusVat}`,
 ].join('|'), 'giu');
 
 // A marketing audience or VAT on legal fees does not identify a net ask.
@@ -122,13 +122,32 @@ function withoutMarketing(text) {
     .replace(feeTax, '');
 }
 
+// "Als Eigenheim oder Vorsorgewohnung", "33 Eigentums- und Vorsorgewohnungen" and "auch für Anleger" invite owners as well.
+// A price for investors, "nur für Anleger" and "diese Vorsorgewohnung" do not.
+const resident = /eigen(?:nutz|heim|bedarf|tums)|selbst(?:nutz| ?(?:be)?wohn)|endnutz|zuhause|\bsingles?\b|\bpaaren?\b|pärchen|famil|senior|studier|student|pendler|berufseinsteiger|starterwohnung|bewohner|für alle\b/i;
+const exclusive = /\b(?:nur|ausschließlich|rein(?:e[nrs]?)?|purely|nicht|kein(?:e[mnrs]?)?)\b/i;
+const investorPrice = /(?:anleger|investor)\S{0,8}preis|preis\S*\s+(?:\S+\s+){0,2}(?:für\s+)?(?:anleger|investor)/i;
+const also = String.raw`(?:\b(?:oder|und|auch|ebenso|sowie|alternativ|option)\b|[&/])`;
+const investorHome = String.raw`(?:vorsorge|anleger|anlage|investment)(?:wohnung|objekt)`;
+const alsoInvestorHome = new RegExp(also + '[^.]{0,60}?' + investorHome, 'i');
+const onEnquiry = /\b(?:speziell\w*\s+)?anleger(?:kauf)?preis(?:liste)?\s+auf\s+anfrage\b|\bauf\s+anfrage\b[^.;|\n]{0,60}?(?:\banleger(?:kauf)?preis\w*|\bpreisliste\s+für\s+anleger)|\banlegerpreisliste\b[^.;|\n]{0,30}\banfrage\b/gi;
+
+function withoutInvitations(text, headline) {
+  return text.replace(onEnquiry, '').split(/\s[*•●▪✓✔]\S?\s/).filter(line => {
+    if (exclusive.test(line) || investorPrice.test(line)) return true;
+    if (new RegExp(investorHome, 'i').test(line)) return !(alsoInvestorHome.test(line) && (resident.test(line) || /\b(?:auch|ebenso|alternativ|option)\b/i.test(line)));
+    // "Ein sicheres Investment" praises any home, unless it is the headline of the ad.
+    return !(resident.test(line) || /\bauch\b/i.test(line) || !headline && !/anleger|investier/i.test(line));
+  }).join(' * ');
+}
+
 function ownerTerms(ad) {
   const values = new Set();
   // A garage in the headline is a feature of the home, unless the headline offers just the garage to investors.
   // In the text, the investor price may be for the garage alone.
   const headline = typeof ad.title === 'string' ? withoutMarketing(ad.title)
     .replace(/(?:stellplatz|garage)\w*\s*(?:für|:)\s*(?:die |den )?(?:anleger|kaufpreis netto)\w*/gi, '') : '';
-  let investor = investorAd.test(headline) || /\bkaufpreis\s+netto\b/i.test(headline);
+  let investor = investorAd.test(withoutInvitations(headline, true)) || /\bkaufpreis\s+netto\b/i.test(headline);
   const text = [ad.title, ad.description, ad.purchase_description, ad.special_features, ad.available_from]
     .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ')
     // "0,25% vom Finanzierungsbetrag", with "(zzgl. 20% USt)" on the next line.
@@ -137,7 +156,7 @@ function ownerTerms(ad) {
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;
     const priced = withoutMarketing(part);
-    if ((investorAd.test(priced) || netPrice.test(priced)) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
+    if ((investorAd.test(withoutInvitations(priced)) || netPrice.test(priced)) && (!/\b(?:betriebs|heiz|laufende )kosten|rücklage|\bmiete\b|stellplatz|garage/i.test(priced)
         || /anleger(?:kauf)?preis|netto(?:kauf)?preis|vorsorgewohnung/i.test(priced))) investor = true;
     if (!/nutzer|eigenbedarf|eigennutzung|endverbraucher/i.test(part)) continue;
     for (const pattern of patterns) {
