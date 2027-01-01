@@ -558,7 +558,6 @@ Line 64: strassenbahn_pattern2 = re.compile(...)
 **Problem:** HTTP requests without User-Agent may get blocked.
 **Locations:**
 - `cleanup.py:73,227,308` — `requests.head()` with no headers (URL validation)
-- `minio_handler.py:47` — `requests.get(image_url)` downloading content
 - `analyzer.py:455` — `requests.get(url)` downloading content
 - `run_top5.py:274` — `requests.get(url)` no headers
 **Fix:** Add `headers={'User-Agent': 'Mozilla/5.0...'}` to all requests calls.

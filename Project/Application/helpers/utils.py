@@ -58,19 +58,6 @@ def supplement_config_with_env_vars(config: Dict) -> Dict:
             config['telegram']['telegram_vienna'] = {}
         config['telegram']['telegram_vienna']['chat_id'] = os.getenv('TELEGRAM_BOT_VIENNA_CHAT_ID')
     
-    # MinIO - ensure minio section exists
-    if 'minio' not in config:
-        config['minio'] = {}
-    
-    if os.getenv('MINIO_ENDPOINT'):
-        config['minio']['endpoint'] = os.getenv('MINIO_ENDPOINT')
-    if os.getenv('MINIO_ACCESS_KEY'):
-        config['minio']['access_key'] = os.getenv('MINIO_ACCESS_KEY')
-    if os.getenv('MINIO_SECRET_KEY'):
-        config['minio']['secret_key'] = os.getenv('MINIO_SECRET_KEY')
-    if os.getenv('MINIO_BUCKET_NAME'):
-        config['minio']['bucket_name'] = os.getenv('MINIO_BUCKET_NAME')
-    
     # Outreach - ensure outreach section exists
     if 'outreach' not in config:
         config['outreach'] = {}
@@ -169,18 +156,6 @@ def load_config() -> Dict:
         telegram_main_chat_id = 'test_chat_id'
         print("⚠️  No TELEGRAM_MAIN_CHAT_ID found, using test chat ID")
     
-    # MinIO configuration from environment variables
-    minio_endpoint = os.getenv('MINIO_ENDPOINT', 'localhost:9000')
-    minio_access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-    minio_secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin')
-    minio_bucket = os.getenv('MINIO_BUCKET_NAME', 'immo-images')
-    minio_configured = any(os.getenv(name) for name in (
-        'MINIO_ENDPOINT',
-        'MINIO_ACCESS_KEY',
-        'MINIO_SECRET_KEY',
-        'MINIO_BUCKET_NAME',
-    ))
-    
     minimal_config = {
         "mongodb_uri": mongodb_uri,
         "ollama_base_url": ollama_base_url,
@@ -230,13 +205,6 @@ def load_config() -> Dict:
             "include_monthly_payment": True
         },
         "criteria": {},
-        "minio": {
-            "endpoint": minio_endpoint,
-            "access_key": minio_access_key,
-            "secret_key": minio_secret_key,
-            "bucket_name": minio_bucket,
-            "secure": False
-        },
         "scan_depth": {
             "quick_max_pages": 4,
             "deep_max_pages": 48
@@ -252,7 +220,6 @@ def load_config() -> Dict:
     print("✅ Created config from environment variables and defaults")
     print(f"🔧 MongoDB: {'configured' if os.getenv('MONGODB_URI') else 'not configured; using default'}")
     print(f"🔧 Telegram Main: {'configured' if telegram_main_configured else 'not configured; using defaults'}")
-    print(f"🔧 MinIO: {'configured' if minio_configured else 'not configured; using defaults'}")
     return _config
 
 

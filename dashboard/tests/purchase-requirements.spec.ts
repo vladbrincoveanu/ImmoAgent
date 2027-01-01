@@ -62,6 +62,17 @@ test('purchase living area uses corroborated measurements across publishers', as
     [{ description: 'Wohnfläche: 94,38 m². Gewichtete Wohnfläche: 99 m². Balkon: 7,54 m²' }, 98.15],
     [{ description: 'Wohnfläche 94,38 m² oder Wohnfläche 80 m², Terrasse 7,54 m²' }, 98.15],
     [{ description: 'Wohnungen von 56 bis 94,38 m² Wohnfläche, 7,54 m² Balkon' }, 98.15],
+    [{ description: '95,61 m² reine Wohnfläche + eine 2,54 m² große Loggia' }, 95.61],
+    [{ description: 'Wohnung mit ca. 90,23 m² Wohnfläche zzgl. ca. 9,13 m² Balkon + ca. 3,36 m² Loggia' }, 90.23],
+    [{ description: 'Wohnung mit 94,38 m² Wohnfläche und einer 3,77 m² großen, hofseitigen Loggia' }, 94.38],
+    [{ description: 'Wohnfläche: ca. 94,38 m² Nutzfläche: ca. 98,15 m² Loggia: ca. 3,77 m²' }, 94.38],
+    [{ description: 'Wohnungen von 37 bis 100 m². Top 15 mit ca. 90,23 m² Wohnfläche zzgl. ca. 9,13 m² Balkon + ca. 3,36 m² Loggia' }, 90.23],
+    [{ description: '94,38 m² Wohnfläche und eine 3,77 m² große, hofseitig ausgerichtete Loggia' }, 94.38],
+    [{ description: 'Wohnfläche ca. 94,38\u00a0m², Loggia 3,77\u00a0m²' }, 94.38],
+    [{ description: 'Garten von 12 bis 90,23 m². Wohnfläche: 90,23 m², Wohnfläche: 94,38 m², Loggia: 3,77 m²' }, 98.15],
+    [{ description: '94,38 m² Wohnfläche, 3,77 m² Balkon' }, 98.15],
+    [{ description: 'ca. 94 m² Wohnfläche, ca. 4 m² Loggia' }, 98.15],
+    [{ description: '94,38 m² Wohnfläche, 3,77 m² Loggia, 5 m² Loggia' }, 98.15],
   ];
   try {
     const { insertedIds } = await homes.insertMany(cases.map(([evidence], i) => ({

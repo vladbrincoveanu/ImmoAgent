@@ -1,0 +1,8 @@
+[Unit]
+Description=Look for a new dashboard release every five minutes
+[Timer]
+OnBootSec=3m
+OnUnitInactiveSec=5m
+RandomizedDelaySec=20s
+[Install]
+WantedBy=timers.target

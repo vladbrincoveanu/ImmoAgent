@@ -129,7 +129,6 @@ The codebase follows a domain-driven design with clear separation:
 **Project/Integration/** - External services
 - `mongodb_handler.py` - MongoDB operations, listing CRUD, duplicate detection
 - `telegram_bot.py` - Telegram notifications and formatting
-- `minio_handler.py` - Image storage (MinIO)
 
 **Project/Domain/** - Data models
 - `listing.py` - Property listing dataclass
@@ -200,11 +199,6 @@ The `listing_validator.py` module:
 - Validates URL accessibility (HTTP 200 check)
 - Marks invalid listings in MongoDB
 - Used by run_top5.py to filter out broken listings
-
-### Image Handling
-- Images can be stored locally or in MinIO (S3-compatible)
-- Automatic download and optimization (if PIL available)
-- Path stored in `minio_image_path` or `image_path` field
 
 ### Telegram Integration
 - Supports multiple bot configurations (main, dev, vienna)
@@ -284,7 +278,6 @@ See README.md for example GitHub Actions workflow.
 - `python-telegram-bot` - Telegram integration
 - `beautifulsoup4` - HTML parsing
 - `torch` + `transformers` - AI analysis (optional)
-- `minio` - Image storage (optional)
 - `flask` - API server
 - `requests` - HTTP client
 - `python-dotenv` - Environment variable management

@@ -1,0 +1,2 @@
+# Port 80 may be closed at the provider. Port 443 alone is enough.
+disable_http_challenge

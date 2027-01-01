@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { sourceAvailable } from './purchase-quality';
+import { currentPurchase, sourceAvailable } from './purchase-quality';
 
 describe('manual listing checks', () => {
   const url = 'https://www.dibeo.at/expose/123';
@@ -21,4 +21,10 @@ it('matches only a publisher expiration for the requested Willhaben ad', () => {
   expect(sourceAvailable({ status: 200, url: url + '4' }, ad)).toBeNull();
   expect(sourceAvailable({ status: 200, url: url.replace('willhaben.at', 'example.org') }, ad)).toBeNull();
   expect(sourceAvailable({ status: 404, url: 'https://example.org/broken' }, ad)).toBeNull();
+});
+
+it('leaves out homes whose headline says that they are reserved or sold', () => {
+  const taken = currentPurchase().title.$not;
+  for (const title of ['RESERVIERT! Leistbar kaufen', '*** Verkauft *** Altbau', 'VERKAUFT! - Objektnr. 5711262', 'SOLD - bright flat']) expect(title).toMatch(taken);
+  for (const title of ['Verkauft wird eine helle Wohnung', 'Sonnige Wohnung, Nachbarwohnung bereits verkauft', 'Solde Wohnung']) expect(title).not.toMatch(taken);
 });
