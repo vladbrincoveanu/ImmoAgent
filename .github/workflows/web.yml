@@ -1,0 +1,58 @@
+name: Dashboard release for the VPS
+
+on:
+  push:
+    branches: [main]
+    paths: [dashboard/**, deploy/vps/web/**, .github/workflows/web.yml]
+  pull_request:
+    paths: [dashboard/next.config.js, dashboard/package-lock.json, deploy/vps/web/**, tests/test_web_vps.py,
+      tests/web_vps_smoke.py, .github/workflows/web.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: dashboard
+      - run: bash deploy/vps/web/build.sh "$RUNNER_TEMP/web.tar.gz"
+      - name: Check the operator script
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pytest
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q tests/test_web_vps.py
+      - name: Install, update, break, roll back and uninstall on this disposable machine
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq haproxy
+          sudo systemctl disable --now haproxy
+          sudo ln -sf "$(command -v node)" /usr/bin/node
+          mongo=$(grep -o 'docker.io/library/mongo:[^ ]*' deploy/vps/mongodb/k3s/mongodb.yaml)
+          sudo python3 -IB tests/web_vps_smoke.py "$RUNNER_TEMP/web.tar.gz" "$(git rev-parse HEAD)" "$mongo"
+      - name: Show the services
+        if: failure()
+        run: sudo journalctl --no-pager -n 60 -u 'immo-*'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request'
+        with:
+          name: immo-web-${{ github.sha }}
+          path: ${{ runner.temp }}/web.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

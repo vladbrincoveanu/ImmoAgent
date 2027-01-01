@@ -16,6 +16,8 @@ const ALLOWED_IMAGE_HOSTS = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The VPS runs the traced server on its own. Vercel packages the app itself.
+  output: process.env.NEXT_PUBLIC_HOST === 'vps' ? 'standalone' : undefined,
   // Older posts may still request the original card URLs.
   async rewrites() {
     return ['de', 'en'].map(lang => ({

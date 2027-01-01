@@ -31,8 +31,9 @@ async function warmPage(path, marker) {
     if (!body.includes(marker)) throw new Error('Missing default results');
     return;
   }
-  const cache = response.headers.get('x-vercel-cache');
-  if (cache !== 'HIT') throw new Error('Edge cache ' + cache);
+  // Vercel reports its edge cache. On the VPS Next.js reports its own.
+  const cache = response.headers.get('x-vercel-cache') ?? response.headers.get('x-nextjs-cache');
+  if (cache !== 'HIT') throw new Error('Page cache ' + cache);
   if (!body.includes('loadedAt')) throw new Error('Missing embedded results');
 }
 

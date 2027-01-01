@@ -1,0 +1,52 @@
+# Ends HTTPS for the dashboard. HAProxy owns the public port 443 and passes
+# visitors on with the PROXY protocol, so their addresses stay correct.
+{
+	admin off
+	https_port 8443
+	default_bind 127.0.0.1
+	servers 127.0.0.1:8443 {
+		protocols h1 h2
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+				fallback_policy reject
+			}
+			tls
+		}
+	}
+}
+
+(certificate) {
+	tls {
+		issuer {$IMMO_WEB_ISSUER:acme} {
+			import {$IMMO_WEB_ISSUER_OPTIONS:/etc/immo-web/acme.caddy}
+		}
+	}
+}
+
+http://immo-wien.xyz, http://www.immo-wien.xyz {
+	bind 95.216.219.187
+	redir https://immo-wien.xyz{uri} permanent
+}
+
+www.immo-wien.xyz {
+	import certificate
+	redir https://immo-wien.xyz{uri} permanent
+}
+
+immo-wien.xyz {
+	import certificate
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=63072000"
+	# During an update both slots answer for a moment. The old one leaves last.
+	reverse_proxy 127.0.0.1:3101 127.0.0.1:3102 {
+		lb_policy first
+		lb_try_duration 10s
+		health_uri /api/destinations
+		health_interval 2s
+		health_timeout 5s
+		# The dashboard trusts these two headers for its rate limits.
+		header_up X-Real-IP {remote_host}
+		header_up -X-Vercel-Forwarded-For
+	}
+}

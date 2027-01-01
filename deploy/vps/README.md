@@ -1,7 +1,7 @@
 # ImmoAgent workers on one VPS
 
 The systemd target owns the two co-op feeds, queued mail and listing scrapes.
-The dashboard stays on Vercel. Workers use the same MongoDB database and
+The [dashboard](web/README.md) has its own services. Workers use the same MongoDB database and
 delivery ledgers as the dashboard. Worker installation opens no inbound port.
 Moving [MongoDB from Atlas to the VPS](mongodb/README.md) is a separate
 operation. Keep the current database URI until that cutover.

@@ -1,0 +1,7 @@
+[Unit]
+Description=Put the newest dashboard release from GitHub live
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /opt/immo-web/web.py update
+TimeoutStartSec=15m

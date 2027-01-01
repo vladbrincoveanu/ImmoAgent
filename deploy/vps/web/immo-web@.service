@@ -1,0 +1,46 @@
+[Unit]
+Description=Immo-Wien dashboard, slot %i
+After=k3s.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=exec
+DynamicUser=yes
+CacheDirectory=immo-web-%i
+CacheDirectoryMode=0700
+WorkingDirectory=%C/immo-web-%i
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=310%i HOME=%C/immo-web-%i
+Environment=NODE_OPTIONS=--max-old-space-size=1024 NEXT_TELEMETRY_DISABLED=1
+# The code reads these names as "this is the live site behind a trusted proxy".
+Environment=VERCEL=1 VERCEL_ENV=production
+EnvironmentFile=/etc/immo-web/env
+# Next.js refreshes cached pages inside its own folder. Keep the release itself read-only.
+ExecStartPre=/bin/sh -ec 'find "$CACHE_DIRECTORY/" -mindepth 1 -delete; cp -r /var/lib/immo-web/slot-%i/. "$CACHE_DIRECTORY/"'
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+# The database on this machine comes first.
+MemoryMax=1500M
+MemorySwapMax=256M
+OOMScoreAdjust=500
+CPUWeight=50
+TasksMax=128
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+# No way into the private networks, the cluster or the provider's metadata.
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+[Install]
+WantedBy=multi-user.target
