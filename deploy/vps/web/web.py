@@ -32,6 +32,7 @@ OPT = Path('/opt/immo-web')
 ETC = Path('/etc/immo-web')
 STATE = Path('/var/lib/immo-web')
 RELEASES = STATE / 'releases'
+STATIC = STATE / 'static'
 RECORD = STATE / 'state.json'
 MARK = STATE / 'active-1'  # Caddy serves slot 1 while this exists, else slot 2.
 DRAIN = 290  # Live listing streams end by themselves after 270 seconds.
@@ -204,6 +205,15 @@ def healthy(slot):
             print(f'Note: {path} has no homes yet. It tries again on the next visit.')
 
 
+def publish(*versions):
+    """Scripts and styles have unique names. Keep them for a month after their release was last live."""
+    for version in versions:
+        shutil.copytree(RELEASES / version / '.next/static', STATIC, dirs_exist_ok=True, copy_function=shutil.copyfile)
+    for path in STATIC.rglob('*'):
+        if path.is_file() and path.stat().st_mtime < time.time() - 30 * 86400:
+            path.unlink()
+
+
 def switch(version, failed=None):
     """Start the release beside the running one. Visitors move only once it is healthy."""
     now = record()
@@ -213,6 +223,7 @@ def switch(version, failed=None):
     old, slot = now['slot'], 2 if now['slot'] == 1 else 1
     step(f'Starting {version[:8]} in slot {slot}')
     subprocess.run(['systemctl', 'stop', f'immo-web-drain-{slot}.timer'], stderr=subprocess.DEVNULL)
+    publish(*filter(None, {now['version'], version}))
     link = STATE / f'slot-{slot}'
     temporary = STATE / f'.slot-{slot}'
     temporary.unlink(missing_ok=True)
@@ -223,7 +234,8 @@ def switch(version, failed=None):
         healthy(slot)
     except (SystemExit, subprocess.SubprocessError):
         subprocess.run(['systemctl', 'stop', f'immo-web@{slot}'])
-        replace(RECORD, json.dumps({'previous': now['previous'], 'failed': version}))
+        if version != now['version']:
+            replace(RECORD, json.dumps({'previous': now['previous'], 'failed': version}))
         raise
     run('systemctl', 'enable', '--quiet', f'immo-web@{slot}')
     replace(RECORD, json.dumps({'previous': previous, 'failed': failed}))
@@ -288,26 +300,28 @@ def certificate(name=None):
 
 
 def gateway():
-    """Let the database gateway share port 443. Go back by itself if the database route changes."""
+    """Let the database gateway share port 443. Go back by itself if the database route does not return."""
     new = (HERE / 'haproxy.cfg').read_text()
-    old = GATEWAY.read_text()
-    before = certificate()
-    if old == new and before and certificate(SITE) != before:
-        return
-    if old == new:  # Interrupted before the restart, or the gateway is down.
-        run('systemctl', 'restart', 'immo-db-tls')
-        return
-    if hashlib.sha256(old.encode()).hexdigest() != OLD_GATEWAY_SHA256:
-        raise SystemExit(f'{GATEWAY} differs from the reviewed configuration. Nothing changed.')
-    if not before:
-        raise SystemExit('The database gateway does not answer. Nothing changed.')
+    saved = GATEWAY.with_suffix('.cfg.database-only')
+    database = certificate()
+    if GATEWAY.read_text() == new:
+        if database and certificate(SITE) != database:
+            return
+        old = saved.read_text()  # An earlier run stopped halfway. Finish it.
+    else:
+        old = GATEWAY.read_text()
+        if hashlib.sha256(old.encode()).hexdigest() != OLD_GATEWAY_SHA256:
+            raise SystemExit(f'{GATEWAY} differs from the reviewed configuration. Nothing changed.')
+        if not database:
+            raise SystemExit('The database gateway does not answer. Nothing changed.')
+        replace(saved, old)
     step('Sharing port 443 between the site and the database')
-    replace(GATEWAY.with_suffix('.cfg.database-only'), old)
     replace(GATEWAY, new)
     try:
         run('systemctl', 'restart', 'immo-db-tls')
         for _ in range(20):
-            if certificate() == before and certificate(SITE) != before:
+            answer = certificate()
+            if answer and answer == (database or answer) and certificate(SITE) != answer:
                 return
             time.sleep(0.5)
         raise SystemExit('The database route did not come back')

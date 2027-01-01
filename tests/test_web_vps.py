@@ -25,6 +25,7 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setattr(web, 'RELEASES', web.STATE / 'releases')
     monkeypatch.setattr(web, 'RECORD', web.STATE / 'state.json')
     monkeypatch.setattr(web, 'MARK', web.STATE / 'active-1')
+    monkeypatch.setattr(web, 'STATIC', web.STATE / 'static')
     monkeypatch.setattr(web, 'STATUS', tmp_path / 'status')
     monkeypatch.setattr(web, 'GATEWAY', tmp_path / 'haproxy.cfg')
     monkeypatch.setattr(web.time, 'sleep', lambda _: None)
@@ -40,7 +41,7 @@ def host(tmp_path, monkeypatch):
 def release(version, name='server.js'):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w:gz') as files:
-        for path, text in (('REVISION', version), (name, 'x')):
+        for path, text in (('REVISION', version), (name, 'x'), ('.next/static/' + version[:3] + '.js', 'x')):
             info = tarfile.TarInfo(path)
             info.size = len(text)
             files.addfile(info, io.BytesIO(text.encode()))
@@ -69,6 +70,7 @@ def test_releases_alternate_slots_and_keep_one_to_go_back_to(host):
     assert web.record() == {'slot': 1, 'version': C, 'previous': B, 'failed': None}
     assert (web.STATE / 'slot-1').resolve().name == C
     assert {path.name for path in web.RELEASES.iterdir()} == {B, C}
+    assert len(list(web.STATIC.iterdir())) == 3  # Tabs from every release still find their scripts.
     web.rollback()
     assert web.record() == {'slot': 2, 'version': B, 'previous': C, 'failed': C}
     web.switch(B)  # New settings. The release that was rolled back must stay away.
@@ -86,6 +88,9 @@ def test_an_unhealthy_release_never_replaces_the_running_one(host, monkeypatch):
     assert web.record() == {'slot': 1, 'version': A, 'previous': None, 'failed': B}
     assert ('systemctl', 'stop', 'immo-web@2') in host
     assert not [call for call in host if 'immo-web@1' in call]
+    with pytest.raises(SystemExit, match='down'):
+        web.switch(A)  # Bad settings say nothing about the release. B must still stay away.
+    assert web.record()['failed'] == B
 
 
 @pytest.mark.parametrize('name, version', [('other.js', A), ('server.js', B)])
@@ -141,10 +146,15 @@ def test_the_gateway_goes_back_when_the_database_route_changes(host, monkeypatch
     web.gateway()
     assert web.GATEWAY.read_text() == (web.HERE / 'haproxy.cfg').read_text()
     # Interrupted between the new file and the restart: the site still gets the database's certificate.
-    monkeypatch.setattr(web, 'certificate', lambda name=None: b'db')
-    host.clear()
+    restarts = []
+    monkeypatch.setattr(web, 'run', lambda *args, **_: restarts.append(args))
+    monkeypatch.setattr(web, 'certificate', lambda name=None: None if name and restarts else b'db')
     web.gateway()
-    assert host == [('systemctl', 'restart', 'immo-db-tls')]
+    assert restarts == [('systemctl', 'restart', 'immo-db-tls')]
+    monkeypatch.setattr(web, 'certificate', lambda name=None: None)
+    with pytest.raises(SystemExit, match='did not come back'):
+        web.gateway()
+    assert web.GATEWAY.read_text() == old
 
 
 @pytest.mark.parametrize('answer, started', [('64.29.17.1\n216.198.79.1\n', False), ('', False),
