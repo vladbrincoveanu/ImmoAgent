@@ -202,10 +202,15 @@ journalctl -fu immo-k3s-coop
 
 ### Verify either deployment
 
-A preflight Job checks database permissions, SMTP authentication and posting
-rights on both channels without sending a message. The installer then disables
-only `coop-fast-poll.yml` and waits for existing runs to finish. Each single-replica
-Deployment must complete a poll before the mail and transfer CronJobs start.
+A preflight Job checks database permissions, SMTP authentication and both
+Telegram destinations without sending a message. For a direct chat, start the
+bot in Telegram first. The check confirms the chat is private and the bot is
+a member. Only a real delivery can confirm the recipient accepts messages.
+Broadcast channels require an administrator with **Post Messages** enabled.
+
+The installer then disables only `coop-fast-poll.yml` and waits for existing
+runs to finish. Each single-replica Deployment must complete a poll before
+the mail and transfer CronJobs start.
 Check both feeds, the first mail run and the next transfer sweep.
 
 ```sh

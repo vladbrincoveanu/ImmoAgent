@@ -50,22 +50,35 @@ def test_coop_workloads_share_no_host_files_or_unrelated_credentials(monkeypatch
         coop.manifests('latest')
 
 
-def test_provider_check_does_not_require_top5_chat(monkeypatch):
+def test_coop_preflight_accepts_a_direct_chat_and_still_checks_the_second_feed(monkeypatch):
     from contextlib import nullcontext
     import job
 
     monkeypatch.delenv('TELEGRAM_MAIN_CHAT_ID', raising=False)
     for name in ALERTS:
         monkeypatch.setenv(name, 'fixture')
+    monkeypatch.setenv('TELEGRAM_COOP_CHANNEL_ID', '123')
+    monkeypatch.setenv('TELEGRAM_PRIVATE_COOP_CHANNEL_ID', '-100456')
     monkeypatch.setattr('smtplib.SMTP', lambda *a, **k: nullcontext(Mock()))
-    post = Mock()
-    post.return_value.status_code = 200
-    post.return_value.json.return_value = {
-        'ok': True, 'result': {'id': 42, 'status': 'administrator', 'can_post_messages': True}}
+    replies = {
+        ('getMe', None): {'id': 42},
+        ('getChatMember', '123'): {'status': 'member'},
+        ('getChat', '123'): {'type': 'private'},
+        ('getChatMember', '-100456'): {'status': 'administrator', 'can_post_messages': True},
+    }
+
+    def post(url, *, data, **kwargs):
+        result = replies[url.rsplit('/', 1)[-1], data.get('chat_id')]
+        return Mock(status_code=200, json=lambda: {'ok': True, 'result': result})
+
     monkeypatch.setattr('requests.post', post)
     job.check_providers(reports=False)
-    assert [c.args[0].split('/')[-1] for c in post.call_args_list] == [
-        'getMe', 'getChatMember', 'getChatMember']
+    replies['getChatMember', '-100456']['can_post_messages'] = False
+    with pytest.raises(SystemExit, match='cannot post to TELEGRAM_PRIVATE_COOP_CHANNEL_ID'):
+        job.check_providers(reports=False)
+    replies['getChat', '123']['type'] = 'channel'
+    with pytest.raises(SystemExit, match='cannot post to TELEGRAM_COOP_CHANNEL_ID'):
+        job.check_providers(reports=False)
 
 
 @pytest.mark.parametrize('failure', [None, 'preflight', 'disable', 'readiness', 'shutdown', 'enable'])

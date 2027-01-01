@@ -393,8 +393,6 @@ def install(archive=None, version=None, caddy=None):
     if not record()['version']:
         raise SystemExit(f'No release to start. Run the {WORKFLOW} workflow on main first.')
     gateway()
-    run('systemctl', 'enable', '--quiet', '--now', 'immo-web-update.timer')
-    front()
 
 
 def main():
@@ -414,6 +412,9 @@ def main():
             return
         if options.command == 'install':
             install()
+            # Only the live install follows GitHub releases and requests public certificates.
+            run('systemctl', 'enable', '--quiet', '--now', 'immo-web-update.timer')
+            front()
         elif options.command == 'update':
             front()
             update()
