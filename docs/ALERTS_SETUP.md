@@ -84,12 +84,13 @@ email-only test works after confirmation and does not need a Telegram token or
 chat ID. The dashboard reports the channel that succeeded and any provider
 error.
 
-The Telegram bot token identifies the sender; it does not identify a destination.
-For source-channel notifications, `TELEGRAM_COOP_CHANNEL_ID` and
-`TELEGRAM_PRIVATE_COOP_CHANNEL_ID` must contain the signed numeric chat IDs of
-the co-op channels/groups. Add the bot as an administrator in each destination
-before setting those secrets. The same ID may be used for both feeds if they
-intentionally share one destination.
+The Telegram bot token identifies the sender. Set `TELEGRAM_COOP_CHANNEL_ID`
+and `TELEGRAM_PRIVATE_COOP_CHANNEL_ID` to the signed numeric chat IDs for the
+two feeds. Both feeds can use the same ID if they share a destination. For a
+direct chat, start the bot in Telegram first. For a broadcast channel, add the
+bot as an administrator with **Post Messages** enabled. GitHub polls can also
+use a group where the bot is an administrator. The VPS preflight supports
+direct chats and broadcast channels.
 
 The shared channel feed is governed only by owner-verified alerts whose identity
 matches the `COOP_CHANNEL_ALERT_OWNERS` repository secret. Set it to one or more

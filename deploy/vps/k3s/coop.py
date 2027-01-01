@@ -156,7 +156,7 @@ def activate(version, settings=None):
                  'metadata': {'name': NAMESPACE, 'labels': {'immo-owner': 'coop'}}}
     kube('create', '-f', '-', objects=[namespace])
     try:
-        step('Checking K3s, MongoDB, SMTP and both Telegram channels without sending')
+        step('Checking K3s, MongoDB, SMTP and both Telegram destinations without sending')
         install_secret(settings)
         kube('create', '--dry-run=server', '-f', '-', objects=feeds + schedules)
         kube('create', '-f', '-', objects=[verify])

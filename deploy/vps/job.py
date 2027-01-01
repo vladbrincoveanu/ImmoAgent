@@ -122,11 +122,14 @@ def check_providers(*, reports=True):
             raise SystemExit(f"Telegram check failed for {key or 'bot'}") from None
 
     bot = telegram('getMe')
-    channels = ['TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID']
+    destinations = ['TELEGRAM_COOP_CHANNEL_ID', 'TELEGRAM_PRIVATE_COOP_CHANNEL_ID']
     if reports and telegram('getChat', 'TELEGRAM_MAIN_CHAT_ID')['type'] == 'channel':
-        channels.insert(0, 'TELEGRAM_MAIN_CHAT_ID')
-    for key in channels:
+        destinations.insert(0, 'TELEGRAM_MAIN_CHAT_ID')
+    for key in destinations:
         member = telegram('getChatMember', key, user_id=bot['id'])
+        # A direct chat has no administrators. Membership alone is insufficient in a channel.
+        if member.get('status') == 'member' and telegram('getChat', key).get('type') == 'private':
+            continue
         if member.get('status') != 'administrator' or member.get('can_post_messages') is not True:
             raise SystemExit(f'Telegram bot cannot post to {key}')
 
