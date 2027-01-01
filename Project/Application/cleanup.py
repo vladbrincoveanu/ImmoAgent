@@ -303,6 +303,16 @@ def due_checks(rows, now):
         yield host, ordered
 
 
+# The results pages might still say "active" for a reserved ad. With a run every 4 hours, each ad's own page
+# is then read at least every two days.
+OWN_PAGE_SECONDS = 44 * 3600
+
+
+def own_page_read(row):
+    """When a full scan or a detail check last read the ad's own page."""
+    return max(timestamp_seconds(row.get(key)) or 0 for key in ('processed_at', 'page_checked_at'))
+
+
 def listed_as_active(scraper, due, deadline):
     """Yield the due Willhaben ads that each results page shows as active, with the time of that page.
 
@@ -342,7 +352,10 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
         pending.put((host, queue, 0))
 
     def without_listed(queue, counts):
-        """Save what the results pages confirm and return the ads that still need a detail check."""
+        """Save what the results pages confirm and return the ads that still need a detail check.
+
+        Visible ads whose own page wasn't read for two days come last, oldest first.
+        """
         from Application.scraping.willhaben_scraper import WillhabenScraper
 
         confirmed = set()
@@ -350,15 +363,22 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
             scraper = WillhabenScraper(config={'criteria': {}}, mongo=mongo_handler)  # Shares the request slots.
             for rows, checked in listed_as_active(scraper, [row for row, _ in queue], deadline):
                 if rows:
-                    counts['saved'] += mongo_handler.record_availability([(row, 'active', checked) for row in rows])
-                    confirmed.update(row['url'] for row in rows)
+                    counts['saved'] += mongo_handler.record_availability(
+                        [(row, 'active', checked) for row in rows], listed=True)
+                    for row in rows:
+                        confirmed.add(row['url'])
+                        row['availability_checked_at'] = checked  # A detail check in this run must match the saved row.
                     for name in ('checked', 'active', 'listed'):
                         counts[name] += len(rows)
         except WillhabenPaused:
             raise
         except (requests.RequestException, RuntimeError, ArithmeticError, ValueError, TypeError, KeyError, AttributeError) as exc:
             logger.warning('Willhaben results pages stopped early (%s). Using detail checks.', type(exc).__name__)
-        return [item for item in queue if item[0]['url'] not in confirmed]
+        overdue = sorted((item for item in queue if item[1] and item[0]['url'] in confirmed
+                          and time.time() - own_page_read(item[0]) >= OWN_PAGE_SECONDS), key=lambda x: own_page_read(x[0]))
+        counts['due'] += len(overdue)  # These get two checks in this run.
+        counts['own_page_due'] = len(overdue)
+        return [item for item in queue if item[0]['url'] not in confirmed] + overdue
 
     def sweep():
         with paced_session(mongo_handler) as session:

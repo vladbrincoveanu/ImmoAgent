@@ -1780,7 +1780,7 @@ def sweep_willhaben(rows, pages, probe=None):
     handler = MagicMock()
     handler.active_listing_snapshots.return_value = rows
 
-    def record(batch):
+    def record(batch, listed=False):
         saved.update({row['url'].rstrip('/').rsplit('-', 1)[1]: state for row, state, _ in batch})
         return len(batch)
 
@@ -1829,6 +1829,50 @@ def test_a_pause_on_the_results_pages_stops_willhaben_and_keeps_what_was_confirm
     stats, saved, read, _ = sweep_willhaben(rows, [results_page(4, (1, 'active'), (2, 'active')), WillhabenPaused('429')])
     assert saved == {'1': 'active', '2': 'active', '9': 'active'} and read == ['9']
     assert stats['due'] == 5 and stats['checked'] == 3
+
+
+def test_an_ad_confirmed_by_the_results_still_gets_its_own_page_read_every_two_days():
+    now, day = time.time(), 86400
+    rows = (willhaben_ads(1) + willhaben_ads(2, page_checked_at=datetime.fromtimestamp(now - 3 * day, timezone.utc))
+            + willhaben_ads(3, 4, 5, 6))
+    for row, days in zip(rows, (1, 5, 4, 2.5, 8, 1)):
+        row['processed_at'] = now - days * day
+    page = results_page(6, *((number, 'active') for number in range(1, 6)))
+    stats, saved, read, _ = sweep_willhaben(rows, [page, page, page], {'3': 'reserved'})
+    # The ad that isn't listed comes first, then the overdue ones, oldest first. Ad 5 left the site after seven days.
+    assert read == ['6', '3', '2', '4']
+    assert saved['3'] == 'reserved' and saved['5'] == 'active'
+    assert stats['own_page_due'] == 3 and stats['listed'] == 5 and stats['due'] == stats['checked'] == stats['saved'] == 9
+
+
+@pytest.mark.integration
+def test_both_checks_of_one_run_are_saved_and_only_an_own_page_counts_as_read():
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from Application.cleanup import scheduled_revalidation
+
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['own_page_' + uuid4().hex]
+        rows.insert_many(willhaben_ads(1, 2))
+        rows.update_one({'url': {'$regex': '-2/$'}}, {'$set': {'processed_at': time.time() - 3 * 86400}})
+        page = results_page(2, (1, 'active'), (2, 'active'))
+        try:
+            with patch('repair_willhaben_prices.catalogue_page', return_value=page), \
+                    patch('Application.scraping.willhaben_scraper.WillhabenScraper'), \
+                    patch('Application.cleanup.paced_session'), \
+                    patch('Application.cleanup.probe_listing', return_value='reserved') as probe:
+                stats = scheduled_revalidation(handler, delay=0)
+            fresh, overdue = rows.find(sort=[('url', 1)])
+            assert probe.call_count == 1 and stats['saved'] == 3
+            assert fresh['availability_result'] == 'active' and 'page_checked_at' not in fresh
+            assert overdue['purchase_reserved'] and overdue['page_checked_at'] == overdue['availability_checked_at']
+        finally:
+            rows.drop()
 
 
 def test_a_few_due_ads_do_not_load_every_results_page():
