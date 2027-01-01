@@ -82,7 +82,7 @@ function districtMatch(district: string) {
     : districtStages(district);
 }
 
-const copyFields = ('_id lift_present property_id home building entrance unit_number staircase title address bezirk rooms area_m2 ' +
+const copyFields = ('_id terms_revision lift_present property_id home building entrance unit_number staircase title address bezirk rooms area_m2 ' +
   'price_total floor floor_level source source_enum').split(' ');
 
 // Compare the buyer facts parsed from the original ad, before linking. Even moving a lift
@@ -253,9 +253,8 @@ async function reloadLinked(db: Db, district: string, market: Market, opened: Do
   return { rows, prices: assess(rows, fresh) };
 }
 
-// An ad that is new, changed or gone since the ranking can change which claims meet. Link the ads of the
-// district again from their stored facts, and read only new and changed ads and those in `reread` in full.
-async function liveLifts(db: Db, district: string, { ads = [] }: Market, reread?: string[]) {
+// Compare the district against the ranking. Read only new and changed ads and those in `reread` in full.
+async function liveCopies(db: Db, district: string, { ads = [] }: Market, reread?: string[]) {
   const signal = AbortSignal.timeout(15_000);
   const ids = new Set<string>();
   let current = ads;
@@ -269,11 +268,16 @@ async function liveLifts(db: Db, district: string, { ads = [] }: Market, reread?
     reread?.forEach(id => ids.add(id));
     for (const [id, revision] of revisions) if (known.get(id) !== revision) ids.add(id);
     current = ads.filter(ad => revisions.has(ad._id));
-    // A search already uses the prepared lift.
-    if (!reread && !ids.size && current.length === ads.length) return new Map<string, boolean | null>();
+    if (!reread && !ids.size && current.length === ads.length) return;
   }
   const fresh = ids.size ? await currentAds(db, district, signal, { _id: { $in: [...ids].map(id => new ObjectId(id)) } }) : [];
-  return reconciledLifts([...current.filter(ad => !ids.has(ad._id)), ...fresh]);
+  return [...current.filter(ad => !ids.has(ad._id)), ...fresh];
+}
+
+async function liveLifts(db: Db, district: string, market: Market & { liveAds?: Document[] }, reread?: string[]) {
+  // Use the same district comparison that rebuilt this search after a withdrawal.
+  const ads = market.liveAds ?? await liveCopies(db, district, market, reread);
+  return ads ? reconciledLifts(ads) : new Map<string, boolean | null>();
 }
 
 export const publishRankings = (db: Db) => publishMarkets(db, loadMarket);
@@ -392,16 +396,32 @@ async function recheckCopies(db: Db, markets: Market[], expected: Map<string, st
   const ads = await currentAds(db, null, AbortSignal.timeout(15_000),
     { _id: { $in: [...expected.keys()].map(id => new ObjectId(id)) } }, fresh);
   const same = new Set(fresh.filter(ad => ad.sale.some((key: string) => known.get(ad._id)?.includes(key))).map(ad => ad._id));
-  return new Map(ads.filter(ad => ad.terms_revision === expected.get(ad._id) || same.has(ad._id)).map(ad => [ad._id, ad]));
+  const verified = new Set(ads.filter(ad => ad.terms_revision === expected.get(ad._id) || same.has(ad._id)).map(ad => ad._id));
+  return { ads, verified };
 }
 
-// A withdrawn publisher may have supplied facts to every other row. Rebuild only those homes,
-// before applying any source or amenity filter. Never modify the shared ranking.
-async function afterWithdrawals(db: Db, markets: Market[]) {
+// A withdrawal can resolve an ambiguous match. Include possible links even if mergeCopies
+// couldn't join the ads when the ranking was published. Only mergeCopies decides what links.
+function possibleCopies(ads: Document[]) {
+  const groups = new Map<string, string[]>();
+  const add = (key: string, id: string) => {
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(id);
+  };
+  for (const ad of ads) {
+    add(door(ad.home), ad._id);
+    if (ad.property_id && ad.home !== 'property/' + ad.property_id) add('property/' + ad.property_id, ad._id);
+    const key = headlineKey(ad);
+    if (key) add('headline/' + key, ad._id);
+  }
+  return [...groups.values()].filter(group => group.length > 1);
+}
+
+async function afterWithdrawals(db: Db, names: string[], markets: Market[]) {
   if (!process.env.VERCEL && !process.env.PREPARED_PURCHASES) return markets;
-  const linked = markets.flatMap(market => market.rows.filter(row => row.linked_terms));
-  if (!linked.length) return markets;
-  const ids = [...new Set(linked.flatMap(copies).map(copy => copy._id))];
+  const groups = markets.map(m => possibleCopies(m.ads ?? []));
+  const ids = [...new Set(groups.flat(2))];
+  if (!ids.length) return markets;
   // A reserved or stale ad still vetoes the old offer. Only a removal releases its siblings.
   const [active] = await db.collection('listings').aggregate([
     { $match: { _id: { $in: ids.map(id => new ObjectId(id)) }, ...ACTIVE_LISTING_QUERY } },
@@ -409,30 +429,37 @@ async function afterWithdrawals(db: Db, markets: Market[]) {
   ], { timeoutMS: 15000 }).toArray();
   const live = new Set<string>((active?.ids ?? []).map(String));
   if (live.size === ids.length) return markets;
-  const affected = new Map<Document, Document[]>();
-  for (const row of linked) {
-    const keep = copies(row).filter(copy => live.has(copy._id));
-    if (keep.length < copies(row).length) affected.set(row, keep);
-  }
-  const remaining = new Map([...affected.values()].flat().map(copy => [copy._id, copy.terms_revision]));
-  const byId = await recheckCopies(db, markets, remaining);
-  return markets.map(market => {
-    const changed = market.rows.filter(row => affected.has(row));
-    if (!changed.length) return market;
-    const survivors = new Set<Document>();
-    for (const row of changed) {
-      const keep = affected.get(row)!;
-      if (keep.some(copy => !byId.has(copy._id))) continue;
-      for (const copy of keep) {
-        const ad = byId.get(copy._id)!;
-        ad.first_scraped_at = earliest(ad.first_scraped_at, row.first_scraped_at);
-        survivors.add(ad);
+  return Promise.all(markets.map(async (market, i) => {
+    const withdrawn = new Set(groups[i].flat().filter(id => !live.has(id)));
+    if (!withdrawn.size || !market.ads) return market;
+    // Include intervening edits and new publishers. A door can lead to another headline or property ID.
+    const liveAds = await liveCopies(db, names[i], market);
+    const candidates = groups[i].concat(possibleCopies(liveAds ?? []));
+    const affected = new Set(withdrawn);
+    for (let size = 0; size !== affected.size;) {
+      size = affected.size;
+      for (const group of candidates) if (group.some(id => affected.has(id))) group.forEach(id => affected.add(id));
+    }
+    const expected = new Map(market.ads.map(ad => [ad._id, ad.terms_revision]));
+    const remaining = new Map([...affected].filter(id => !withdrawn.has(id)).map(id => [id, expected.get(id)]));
+    const { ads, verified } = await recheckCopies(db, [market], remaining);
+    const blocked = new Set([...remaining.keys()].filter(id => expected.has(id) && !verified.has(id)));
+    const byId = new Map(ads.map(ad => [ad._id, ad]));
+    for (const row of market.rows) {
+      if (!affected.has(row._id)) continue;
+      const invalidate = copies(row).some(copy => blocked.has(copy._id));
+      for (const copy of copies(row)) {
+        if (invalidate) blocked.add(copy._id);
+        const ad = byId.get(copy._id);
+        if (ad) ad.first_scraped_at = earliest(ad.first_scraped_at, row.first_scraped_at);
       }
     }
-    const rebuilt = mergeCopies([...survivors]).filter(searchable);
-    const rows = [...market.rows.filter(row => !affected.has(row)), ...rebuilt];
-    return { ...market, rows, prices: assess(rows, rebuilt) };
-  });
+    // A changed offer vetoes both its former and its newly identified copies.
+    const rebuilt = mergeCopies(ads).filter(row => expected.has(row._id) && searchable(row) &&
+      copies(row).every(copy => !blocked.has(copy._id)));
+    const rows = [...market.rows.filter(row => !affected.has(row._id)), ...rebuilt];
+    return { ...market, rows, prices: assess(rows, rebuilt), liveAds };
+  }));
 }
 
 async function changedIds(db: Db, rows: Document[], markets: Market[]) {
@@ -442,8 +469,8 @@ async function changedIds(db: Db, rows: Document[], markets: Market[]) {
   const edited = new Map(rows.flatMap(copies).filter(c => live.has(c._id) && live.get(c._id) !== c.terms_revision)
     .map(c => [c._id, c.terms_revision]));
   if (edited.size) {
-    const verified = await recheckCopies(db, markets, edited);
-    for (const id of verified.keys()) live.set(id, edited.get(id)!);
+    const { verified } = await recheckCopies(db, markets, edited);
+    for (const id of verified) live.set(id, edited.get(id)!);
   }
   return new Set(rows.filter(row => !unchanged(row, live)).map(row => row._id as string));
 }
@@ -490,7 +517,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const f = filtersFromParams(params);
   const selected = [...new Set(f.district.split(',').map(validateDistrict).filter((d): d is string => !!d))];
   const names = selected.length ? selected : districts;
-  const markets = await afterWithdrawals(db, await preparedMarkets(db, names, loadMarket));
+  const markets = await afterWithdrawals(db, names, await preparedMarkets(db, names, loadMarket));
   const sources = selectedSources(f.sources);
   const minimum = validateMinScore(f.minScore);
   const grade = energyGradeParam(f.minEnergyClass);

@@ -49,6 +49,9 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
     await checkLift('Helle Wohnung mit Aufzug.', true);
     await checkLift('Helle Wohnung – ohne Aufzug.', null);
     await checkLift('Helle Wohnung – mit Aufzug.', true);
+    await checkLift('Helle Wohnung: ohne Aufzug.', null);
+    await checkLift('Helle Wohnung: mit Aufzug.', true);
+    await checkLift('Helle Wohnung.', null, 'Helle Wohnung: ohne Aufzug');
     await checkLift('Helle Wohnung.', null, 'Helle Wohnung ohne Aufzug');
     await checkLift('Helle Wohnung.', true, 'Helle Wohnung – mit Aufzug');
     // A reservation still warns the buyer. Only a withdrawn ad stops contributing.
@@ -57,7 +60,8 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
     await homes.updateOne(copy, { $set: { title: 'Helle Wohnung – ohne Aufzug, unbefristet vermietet' } });
     expect(await search('sources=willhaben')).toEqual([]);
     await homes.updateOne(copy, { $set: { title: flat.title } });
-    for (const description of ['Helle Wohnung ohne Aufzug und unbefristet vermietet.',
+    for (const description of ['Helle Wohnung: ohne Aufzug, unbefristet vermietet.',
+      'Helle Wohnung: mit Aufzug. Neuer Kaufpreis € 324.000.', 'Helle Wohnung ohne Aufzug und unbefristet vermietet.',
       'Helle Wohnung ohne Aufzug. Neuer Kaufpreis € 324.000.']) {
       await homes.updateOne(copy, { $set: { description } });
       expect(await search('sources=willhaben&max_price=290000')).toEqual([]);
