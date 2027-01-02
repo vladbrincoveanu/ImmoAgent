@@ -10,7 +10,7 @@ const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. ]\d{3}){1,2}|\d{4,8
 const total = new RegExp(String.raw`\bgesamtkaufpreis\s*(?:beträgt|von|:|=)?\s*${amount}`, 'i');
 const plus = String.raw`(?:zzgl\.?|zuzüglich)`;
 // Not after "Auf Wunsch: zzgl. EUR 30.000 Garagenstellplatz".
-const taken = '(?<!auf wunsch |auf wunsch: |optional |optional: )';
+const taken = '(?<!auf wunsch |auf wunsch: |(?<!nicht )optional |(?<!nicht )optional: )';
 // "Garage Nr 25 (VERPFLICHTEND) EUR 25.900" and "Der Kauf eines Stellplatzes ist verpflichtend. Der Kaufpreis von EUR 25.900"
 const linked = String.raw`(?:es)?(?:\s*\(?nr\.?\s*\d+\)?)?(?:\s*\((?:optional zu erwerben|verpflichtend)\)|\s+ist\s+verpflichtend(?:\s+anzukaufen)?\.\s+(?:der\s+)?kaufpreis(?:\s+von)?|(?:\s+welcher)?(?:\s+muss)?(?=\s+für\s))?`;
 const space = new RegExp(String.raw`\b(?:${parking})${linked}[\s:(,–-]*(?:(?:um|für|kostet|zum (?:kauf)?preis von|verpflichtend zu kaufen)\s+)?(?:${plus}\s*)?${amount}`, 'i');
@@ -41,7 +41,7 @@ const optional = new RegExp([
   String.raw`\bmöglichkeit\b${inSentence}{0,40}?\b(?:${parking})\b${inSentence}{0,40}?\b(?:erwerben|kaufen)`,
   String.raw`\bsteht ein(?:\s+\w+)?\s+(?:${parking})\b${inSentence}{0,60}?\bzur verfügung`,
   String.raw`\b(?:${parking})\b${inSentence}{0,30}? steht (?:zusätzlich )?zum (?:erwerb|kauf) zur verfügung`,
-  String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b|\bauf wunsch (?:${parking})\b|\b(?:auf wunsch|optional):? zzgl\. ${amount}(?:,[-–\d]{1,3})? (?:${parking})\b`,
+  String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b|\bauf wunsch (?:${parking})\b|\b(?:auf wunsch|(?<!nicht )optional):? zzgl\. ${amount}(?:,[-–\d]{1,3})? (?:${parking})\b`,
   String.raw`\b(?:${parking})\s+um\s+${amount}\s*(?:€|eur(?:o)?)?\s*erhältlich\b|\bum\s+${amount}\s*(?:€|eur(?:o)?)? (?:pro|je) (?:${parking})\b`,
 ].join('|'), 'i');
 const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
@@ -99,7 +99,7 @@ export function packageStages(): Document[] {
       _required: { $or: [matches(compulsory), matches(belongs)] },
       _optional: matches(optional), _included: matches(included) } },
     // A second space at another price keeps the terms unclear.
-    { $set: { _spaces: { $cond: [{ $and: [{ $eq: [{ $size: { $setUnion: ['$_spaces', []] } }, 1] }, matches(ownerSpace)] }, prices(ownerSpace), '$_spaces'] } } },
+    { $set: { _spaces: { $cond: [{ $and: [{ $eq: [{ $size: { $setUnion: ['$_spaces', []] } }, 1] }, matches(ownerSpace), { $not: [matches(several)] }] }, prices(ownerSpace), '$_spaces'] } } },
     { $set: { parking_eur: { $ifNull: [{ $first: '$_spaces' }, null] },
       stated_package_eur: { $ifNull: [{ $first: '$_totals' }, null] } } },
     { $set: { owner_parking_candidate: { $and: [

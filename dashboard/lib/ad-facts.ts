@@ -95,9 +95,9 @@ function monthlyCosts(text: string) {
     const labelled = qualified ? rest.slice(qualified[0].length) : unlabelled;
     const value = labelled.match(amount);
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
-    const after = labelled.slice(value[0].length).trimStart();
+    const after = labelled.slice(value[0].length).trimStart().replace(/^für die wohnung\b\s*/i, '');
     // "Monatliche Kosten: € 85 für Heizung" is one part of the bill. "Für nähere Informationen" starts a new sentence.
-    if (whole && /^für (?!die wohnung\b|nähere |weitere |fragen |rückfragen )/i.test(after)) continue;
+    if (whole && /^für (?!nähere |weitere |fragen |rückfragen )/i.test(after)) continue;
     const net = !whole && plusVat.test(after);
     if (!net && /\bnetto\b/i.test(value[0])) continue;
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);

@@ -233,7 +233,9 @@ test('parking a buyer may skip leaves the price clear, and parking a buyer must 
     ['Auf Wunsch zzgl. EUR 30.000 Garagenstellplatz', 299000, 'optional'],
     ['Auf Wunsch: zzgl. EUR 30.000 Garagenstellplatz', 299000, 'optional'],
     ['Optional zzgl. EUR 30.000 Garagenstellplatz', 299000, 'optional'],
+    ['Nicht optional: zzgl. EUR 30.000 Garagenstellplatz', 329000, 'required_extra'],
     ['Zuzügliches Zubehör: Tiefgaragenstellplatz: EUR 29.000 (zzgl. 20% USt) für ANLEGER, EUR 31.000 für EIGENNUTZER. Zweiter Stellplatz: EUR 19.000', null, 'unclear'],
+    ['Zuzügliches Zubehör: Tiefgaragenstellplatz: EUR 29.000 (zzgl. 20% USt) für Anleger, EUR 31.000 für Eigennutzer. Zweiter Stellplatz: EUR 29.000', null, 'unclear'],
     ['zzgl. 2 Garagenplätze mit je EUR 35.000,-\nEs ist verpflichtend die 2 Garagenplätze dazu zu kaufen.', null, 'unclear'],
     ['Kaufpreis Wohnung: €\u00a0299.000,– Garage:\u00a0€\u00a045.000,-- zusätzlich', null, 'unclear'],
   ];
