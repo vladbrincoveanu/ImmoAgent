@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Db, Document } from 'mongodb';
 import type { RankingPreferences } from './purchase-ranking';
+import { cityCheck } from './ranked-purchases';
 import { topListings } from './top-listings';
 import { mapListings } from './map-listings';
 import { listingLocation } from './listing-location';
@@ -324,6 +325,39 @@ describe('location-led purchase search', () => {
     afterEach(() => {
       delete process.env.VERCEL;
       mockCache.clear();
+    });
+
+    it('shares one check between the searches of a job for a minute', async () => {
+      await publish(market);
+      let live: typeof market = [{ ...market[0], price_total: 295000 }, ...market.slice(2)];
+      const read = jest.fn(async (id: { $in: unknown[] }) => live.filter(ad => id.$in.map(String).includes(ad._id)));
+      const db = database(market, []);
+      const listings = db.collection('listings');
+      jest.spyOn(listings, 'aggregate').mockImplementation(((stages: Document[]) => ({ toArray: async () => {
+        const found = await read(stages[0].$match._id);
+        return [{ ids: found.map(ad => ad._id), revisions: found.map(ad => JSON.stringify([ad.price_total, null])) }];
+      } })) as never);
+      const check = cityCheck(db);
+      const found = async (options = {}) => ids((await rankedPurchases(db, params(), {}, options)).homes as { _id: string }[]);
+      const clock = jest.spyOn(Date, 'now');
+      const now = Date.now();
+      try {
+        // The repriced and the sold home are left out, as in a search with its own check.
+        const own = await found();
+        expect(own).toEqual(ids(market.slice(2)));
+        const queries = read.mock.calls.length;
+        expect(await found({ cityCheck: check })).toEqual(own);
+        expect(await found({ cityCheck: check })).toEqual(own);
+        expect(read).toHaveBeenCalledTimes(2 * queries);
+        live = live.slice(2);
+        clock.mockReturnValue(now + 61_000);
+        expect(await found({ cityCheck: check })).toEqual(ids(market.slice(3)));
+        // A failed check is not shared.
+        clock.mockReturnValue(now + 122_000);
+        read.mockRejectedValueOnce(new Error('Database gone'));
+        await expect(found({ cityCheck: check })).rejects.toThrow('Database gone');
+        expect(await found({ cityCheck: check })).toEqual(ids(market.slice(3)));
+      } finally { clock.mockRestore(); }
     });
 
     it('shares one check between searches, but checks every home on the page', async () => {

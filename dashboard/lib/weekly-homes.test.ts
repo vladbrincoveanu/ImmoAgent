@@ -3,7 +3,8 @@ import { hash } from './mcp/access';
 import { rankedPurchases } from './ranked-purchases';
 import { queueWeeklyMails } from './weekly-homes';
 
-jest.mock('./ranked-purchases', () => ({ rankedPurchases: jest.fn() }));
+jest.mock('./ranked-purchases', () => ({ rankedPurchases: jest.fn(), cityCheck: () => mockCheck }));
+const mockCheck = jest.fn();
 
 const ranked = rankedPurchases as jest.Mock;
 const thursday = new Date('2026-12-31T06:00:00Z');
@@ -44,6 +45,7 @@ test('one email goes out on Thursday from 07:00 in Vienna, with three homes that
   const mail = (await send(thursday))!;
   expect(mail).toMatchObject({ to: 'buyer@example.invalid', subject: '3 homes for you this week, from €401,000', status: 'pending', due: thursday });
   expect(homes(mail)).toEqual(['flat1', 'flat2', 'flat3']);
+  expect(ranked.mock.lastCall![3]).toEqual({ cityCheck: mockCheck });
   expect(await queueWeeklyMails(db, new Date(+thursday + 4 * 3600000))).toBe(0);
   expect(homes((await send(week(1)))!)).toEqual(['flat4', 'flat5', 'flat6']);
   const last = (await send(week(2)))!;

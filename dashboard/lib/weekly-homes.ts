@@ -8,7 +8,7 @@ import { houseQuery } from './house-query';
 import { listingPhoto } from './listing-photo';
 import { hash, nonce } from './mcp/access';
 import { moveInStatus } from './purchase-tenure';
-import { rankedPurchases } from './ranked-purchases';
+import { cityCheck, rankedPurchases, type CityCheck } from './ranked-purchases';
 import { houseIdentities, identities, searchLink, viennaDay, viennaHour } from './sale-digest';
 import { site } from './site';
 import { accounts, type Account } from './user';
@@ -21,7 +21,8 @@ const maxSearches = 5;
 const viennaWeekday = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Vienna', weekday: 'short' });
 
 type Wanted = { name: string; params: Record<string, string>; preferredOnly?: boolean };
-type Candidate = { ids: string[]; home: WeeklyHome };
+// A broad search finds thousands of homes and the email takes three, so describe a home only when its turn comes.
+type Candidate = () => { ids: string[]; home: WeeklyHome };
 
 /** What the account asked for: its saved searches, or else homes like the watched ones, or else its preferred areas.
  * The listing history is never read. Its consent covers marks in the results and nothing else. */
@@ -46,19 +47,19 @@ async function houses(db: Db, filters: FilterState, now: Date): Promise<Candidat
   const query = houseQuery(filters);
   if (query == null) return [];
   const { sort, ...rest } = Object.fromEntries(new URLSearchParams(query));
-  return sortHouses(filterHouses(await currentHouses(db, +now, filters), houseFilters(rest)), sort).map(house => ({
+  return sortHouses(filterHouses(await currentHouses(db, +now, filters), houseFilters(rest)), sort).map(house => () => ({
     ids: houseIdentities(house),
     home: { title: house.title, place: place(house.postcode), url: house.url, photo: photo(house), price: house.price_total,
       area: house.area_m2, rooms: house.rooms, change: null, facts: ['House', house.status ?? ''].filter(Boolean) },
   }));
 }
 
-async function flats(db: Db, params: URLSearchParams, filters: FilterState, account: Account, preferredOnly = false): Promise<Candidate[]> {
+async function flats(db: Db, params: URLSearchParams, filters: FilterState, account: Account, check: CityCheck, preferredOnly = false): Promise<Candidate[]> {
   if (!filters.ltv && !filters.showUnfinanceable) params.set('unfinanceable', 'false');
-  const { rows } = await rankedPurchases(db, params, account.ranking);
+  const { rows } = await rankedPurchases(db, params, account.ranking, { cityCheck: check });
   // With three places, leave out a home whose price or use needs an explanation first.
   // An area without a choice counts as 8 of 15.
-  return rows.filter(row => (!preferredOnly || row.ranking.preference > 8) && row.price_total > 0 && row.package_eur !== null && !row.price_warning && !row.guide_price && !row.not_a_home).map(row => ({
+  return rows.filter(row => (!preferredOnly || row.ranking.preference > 8) && row.price_total > 0 && row.package_eur !== null && !row.price_warning && !row.guide_price && !row.not_a_home).map(row => () => ({
     // One flat stands for its building, so next week's email doesn't bring its neighbour.
     ids: [...identities(row), ...(row.building ? [hash('building/' + row.building)] : [])],
     home: { title: String(row.title), place: place(row.bezirk), url: site + '/dashboard/listings/' + row._id, photo: photo(row),
@@ -72,27 +73,29 @@ async function flats(db: Db, params: URLSearchParams, filters: FilterState, acco
   }));
 }
 
-async function pick(db: Db, account: Account, now: Date) {
+async function pick(db: Db, account: Account, now: Date, check: CityCheck) {
   const saved = await db.collection('saved_searches').find({ user_id: account._id, 'params.genossenschaft': { $ne: 'true' } })
     .sort({ created_at: -1 }).toArray();
   // Skip homes from earlier weeks, from the daily sale alerts and on the watchlist, which has its own emails.
   const seen = new Set<string>([...(account.weekly?.sent ?? []), ...saved.flatMap(search => search.sale?.sent ?? []),
     ...(account.watching ?? []).map(home => hash('listing/' + home.id))]);
-  const lists: { section: WeeklySection; queue: Candidate[] }[] = [];
+  const lists: { section: WeeklySection; queue: Iterator<Candidate> }[] = [];
   for (const { name, params, preferredOnly } of await wanted(db, account, saved)) {
     const search = new URLSearchParams(params);
     const filters = filtersFromParams(search);
     const section = { name, ...searchLink(search, filters), homes: [] };
     // Houses have no score to compare, so a search for both starts with the flats.
-    lists.push({ section, queue: [...filters.homeType === 'house' ? [] : await flats(db, search, filters, account, preferredOnly),
-      ...await houses(db, filters, now)] });
+    lists.push({ section, queue: [...filters.homeType === 'house' ? [] : await flats(db, search, filters, account, check, preferredOnly),
+      ...await houses(db, filters, now)].values() });
   }
   const ids: string[] = [];
   // Take the best new home of each search in turn, so that one broad search can't fill the email.
   for (let count = 0, found = true; found && count < maxHomes;) {
     found = false;
     for (const { section, queue } of lists) {
-      const next = count < maxHomes && queue.find(item => !item.ids.some(id => seen.has(id)));
+      if (count >= maxHomes) break;
+      let next: ReturnType<Candidate> | undefined = queue.next().value?.();
+      while (next?.ids.some(id => seen.has(id))) next = queue.next().value?.();
       if (!next) continue;
       next.ids.forEach(id => seen.add(id));
       ids.push(...next.ids);
@@ -104,9 +107,9 @@ async function pick(db: Db, account: Account, now: Date) {
   return { ids, sections: lists.map(list => list.section).filter(section => section.homes.length) };
 }
 
-async function queueWeeklyMail(db: Db, account: Account, now: Date) {
+async function queueWeeklyMail(db: Db, account: Account, now: Date, check: CityCheck) {
   const day = viennaDay.format(now);
-  const { ids, sections } = await pick(db, account, now);
+  const { ids, sections } = await pick(db, account, now, check);
   if (!sections.length) return false;
   const token = nonce();
   const unsubscribe = site + '/api/weekly-email?stop=' + token;
@@ -123,11 +126,12 @@ async function queueWeeklyMail(db: Db, account: Account, now: Date) {
 /** Thursdays from 07:00, in time to arrange a viewing for the weekend. Later runs that day only fill gaps. */
 export async function queueWeeklyMails(db: Db, now = new Date()) {
   if (viennaWeekday.format(now) !== 'Thu' || Number(viennaHour.format(now)) < 7) return 0;
+  const check = cityCheck(db);
   let count = 0;
   let errors = 0;
   for await (const account of accounts(db).find({ 'weekly.start': { $exists: true }, 'weekly.day': { $ne: viennaDay.format(now) } },
     { projection: { sessions: 0, recent: 0 } })) {
-    try { if (await queueWeeklyMail(db, account, now)) count++; }
+    try { if (await queueWeeklyMail(db, account, now, check)) count++; }
     catch { errors++; }
   }
   if (errors) throw new Error('Failed to prepare ' + errors + ' weekly emails');
