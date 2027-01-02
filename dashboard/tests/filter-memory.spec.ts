@@ -80,6 +80,12 @@ test('applying the filters of a link unchanged keeps the remembered ones, a sear
   await expect(price(page)).toHaveValue('900000');
   await page.goto('/');
   const search = page.getByRole('search', { name: 'Homes for sale' });
+  // The preset budget is not the visitor's own choice.
+  await search.getByRole('button').click();
+  await expect(page).toHaveURL(/\/dashboard\?max_price=\d+/);
+  await page.goto('/dashboard');
+  await expect(price(page)).toHaveValue('900000');
+  await page.goto('/');
   await search.getByLabel('District').selectOption('1020');
   await search.getByRole('button').click();
   await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=\d+$/);

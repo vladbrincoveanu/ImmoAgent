@@ -56,7 +56,8 @@ export function BudgetMap({ counts, german: de = false, children }: {
           onSubmit={event => {
             event.preventDefault();
             const search = searchFor(district, budget);
-            rememberFilters('homes', search);
+            // The preset budget is no choice of the visitor's own.
+            if (district || budget !== startBudget) rememberFilters('homes', search);
             location.assign('/dashboard?' + search);
           }}>
           <div className="budget-ruler" style={{ '--at': across(budget) } as CSSProperties}>

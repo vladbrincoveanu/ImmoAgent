@@ -7,12 +7,12 @@ import { DistrictSelect } from './DistrictSelect';
 export function HomeCoopSearch({ german: de = false }: { german?: boolean }) {
   return (
     <form className="coop-search" role="search" aria-label={de ? 'Genossenschaftswohnungen' : 'Co-op rentals'} action="/coop"
-      // A field left at "all" stays out of the address, so an empty search opens the plain page.
+      // A field left at "all" stays out of the address. An untouched form keeps the remembered search.
       onSubmit={event => {
         event.preventDefault();
         const chosen = new URLSearchParams();
         for (const [name, value] of new FormData(event.currentTarget)) if (value) chosen.set(name, String(value));
-        rememberFilters('coop', chosen);
+        if (chosen.size) rememberFilters('coop', chosen);
         location.assign('/coop' + (chosen.size ? '?' + chosen : ''));
       }}>
       <label>
