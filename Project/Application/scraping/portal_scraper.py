@@ -108,6 +108,11 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
         described = None if usable_hwb else described_hwb(description)
         # A placeholder such as "0" does not contradict a valid reading.
         hwb_values = usable_hwb or ([described or 'unclear'] if described or hwb_values else [])
+    running_costs = number(fields.get('Betriebskosten', ''))
+    vat = number(fields.get('MWSt.', '')) if source == 'wohnnet' else None
+    if running_costs and vat and vat >= running_costs * .1 - .01:
+        # Wohnnet lists these costs without VAT. Its VAT can also cover heating, so add the 10 percent for running costs.
+        running_costs = round(running_costs * 1.1, 2)
     certificate = verified_certificate(
         [fields[key] for key in ('Klasse Heizwärmebedarf', 'HWB-Energieeffizienzklasse') if key in fields],
         hwb_values,
@@ -128,7 +133,7 @@ def parse_ad(source, url, soup, *, umland=False, houses=False):
         floor=fields.get('Stock') or fields.get('Etage') or fields.get('Stockwerk'),
         lift_present={'ja': True, 'nein': False}.get(fields.get('Lift', '').lower()),
         heating=fields.get('Heizung') or fields.get('Heizungsart'),
-        betriebskosten=number(fields.get('Betriebskosten', '')),
+        betriebskosten=running_costs,
         ruecklage_eur_month=number(fields.get('Rücklage', '')),
         maklerprovision_pct=extract_maklerprovision_pct((f'provision: {fee}' if fee else description).lower()),
         energy_class=certificate.energy_class, hwb_class_verified=certificate.energy_class is not None,

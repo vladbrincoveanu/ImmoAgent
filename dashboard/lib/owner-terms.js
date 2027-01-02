@@ -122,6 +122,9 @@ function withoutMarketing(text) {
     .replace(feeTax, '');
 }
 
+// "Leerstehende Wohnungen sowie unbefristet vermietete Anlagewohnungen" describes the building, not this home.
+const letNearby = /\b(?:wohnungen sowie|sowie \d{1,2}) (?:un)?befristet vermietete [a-zäöü]*(?:wohnungen|objekte|einheiten)\b(?: angeboten, die sich [^.;|\n]{0,20}für anleger eignen)?/gi;
+
 // "Als Eigenheim oder Vorsorgewohnung", "33 Eigentums- und Vorsorgewohnungen" and "auch für Anleger" invite owners as well.
 // A price for investors, "nur für Anleger" and "diese Vorsorgewohnung" do not.
 const resident = /eigen(?:nutz|heim|bedarf|tums)|selbst(?:nutz| ?(?:be)?wohn)|endnutz|zuhause|\bsingles?\b|\bpaaren?\b|pärchen|famil|senior|studier|student|pendler|berufseinsteiger|starterwohnung|bewohner|für alle\b/i;
@@ -139,7 +142,7 @@ function withoutInvitations(text, headline) {
     // "Ein sicheres Investment" praises any home, unless it is the headline of the ad.
     // A list can name its audiences one by one: "• Familien • Eigennutzer • sowie Anleger".
     const nearby = lines.slice(Math.max(0, i - 2), i + 2).join(' ');
-    return !(resident.test(nearby) || /\bauch\b/i.test(line) || !headline && !/anleger|investier/i.test(line));
+    return !(resident.test(nearby) || /\b(?:auch|wiederum)\b/i.test(line) || !headline && !/anleger|investier/i.test(line));
   }).join(' * ');
 }
 
@@ -184,6 +187,7 @@ function ownerTerms(ad) {
     .flat().filter(x => typeof x === 'string').join('\n').replace(/[^\S\n]+/g, ' ')
     // "0,25% vom Finanzierungsbetrag", with "(zzgl. 20% USt)" on the next line.
     .replace(/(?<!\s)\s+(?=\((?:zzgl|zuzüglich|exkl)\b)/gi, ' ')
+    .replace(letNearby, ' ')
     .replace(brokenRange, start => start.trimEnd() + ' ');
   for (const part of text.split(/[;|·\n!?]|,?\s+(?=(?:(?:zzgl\.?|zuzüglich|plus|\+)\s*)?(?:(?:makler|käufer|vermittlungs)?provision|courtage|maklergebühr)\b)|(?<!zzgl|inkl|exkl|bzw|ca|nr)\.(?=\s+\p{Lu})/iu)) {
     if (/\b(?:makler|käufer|vermittlungs)?provision\b|courtage|maklergebühr/i.test(part)) continue;

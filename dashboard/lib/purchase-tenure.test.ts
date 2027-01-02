@@ -1,4 +1,4 @@
-import { indefinitelyRented, leasedLand, moveInStatus, tenureFacts } from './purchase-tenure';
+import { indefinitelyRented, leasedLand, moveInStatus, purchaseTenureConditions, tenureFacts } from './purchase-tenure';
 
 describe('indefinite tenancy disclosures', () => {
   it.each([
@@ -33,7 +33,7 @@ describe('land ownership disclosures', () => {
   it.each([
     'Eigengrund, kein Baurecht', 'Keine Baurechtswohnung', 'Kein Pachtgrundstück',
     'Eigengrund, weder Baurecht noch Pachtgrund', 'Nicht auf Pachtgrund', 'Baurecht: nein',
-    'Baurechtliche Bewilligung', 'Garten kann gepachtet werden',
+    'Baurechtliche Bewilligung', 'Garten kann gepachtet werden', 'KEINE PACHT ODER BAURECHT!',
   ])('keeps %s', text => expect(text).not.toMatch(leasedLand));
 });
 
@@ -97,6 +97,51 @@ describe('move-in status', () => {
     'Hauptwohnsitz möglich. Haustiere sind nicht erlaubt.', 'Als Dauerwohnsitz geeignet, Haustiere nicht erlaubt',
   ])('makes no claim from "%s"', purchase_description => {
     expect(status({ purchase_description })).toBe('Move-in status not stated');
+  });
+
+  // Ads for one flat often describe the whole building. These are real sentences about its neighbours.
+  const neighbours = [
+    'Freie Wohnungen sowie ausgewählte vermietete Bestandsobjekte',
+    'Die vermieteten Bestandsobjekte werden mit ihren bestehenden Mietverhältnissen angeboten.',
+    'In der Liegenschaft sind 27 Wohnungen derzeit sofort bezugsfrei, während eine Einheit unbefristet vermietet ist.',
+    'Darüber hinaus werden 10 unsanierte Einheiten sowie 5 unbefristet vermietete Objekte angeboten',
+    'Einheiten: 32 * davon 14 im Erstbezug * davon 13 unbefristet vermietete Altbauwohnungen',
+    'Das Angebot umfasst leerstehende, sanierungsbedürftige Wohnungen sowie unbefristet vermietete Anlagewohnungen.',
+    'Zum Angebot gehören freie und vermietete Wohnungen sowie ein Geschäftslokal.',
+    'Weitere vier derzeit leerstehende Einheiten folgen. Die übrigen, aktuell vermieteten Wohnungen sind auf Anfrage verfügbar.',
+  ];
+  const hidden = (purchase_description: string) => {
+    // MongoDB applies the same patterns to the whole text for assistants and price cuts.
+    const [{ $nor }] = purchaseTenureConditions(new URLSearchParams()) as { $nor: Record<string, unknown>[] }[];
+    return $nor.map(rule => rule.purchase_description).some(rule => rule instanceof RegExp && rule.test(purchase_description));
+  };
+  it.each(neighbours)('does not take the neighbours for this home: "%s"', purchase_description => {
+    expect(status({ purchase_description })).toBe('Move-in status not stated');
+    expect(hidden(purchase_description)).toBe(false);
+  });
+
+  it.each(['Die Wohnung wird mit ihren bestehenden Mietverhältnissen verkauft', 'Paket aus 4 Wohnungen, davon 3 unbefristet vermietet',
+    'Paket: 2 freie sowie 3 unbefristet vermietete Wohnungen'])('still hides the let homes on offer: "%s"', purchase_description => {
+    expect(status({ purchase_description })).toMatch(/^Let/);
+    expect(hidden(purchase_description)).toBe(true);
+  });
+
+  it('keeps the tenancy of this home next to the neighbours', () => {
+    for (const text of neighbours) {
+      expect(status({ purchase_description: text + ' Die Wohnung ist unbefristet vermietet.' })).toBe('Let without an end date');
+      expect(status({ title: 'Vermietete Bestandswohnung', purchase_description: text })).toBe('Let · end date not stated');
+    }
+    expect(status({ purchase_description: 'Willkommen! Befristet vermietete Eigentumswohnungen!' })).toBe('Let · end date not stated');
+    expect(status({ purchase_description: 'Paket aus 6 unbefristet vermieteten Wohnungen' })).toBe('Let without an end date');
+    expect(status({ purchase_description: '1 Wohnung ist derzeit befristet vermietet, die anderen Einheiten sind bestandsfrei.' })).toBe('Let · end date not stated');
+  });
+
+  it('lets this home be vacant in a building with let homes', () => {
+    const building = 'Unbefristet vermietete Wohnungen für eine langfristige Anlage.';
+    const vacant = building + ' Die Einheit ist leerstehend und sanierungsbedürftig.';
+    expect([status({ purchase_description: vacant }), hidden(vacant), hidden(building)]).toEqual(['Advertised vacant', false, true]);
+    expect(status({ purchase_description: building })).toBe('Let without an end date');
+    expect(status({ purchase_description: 'Zum Angebot gehören freie und vermietete Wohnungen. Die Wohnung ist bezugsfrei.' })).toBe('Advertised vacant');
   });
 
   it('lets a promise of vacant handover outweigh a rent figure, never a tenancy', () => {

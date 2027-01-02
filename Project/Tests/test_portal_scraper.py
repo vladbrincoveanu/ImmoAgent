@@ -188,6 +188,19 @@ def test_wohnnet_and_ohne_makler_use_labelled_living_area():
     assert number('€ 345.000 bis € 380.000') is None
 
 
+@pytest.mark.parametrize('costs,vat,expected', [
+    ('125,13 €', '12,51 €', 137.64), ('255,27 €', '25,53 €', 280.8),
+    ('130,84 €', '19,29 €', 143.92),  # This VAT includes 20 percent on the heating costs.
+    ('153,93 €', None, 153.93), ('153,93 €', '0,00 €', 153.93), (None, '12,51 €', None),
+])
+def test_wohnnet_running_costs_include_the_vat_listed_beside_them(costs, vat, expected):
+    rows = [('Wohnen', '46,87 m²'), ('Kaufpreis', '€ 310.000'), ('Betriebskosten', costs), ('MWSt.', vat)]
+    html = '<h1>Altbau</h1><ol class="breadcrumb"><li>1190 Wien</li><li>Ad</li></ol><section id="attributes-1"><div class="row">'
+    html += ''.join(f'<div class="text-nowrap">{label}</div><div><b>{value}</b></div>' for label, value in rows if value) + '</div></section>'
+    home = parse_ad('wohnnet', detail_link('wohnnet', '/immobilien/wohnung-kauf-wien-123'), BeautifulSoup(html, 'html.parser'))
+    assert home.betriebskosten == expected
+
+
 @pytest.mark.parametrize('before,after', [
     ('1210', '2110'), ('Kaufpreis', 'Miete'), ('Wohnung, Terrasse', 'Haus'),
     ('2 Zimmer', 'Versteigerung'), ('2 Zimmer', 'Anzeige wurde entfernt'),
@@ -383,6 +396,19 @@ def test_findmyhome_keeps_numeric_energy_and_late_disclosures():
     ad = parse_ad('findmyhome', detail_link('findmyhome', '/1234567'), BeautifulSoup(html, 'html.parser'))
     assert ad.hwb_value == 90.3
     assert ad.description.endswith('Unbefristet vermietet.')
+
+
+@pytest.mark.parametrize('block', [
+    # The portal's own markup on 2 January 2027, including its spelling of "Heizwärmebedarf".
+    'Energieausweis-Art: BEDARF<br />Heizw&auml;rmebedarf in kWh/m2/Jahr: 134.6<br />Klasse f&uuml;r Heizw&auml;rmebdarf: D<br />'
+    'Gesamtenergieeffizienz-Faktor: 2.32<br />Klasse f&uuml;r Gesamtenergieeffizienz-Faktor: D<br />',
+    'Energieausweis-G&uuml;ltigkeit: 2029-11-28<br />Heizw&auml;rmebedarf in kWh/m2/Jahr: 134.6<br />Klasse f&uuml;r Heizw&auml;rmebedarf: D<br />',
+    'Heizw&auml;rmebedarf in kWh/m2/Jahr: 134.6<br />Klasse f&uuml;r Gesamtenergieeffizienz-Faktor: D<br />',
+])
+def test_findmyhome_reads_the_heating_demand_before_its_class(block):
+    html = FMH + f'<div id="energieausweis2"><span>{block}</span></div>'
+    ad = parse_ad('findmyhome', detail_link('findmyhome', '/1234567'), BeautifulSoup(html, 'html.parser'))
+    assert ad.hwb_value == 134.6
 
 
 def _ad_with_description(source, description, structured=None, grade='C'):

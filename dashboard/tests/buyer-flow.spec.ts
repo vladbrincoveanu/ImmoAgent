@@ -71,7 +71,7 @@ test('a dashed project range never meets a budget, but a single owner price does
   } finally { await listings.deleteOne({ _id: insertedId }); await client.close(); }
 });
 
-test('a budget search finds homes for owners that also mention investors or VAT on a fee', async ({ request }) => {
+test('a budget search finds homes for owners that also mention investors, VAT on a fee or let neighbours', async ({ request }) => {
   const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
   const listings = client.db('immo').collection('listings');
   const { insertedId } = await listings.insertOne({ ...purchases()[0], title: 'Helle Wohnung', address: 'Invitationgasse 7',
@@ -84,6 +84,10 @@ test('a budget search finds homes for owners that also mention investors or VAT 
       ['Es entstehen 33 Eigentums- und Vorsorgewohnungen.', [274800]],
       ['Der Kaufpreis beträgt für Anleger EUR 254.200 Netto zzgl. 20% USt.', [274800]],
       ['Der angeführte Kaufpreis versteht sich zuzüglich 20 % Umsatzsteuer.', []],
+      ['Freie Wohnungen sowie ausgewählte vermietete Bestandsobjekte', [274800]],
+      ['27 Wohnungen derzeit sofort bezugsfrei, während eine Einheit unbefristet vermietet ist.', [274800]],
+      ['Leerstehende Wohnungen sowie unbefristet vermietete Anlagewohnungen. Die Einheit ist leerstehend.', [274800]],
+      ['Freie Wohnungen sowie ausgewählte vermietete Bestandsobjekte. Die Wohnung ist unbefristet vermietet.', []],
     ] as [string, number[]][]) {
       await listings.updateOne({ _id: insertedId }, { $set: { purchase_description } });
       expect(await found('&max_price=275000'), purchase_description).toEqual(prices);
