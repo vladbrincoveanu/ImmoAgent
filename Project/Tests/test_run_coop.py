@@ -436,6 +436,12 @@ class TestRun(unittest.TestCase):
         MH.return_value.collection = None
         self.assertEqual(run_coop.run(), 1)
 
+    @patch("run_coop.MongoDBHandler")
+    def test_poll_leaves_index_maintenance_to_the_scans(self, MH):
+        MH.return_value.collection = None
+        run_coop.run()
+        MH.assert_called_once_with(maintain_indexes=False)
+
     @patch("run_coop.validate_url", return_value=True)
     @patch("run_coop.poll_source")
     @patch("run_coop.MongoDBHandler")
