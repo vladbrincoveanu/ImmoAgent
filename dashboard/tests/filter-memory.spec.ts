@@ -115,7 +115,7 @@ test('the co-op search comes back until it is reset', async ({ page }) => {
   await page.getByTestId('filter-bezirk').selectOption('1100');
   await page.getByTestId('filter-apply').click();
   await expect(page).toHaveURL(/bezirk=1100/);
-  await page.goto('/coop?q=nothing-like-this&bezirk=1220');
+  await page.goto('/coop?q=nothing-like-this&bezirk=1220&rent_max=900.00');
   await expect(page.getByTestId('filter-bezirk')).toHaveValue('1220');
   // Sending the link's search unchanged keeps the visitor's own.
   await interactive(page);
