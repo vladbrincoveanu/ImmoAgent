@@ -219,7 +219,9 @@ The demand report also accepts a configured `ADMIN_PASSWORD`. For automated bank
 
 ### Complimentary Google profile
 
-One existing Google profile can use Market history, alerts and a personal MCP key without a Stripe subscription. Look up the verified profile in `web_accounts` and check its immutable `_id`. Set `MONGODB_URI` for the intended installation, then run `node dashboard/scripts/profile-pro.mjs grant <account-id>`. Repeating the grant for the same ID preserves alerts and keys. A different ID cannot take over the grant. Seat zero is excluded from customer capacity and paid demand reports.
+An existing Google profile can use all of Pro without a Stripe subscription: every home in a search, Market history, alerts, more watched homes and a personal MCP key. The person has to sign in once first. Set `MONGODB_URI` for the intended installation, then run `node dashboard/scripts/profile-pro.mjs grant <account-id>`. The command also takes the profile's Google email in place of the ID. It stops unless exactly one profile matches. `status` in place of `grant` shows whether Pro is active without changing anything.
+
+Each profile gets its own seat, numbered 0, -1, -2 and so on, with separate alerts and keys. Repeating the grant preserves them. These seats are excluded from customer capacity and paid demand reports. Keep account IDs and emails out of the repository, which is public.
 
 Sign in at `/account` to open alerts and Market or create a key at `/mcp/account`. Signing out ends web access for that session. Alerts and connected MCP clients keep running. Use `node dashboard/scripts/profile-pro.mjs suspend <account-id>` to pause the alerts and revoke the profile's key. Granting access again restores the rules and allows a new key. Deleting the profile removes its complimentary seat and rules. The separate operator key and admin password are unaffected.
 

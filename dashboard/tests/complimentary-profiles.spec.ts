@@ -1,0 +1,110 @@
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { MongoClient } from 'mongodb';
+import { freeListings, freeWatches } from '../lib/site';
+import { purchases, seedListings } from './listings-fixture';
+
+const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/immo';
+const random = () => randomBytes(32).toString('base64url');
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const total = freeListings + 2;
+seedListings(() => {
+  const homes = purchases();
+  return [...homes, ...Array.from({ length: total - homes.length }, (_, i) => ({
+    ...homes[4], url: 'https://fixture.invalid/more/' + i, title: 'More flat ' + i, price_total: 500000 + i * 1000,
+  }))];
+});
+
+const command = (action: string, who: string) => execFileSync(process.execPath, ['scripts/profile-pro.mjs', action, who],
+  { env: { ...process.env, MONGODB_URI: uri }, stdio: 'pipe', encoding: 'utf8' }).trim();
+
+test('a second free profile gets all of Pro on its own seat, beside the first one', async ({ browser, baseURL }) => {
+  const client = await MongoClient.connect(uri);
+  const db = client.db('immo');
+  const accounts = db.collection<{ _id: string; email: string }>('web_accounts');
+  const seats = db.collection<{ _id: number; account_id: string; reservation: string }>('mcp_seats');
+  const people = ['first', 'second'].map(name => ({ token: random(), _id: 'acct_' + digest(random()),
+    email: `${name}.${randomBytes(6).toString('hex')}@example.org` }));
+  const ids = people.map(person => person._id);
+  const [first, second] = people;
+  const seat = (person: typeof first) => seats.findOne({ account_id: person._id });
+  const signedIn = async ({ token }: typeof first) => {
+    const context = await browser.newContext({ baseURL });
+    await context.addCookies([{ name: 'immo_session', value: token, url: baseURL! }]);
+    const headers = { origin: baseURL!, 'X-Immo-Profile': digest('form/' + token) };
+    return { context, get: async (path: string) => context.request.get(path),
+      post: (path: string, data: object) => context.request.post(path, { headers, data }) };
+  };
+  const mcp = async (key: string) => (await fetch(baseURL + '/api/mcp', { method: 'POST', headers: {
+    Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json',
+  }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })).status;
+  const sessions = [];
+  try {
+    await accounts.insertMany(people.map(({ _id, email, token }) => ({ _id, email, name: 'Alex', created_at: new Date(),
+      last_sign_in: new Date(), sessions: [{ digest: digest(token), expires: new Date(Date.now() + 300000) }] })) as never);
+    command('grant', first._id);
+    const one = await signedIn(first), two = await signedIn(second);
+    sessions.push(one, two);
+
+    // Before the grant, the signed-in profile has the free version everywhere.
+    expect(command('status', second.email)).toBe('Profile Pro is not granted. MCP key: no.');
+    expect(await (await two.get('/api/account')).json()).toMatchObject({ pro: false, profilePro: false });
+    expect(await (await two.get('/api/listings/top?sort=price_asc')).json()).toMatchObject({ locked: true });
+    for (const path of ['/api/saved-searches/alert', '/api/stats/taken']) expect((await two.get(path)).status()).toBe(402);
+
+    // The email finds the profile in any case. An unknown one changes nothing.
+    command('grant', second.email.toUpperCase());
+    expect(() => command('grant', 'nobody@example.org')).toThrow();
+    expect(command('status', second.email)).toBe('Profile Pro is active. MCP key: no.');
+    const [firstSeat, secondSeat] = [await seat(first), await seat(second)];
+    expect([firstSeat!._id, secondSeat!._id].every(id => id <= 0)).toBe(true);
+    expect(secondSeat!._id).toBeLessThan(firstSeat!._id);
+    expect(secondSeat!.reservation).not.toBe(firstSeat!.reservation);
+
+    // Every Pro feature.
+    expect(await (await two.get('/api/account')).json()).toMatchObject({ pro: true, profilePro: true, admin: false });
+    expect(await (await two.get('/api/me')).json()).toMatchObject({ is_pro: true });
+    const everything = await (await two.get('/api/listings/top?sort=price_asc&limit=100')).json();
+    expect(everything.listings).toHaveLength(total);
+    expect(everything.locked).toBeFalsy();
+    expect((await (await two.get('/api/listings/map?sort=price_asc')).json()).locked).toBeFalsy();
+    for (const path of ['/api/saved-searches/alert', '/api/stats/taken', '/api/vienna-houses?all=1']) {
+      expect((await two.get(path)).status(), path).toBe(200);
+    }
+    for (const { _id } of everything.listings.slice(0, freeWatches + 1)) {
+      expect((await two.post('/api/account/watch', { id: _id, watch: true })).status()).toBe(204);
+    }
+    const page = await two.context.newPage();
+    await page.goto('/alerts');
+    await page.getByTestId('alert-chatid').fill('-100123456');
+    await page.getByTestId('alert-submit').click();
+    await expect(page.getByTestId('alert-item')).toHaveCount(1);
+    await page.goto('/account');
+    await expect(page.getByText('Pro is active')).toBeVisible();
+    const keys = [];
+    for (const session of [one, two]) {
+      const created = await session.post('/api/beta/account', { action: 'profile-create' });
+      expect(created.status()).toBe(200);
+      keys.push((await created.json()).key);
+    }
+    expect(await Promise.all(keys.map(mcp))).toEqual([200, 200]);
+
+    // Another grant keeps the key and alerts, and neither profile sees or ends the other's.
+    command('grant', second._id);
+    expect(await seat(second)).toMatchObject({ _id: secondSeat!._id, reservation: secondSeat!.reservation });
+    expect(await (await one.get('/api/saved-searches/alert')).json()).toMatchObject({ items: [] });
+    command('suspend', second.email);
+    expect(command('status', second.email)).toBe('Profile Pro is suspended. MCP key: no.');
+    expect(await Promise.all(keys.map(mcp))).toEqual([200, 401]);
+    expect(await (await one.get('/api/account')).json()).toMatchObject({ pro: true });
+    expect(await (await two.get('/api/account')).json()).toMatchObject({ pro: false });
+  } finally {
+    for (const { context } of sessions) await context.close();
+    const reservations = (await seats.find({ account_id: { $in: ids } }).toArray()).map(row => row.reservation);
+    await db.collection('alert_subscriptions').deleteMany({ pro_reservation: { $in: reservations } });
+    await seats.deleteMany({ account_id: { $in: ids } });
+    await accounts.deleteMany({ _id: { $in: ids } });
+    await client.close();
+  }
+});
