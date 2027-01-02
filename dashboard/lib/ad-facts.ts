@@ -155,8 +155,9 @@ function buildingLoan(text: string, bill?: number | null) {
 // Keep the surrounding words when a publisher adds “mit Lift” or “ohne Aufzug”
 // inside an existing sentence. Use the same evidence as advertisedFacts.
 export function withoutLiftClaim(sentence: string, keepComma = false) {
-  const claim = sentence.match(noLift) ?? sentence.match(lift);
-  if (!claim) return sentence;
+  const claim = sentence.match(noLift) ?? sentence.match(lift) ?? sentence.match(plannedLift);
+  // A planned installation can span other terms, including an amount or a date.
+  if (!claim || /\d/.test(claim[0])) return sentence;
   // Remove a separator next to the claim, not colons or dashes in the remaining terms.
   const left = sentence.slice(0, claim.index).replace(/(?:\b(?:verfügt über|hat|besitzt) |[:–—-]\s*)$/i, '').trimEnd();
   const right = sentence.slice(claim.index! + claim[0].length).replace(/^(?: vorhanden\b)?\s*[:–—-]?/i, '').trimStart();
