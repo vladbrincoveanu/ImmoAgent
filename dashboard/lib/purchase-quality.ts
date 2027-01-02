@@ -85,14 +85,23 @@ export { livingAreaStages };
 
 // Check the fields that can change the buyer price or eligibility, even when
 // a rescrape keeps the headline price. Return a compact revision, never ad text.
-export const termsRevision = { $toString: { $toHashedIndexKey: {
+const terms = {
   price: '$price_total', request: '$price_on_request', title: '$title', text: '$description',
   body: '$purchase_description', features: '$special_features', available: '$available_from',
   tenancy: '$availability_status', leasehold: '$leasehold', ownership: '$ownership',
   commission: '$maklerprovision_pct', feeFree: '$is_provisionsfrei',
   address: '$address', unit: '$unit_number', property: '$property_id', district: '$bezirk',
   area: '$area_m2', parking: '$compulsory_parking_eur', included: '$parking_included',
-} } };
+};
+export const termsRevision = { $toString: { $toHashedIndexKey: terms } };
+
+// Everything that decides which copies link and what each says about a lift. Unlike a change of terms, a change here
+// does not withhold a home. The hash drops decimals, so hash measurements as text.
+const exact = (field: string) => ({ $convert: { input: '$' + field, to: 'string', onNull: null, onError: null } });
+export const copyRevision = { $toString: { $toHashedIndexKey: { ...terms, lift: '$lift_present', source: '$source', portal: '$source_enum',
+  floor: ['$floor', exact('floor')], level: ['$floor_level', exact('floor_level')], rooms: exact('rooms'), project: '$parent_project_id',
+  price: exact('price_total'), area: exact('area_m2'), outside: exact('free_area_m2'), living: exact('purchase_area.living_m2'),
+  weighted: exact('purchase_area.weighted_m2'), lat: exact('coordinates.lat'), lon: exact('coordinates.lon'), pin: '$coordinate_source' } } };
 
 // Preserve saved detail IDs while showing the same terms as the transfer feed.
 export async function currentListingById(db: Db, _id: ObjectId) {

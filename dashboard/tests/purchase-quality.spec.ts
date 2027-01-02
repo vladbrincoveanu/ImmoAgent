@@ -1,8 +1,124 @@
 import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 import { createHash, randomBytes } from 'node:crypto';
-import { purchaseStages } from '../lib/purchase-quality';
+import { currentListingById, purchaseStages } from '../lib/purchase-quality';
+import { listingAssessment, publishRankings, rankedPurchases } from '../lib/ranked-purchases';
 import { proTest } from './pro-fixture';
+
+test('a lift edit keeps the ranked home visible unless the buyer terms also change', async ({ baseURL }) => {
+  test.skip(!baseURL?.includes('localhost'), 'isolated database only');
+  const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+  const db = client.db('lift_test_' + randomBytes(8).toString('hex'));
+  const prepared = process.env.PREPARED_PURCHASES;
+  try {
+    process.env.PREPARED_PURCHASES = '1';
+    const homes = db.collection('listings');
+    const flat = { title: 'Helle Wohnung', unit_number: '57', address: 'Gudrunstraße 120, 1100 Wien', bezirk: '1100',
+      price_total: 254200, area_m2: 45.31, rooms: 2, image_url: '/vienna-small.webp', url_is_valid: true,
+      processed_at: Math.floor(Date.now() / 1000) };
+    const { insertedIds } = await homes.insertMany([
+      { ...flat, url: 'https://fixture.invalid/a', source_enum: 'willhaben', lift_present: true },
+      { ...flat, url: 'https://fixture.invalid/b', source_enum: 'findmyhome' },
+      { ...flat, url: 'https://fixture.invalid/c', source_enum: 'immo_sn' },
+    ]);
+    await publishRankings(db);
+    const search = async (filters: string) => (await rankedPurchases(db, new URLSearchParams('district=1100&' + filters))).homes;
+    expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
+    const copy = { _id: insertedIds[1] };
+    const checkLift = async (description: string, lift: true | null, title = flat.title) => {
+      await homes.updateOne(copy, { $set: { description, title } });
+      expect(await search('')).toHaveLength(1);
+      expect(await search('sources=willhaben')).toMatchObject([{ lift_present: lift }]);
+      expect(await search('lift=true')).toHaveLength(lift ? 1 : 0);
+      expect(await search('lift=true&sources=willhaben')).toHaveLength(lift ? 1 : 0);
+      for (const id of Object.values(insertedIds)) {
+        const current = await currentListingById(db, id);
+        expect((await listingAssessment(db, current!)).row.lift_present).toBe(lift);
+      }
+    };
+    await checkLift('Aufzug vorhanden: nein', null);
+    await checkLift('Lift ist geplant.', null);
+    await checkLift('Das Haus verfügt über keinen Aufzug.', null);
+    await homes.updateOne(copy, { $set: { purchase_description: 'Lift vorhanden.' } });
+    expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
+    await homes.updateOne(copy, { $set: { purchase_description: 'Unbefristet vermietet. Kein Aufzug vorhanden.' } });
+    expect(await search('sources=willhaben')).toEqual([]);
+
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Helle Wohnung.' } });
+    await publishRankings(db);
+    await checkLift('Helle Wohnung ohne Aufzug.', null);
+    await checkLift('Helle Wohnung mit Aufzug.', true);
+    await checkLift('Helle Wohnung – ohne Aufzug.', null);
+    await checkLift('Helle Wohnung – mit Aufzug.', true);
+    await checkLift('Helle Wohnung: ohne Aufzug.', null);
+    await checkLift('Helle Wohnung: mit Aufzug.', true);
+    await checkLift('Helle Wohnung.', null, 'Helle Wohnung: ohne Aufzug');
+    await checkLift('Helle Wohnung.', null, 'Helle Wohnung: ohne Aufzug!');
+    await checkLift('Helle Wohnung. Ohne Aufzug.', null, 'Helle Wohnung: ohne Aufzug!');
+    await checkLift('Helle Wohnung.', null, 'Helle Wohnung ohne Aufzug');
+    await checkLift('Helle Wohnung.', true, 'Helle Wohnung – mit Aufzug');
+    // A reservation still warns the buyer. Only a withdrawn ad stops contributing.
+    await homes.updateOne(copy, { $set: { title: 'Reserviert – Helle Wohnung ohne Aufzug' } });
+    expect(await search('sources=willhaben')).toEqual([]);
+    await homes.updateOne(copy, { $set: { title: 'Helle Wohnung – ohne Aufzug, unbefristet vermietet' } });
+    expect(await search('sources=willhaben')).toEqual([]);
+    await homes.updateOne(copy, { $set: { title: flat.title } });
+    for (const description of ['Helle Wohnung: ohne Aufzug, unbefristet vermietet.',
+      'Helle Wohnung: mit Aufzug. Neuer Kaufpreis € 324.000.', 'Helle Wohnung ohne Aufzug und unbefristet vermietet.',
+      'Helle Wohnung ohne Aufzug. Neuer Kaufpreis € 324.000.']) {
+      await homes.updateOne(copy, { $set: { description } });
+      expect(await search('sources=willhaben&max_price=290000')).toEqual([]);
+    }
+    await homes.updateOne(copy, { $set: { description: 'Helle Wohnung.', purchase_description: 'Kein Aufzug vorhanden.' } });
+    expect(await search('sources=willhaben')).toHaveLength(1);
+    expect(await search('lift=true')).toEqual([]);
+
+    const price = 'Verpflichtend Stellplatz € 25.800. Gesamtkaufpreis: € 280.000.';
+    const costs = 'WE-Rücklage: € 15,00 p.M.\n' + price;
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Helle Wohnung mit Balkon.\n' + costs } });
+    await publishRankings(db);
+    await checkLift('Helle Wohnung ohne Aufzug und mit Balkon.\n' + costs, null);
+    await checkLift('Helle Wohnung ohne Aufzug, mit Balkon.\n' + costs, null);
+    await checkLift('Helle Wohnung, ohne Aufzug, mit Balkon.\n' + costs, null);
+    expect((await search('sources=findmyhome'))[0].package_eur).toBe(280000);
+    await homes.updateOne(copy, { $set: { description: 'Helle Wohnung ohne Aufzug und mit Balkon.\n' + costs.replace('15,00', '25,00') } });
+    expect(await search('sources=willhaben')).toEqual([]);
+
+    const description = 'Helle Wohnung.\n' + price;
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description } });
+    await publishRankings(db);
+    await homes.updateOne(copy, { $set: { description: 'Helle Wohnung.\nKein Aufzug vorhanden.\n' + price } });
+    expect(await search('sources=willhaben')).toHaveLength(1);
+    expect((await currentListingById(db, copy._id))?.package_eur).toBe(280000);
+    // The preferred description now masks the parking terms. The old budget is no longer safe.
+    await homes.updateOne(copy, { $set: { description, purchase_description: 'Kein Aufzug vorhanden.' } });
+    expect((await currentListingById(db, copy._id))?.package_eur).toBe(flat.price_total);
+    expect(await search('sources=willhaben')).toEqual([]);
+
+    // Interruption of the parking clause makes the price unclear, even if the only new line describes the lift.
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Verpflichtend\nStellplatz € 25.800.' } });
+    await publishRankings(db);
+    expect((await search('sources=findmyhome'))[0].package_eur).toBe(280000);
+    await homes.updateOne(copy, { $set: { description: 'Verpflichtend\nKein Aufzug vorhanden.\nStellplatz € 25.800.' } });
+    expect((await currentListingById(db, copy._id))?.parking_treatment).toBe('unclear');
+    expect(await search('sources=findmyhome')).toEqual([]);
+
+    // Removing the interruption turns the owner price into an ambiguous range.
+    const owner = 'Anlegerpreis: € 254.200.\nEigennutzerpreis: € 280.000 –\n';
+    await homes.updateOne(copy, { $set: { title: 'Anlegerwohnung', unit_number: '58',
+      address: 'Gudrunstraße 122, 1100 Wien', description: owner + 'Kein Aufzug vorhanden.\n€ 320.000' } });
+    await publishRankings(db);
+    const budget = 'sources=findmyhome&max_price=290000';
+    expect((await search(budget))[0].price_total).toBe(280000);
+    await homes.updateOne(copy, { $set: { description: owner + '€ 320.000' } });
+    expect(await search(budget)).toEqual([]);
+  } finally {
+    if (prepared === undefined) delete process.env.PREPARED_PURCHASES;
+    else process.env.PREPARED_PURCHASES = prepared;
+    await db.dropDatabase();
+    await client.close();
+  }
+});
 
 test('citywide purchase deduplication fits in memory without disk spill', async ({ baseURL }) => {
   test.skip(!baseURL?.includes('localhost'), 'isolated database only');

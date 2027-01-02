@@ -1,4 +1,4 @@
-import { advertisedFacts } from './ad-facts';
+import { advertisedFacts, withoutLiftClaim } from './ad-facts';
 import type { Document } from 'mongodb';
 import { timestamp } from './market-history';
 import { isCommissionFree, hasCommissionConflict } from './commission-free';
@@ -124,8 +124,13 @@ export function relistKey(row: Document) {
   if (row.building && row.unit_number) return null;
   const floor = normalize(row.floor ?? row.floor_level);
   const precise = !Number.isInteger(row.area_m2);
-  return (streetKey(row) ? precise || floor : precise && String(row.title).length >= 40)
-    ? titleKey({ ...row, floor }) : null;
+  const street = streetKey(row);
+  if (street ? !precise && !floor : !precise || String(row.title).length < 40) return null;
+  // An extra lift clause doesn't change the offer. Keep the full title when the
+  // remaining words wouldn't identify a relisting without a numbered street.
+  const rest = withoutLiftClaim(normalize(row.title)).replace(/[.!?]+$/, '');
+  const title = rest && (street || rest.length >= 40) ? rest : row.title;
+  return titleKey({ ...row, title, floor });
 }
 
 const publisherOf = (row: Document) => row.source_enum ?? row.source;
@@ -224,17 +229,20 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
   return linked;
 }
 
-const fill = ['floor', 'floor_level', 'lift_present', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
+const fill = ['floor', 'floor_level', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
   'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
-// FindMyHome adds its own ad number to the broker's headline, and portals print dashes and quotes differently.
-export const headline = (title: unknown) => normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '')
-  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// A publisher can add its ad number or a lift claim to the broker's headline.
+export function headline(title: unknown, keepLift = false) {
+  const text = normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '');
+  return (keepLift ? text : withoutLiftClaim(text)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
 
 // The same threshold as match_keys in purchase_identity.py.
+const distinctive = (words: string) => words.length >= 24 && words.split(' ').length >= 4 ? words : null;
 export function distinctiveHeadline(title: unknown) {
-  const words = headline(title);
-  return words.length >= 24 && words.split(' ').length >= 4 ? words : null;
+  // When the remaining words are too generic, only link identical full headlines.
+  return distinctive(headline(title)) ?? distinctive(headline(title, true));
 }
 
 function streetName(row: Document) {
@@ -292,9 +300,8 @@ function buildingLoan(row: Document, copies: Document[]): number | undefined {
   return fits ? 0 : loan;
 }
 
-// Keep one observation per source for source-specific searches. Inherit
-// missing facts from a linked copy.
-export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
+/** Group the ads of each home, and find every ad related to it, including one relisted at another price. */
+function linkCopies(ads: Document[], first: Sightings) {
   // Linking can lend an ad another publisher's street number. A repost must state its own.
   const stated = new Map(ads.map(ad => [ad, candidate(ad)]));
   linkPortalCopies(ads, first);
@@ -316,10 +323,32 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
     if (!groups.has(ad.home)) groups.set(ad.home, []);
     groups.get(ad.home)!.push(ad);
   }
+  dateReposts(groups, first, stated);
+  return { groups, matches: shareSightings(groups, first, relistKey, publisherOf, ad => ad.home) };
+}
+
+// Read every copy's own claim before filling gaps. Yes against no stays unknown, whichever copy comes first.
+function agreedLift(related: Document[]): boolean | null {
+  const claims = new Set(related.map(ad => ad.lift_present).filter(claim => claim != null));
+  return claims.size === 1 ? [...claims][0] : null;
+}
+
+/** The lift that all copies of each ad's home agree on, by ad ID. */
+export function reconciledLifts(ads: Document[]) {
+  const { groups, matches } = linkCopies(ads.map(ad => ({ ...ad })), new Map<string, number>());
+  return new Map([...groups].flatMap(([home, copies]) => {
+    const lift = agreedLift(matches.get(home)!);
+    return copies.map(ad => [ad._id as string, lift] as const);
+  }));
+}
+
+// Keep one observation per source for searches, plus the requested ad on a detail page.
+type CopySelection = { detailId?: string; eligible?: (id: string) => boolean };
+export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), { detailId, eligible }: CopySelection = {}) {
+  const { groups, matches } = linkCopies(ads, first);
+  const lifts = new Map([...matches].map(([home, related]) => [home, agreedLift(related)]));
   const preferred = (a: Document, b: Document) => Number(a.investor_only) - Number(b.investor_only) ||
     b.processed_at - a.processed_at || String(a._id).localeCompare(String(b._id));
-  dateReposts(groups, first, stated);
-  const matches = shareSightings(groups, first, relistKey, publisherOf, ad => ad.home);
   const rows: Document[] = [];
   for (const [home, copies] of groups) {
     copies.sort(preferred);
@@ -330,13 +359,22 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
     const linked = related.map(({ _id, terms_revision }) => ({ _id, terms_revision }));
     const sources = new Set<string>();
     for (const row of copies) {
-      const source = row.source_enum ?? row.source;
+      const source = publisherOf(row);
       if (sources.has(source) && row._id !== detailId) continue;
+      if (eligible && !eligible(row._id)) continue;
       sources.add(source);
+      if (eligible) {
+        // Keep the prepared ID only while it quotes the same buyer price as
+        // the offer this portal would show in a live search.
+        const current = copies.find(copy => publisherOf(copy) === source)!;
+        if (row.price_total !== current.price_total || row.package_eur !== current.package_eur ||
+          row.price_on_request !== current.price_on_request) continue;
+      }
       if (linked.length > 1) row.linked_terms = linked;
       if (dates.length) row.first_scraped_at = Math.min(...dates);
       const loan = buildingLoan(row, copies);
       if (loan != null) row.building_loan_eur_month = loan;
+      row.lift_present = lifts.get(home);
       for (const copy of copies) {
         if (copy.commission_free && !row.commission_conflict) row.commission_free = true;
         for (const key of fill) if (row[key] == null && copy[key] != null) row[key] = copy[key];

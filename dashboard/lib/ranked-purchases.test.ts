@@ -42,8 +42,10 @@ function database(homes: Document[], market: Document[], withdrawn: Document[] =
     // The market is grouped by home. Later queries look up its homes by ID. None of them has a property ID.
     const wanted: unknown[] | undefined = (_id ?? $or?.[0]._id)?.$in;
     const found = (wanted ? byId(homes, wanted) : market.filter(ad => bezirk?.$in.some((code: unknown) =>
-      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk))).map((ad): Document => ({ ...ad, terms_revision: revision(ad) }));
-    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision),
+      code instanceof RegExp ? code.test(ad.bezirk) : code === ad.bezirk))).map((ad): Document => ({
+        ...ad, terms_revision: revision(ad), copy_revision: revision(ad),
+      }));
+    return stages.at(-1)!.$group ? [{ ids: found.map(ad => ad._id), revisions: found.map(revision), copies: found.map(revision),
       projects: found.map(ad => ad.parent_project_id ?? null) }] : found;
   } }), find: ({ _id }: Document) => ({ toArray: async () => byId(market, _id.$in) }) };
   return { collection: (name: string) => name === 'purchase_rankings' ? snapshots : collection } as unknown as Db;
@@ -303,18 +305,25 @@ describe('location-led purchase search', () => {
       await publishRankings(database([], ads));
       info.mockRestore();
     };
-    // Counts the ads that a search reads again, and its queries.
+    // Track per-ad checks separately from the compact district comparison for new lift claims.
     const page = async (homes: Document[], offset = 0, limit = 3) => {
-      const db = database(homes, []);
+      const db = database(homes, homes);
       const listings = db.collection('listings');
       const aggregate = listings.aggregate as (stages?: Document[]) => ReturnType<typeof listings.aggregate>;
-      const checked: number[] = [];
+      let idChecks = 0, comparisons = 0, queries = 0;
       jest.spyOn(listings, 'aggregate').mockImplementation(((stages: Document[]) => {
-        checked.push(stages[0].$match._id.$in.length);
+        queries++;
+        const ids = stages[0].$match._id?.$in;
+        if (ids) idChecks += ids.length;
+        else {
+          expect(stages.at(-1)!.$group).toEqual({ _id: null, ids: { $push: '$_id' },
+            copies: { $push: { $toHashedIndexKey: expect.anything() } } });
+          comparisons++;
+        }
         return aggregate(stages);
       }) as never);
       const result = await topListings(db, params(offset, limit));
-      return { ...result.page, checked: checked.reduce((a, b) => a + b, 0), queries: checked.length };
+      return { ...result.page, idChecks, comparisons, queries };
     };
     beforeEach(() => {
       process.env.VERCEL = '1';
@@ -329,14 +338,16 @@ describe('location-led purchase search', () => {
     it('shares one check between searches, but checks every home on the page', async () => {
       await publish(market);
       const first = await page(market);
-      expect(first.checked).toBeGreaterThanOrEqual(1020);
+      expect(first.comparisons).toBe(1);
+      expect(first.idChecks).toBeGreaterThanOrEqual(1020);
       const all = ids((await page(market, 0, 100)).listings);
       expect(ids(first.listings)).toEqual(all.slice(0, 3));
 
       // Two homes on the second page were sold since the shared check. The page fills up from the next ones.
       const left = market.filter(ad => ![all[3], all[5]].includes(ad._id));
       const second = await page(left, 3);
-      expect(second.checked).toBeLessThan(30);
+      expect(second.comparisons).toBe(1);
+      expect(second.idChecks).toBeLessThan(30);
       expect(ids(second.listings)).toEqual([all[4], all[6], all[7]]);
       expect(second).toMatchObject({ inventoryTotal: first.inventoryTotal! - 2, nextOffset: 8, revision: first.revision });
       expect(ids((await page(left, second.nextOffset!)).listings)).toEqual(all.slice(8, 11));
@@ -357,6 +368,9 @@ describe('location-led purchase search', () => {
       await publish(homes);
       const before = await page(homes);
       expect(before.listings).toMatchObject([{ _id: cheap._id, unit_count: 2 }, { _id: linked._id }, { _id: market[0]._id }]);
+      // The shared page must also promote the surviving copy when its representative goes away.
+      const surviving = await page(homes.filter(ad => ad !== linked));
+      expect(surviving.listings[1]._id).toBe(copy._id);
       expect((await page(homes.filter(ad => ad !== dear))).listings[0]).toMatchObject({ _id: cheap._id, unit_count: 1 });
       const after = await page([dear, linked, { ...copy, price_total: 280000 }, ...market]);
       expect(after.listings).toMatchObject([{ _id: dear._id, unit_count: 1, lowest_owner_price: 291000 },
@@ -399,7 +413,7 @@ describe('location-led purchase search', () => {
       stored.clear();
       await publishRankings(database([], [near]));
       await publishRankings(database([], [home(10)]));
-      stored.delete(stored.get('buyer-v4')!.generation + '/1020');
+      stored.delete(stored.get('buyer-v5')!.generation + '/1020');
       const page = await search([near], [], prefs, 'max_price=400000', []);
       expect(page.listings[0]).toMatchObject({ _id: near._id, ubahn_walk_minutes: 5, ranking: { preference: 15 } });
       expect(error).toHaveBeenCalled();
@@ -426,7 +440,7 @@ describe('location-led purchase search', () => {
       stored.clear();
       stored.set('buyer-v3', { generation: 'old-dates' });
       await publishRankings(database([], market, [old]));
-      expect(stored.get('buyer-v4')!.previous).toBeUndefined();
+      expect(stored.get('buyer-v5')!.previous).toBeUndefined();
       const check = async () => {
         const page = async (query: string) => (await topListings(database(market, []), new URLSearchParams(query))).page;
         const top = await page('sort=date_desc&limit=20');
@@ -442,11 +456,11 @@ describe('location-led purchase search', () => {
         expect(all.at(-1)).toMatchObject({ _id: undated._id, first_scraped_at: null });
       };
       await check();
-      const first = stored.get('buyer-v4')!.generation;
+      const first = stored.get('buyer-v5')!.generation;
       // The next generation refreshes every ad and loses a district, so searches fall back to the previous one.
       await publishRankings(database([], market.map(row => ({ ...row, processed_at: now + 60 })), [old]));
       await check();
-      const { generation, previous } = stored.get('buyer-v4')!;
+      const { generation, previous } = stored.get('buyer-v5')!;
       expect(previous).toBe(first);
       stored.delete(generation + '/1020');
       await check();
