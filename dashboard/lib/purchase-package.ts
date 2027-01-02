@@ -9,6 +9,8 @@ const packageSignal = new RegExp(parking + '|' + spaces + '|gesamtkaufpreis', 'i
 const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. ]\d{3}){1,2}|\d{4,8})(?!\d|[.]\d|,\d*[1-9])`;
 const total = new RegExp(String.raw`\bgesamtkaufpreis\s*(?:beträgt|von|:|=)?\s*${amount}`, 'i');
 const plus = String.raw`(?:zzgl\.?|zuzüglich)`;
+// Not after "Auf Wunsch: zzgl. EUR 30.000 Garagenstellplatz".
+const taken = '(?<!auf wunsch |auf wunsch: |optional |optional: )';
 // "Garage Nr 25 (VERPFLICHTEND) EUR 25.900" and "Der Kauf eines Stellplatzes ist verpflichtend. Der Kaufpreis von EUR 25.900"
 const linked = String.raw`(?:es)?(?:\s*\(?nr\.?\s*\d+\)?)?(?:\s*\((?:optional zu erwerben|verpflichtend)\)|\s+ist\s+verpflichtend(?:\s+anzukaufen)?\.\s+(?:der\s+)?kaufpreis(?:\s+von)?|(?:\s+welcher)?(?:\s+muss)?(?=\s+für\s))?`;
 const space = new RegExp(String.raw`\b(?:${parking})${linked}[\s:(,–-]*(?:(?:um|für|kostet|zum (?:kauf)?preis von|verpflichtend zu kaufen)\s+)?(?:${plus}\s*)?${amount}`, 'i');
@@ -17,7 +19,7 @@ const belongs = new RegExp(String.raw`(?:${[
   String.raw`\bzur wohnung gehört (?:auch )?(?:ein|eine) (?:${parking}), (?:der|die|das) `,
   String.raw`\bwohnung wird mit (?:einem|einer) (?:${parking}) verkauft \((?:kaufpreis:? )?`,
   String.raw`(?:\bgemeinsam mit der wohnung (?:veräußert|verkauft|zu erwerben ist)|platz muss miterworben werden)\. der (?:kauf)?preis für (?:den|die|das) (?:${parking}) (?:beträgt|beläuft sich auf) `,
-  String.raw`(?<!auf wunsch |optional )\bzzgl\. (?=(?:€|eur) ?[\d.]{4,9}(?:,[-–\d]{1,3})? (?:${parking})\b)`,
+  String.raw`${taken}\bzzgl\. (?=(?:€|eur) ?[\d.]{4,9}(?:,[-–\d]{1,3})? (?:${parking})\b)`,
   String.raw`\b(?:kauf)?preis für (?:den|die|das) (?:da)?zugehörigen? (?:[a-zäöü]+-)?(?:stapel|duplex)?(?:${parking}) beträgt `,
   String.raw`\b(?:${parking})(?: \([^)€]{1,40}\))?:? (?=(?:€|eur) ?[\d.]{4,9}(?:,[-–\d]{1,3})? (?:zuzüglich|zzgl\.) zum (?:kauf|angebots)preis\b)`,
 ].join('|')})${amount}`, 'i');
@@ -26,7 +28,7 @@ const extra = String.raw`(?<!nicht\s|kein\s|keine\s)(?:verpflichtend\w*|obligato
 // "Tiefgaragenstellplatz: EUR 29.000,00 (zzgl. 20% USt) für Anleger, EUR 31.000,00 für Eigennutzer"
 const ownerSpace = new RegExp(String.raw`\b(?:${parking}):? ?(?:€|eur) ?[\d.]{4,9}(?:,\d{2})? \(zzgl\. 20 ?% ust\.?\) für anleger, ${amount}(?:,\d{2})? für eigennutzer`, 'i');
 // In "Anlegerpreis zzgl. 20 % USt, Stellplatz: EUR 50.000" only the tax comes on top.
-const plusSpace = '(?<!auf wunsch )' + plus + String.raw`(?!\s*\(?\d+\s*%|\s*(?:gesetzl\S*\s*)?(?:ust|mwst|umsatzsteuer))`;
+const plusSpace = taken + plus + String.raw`(?!\s*\(?\d+\s*%|\s*(?:gesetzl\S*\s*)?(?:ust|mwst|umsatzsteuer))`;
 // Two compulsory spaces "je EUR 50.000" have no single price that we could add.
 const tiedSpaces = String.raw`\b${spaces}\b(?:[^.!?;]|\.(?=\d)){0,40}\bverpflichtend|\bverpflichtend die \d+ ${spaces}\b`;
 const tied = String.raw`\b(?:nur|ausschließlich) (?:gemeinsam|zusammen) mit (?:dem|der|einem|einer) (?:${parking})\b`;
@@ -39,7 +41,7 @@ const optional = new RegExp([
   String.raw`\bmöglichkeit\b${inSentence}{0,40}?\b(?:${parking})\b${inSentence}{0,40}?\b(?:erwerben|kaufen)`,
   String.raw`\bsteht ein(?:\s+\w+)?\s+(?:${parking})\b${inSentence}{0,60}?\bzur verfügung`,
   String.raw`\b(?:${parking})\b${inSentence}{0,30}? steht (?:zusätzlich )?zum (?:erwerb|kauf) zur verfügung`,
-  String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b|\bauf wunsch (?:zzgl\. ${amount}(?:,[-–\d]{1,3})? )?(?:${parking})\b`,
+  String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b|\bauf wunsch (?:${parking})\b|\b(?:auf wunsch|optional):? zzgl\. ${amount}(?:,[-–\d]{1,3})? (?:${parking})\b`,
   String.raw`\b(?:${parking})\s+um\s+${amount}\s*(?:€|eur(?:o)?)?\s*erhältlich\b|\bum\s+${amount}\s*(?:€|eur(?:o)?)? (?:pro|je) (?:${parking})\b`,
 ].join('|'), 'i');
 const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
