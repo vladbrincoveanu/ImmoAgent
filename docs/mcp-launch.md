@@ -219,7 +219,7 @@ The demand report also accepts a configured `ADMIN_PASSWORD`. For automated bank
 
 ### Complimentary Google profile
 
-An existing Google profile can use all of Pro without a Stripe subscription: every home in a search, Market history, alerts, more watched homes and a personal MCP key. The person has to sign in once first. Set `MONGODB_URI` for the intended installation, then run `node dashboard/scripts/profile-pro.mjs grant <account-id>`. The command also takes the profile's Google email in place of the ID. It stops unless exactly one profile matches. `status` in place of `grant` shows whether Pro is active without changing anything.
+An existing Google profile can use all of Pro without a Stripe subscription: every home in a search, Market history, alerts, more watched homes and a personal MCP key. The person has to sign in once first. Set `MONGODB_URI` for the intended installation, then run `node dashboard/scripts/profile-pro.mjs status <google-email>`. It changes nothing and shows the matching profile's ID, last sign-in and Pro access. Check that this is the right person, as an email can change hands. Then run the same script with `grant <account-id>`.
 
 Each profile gets its own seat, numbered 0, -1, -2 and so on, with separate alerts and keys. Repeating the grant preserves them. These seats are excluded from customer capacity and paid demand reports. Keep account IDs and emails out of the repository, which is public.
 

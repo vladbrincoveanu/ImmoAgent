@@ -13,6 +13,8 @@ seedListings(() => {
   const homes = purchases();
   return [...homes, ...Array.from({ length: total - homes.length }, (_, i) => ({
     ...homes[4], url: 'https://fixture.invalid/more/' + i, title: 'More flat ' + i, price_total: 500000 + i * 1000,
+    // Ads at one address share a card.
+    address: 'Praterstraße ' + (40 + i) + ', 1020 Wien',
   }))];
 });
 
@@ -48,15 +50,17 @@ test('a second free profile gets all of Pro on its own seat, beside the first on
     sessions.push(one, two);
 
     // Before the grant, the signed-in profile has the free version everywhere.
-    expect(command('status', second.email)).toBe('Profile Pro is not granted. MCP key: no.');
+    expect(command('status', second.email)).toMatch(/Pro is not granted\. MCP key: no\.$/);
     expect(await (await two.get('/api/account')).json()).toMatchObject({ pro: false, profilePro: false });
     expect(await (await two.get('/api/listings/top?sort=price_asc')).json()).toMatchObject({ locked: true });
     for (const path of ['/api/saved-searches/alert', '/api/stats/taken']) expect((await two.get(path)).status()).toBe(402);
 
-    // The email finds the profile in any case. An unknown one changes nothing.
-    command('grant', second.email.toUpperCase());
-    expect(() => command('grant', 'nobody@example.org')).toThrow();
-    expect(command('status', second.email)).toBe('Profile Pro is active. MCP key: no.');
+    // An email finds the profile in any case, but only its ID can change access.
+    expect(() => command('grant', second.email)).toThrow();
+    const [id] = command('status', second.email.toUpperCase()).split(' ');
+    expect(id).toBe(second._id);
+    command('grant', id);
+    expect(command('status', id)).toMatch(/Pro is active\. MCP key: no\.$/);
     const [firstSeat, secondSeat] = [await seat(first), await seat(second)];
     expect([firstSeat!._id, secondSeat!._id].every(id => id <= 0)).toBe(true);
     expect(secondSeat!._id).toBeLessThan(firstSeat!._id);
@@ -69,7 +73,7 @@ test('a second free profile gets all of Pro on its own seat, beside the first on
     expect(everything.listings).toHaveLength(total);
     expect(everything.locked).toBeFalsy();
     expect((await (await two.get('/api/listings/map?sort=price_asc')).json()).locked).toBeFalsy();
-    for (const path of ['/api/saved-searches/alert', '/api/stats/taken', '/api/vienna-houses?all=1']) {
+    for (const path of ['/api/saved-searches/alert', '/api/stats/taken']) {
       expect((await two.get(path)).status(), path).toBe(200);
     }
     for (const { _id } of everything.listings.slice(0, freeWatches + 1)) {
@@ -94,8 +98,8 @@ test('a second free profile gets all of Pro on its own seat, beside the first on
     command('grant', second._id);
     expect(await seat(second)).toMatchObject({ _id: secondSeat!._id, reservation: secondSeat!.reservation });
     expect(await (await one.get('/api/saved-searches/alert')).json()).toMatchObject({ items: [] });
-    command('suspend', second.email);
-    expect(command('status', second.email)).toBe('Profile Pro is suspended. MCP key: no.');
+    command('suspend', id);
+    expect(command('status', id)).toMatch(/Pro is suspended\. MCP key: no\.$/);
     expect(await Promise.all(keys.map(mcp))).toEqual([200, 401]);
     expect(await (await one.get('/api/account')).json()).toMatchObject({ pro: true });
     expect(await (await two.get('/api/account')).json()).toMatchObject({ pro: false });

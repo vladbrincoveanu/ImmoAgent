@@ -1,14 +1,15 @@
 // Offline only. Bind to the verified Google subject already in web_accounts.
-// An email only finds that profile. The seat never depends on it, because it can change.
+// An email can change hands, so it only finds profiles for status. Every change needs the ID.
 import { randomBytes } from 'node:crypto';
 import { MongoClient } from 'mongodb';
 import { mongoTls } from '../lib/mongo-tls.cjs';
 
 async function main() {
-  const [action, who, ...extra] = process.argv.slice(2);
+  const [action, account_id, ...extra] = process.argv.slice(2);
+  const lookup = action === 'status' && /^[^@\s]+@[^@\s]+$/.test(account_id);
   if (!['status', 'grant', 'suspend', 'allow-derstandard', 'deny-derstandard'].includes(action) || extra.length
-      || !/^(acct_[a-f0-9]{64}|[^@\s]+@[^@\s]+)$/.test(who) || !process.env.MONGODB_URI) {
-    console.error('Set MONGODB_URI and pass status, grant, suspend, allow-derstandard or deny-derstandard followed by the web_accounts ID or the Google email.');
+      || !(lookup || /^acct_[a-f0-9]{64}$/.test(account_id)) || !process.env.MONGODB_URI) {
+    console.error('Set MONGODB_URI and pass grant, suspend, allow-derstandard or deny-derstandard followed by the web_accounts ID. Status also takes a Google email.');
     process.exitCode = 1;
     return;
   }
@@ -16,17 +17,18 @@ async function main() {
   try {
     const db = client.db('immo');
     const seats = db.collection('mcp_seats');
-    const matches = who.includes('@') ? await db.collection('web_accounts').find({ email: who },
-      { projection: { _id: 1 }, collation: { locale: 'en', strength: 2 } }).limit(2).toArray() : [{ _id: who }];
-    if (matches.length !== 1) throw new Error();
-    const account_id = matches[0]._id;
     // Checkout uses positive integers. Every complimentary profile has its own seat
     // at or below zero, with its own reservation, alerts and MCP key.
     const target = { _id: { $lte: 0 }, account_id };
     if (action === 'status') {
-      const seat = await seats.findOne(target, { projection: { state: 1, paid_until: 1, key_hash: 1 } });
-      const active = seat?.state === 'active' && seat.paid_until > new Date();
-      console.log(`Profile Pro is ${active ? 'active' : seat ? 'suspended' : 'not granted'}. MCP key: ${seat?.key_hash ? 'yes' : 'no'}.`);
+      const profiles = await db.collection('web_accounts').find(lookup ? { email: account_id } : { _id: account_id },
+        { projection: { last_sign_in: 1 }, collation: { locale: 'en', strength: 2 } }).toArray();
+      if (!profiles.length) throw new Error();
+      for (const { _id, last_sign_in } of profiles) {
+        const seat = await seats.findOne({ ...target, account_id: _id }, { projection: { state: 1, paid_until: 1, key_hash: 1 } });
+        const active = seat?.state === 'active' && seat.paid_until > new Date();
+        console.log(`${_id} last signed in ${last_sign_in.toISOString().slice(0, 10)}. Pro is ${active ? 'active' : seat ? 'suspended' : 'not granted'}. MCP key: ${seat?.key_hash ? 'yes' : 'no'}.`);
+      }
       return;
     }
     if (action === 'allow-derstandard' || action === 'deny-derstandard') {
