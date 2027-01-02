@@ -14,12 +14,14 @@ const verb = String.raw`(?:(?:ist|sind|wurden?|läuft|laufen|besteht)\s+)?`;
 
 // Ads for one home also describe the building: "freie Wohnungen sowie ausgewählte vermietete Bestandsobjekte",
 // "davon 13 unbefristet vermietete Altbauwohnungen", "27 Wohnungen bezugsfrei, während eine Einheit unbefristet vermietet ist".
-// A package ("Paket aus 6 vermieteten Wohnungen") and a plain "vermietete Wohnungen" still count.
+// A package ("Paket aus 4 Wohnungen, davon 3 vermietet") and a plain "vermietete Wohnungen" still count.
+// "Die Einheit ist leerstehend" settles it for this home. "Unbefristet vermietete Wohnungen" are then the neighbours.
 const homes = String.raw`[a-zäöü]*(?:wohnungen|einheiten|objekten?)\b`;
-const neighbours = ['', 'unbefristet ', 'befristet '].flatMap(term => ['sowie \\d ', 'sowie \\d\\d ', 'davon \\d ', 'davon \\d\\d ',
+const neighbours = ['', 'unbefristet ', 'befristet '].flatMap(term => ['einheiten sowie \\d ', 'einheiten sowie \\d\\d ', 'davon \\d\\d ',
   'freie und ', 'freie wohnungen sowie ', 'wohnungen sowie ausgewählte ', 'ürftige wohnungen sowie ', 'während eine einheit '].map(words => words + term)).join('|');
-// The first letter saves looking back at every other word.
-const ofNeighbours = '(?=[uvb])(?<!' + neighbours + ')';
+const thisVacant = String.raw`(?:\b(?:diese|die) (?:einheit|wohnung) ist (?:derzeit |aktuell )?(?:leer\s?stehend|bestandsfrei|bezugsfrei)|\bleer\s?stehende wohnung\b)`;
+// The first letter saves looking back at every other word. MongoDB matches the whole text, tenureFacts one sentence.
+const ofNeighbours = '(?=[uvb])(?<!' + neighbours + ')' + String.raw`(?!(?:(?:un)?befristet )?vermietete ${homes}[\s\S]*${thisVacant})`;
 // "Die vermieteten Bestandsobjekte" and "die übrigen, aktuell vermieteten Wohnungen" are the other homes.
 const letHomes = String.raw`(?<=\b(?:die|der|den) vermieteten|, aktuell vermieteten)\s+${homes}`;
 
@@ -54,7 +56,7 @@ const sum = String.raw`(?:\s*(?:€|eur)\s*\d[\d.,]*|:\s*\d[\d.,]*|\s\d[\d.,–-
 
 const existingTenant = disclosure([
   ofNeighbours + String.raw`(?<!nicht unbefristet\s|nicht befristet\s)vermietet(?:e[mnrs]?)?(?!${letHomes}|\s+bestandsobjekte\b|\s+(?:werden|wird|werden kann|oder verkauft))|sitzende[mnrs]?\s+mietern?`,
-  String.raw`(?<!ihren )(?:aufrechte|bestehende|laufende|aktuelle)[mnrs]?\s+${lease}|${lease}\s+(?:wird|ist|sind|werden)\s+(?:zu\s+)?übern(?:ommen|ehmen)`,
+  String.raw`(?<!werden mit ihren )(?:aufrechte|bestehende|laufende|aktuelle)[mnrs]?\s+${lease}|${lease}\s+(?:wird|ist|sind|werden)\s+(?:zu\s+)?übern(?:ommen|ehmen)`,
   String.raw`mieter\s+(?:ist\s+)?vorhanden|(?:derzeitige|aktuelle|jetzige)[nr]?\s+mieter(?:in)?|bewohnt\s+von\s+(?:einem\s+|einer\s+)?mieter(?:in|n)?`,
   String.raw`${lease}\s+(?:endet|läuft)|nach\s+(?:ablauf|ende)\s+des\s+(?:befristeten\s+)?${lease}`,
   String.raw`(?<!${guessed})(?:${rentWord}|miete(?:\s*:|\s+(?:beträgt|von|derzeit|aktuell|monatlich|netto|ca\.)){0,4})${sum}`,
@@ -147,8 +149,7 @@ const elsewhere = [
   /\b\d{1,3} (?:wohnungen|einheiten) (?:[a-zäöü]+ ){0,3}(?:bezugs|bestands)frei/gi,
   /\b(?:war|waren|zuletzt|bisher|früher|ehemals|vormals|previously|formerly)\b(?:(?!\b(?:ist|sind|derzeit|aktuell|noch|seit)\b)[^,])*?\bvermietet\b/gi,
 ];
-// "Die Einheit ist leerstehend" settles it for this home. "Unbefristet vermietete Wohnungen" are then the neighbours.
-const thisVacant = /\b(?:diese|die) (?:einheit|wohnung) ist (?:derzeit |aktuell )?(?:leer\s?stehend|bestandsfrei|bezugsfrei)|\bleer\s?stehende wohnung\b/i;
+const saysVacant = new RegExp(thisVacant, 'i');
 const letNearby = new RegExp(String.raw`\b(?:un)?befristet vermietete ${homes}`, 'gi');
 const estimate = /möglich|erzielbar|poten[zt]i|prognos|kalkul|erwart|realistisch|(?:markt|orts)üblich|geschätzt|angenommen|durchschnitt|könn|kann|würde|bei (?:einer )?vermietung/i;
 const amount = /miet(?:zins|einnahme|erlös|ertrag|e\b)/i;
@@ -168,7 +169,7 @@ function tenureFacts(ad, now = Date.now()) {
     .flatMap(text => text.replace(/[^\S\n]+/g, ' ')
       // Portals can put a rent on the line below its label.
       .replace(/\s*\n\s*(?=(?:€|eur)\s*\d)/gi, ' ').split(sentence)).map(text => ({ key, text })));
-  const others = clauses.some(({ text }) => thisVacant.test(text)) ? [...elsewhere, letNearby] : elsewhere;
+  const others = clauses.some(({ text }) => saysVacant.test(text)) ? [...elsewhere, letNearby] : elsewhere;
   const current = clauses.map(({ key, text }) => ({ key, text: others.reduce((rest, p) => rest.replace(p, ' '), text) }));
   const find = (pattern, rows = current) => rows.find(({ text }) => pattern.test(text))?.key;
   const status = ad.availability_status;

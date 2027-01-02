@@ -350,6 +350,8 @@ it.each([
   ['Betriebskosten betragen derzeit € 273,14 plus Rücklagen € 112,31. Der Rücklagenstand beträgt per 11/26 € 293.885,-', { betriebskosten: 273.14, ruecklage_eur_month: 112.31 }],
   ['Betriebskosten inkl. USt.: 181,36 Euro Rücklage: 87,97 Euro Heizungs-Akonto inkl. USt.: 74,38 Euro', { betriebskosten: 181.36, ruecklage_eur_month: 87.97 }],
   ['* RÜCKLAGE WOHNUNG: 50,80 € * BETRIEBSKOSTEN GARAGE: 25,35 € * RÜCKLAGE GARAGE: 5,08 €', { ruecklage_eur_month: 50.8 }],
+  ['Betriebskosten: € 170,00. Davon Rücklage: € 40,00', { monthly_charges_eur: 170, ruecklage_eur_month: undefined }],
+  ['Monatliche Kosten: € 85 FÜR HEIZUNG', { monthly_charges_eur: undefined }],
   ['WE-Rücklage: € 15,00 p.M. derzeit', { ruecklage_eur_month: 15 }],
   ['Betriebskosten: 141,57 Betriebskosten 68,16 Reparaturrücklage 14,16 USt. (10 %) --------------- 223,89 Gesamt Kaufpreis: EUR 429.000,--', { monthly_charges_eur: 223.89 }],
   ['• Rücklage EUR 117,74 • Betriebskosten EUR 148,72 GESAMT Vorschreibung EUR 281,33 sowie Gas', { monthly_charges_eur: 281.33 }],

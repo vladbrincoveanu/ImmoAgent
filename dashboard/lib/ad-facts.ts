@@ -41,7 +41,7 @@ const reserve = String.raw`(?:der )?(?:(?:reparatur|instandhaltungs)?(?:rücklag
 // "Betriebskosten (inkl. Heizung, Warmwasser, Garage & USt.)" stay without the reserve.
 const services = String.raw`(?:(?:heizung|warmwasser|lift|garage|${vat})(?:\s?[,+&]\s?| und )?){1,5}`;
 const qualifier = new RegExp(String.raw`^(?: für die wohnung)?\s*(?:(?:, (?:steuern?|${vat}))? ?\(?((?:${including}|und) ${items}${reserve})(?: und (?:steuern?\b|${vat})|(?:\s?\+\s?(?:lift|${vat}))+| und (?:lift|aufzugs)kosten| sowie [^:.€0-9]{1,60}(?=:))?\)?|\(?${including} ${services}\)?)(?=[\s:])`, 'i');
-const reserveAfter = new RegExp(String.raw`^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?(?:bereits )?${including}|und inkludieren[^.€0-9]{0,60}) ${items}${reserve}|^(?:${including} ${vat} ?)?\((?:bk|betriebskosten), ${items}${reserve}|^${including} ${vat}, einschließlich ${reserve}`, 'i');
+const reserveAfter = new RegExp(String.raw`^[.,;(]? ?davon ${reserve}|^(?:(?:monatlich |(?:pro |\/ ?)monat |mtl\.? )?\(?(?:bereits )?${including}|und inkludieren[^.€0-9]{0,60}) ${items}${reserve}|^(?:${including} ${vat} ?)?\((?:bk|betriebskosten), ${items}${reserve}|^${including} ${vat}, einschließlich ${reserve}`, 'i');
 const reserveOnTop = new RegExp(String.raw`^\(?(?:exkl\.?|zzgl\.?|zuzüglich) ${reserve}`, 'i');
 const madeUp = new RegExp(String.raw`^setzen sich (?:wie folgt )?zusammen aus\b(?:[^.!?\n]|\.(?=\d)){0,60}?${reserve}`, 'i');
 // "179,85 € zzgl. 10% USt." is net. Running costs carry 10% VAT.
@@ -70,7 +70,7 @@ const parkingBill = /\bfür die wohnung und (?:€|eur) ?(\d{1,3},\d{2})(?:[^.\n
 const reserveAdded = new RegExp(String.raw`\b(?:bk|betriebskosten)(?: ?\+ ?(?:${vat}|lift))* ?\+ ?(?:(?:reparatur|instandhaltungs)[- ]?)?rücklagen?\s*:\s*${money}`, 'giu');
 // "WE-Rücklage: € 15,00 p.M." and "Instandhaltungsrücklage inkl. Lift EUR 72,57", not a balance or the share inside a bill.
 const reserveKind = String.raw`(?:(?:we|rep\.?|reparatur|instandhaltungs|erhaltungs)[- ]?)`;
-const statedReserve = new RegExp(String.raw`(?<!\p{L}|${reserveKind}|(?:${including}|\+|stand der|lift|garagen?) (?:der )?)${reserveKind}?(?:rücklagen?(?:beitrag|betrag)?|fonds)` +
+const statedReserve = new RegExp(String.raw`(?<!\p{L}|${reserveKind}|(?:${including}|\+|davon|stand der|lift|garagen?) (?:der )?)${reserveKind}?(?:rücklagen?(?:beitrag|betrag)?|fonds)` +
   String.raw`(?: wohnung| inkl\.? lift)?\s*[:=]?\s*${money}(?!\s*(?:,-+\s*)?(?:\/(?! ?mon)|pro (?!monat)|je |bis\b|[-–]\s?(?:€|eur|\d)|jährlich|p\. ?a\.))`, 'giu');
 
 /** The monthly payment into the reserve fund. Two amounts can belong to two homes. More than € 4 per m² is a balance. */
@@ -97,7 +97,7 @@ function monthlyCosts(text: string) {
     if (!value || (!value[2] && !/€|eur/i.test(value[0]))) continue;
     const after = labelled.slice(value[0].length).trimStart();
     // "Monatliche Kosten: € 85 für Heizung" is one part of the bill. "Für nähere Informationen" starts a new sentence.
-    if (whole && /^für /.test(after)) continue;
+    if (whole && /^für (?!nähere |weitere |fragen |rückfragen )/i.test(after)) continue;
     const net = !whole && plusVat.test(after);
     if (!net && /\bnetto\b/i.test(value[0])) continue;
     const euros = net ? Math.round(number(value[1]) * 110) / 100 : number(value[1]);
