@@ -44,16 +44,16 @@ test('saved and shared homes show the cash and monthly cost of the plain detail 
   await page.goto('/dashboard/shortlist?max_equity=200000&ltv=60&rate=9');
   await expectCosts(page);
   await expect(page.getByLabel('Private note').first()).toHaveValue('Private visit');
-  await page.getByRole('button', { name: 'Share shortlist' }).click();
-  await expect(page.getByText('Link copied')).toBeVisible();
+  await page.getByRole('button', { name: 'Share list' }).click();
+  await expect(page.getByText('Link copied.')).toBeVisible();
   const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-  expect(link.pathname + link.search + link.hash).toBe('/dashboard/shortlist#' + ids.join(','));
+  expect(link.pathname + link.search + link.hash).toBe('/dashboard/favourites#' + ids.join(','));
 
   const guest = await browser.newContext({ baseURL });
   try {
     const second = await guest.newPage();
     await second.goto('/dashboard/shortlist' + link.hash);
-    await expect(second.getByRole('heading', { name: 'Shared shortlist' })).toBeVisible();
+    await expect(second.getByRole('heading', { name: 'Shared favourites' })).toBeVisible();
     await expectCosts(second);
     await expect(second.getByLabel('Private note')).toHaveCount(0);
 

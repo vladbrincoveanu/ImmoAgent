@@ -78,6 +78,19 @@ sensitive, so they have to come from their source.
 | Pro checkout | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `MCP_DELIVERY_SECRET`, `MCP_MAIL_QUEUE_KEY` | Stripe. The last two must equal the old values, or keys already sold and queued mail stop working |
 | Administrator access | `ADMIN_PASSWORD` | Choose a new one |
 | Optional analytics | `POSTHOG_PROJECT_TOKEN` | PostHog |
+| Price emails for favourites | `FAVOURITE_MAIL` | The value `1`. Turn on the mail job first, as below |
+
+Price emails for favourites need Google sign-in and a worker release that
+includes them. The mail job already runs every minute and uses the existing
+mailbox. Turn the job on first, so the site never offers an email that nobody
+sends:
+
+```sh
+kubectl -n immo-coop create configmap settings --from-literal=FAVOURITE_MAIL=1
+python3 -IB /opt/immo-web/web.py set FAVOURITE_MAIL
+```
+
+To stop, delete the ConfigMap. The next run of the job sends nothing.
 
 ## Operate
 

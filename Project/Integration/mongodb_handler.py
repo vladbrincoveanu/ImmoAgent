@@ -434,18 +434,22 @@ class KeyMailQueue:
 class WatchQueue:
     """Compare the homes people watch with their ads as we last read them."""
 
+    field = "watching"
+
     def __init__(self, db):
+        self.db = db
         self.accounts = db["web_accounts"]
-        self.listings = db["listings"]
+
+    def _rows(self, ids, collection="listings"):
+        fields = ("url processed_at purchase_reserved title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
+                  "price_total price_is_estimated price_history area_m2")
+        return {str(row["_id"]): row for row in self.db[collection].find(
+            {"_id": {"$in": list(ids)}}, dict.fromkeys(fields.split(), 1))} if ids else {}
 
     def changes(self):
         """Yield (account, watch, listing, event). The event is 'gone', 'drop' or 'rebase'."""
         accounts = list(self.accounts.find({"watching.0": {"$exists": True}}, {"email": 1, "watching": 1}))
-        ids = {ObjectId(watch["id"]) for account in accounts for watch in account["watching"]}
-        fields = ("url processed_at purchase_reserved title bezirk listing_status offline_reason url_is_valid is_genossenschaft coop_kind coop_source buyable "
-                  "price_total price_is_estimated price_history area_m2")
-        rows = {str(row["_id"]): row for row in self.listings.find(
-            {"_id": {"$in": list(ids)}}, dict.fromkeys(fields.split(), 1))} if ids else {}
+        rows = self._rows({ObjectId(watch["id"]) for account in accounts for watch in account["watching"]})
         for account in accounts:
             for watch in account["watching"]:
                 row = rows.get(watch["id"])
@@ -454,7 +458,7 @@ class WatchQueue:
                     yield account, watch, row, event
 
     @staticmethod
-    def _event(seen, row):
+    def _event(seen, row, rises=False):
         if row.get("listing_status") == "taken":
             return "gone"
         price = row.get("price_total")
@@ -463,28 +467,66 @@ class WatchQueue:
             return None
         # A real change keeps the old ask in the history. Correcting a misread price does not.
         changed = any(old and old.get("price_total") == seen for old in row.get("price_history") or [])
-        if seen is None or price >= seen or not changed:
+        if seen is None or not changed or (price >= seen and not rises):
             return "rebase"
         # As in price-cuts.ts: larger falls are usually corrected ads, and 1.2 is one price with and without 20% VAT.
-        return "rebase" if price < seen * .7 or abs(seen / price - 1.2) < .003 else "drop"
+        low, high = sorted((price, seen))
+        if low < high * .7 or abs(high / low - 1.2) < .003:
+            return "rebase"
+        return "drop" if price < seen else "rise"
 
-    @staticmethod
-    def _watch(account, watch, **match):
-        return {"_id": account["_id"], "watching": {"$elemMatch": {"id": watch["id"], "price": watch.get("price"), **match}}}
+    def _watch(self, account, watch, **match):
+        return {"_id": account["_id"], self.field: {"$elemMatch": {"id": watch["id"], "price": watch.get("price"), **match}}}
 
     def claim(self, account, watch, now):
         """Stopping a watch or deleting the account cancels the mail. An interrupted run retries after the lease."""
         return self.accounts.update_one(
             self._watch(account, watch, **{"$or": [{"due": None}, {"due": {"$lte": now}}]}),
-            {"$set": {"watching.$.due": now + timedelta(minutes=5)}, "$inc": {"watching.$.attempts": 1}},
+            {"$set": {f"{self.field}.$.due": now + timedelta(minutes=5)}, "$inc": {f"{self.field}.$.attempts": 1}},
         ).modified_count == 1
 
     def retry(self, account, watch, due):
-        self.accounts.update_one(self._watch(account, watch), {"$set": {"watching.$.due": due}})
+        self.accounts.update_one(self._watch(account, watch), {"$set": {f"{self.field}.$.due": due}})
 
     def settle(self, account, watch, row, event):
-        self.accounts.update_one(self._watch(account, watch), {"$pull": {"watching": {"id": watch["id"]}}} if event == "gone" else {
-            "$set": {"watching.$.price": row["price_total"]}, "$unset": {"watching.$.due": "", "watching.$.attempts": ""}})
+        self.accounts.update_one(self._watch(account, watch), {"$pull": {self.field: {"id": watch["id"]}}} if event == "gone" else {
+            "$set": {f"{self.field}.$.price": row["price_total"]},
+            "$unset": {f"{self.field}.$.due": "", f"{self.field}.$.attempts": ""}})
+
+    def sent(self, account, watch, row, event):
+        if event == "drop" and self.field == "watching":
+            # The same home can be a favourite. Its owner knows this price now, so don't send it twice.
+            self.accounts.update_one({"_id": account["_id"], "favourites.id": watch["id"]}, {
+                "$set": {"favourites.$.price": row["price_total"]}, "$unset": {"favourites.$.due": "", "favourites.$.attempts": ""}})
+
+
+class FavouriteQueue(WatchQueue):
+    """Price changes of favourites, for people who turned these emails on. A favourite is never removed here."""
+
+    field = "favourites"
+
+    def changes(self):
+        """Yield (account, favourite, listing, event). The event is 'drop', 'rise' or 'rebase'."""
+        accounts = list(self.accounts.find({"favourite_emails": {"$exists": True}, "favourites.0": {"$exists": True}},
+                                           {"email": 1, "favourites": 1, "watching.id": 1, "watching.price": 1}))
+        homes = [(account, home) for account in accounts for home in account["favourites"] if not home.get("muted")]
+        ids = {home["id"] for _, home in homes}
+        # Houses and homes outside Vienna use the address of their ad as their ID.
+        urls = {key for key in ids if key.startswith("https://")}
+        rows = {**self._rows({ObjectId(key) for key in ids - urls}),
+                **self._rows(urls, "umland_homes"), **self._rows(urls, "vienna_houses")}
+        for account, home in homes:
+            row = rows.get(home["id"])
+            event = row and self._event(home.get("price"), row, rises=True)
+            if event == "drop" and any(watch["id"] == home["id"] and self._event(watch.get("price"), row) == "drop"
+                                       for watch in account.get("watching") or []):
+                continue  # The watch still has to send this drop, and then moves this price on as well.
+            if event and event != "gone":
+                yield account, home, row, event
+
+    def _watch(self, account, watch, **match):
+        # Turning the emails off, or muting this home, cancels a mail that waits for a retry.
+        return {"favourite_emails": {"$exists": True}, **super()._watch(account, watch, muted={"$ne": True}, **match)}
 
 
 def migration_manifest(db):
@@ -961,6 +1003,12 @@ class MongoDBHandler:
             fields['first_scraped_at'] = {'$ifNull': ['$first_scraped_at', observation]}
             fields['first_seen_estimated'] = {'$ifNull': [
                 '$first_seen_estimated', {'$and': ['$processed_at', {'$not': ['$first_scraped_at']}]}]}
+            # The same shape as for listings: the old ask, and when we saw its replacement.
+            replaced = {'price_total': '$price_total', 'recorded_at': {'$literal': home['processed_at']}}
+            fields['price_history'] = {'$cond': [
+                {'$and': ['$price_total', {'$ne': ['$price_total', home['price_total']]}]},
+                {'$concatArrays': [{'$ifNull': ['$price_history', []]}, [replaced]]},
+                {'$ifNull': ['$price_history', '$$REMOVE']}]}
             writes.append(pymongo.UpdateOne({'_id': home['url']}, [{'$set': fields}], upsert=True))
         if writes:
             self.db[collection].bulk_write(writes, ordered=False)

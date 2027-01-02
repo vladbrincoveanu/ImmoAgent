@@ -12,6 +12,7 @@ import type { Ranking } from '@/lib/purchase-ranking';
 import { PurchaseScore } from './PurchaseScore';
 import { PrivateAddress, type RankingSettingsState } from './RankingSettings';
 import { ListingVisit, WatchListing } from './AccountStatus';
+import { FavouriteButtons } from './Favourites';
 import { AddressBlock } from './AddressBlock';
 import { BuyerSummary } from './BuyerSummary';
 import { BankFinancingPanel } from './BankFinancingPanel';
@@ -140,6 +141,7 @@ function PropertyDialog({ id, onClose, query, params, ranking: selectedRanking, 
           <Sections summary={openArea => <ListingSummary openArea={openArea} listing={ranking ? { ...listing, score: null } : listing} rental={rental} plan={plan} />}
             sections={{
               Details: <>
+                {!rental && <FavouriteButtons id={id} hide={false} />}
                 {available !== false && <WatchListing id={id} rental={rental} />}
                 <PropertyFacts listing={ranking ? { ...listing, score_breakdown: null } : listing} rental={rental} />
                 {!rental && <BuyerSummary facts={{ ...listing, price_warning: priceWarning ?? listing.price_warning }} id={id} price={listing.price_total} plan={plan} />}

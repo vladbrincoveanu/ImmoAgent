@@ -60,7 +60,8 @@ test('a network error can be retried, and a late answer for a home taken off the
   await cards.nth(0).getByRole('button', { name: 'Try again' }).click();
   await expect.poll(() => count[first]).toBe(3);
   const dropped = page.waitForEvent('requestfailed', request => request.url().endsWith(first));
-  await cards.nth(0).getByRole('button', { name: 'Shortlisted' }).click();
+  await cards.nth(0).getByRole('button', { name: 'Favourite', exact: true }).click();
+  await cards.nth(0).getByRole('button', { name: 'Remove', exact: true }).click();
   await dropped; // The page gives up on the lookup, so its late answer cannot reach the list.
   release();
   await expect(cards).toHaveCount(1);
@@ -78,7 +79,7 @@ test('a signed-out shared view retries a failed lookup without private notes', a
       if (node instanceof Element && (node.matches('textarea') || node.querySelector('textarea'))) document.documentElement.dataset.noteShown = '1';
   }).observe(document, { childList: true, subtree: true }));
   const cards = await openSaved(page, `#${first},${second}`);
-  await expect(page.getByRole('heading', { name: 'Shared shortlist' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shared favourites' })).toBeVisible();
   await expect(cards.nth(0).getByRole('link', { name: 'Home a' })).toBeVisible();
   await expect(cards.nth(1)).toContainText(failed);
   await expect(page.getByLabel('Private note')).toHaveCount(0);
