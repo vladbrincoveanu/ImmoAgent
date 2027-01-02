@@ -38,5 +38,5 @@ Start with whether the request is finished. Then say whether the change is live 
 
 ## Workflow notes
 - New scraper: Application/scraping/<src>_scraper.py → wire into Application/main.py → add --<src>-only flag.
-- Dashboard changes: `.claude/rules/ui-testing.md` applies (targeted spec per iteration, full suite as final gate).
+- Dashboard changes: `.claude/rules/ui-testing.md` applies (targeted specs locally, full suite in CI).
 - Logs: Project/log/. Temp files: scratchpad, not /tmp. Data: Project/data/.
