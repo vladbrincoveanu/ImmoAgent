@@ -3,6 +3,7 @@ import os
 import sys
 import time
 from collections import Counter
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -240,6 +241,20 @@ def test_price_run_rechecks_every_publisher_after_concurrent_imports():
         check.reset_mock()
         run(Mock(), SOURCES, False)
         assert check.call_count == len(SOURCES)
+
+
+@pytest.mark.parametrize('stats, passes, fails', [
+    (Counter(total=1678, unverified=1605, unchanged=73), 1, False),
+    (Counter(total=1078, unverified=1078), 1, True),  # Nothing was read, so the run still fails.
+    (Counter(total=1000, unverified=200, unchanged=800), 2, False),
+    (Counter(total=8, unverified=6, unchanged=2), 2, False),
+    (Counter(total=300, unchanged=300, checkpoint_conflict=290), 2, False),
+])
+def test_second_pass_skips_only_a_publisher_that_hid_most_of_a_long_list(stats, passes, fails):
+    with patch('daily_prices.check_source', return_value=stats) as check:
+        with pytest.raises(SystemExit, match='derstandard') if fails else nullcontext():
+            run(Mock(), ['derstandard'], True)
+    assert check.call_count == passes
 
 
 def test_scheduled_summary_records_unresolved_urls_even_when_their_home_was_checked():
