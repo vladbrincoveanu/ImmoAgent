@@ -262,7 +262,8 @@ test('a sale by offers shows a guide price, and stated costs replace estimates o
     const { insertedIds } = await homes.insertMany([
       flat(0, { price_total: 200000, purchase_description: 'Der Verkauf wird über das digitale Angebotsverfahren abgewickelt.' }),
       flat(1, { purchase_description: '- Provisionsfrei - direkt vom Bauträger - Betriebskosten: EUR 159,92 monatlich (inkl. Rücklage EUR 53,01)' }),
-      ...Array.from({ length: 10 }, (_, i) => flat(i + 2)),
+      flat(2, { betriebskosten: 125.13, betriebskosten_estimated: false, purchase_description: 'Betriebskosten: € 137,64 inkl. 10% USt. WE-Rücklage: € 15,00 p.M.' }),
+      ...Array.from({ length: 10 }, (_, i) => flat(i + 3)),
     ]);
     const overview = page.getByRole('region', { name: 'Listing overview' });
     const offer = page.getByRole('region', { name: 'Before you make an offer' });
@@ -280,6 +281,10 @@ test('a sale by offers shows a guide price, and stated costs replace estimates o
     await expect(costs).toContainText('Monthly bill incl. reserve€160');
     await expect(costs).not.toContainText('Est. reserve');
     await expect(costs).toContainText('no agent fee');
+    await page.goto('/dashboard/listings/' + insertedIds[2]);
+    await expect(costs).toContainText('Running costs€138');
+    await expect(costs).toContainText('Reserve€15');
+    await expect(costs).not.toContainText('Est.');
   } finally {
     await homes.deleteMany({ testRun: run });
     await client.close();

@@ -337,6 +337,20 @@ it.each([
   ['Monatliche Kosten:\nWE-Rücklage: 198,28 €\nBetriebskosten dzt.: netto 163,60 € + 10% USt 16,36 € = brutto 179,96 €', { betriebskosten: 179.96, monthly_charges_eur: undefined }],
   ['BK derzeit netto € 138,23 Heizung netto €113,00 Rücklage €39,- Gesamt brutto/Monat €326,66 inkl. Rücklage', { monthly_charges_eur: 326.66 }],
   ['Betriebskosten: EUR 19,93 Reparaturrücklage EUR 88,28 Betriebskosten EUR 34,97 Betriebskosten Heizung EUR 6,99 20% USt. EUR 170,74 gesamt Nebenkosten:', { monthly_charges_eur: 170.74 }],
+  ['Gesamtbruttobetriebskosten € 209,65 Für nähere Informationen kontaktieren Sie uns', { monthly_charges_eur: 209.65 }],
+  ['Die Höhe der monatlichen Betriebskosten für die Wohnung inklusive Rücklage und Aufzugskosten beträgt insgesamt brutto 201,76 EUR.', { monthly_charges_eur: 201.76 }],
+  ['Die Betriebskosten inkl. Steuern und Reparaturrücklage betragen ca. 347,00 EUR monatlich.', { monthly_charges_eur: 347 }],
+  ['Kaufpreis: EUR 269.000,00 BK + Reparatur Rücklage: EUR 102,97', { monthly_charges_eur: 102.97 }],
+  ['BK + USt. + Reparatur Rücklage: 151,84 Euro', { monthly_charges_eur: 151.84 }],
+  ['Betriebskosten EUR 138,40 Lift-Betriebskosten EUR 1,58 Reparatur-Rücklage EUR 133,03 Monatsvorschreibung: EUR 273,01', { monthly_charges_eur: 273.01 }],
+  ['Betriebskosten € 109,53 zzg. 10% MwSt Reparaturrücklage € 54,18 Vorschreibung gesamt inkl. MwSt: € 174,66 / Monat', { monthly_charges_eur: 174.66 }],
+  ['Die Betriebskosten inklusive Warmwasser und Heizung belaufen sich derzeit auf rund 305,50 Euro monatlich!', { betriebskosten: 305.5, monthly_charges_eur: undefined }],
+  ['Betriebskosten (inkl. Heizung, Warmwasser, Garage & USt.):\nEUR 362,- / Monat', { betriebskosten: 362, monthly_charges_eur: undefined }],
+  ['Hausbetriebskosten inkl. Lift und USt. EUR140,21\nInstandhaltungsrücklage inkl. Lift EUR72,57\nReparaturrücklage Stand per Ende Dezember 2025 ca. EUR8.000', { betriebskosten: 140.21, ruecklage_eur_month: 72.57 }],
+  ['Betriebskosten betragen derzeit € 273,14 plus Rücklagen € 112,31. Der Rücklagenstand beträgt per 11/26 € 293.885,-', { betriebskosten: 273.14, ruecklage_eur_month: 112.31 }],
+  ['Betriebskosten inkl. USt.: 181,36 Euro Rücklage: 87,97 Euro Heizungs-Akonto inkl. USt.: 74,38 Euro', { betriebskosten: 181.36, ruecklage_eur_month: 87.97 }],
+  ['* RÜCKLAGE WOHNUNG: 50,80 € * BETRIEBSKOSTEN GARAGE: 25,35 € * RÜCKLAGE GARAGE: 5,08 €', { ruecklage_eur_month: 50.8 }],
+  ['WE-Rücklage: € 15,00 p.M. derzeit', { ruecklage_eur_month: 15 }],
   ['Betriebskosten: 141,57 Betriebskosten 68,16 Reparaturrücklage 14,16 USt. (10 %) --------------- 223,89 Gesamt Kaufpreis: EUR 429.000,--', { monthly_charges_eur: 223.89 }],
   ['• Rücklage EUR 117,74 • Betriebskosten EUR 148,72 GESAMT Vorschreibung EUR 281,33 sowie Gas', { monthly_charges_eur: 281.33 }],
   ['Gesamtvorschreibung Wohnung: EUR 143,71 Gesamtvorschreibung Garage: EUR 50,88', { monthly_charges_eur: 143.71 }],
@@ -349,7 +363,7 @@ it.each([
   ['Rücklage: € 65.364\nGesamt: € 299 pro m²', { monthly_charges_eur: undefined }],
 ])('reads whether the stated bill already includes the reserve: %s', (purchase_description, facts) => {
   const ad = buyerAd({ ...flat, purchase_description });
-  expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur }).toMatchObject(facts);
+  expect({ betriebskosten: ad.betriebskosten, monthly_charges_eur: ad.monthly_charges_eur, ruecklage_eur_month: ad.ruecklage_eur_month }).toMatchObject(facts);
 });
 
 it.each([
@@ -727,4 +741,17 @@ it.each(['Baugenehmigter Rohdachboden! Traumblick!', 'Baubewilligter DG-Ausbau |
 it.each(['Dachgeschossausbau im Erstbezug', '3 Zimmer mit bewilligter Dachterrasse', 'Zwei Wohnungen plus Rohdachboden', 'Altbauloft mit Rohdachboden',
   'WOHNEN / BÜRO / PRAXIS', 'Büro oder Wohnung in Toplage', 'Altbau nahe Bürozentrum'])('still treats %s as a home', title => {
   expect(buyerAd({ ...flat, title })).toMatchObject({ not_a_home: null, price_excluded: false });
+});
+
+it.each(['Rücklage: € 52.300', 'Stand der Rücklage: € 850', 'Rücklage per 31.12.2025: EUR 950', 'Rücklage: EUR 0,50 / m²', 'Rücklage 4,12 € pro Nutzwert', 'Rücklage: € 640 jährlich',
+  'Rücklage: € 40, Rücklage: € 55', 'Betriebskosten inkl. Rücklage 44,55 €', 'Rücklage Garage: € 25,35', 'Rücklage pro Jahr: € 640', 'Rücklage: € 30 bis € 60', 'Die Rücklage beträgt € 900'])(
+  'does not take a balance, a rate or a share for the monthly reserve: %s', purchase_description => {
+    expect(buyerAd({ ...flat, purchase_description }).ruecklage_eur_month).toBeUndefined();
+  });
+
+it('prefers the gross running costs in the text to the same amount without VAT', () => {
+  const stored = { ...flat, betriebskosten: 125.13, purchase_description: 'Betriebskosten : € 137,64 inkl. 10% USt. p.M. derzeit' };
+  expect(buyerAd(stored).betriebskosten).toBe(137.64);
+  expect(buyerAd({ ...stored, betriebskosten: 180 }).betriebskosten).toBe(180);
+  expect(buyerAd({ ...stored, ruecklage_eur_month: 20, purchase_description: 'Rücklage: € 15,00' }).ruecklage_eur_month).toBe(20);
 });
