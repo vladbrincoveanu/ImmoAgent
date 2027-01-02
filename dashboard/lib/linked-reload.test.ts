@@ -120,9 +120,121 @@ describe('a lift claim that changes after the ranking', () => {
   const search = async (query: string) => (await rankedPurchases(open(), new URLSearchParams('district=1020&' + query))).homes.map(row => row._id);
   const claims = (shown: Document) => ({ lift_present: true, image_url: '/photo.jpg', ...shown });
   const door = { title: 'Neu inseriert, Top 7', image_url: '/photo.jpg', source_enum: 'immo_sn' };
+  const flat = { title: 'Helle Altbauwohnung mit Balkon in ruhiger Lage', area_m2: 71.5, image_url: '/photo.jpg' };
+
+  it.each([
+    ['Wohnung mit Balkon', 'Wohnung ohne Aufzug und mit Balkon'],
+    ['Wohnung mit Balkon', 'Wohnung mit Balkon und ohne Aufzug'],
+    ['Wohnung mit Balkon', 'Wohnung ohne Aufzug, mit Balkon'],
+    ['Wohnung mit Balkon', 'Wohnung, ohne Aufzug, mit Balkon'],
+    ['Wohnung, mit Balkon', 'Wohnung ohne Aufzug, mit Balkon'],
+  ])('keeps a ranked flat after a lift edit from %s to %s', async (before, after) => {
+    for (const first of [true, false]) {
+      const shown = ad(claims({}));
+      const copy = ad({ ...door, description: 'Helle ' + before + '.' });
+      await publish(...(first ? [copy, shown] : [shown, copy]));
+      expect(await search('sources=willhaben&lift=true')).toEqual([String(shown._id)]);
+      rescrape(copy, { description: 'Helle ' + after + '.' });
+      expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+      expect(await search('sources=willhaben&lift=true')).toEqual([]);
+      expect((await view(shown)).row.lift_present).toBeNull();
+      rescrape(copy, { description: 'Helle ' + after + ' und unbefristet vermietet.' });
+      expect(await search('sources=willhaben')).toEqual([]);
+    }
+  });
+
+  it('uses the disputed lift for comparables and the score cutoff before filtering the prepared results', async () => {
+    const shown = ad(claims({}));
+    const copy = ad({ ...door, description: 'Helle Wohnung mit Balkon.' });
+    await publish(shown, copy, ...others().map(home => ({ ...home, lift_present: false })));
+    const db = open();
+    const results = async (minimum = 0) => (await rankedPurchases(db,
+      new URLSearchParams('district=1020&sources=willhaben&min_score=' + minimum))).homes;
+    expect(await results(50)).toEqual([]);
+    rescrape(copy, { description: 'Helle Wohnung ohne Aufzug und mit Balkon.' });
+    const detail = await view(shown, db);
+    expect(detail.ranking.value.count).toBe(16);
+    expect(await results()).toMatchObject([{ lift_present: null, score: detail.ranking.score, ranking: { value: { count: 16 } } }]);
+    expect(await results(50)).toMatchObject([{ _id: String(shown._id) }]);
+    // Returning to the original terms must also recover the original score on the same cached market.
+    rescrape(copy, { description: 'Helle Wohnung mit Balkon.' });
+    expect(await results()).toMatchObject([{ lift_present: true, ranking: { value: { count: 0 } } }]);
+    expect(await results(50)).toEqual([]);
+  });
+
+  it('updates search and detail when a dispute changes which neighbours are comparable', async () => {
+    const shown = ad(claims({}));
+    // At 15 comparables the district can support a price assessment.
+    const neighbours = others().slice(0, 15).map((home, i) => ({ ...home, parent_project_id: 1, lift_present: i !== 0 }));
+    const copy = ad({ ...neighbours[0], _id: at(now - 3600), source_enum: 'immo_sn', lift_present: null,
+      description: 'Helle Wohnung mit Balkon.' });
+    await publish(shown, ...neighbours, copy);
+    const db = open();
+    const results = async () => (await rankedPurchases(db, new URLSearchParams('district=1020&min_score=50'))).homes;
+    expect(await results()).toEqual([]);
+    rescrape(copy, { description: 'Helle Wohnung mit Aufzug und mit Balkon.' });
+    const detail = await view(shown, db);
+    expect(detail.ranking.value.count).toBe(15);
+    expect(await results()).toMatchObject([{ _id: String(shown._id), score: detail.ranking.score, lift_present: true }]);
+    await publish(shown, ...neighbours, copy);
+    copy.withdrawn = true;
+    expect(await results()).toEqual([]);
+    expect((await view(shown, db)).ranking.value.count).toBe(14);
+  });
+
+  it.each([
+    ['', ''], ['!', ''], ['.', ''], ['!', 'Ohne Aufzug.'],
+  ])('keeps differently priced relistings linked after adding “ohne Aufzug%s” %s', async (suffix, description) => {
+    const shown = ad({ ...flat, lift_present: true });
+    const copy = ad({ ...flat, price_total: 420000, source_enum: 'immo_kurier', lift_present: false });
+    await publish(shown, copy);
+    expect(await search('sources=willhaben&lift=true')).toEqual([]);
+    rescrape(copy, { title: flat.title + ': ohne Aufzug' + suffix, description });
+    for (const mode of ['prepared', 'republished', 'live']) {
+      if (mode === 'republished') await publish(shown, copy);
+      if (mode === 'live') delete process.env.VERCEL;
+      expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+      expect(await search('sources=willhaben&lift=true')).toEqual([]);
+      for (const row of [shown, copy]) {
+        expect((await view(row)).row).toMatchObject({ lift_present: null, price_total: row.price_total });
+      }
+    }
+  });
+
+  it.each(['prepared', 'live'])('keeps a distinctive headline link after a lift edit in %s search', async mode => {
+    const shown = ad({ ...flat, unit_number: '7', lift_present: true });
+    const copy = ad({ ...flat, address: 'Taborstraße', source_enum: 'immo_kurier', lift_present: false });
+    await publish(shown, copy);
+    if (mode === 'live') delete process.env.VERCEL;
+    expect(await search('sources=willhaben&lift=true')).toEqual([]);
+    rescrape(copy, { title: flat.title + ': ohne Aufzug' });
+    expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+    expect(await search('sources=willhaben&lift=true')).toEqual([]);
+    for (const row of [shown, copy]) expect((await view(row)).row.lift_present).toBeNull();
+  });
+
+  it.each<[string, Document]>([
+    ['another street', { address: 'Praterstraße' }], ['another door', { unit_number: '8' }],
+    ['another floor', { floor: 3 }], ['the same publisher', { source_enum: 'willhaben' }],
+  ])('does not use a lift edit to link a second offer from %s', async (_, difference) => {
+    const shown = ad({ ...flat, unit_number: '7', floor: 2, lift_present: true });
+    const other = ad({ ...flat, address: 'Taborstraße', floor: 2, source_enum: 'immo_kurier',
+      title: flat.title + ': ohne Aufzug', ...difference });
+    await publish(shown, other);
+    expect(await search('sources=willhaben&lift=true')).toEqual([String(shown._id)]);
+    expect((await view(shown)).row.lift_present).toBe(true);
+  });
+
+  it('keeps an exact portal match when only the full headline is distinctive', async () => {
+    const title = 'Helle Wohnung mit Aufzug';
+    const shown = ad({ ...flat, title, unit_number: '7', lift_present: true });
+    const copy = ad({ ...flat, title, address: 'Taborstraße', source_enum: 'immo_kurier', lift_present: false });
+    await publish(shown, copy);
+    expect(await search('sources=willhaben&lift=true')).toEqual([]);
+    expect((await view(shown)).row.lift_present).toBeNull();
+  });
 
   it.each(['two withdrawals', 'no negative copy', 'new disclosure'])('checks a newly linked tenancy after %s', async scenario => {
-    const flat = { title: 'Helle Altbauwohnung mit Balkon in ruhiger Lage', area_m2: 71.5, image_url: '/photo.jpg' };
     const shown = ad({ ...flat, unit_number: '7', lift_present: true });
     const copy = ad({ ...door, lift_present: false });
     const other = ad({ ...flat, source_enum: 'findmyhome', address: 'Taborstraße 99' });
@@ -140,6 +252,45 @@ describe('a lift claim that changes after the ranking', () => {
     expect(reads.every(read => read.bounded)).toBe(true);
     other.withdrawn = false;
     expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+  });
+
+  it('keeps the ranked offer after a withdrawal and checks a newer ad from the same portal', async () => {
+    const shown = ad(claims({}));
+    const copy = ad({ ...door, lift_present: false });
+    await publish(shown, copy);
+    expect(await search('lift=true')).toEqual([]);
+    copy.withdrawn = true;
+    expect(await search('lift=true')).toEqual([String(shown._id)]);
+    const newer = ad(claims({ _id: at(now), processed_at: now - 5 }));
+    ads.push(newer);
+    for (const query of ['', 'sources=willhaben', 'lift=true', 'lift=true&sources=willhaben'])
+      expect(await search(query)).toEqual([String(shown._id)]);
+    rescrape(newer, { lift_present: false });
+    expect(await search('sources=willhaben')).toEqual([String(shown._id)]);
+    expect(await search('lift=true')).toEqual([]);
+    rescrape(newer, { description: 'Unbefristet vermietet.' });
+    expect(await search('sources=willhaben')).toEqual([]);
+    expect(await search('include_indefinitely_rented=true')).toEqual([String(shown._id)]);
+    rescrape(shown, { price_total: 450000 });
+    expect(await search('include_indefinitely_rented=true')).toEqual([]);
+  });
+
+  it.each<[string, Document, number]>([
+    ['asking price', { price_total: 450000 }, 450000],
+    ['compulsory parking', { parking_treatment: 'required_extra', parking_eur: 30000 }, 430000],
+  ])('withholds a superseded price when the newer ad changes the %s after withdrawal', async (_, change, total) => {
+    const shown = ad(claims({}));
+    const copy = ad({ ...door, lift_present: false });
+    await publish(shown, copy);
+    copy.withdrawn = true;
+    const newer = ad(claims({ _id: at(now), processed_at: now - 5, ...change }));
+    ads.push(newer);
+    const query = 'sources=willhaben&lift=true&max_price=';
+    expect(await search(query + 410000)).toEqual([]);
+    expect(await search('sources=willhaben')).toEqual([]);
+    delete process.env.VERCEL;
+    expect(await search(query + 410000)).toEqual([]);
+    expect(await search(query + total)).toEqual([String(newer._id)]);
   });
 
   it('keeps only the active offers and their facts when the negative publisher withdraws', async () => {
@@ -160,6 +311,20 @@ describe('a lift claim that changes after the ranking', () => {
     expect(await search('sources=willhaben')).toEqual([]);
     rescrape(blank, { price_total: 400000, purchase_description: 'Unbefristet vermietet.' });
     expect(await search('sources=willhaben')).toEqual([]);
+  });
+
+  it('uses the first lift claim in the district with and without a lift filter', async () => {
+    const shown = ad({ image_url: '/photo.jpg' });
+    await publish(shown);
+    const db = open();
+    const results = async (filters = '') => (await rankedPurchases(db,
+      new URLSearchParams('district=1020&sources=willhaben' + filters))).homes;
+    expect(await results()).toMatchObject([{ lift_present: null }]);
+    ads.push(ad({ ...door, lift_present: true }));
+    for (const filters of ['', '&lift=true']) {
+      expect(await results(filters)).toMatchObject([{ _id: String(shown._id), lift_present: true }]);
+    }
+    expect((await view(shown, db)).row.lift_present).toBe(true);
   });
 
   it('keeps the flat listed without the filter when a linked copy now contradicts it', async () => {

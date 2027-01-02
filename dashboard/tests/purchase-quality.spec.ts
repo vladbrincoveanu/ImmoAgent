@@ -28,7 +28,7 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
     const checkLift = async (description: string, lift: true | null, title = flat.title) => {
       await homes.updateOne(copy, { $set: { description, title } });
       expect(await search('')).toHaveLength(1);
-      expect(await search('sources=willhaben')).toHaveLength(1);
+      expect(await search('sources=willhaben')).toMatchObject([{ lift_present: lift }]);
       expect(await search('lift=true')).toHaveLength(lift ? 1 : 0);
       expect(await search('lift=true&sources=willhaben')).toHaveLength(lift ? 1 : 0);
       for (const id of Object.values(insertedIds)) {
@@ -52,6 +52,8 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
     await checkLift('Helle Wohnung: ohne Aufzug.', null);
     await checkLift('Helle Wohnung: mit Aufzug.', true);
     await checkLift('Helle Wohnung.', null, 'Helle Wohnung: ohne Aufzug');
+    await checkLift('Helle Wohnung.', null, 'Helle Wohnung: ohne Aufzug!');
+    await checkLift('Helle Wohnung. Ohne Aufzug.', null, 'Helle Wohnung: ohne Aufzug!');
     await checkLift('Helle Wohnung.', null, 'Helle Wohnung ohne Aufzug');
     await checkLift('Helle Wohnung.', true, 'Helle Wohnung – mit Aufzug');
     // A reservation still warns the buyer. Only a withdrawn ad stops contributing.
@@ -71,6 +73,16 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
     expect(await search('lift=true')).toEqual([]);
 
     const price = 'Verpflichtend Stellplatz € 25.800. Gesamtkaufpreis: € 280.000.';
+    const costs = 'WE-Rücklage: € 15,00 p.M.\n' + price;
+    await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description: 'Helle Wohnung mit Balkon.\n' + costs } });
+    await publishRankings(db);
+    await checkLift('Helle Wohnung ohne Aufzug und mit Balkon.\n' + costs, null);
+    await checkLift('Helle Wohnung ohne Aufzug, mit Balkon.\n' + costs, null);
+    await checkLift('Helle Wohnung, ohne Aufzug, mit Balkon.\n' + costs, null);
+    expect((await search('sources=findmyhome'))[0].package_eur).toBe(280000);
+    await homes.updateOne(copy, { $set: { description: 'Helle Wohnung ohne Aufzug und mit Balkon.\n' + costs.replace('15,00', '25,00') } });
+    expect(await search('sources=willhaben')).toEqual([]);
+
     const description = 'Helle Wohnung.\n' + price;
     await homes.updateOne(copy, { $unset: { purchase_description: '' }, $set: { description } });
     await publishRankings(db);

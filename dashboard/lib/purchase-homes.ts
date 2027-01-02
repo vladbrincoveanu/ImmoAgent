@@ -1,4 +1,4 @@
-import { advertisedFacts } from './ad-facts';
+import { advertisedFacts, withoutLiftClaim } from './ad-facts';
 import type { Document } from 'mongodb';
 import { timestamp } from './market-history';
 import { isCommissionFree, hasCommissionConflict } from './commission-free';
@@ -124,8 +124,13 @@ export function relistKey(row: Document) {
   if (row.building && row.unit_number) return null;
   const floor = normalize(row.floor ?? row.floor_level);
   const precise = !Number.isInteger(row.area_m2);
-  return (streetKey(row) ? precise || floor : precise && String(row.title).length >= 40)
-    ? titleKey({ ...row, floor }) : null;
+  const street = streetKey(row);
+  if (street ? !precise && !floor : !precise || String(row.title).length < 40) return null;
+  // An extra lift clause doesn't change the offer. Keep the full title when the
+  // remaining words wouldn't identify a relisting without a numbered street.
+  const rest = withoutLiftClaim(normalize(row.title)).replace(/[.!?]+$/, '');
+  const title = rest && (street || rest.length >= 40) ? rest : row.title;
+  return titleKey({ ...row, title, floor });
 }
 
 const publisherOf = (row: Document) => row.source_enum ?? row.source;
@@ -227,14 +232,17 @@ export function shareSightings<T extends { first_scraped_at?: number | null }>(
 const fill = ['floor', 'floor_level', 'heating', 'heating_type', 'condition', 'year_built', 'balcony_terrace',
   'monthly_charges_eur', 'ruecklage_eur_month', 'hwb_value', 'energy_class', 'hwb_class_verified'];
 
-// FindMyHome adds its own ad number to the broker's headline, and portals print dashes and quotes differently.
-export const headline = (title: unknown) => normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '')
-  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// A publisher can add its ad number or a lift claim to the broker's headline.
+export function headline(title: unknown, keepLift = false) {
+  const text = normalize(title).replace(/(?: zu kaufen in 1\d\d0 wien)?[ -]*\bobjektnr\.? \d+$/, '');
+  return (keepLift ? text : withoutLiftClaim(text)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
 
 // The same threshold as match_keys in purchase_identity.py.
+const distinctive = (words: string) => words.length >= 24 && words.split(' ').length >= 4 ? words : null;
 export function distinctiveHeadline(title: unknown) {
-  const words = headline(title);
-  return words.length >= 24 && words.split(' ').length >= 4 ? words : null;
+  // When the remaining words are too generic, only link identical full headlines.
+  return distinctive(headline(title)) ?? distinctive(headline(title, true));
 }
 
 function streetName(row: Document) {
@@ -334,9 +342,9 @@ export function reconciledLifts(ads: Document[]) {
   }));
 }
 
-// Keep one observation per source for source-specific searches. Inherit
-// missing facts from a linked copy.
-export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), detailId?: string) {
+// Keep one observation per source for searches, plus the requested ad on a detail page.
+type CopySelection = { detailId?: string; eligible?: (id: string) => boolean };
+export function mergeCopies(ads: Document[], first: Sightings = new Map<string, number>(), { detailId, eligible }: CopySelection = {}) {
   const { groups, matches } = linkCopies(ads, first);
   const lifts = new Map([...matches].map(([home, related]) => [home, agreedLift(related)]));
   const preferred = (a: Document, b: Document) => Number(a.investor_only) - Number(b.investor_only) ||
@@ -351,9 +359,17 @@ export function mergeCopies(ads: Document[], first: Sightings = new Map<string, 
     const linked = related.map(({ _id, terms_revision }) => ({ _id, terms_revision }));
     const sources = new Set<string>();
     for (const row of copies) {
-      const source = row.source_enum ?? row.source;
+      const source = publisherOf(row);
       if (sources.has(source) && row._id !== detailId) continue;
+      if (eligible && !eligible(row._id)) continue;
       sources.add(source);
+      if (eligible) {
+        // Keep the prepared ID only while it quotes the same buyer price as
+        // the offer this portal would show in a live search.
+        const current = copies.find(copy => publisherOf(copy) === source)!;
+        if (row.price_total !== current.price_total || row.package_eur !== current.package_eur ||
+          row.price_on_request !== current.price_on_request) continue;
+      }
       if (linked.length > 1) row.linked_terms = linked;
       if (dates.length) row.first_scraped_at = Math.min(...dates);
       const loan = buildingLoan(row, copies);
