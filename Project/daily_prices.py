@@ -312,7 +312,15 @@ def read_standard(scraper, row, photos=None):
 
 def fetch(session, url):
     time.sleep(1)
-    response = session.get(url, timeout=15, allow_redirects=False)
+    try:
+        response = session.get(url, timeout=15, allow_redirects=False)
+    except (requests.ConnectionError, requests.Timeout) as error:
+        # Some publishers drop every connection from a runner. Ten in a row is an outage, not a bad ad.
+        session.unreachable = getattr(session, 'unreachable', 0) + 1
+        if session.unreachable >= 10:
+            raise SourcePaused from error
+        raise
+    session.unreachable = 0
     if response.status_code in (202, 403, 429):
         raise SourcePaused
     return response

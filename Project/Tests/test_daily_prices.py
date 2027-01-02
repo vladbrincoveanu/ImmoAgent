@@ -3,6 +3,7 @@ import os
 import sys
 import time
 from collections import Counter
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
+import requests
 from bs4 import BeautifulSoup
 from pymongo import MongoClient, monitoring
 from pymongo.errors import NetworkTimeout
@@ -23,7 +25,7 @@ from Application.scraping.derstandard_scraper import DerStandardScraper
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.purchase_identity import advert_id, property_groups
 from Application.scraping.purchase_quality import distinct_purchases
-from daily_prices import SOURCES, check_source, dibeo_correction, dibeo_price, group, misread_amount, price_fields, report, run
+from daily_prices import SOURCES, check_source, dibeo_correction, dibeo_price, fetch, group, misread_amount, price_fields, report, run
 from Integration.mongodb_handler import MongoDBHandler, observation_filter, refreshed_listing
 
 URL = 'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1070-neubau/wohnung-123/'
@@ -228,6 +230,25 @@ def test_source_challenge_never_changes_prices_or_marks_them_checked():
     mongo.record_availability.assert_not_called()
     mongo.correct_purchase_price.assert_not_called()
     mongo.confirm_prices.assert_not_called()
+
+
+def test_an_unreachable_publisher_is_stopped_after_ten_failures_in_a_row():
+    mongo = Mock()
+    mongo.sale_snapshots.return_value = [
+        dict(HOME, source_enum='immo_kurier', url=DIBEO + str(n)) for n in range(40)]
+    down = requests.ConnectTimeout()
+    with patch('daily_prices.time.sleep'), patch('daily_prices.requests.Session.get', side_effect=down) as get:
+        assert check_source(mongo, 'immo_kurier', apply=True)['blocked'] == 1
+        assert get.call_count == 10
+    mongo.record_availability.assert_not_called()
+    mongo.confirm_prices.assert_not_called()
+    # One answer proves the publisher is up, so scattered failures never stop the run.
+    session = requests.Session()
+    with patch('daily_prices.time.sleep'), patch.object(
+            session, 'get', side_effect=([down] * 9 + [Mock(status_code=404)]) * 2):
+        for n in range(20):
+            with pytest.raises(requests.ConnectTimeout) if n % 10 < 9 else nullcontext():
+                fetch(session, DIBEO)
 
 
 def test_price_run_rechecks_every_publisher_after_concurrent_imports():
