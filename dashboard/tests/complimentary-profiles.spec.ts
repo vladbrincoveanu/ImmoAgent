@@ -116,3 +116,55 @@ test('a second free profile gets all of Pro on its own seat, beside the first on
     await client.close();
   }
 });
+
+test('a second free profile opens every house, home around Vienna and market report without a key', async ({ browser, baseURL }) => {
+  const client = await MongoClient.connect(uri);
+  const db = client.db('immo');
+  const mark = 'https://fixture.invalid/second-profile/' + random() + '/';
+  const people = ['first', 'second'].map(name => ({ _id: 'acct_' + digest(name + mark), name: 'Alex', email: name + '@example.org',
+    created_at: new Date(), last_sign_in: new Date() }));
+  const ids = people.map(person => person._id);
+  const token = random();
+  const homes = (collection: string, extra: object) => db.collection(collection).insertMany(Array.from({ length: total }, (_, i) => ({
+    _id: mark + i, url: mark + i, title: 'Fixture ' + i, price_total: 700000 + i * 1000, area_m2: 140, rooms: 5,
+    processed_at: Date.now() / 1000, ...extra })) as never);
+  const context = await browser.newContext({ baseURL });
+  try {
+    await db.collection('web_accounts').insertMany(people.map((person, i) => ({ ...person,
+      sessions: i ? [{ digest: digest(token), expires: new Date(Date.now() + 300000) }] : [] })) as never);
+    await homes('vienna_houses', { source: 'wohnnet', postcode: '1210' });
+    await homes('umland_homes', { kind: 'house', postcode: '2340', town: 'Mödling', station: 'Mödling', station_m: 1840, exact_pin: true });
+    const { insertedId } = await db.collection('listings').insertOne({ url: mark + 'taken', source_enum: 'willhaben', title: 'Taken ' + mark,
+      bezirk: '1010', listing_status: 'taken', taken_at: new Date(), first_scraped_at: new Date(), price_total: 400000, price_at_scrape: 420000, area_m2: 80 });
+    await context.request.get('/api/listings/top?refresh=1');
+    command('grant', ids[0]);
+    await context.addCookies([{ name: 'immo_session', value: token, url: baseURL! }]);
+    const page = await context.newPage();
+    const reports = ['/api/stats/market', '/api/stats/taken', '/api/stats/taken-listings', '/api/stats/timeline',
+      `/api/listings/${insertedId}/taken-detail`];
+    const check = async (pro: boolean) => {
+      for (const path of ['/vienna-houses', '/around-vienna']) {
+        await page.goto(path);
+        await expect(page.locator('main li')).toHaveCount(pro ? total : freeListings);
+        await expect(page.getByTestId('pro-results')).toHaveCount(pro ? 0 : 1);
+      }
+      const houses = await (await context.request.get('/api/vienna-houses?all=1')).json();
+      expect(houses.total).toBe(total);
+      expect(houses.homes).toHaveLength(pro ? total : freeListings);
+      for (const path of reports) expect((await context.request.get(path)).status(), path).toBe(pro ? 200 : 402);
+      await page.goto('/dashboard/taken');
+      await expect(page.getByRole('heading', { name: 'Asking prices in Vienna now' })).toHaveCount(pro ? 1 : 0);
+      await expect(page.getByRole('link', { name: 'Already have Pro? Sign in' })).toHaveCount(pro ? 0 : 1);
+    };
+    await check(false);
+    command('grant', ids[1]);
+    await check(true);
+    expect(command('status', ids[1])).toMatch(/Pro is active\. MCP key: no\.$/);
+  } finally {
+    await context.close();
+    for (const name of ['vienna_houses', 'umland_homes', 'listings']) await db.collection(name).deleteMany({ url: { $regex: '^' + mark } });
+    await db.collection('mcp_seats').deleteMany({ account_id: { $in: ids } } as never);
+    await db.collection('web_accounts').deleteMany({ _id: { $in: ids } } as never);
+    await client.close();
+  }
+});
