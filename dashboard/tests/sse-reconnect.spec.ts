@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { MongoClient } from 'mongodb';
 import { purchases, seedListings } from './listings-fixture';
 
 seedListings(purchases);
@@ -49,24 +50,37 @@ test.describe('SSE listings stream', () => {
   });
 
   test('stream delivers a live event or a terminal unsupported notice', async ({ baseURL }) => {
-    // A replica set keeps the connection open with 30-second heartbeats.
-    // Read one frame directly instead of buffering the entire response.
-    test.setTimeout(50000);
-    const res = await fetch(new URL('/api/listings/stream', baseURL), { signal: AbortSignal.timeout(45000) });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toContain('text/event-stream');
-    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const client = await MongoClient.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/immo');
+    const homes = client.db('immo').collection('listings');
+    const url = 'https://fixture.invalid/live/' + Date.now() + '/';
+    let inserts = 0;
+    let adding: Promise<unknown> = Promise.resolve();
+    // The response starts before the database watch does, so keep adding homes until one is announced.
+    const timer = setInterval(() => {
+      adding = homes.insertOne({ url: url + inserts++, url_is_valid: false }).catch(() => {});
+    }, 250);
     try {
-      let frame = '';
-      while (!frame.includes('\n\n')) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        frame += value;
+      const res = await fetch(new URL('/api/listings/stream', baseURL), { signal: AbortSignal.timeout(20000) });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+      try {
+        let frame = '';
+        while (!frame.includes('\n\n')) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          frame += value;
+        }
+        expect(frame).toMatch(/unsupported|new_listing/);
+        if (frame.includes('"type":"unsupported"')) expect((await reader.read()).done).toBe(true);
+      } finally {
+        await reader.cancel();
       }
-      expect(frame).toMatch(/unsupported|heartbeat|new_listing/);
-      if (frame.includes('"type":"unsupported"')) expect((await reader.read()).done).toBe(true);
     } finally {
-      await reader.cancel();
+      clearInterval(timer);
+      await adding;
+      await homes.deleteMany({ url: { $regex: '^' + url } });
+      await client.close();
     }
   });
 
