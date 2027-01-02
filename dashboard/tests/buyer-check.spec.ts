@@ -217,6 +217,21 @@ test('parking a buyer may skip leaves the price clear, and parking a buyer must 
     ['Grundsätzlich ist zu jeder Wohnung ein Stellplatz zu erwerben. (€ 32.500,- Fixparkplatz, € 14.500,- Stapelparkplatz)', null, 'unclear'],
     ['AUF WUNSCH GARAGENBOX EUR 25.000.-', 299000, 'optional'],
     ['Die Wohnung wird mit einem Garagenstellplatz verkauft (Kaufpreis EUR 26.000 netto zzgl. 20 % USt.).', null, 'unclear'],
+    // VAT on another price does not make the parking space compulsory.
+    ['Anlegerpreis: EUR 270.000 zzgl. 20 % USt\nTiefgaragenstellplatz: EUR 50.000', null, 'unclear'],
+    ['Betriebskosten: € 115,40 zzgl. 10 % USt. Lift: € 9,75 zzgl. 10% Betriebskosten Tiefgaragenstellplatz: € 10,07', 299000, null],
+    ['Zuzügliches Zubehör:\nTiefgaragenstellplatz: EUR 29.000,00 (zzgl. 20% USt) für Anleger, EUR 31.000,00 für Eigennutzer', 330000, 'required_extra'],
+    ['Ruhige Wohnanlage - Garagenplatz um 25.000€ erhältlich - Vollunterkellert', 299000, 'optional'],
+    ['Zusätzlich kann ein praktischer Tiefgaragenstellplatz um 15.000 EUR angekauft werden.', 299000, 'optional'],
+    ['Ein KFZ-Stellplatz im Innenhof steht zusätzlich zum Erwerb zur Verfügung. Kaufpreis des KFZ-Stellplatzes: EUR 20.000, zusätzlich zum Kaufpreis der Wohnung.', 299000, 'optional'],
+    ['Tiefgaragenstellplätze im Eigentum sind nach der Errichtung der Tiefgarage um EUR 50.000 pro Stellplatz erhältlich', 299000, 'optional'],
+    ['Der Wohnung ist ein Tiefgaragenstellplatz zugeordnet, welcher gemeinsam mit der Wohnung zu erwerben ist. Der Kaufpreis für den Stellplatz beträgt EUR 38.000,- und ist nicht im Kaufpreis der Wohnung enthalten.', 337000, 'required_extra'],
+    ['Der Garagenplatz muss miterworben werden. Der Kaufpreis für den Garagenstellplatz beläuft sich auf 29.000,-- Euro. Somit Gesamtkaufpreis: 328.000,-- Euro', 328000, 'required_extra'],
+    ['KAUFPREIS EUR 299.000,– Wohnung zzgl. EUR 30.000,– Garagenstellplatz Der Erwerb des Garagenstellplatzes ist obligatorisch. Gesamtkaufpreis: EUR 329.000,–', 329000, 'required_extra'],
+    ['Tiefgaragenplatz (als Wohnungszubehör) EUR 29.000 zzgl. zum Angebotspreis', 328000, 'required_extra'],
+    ['2 Stellplätze (je EUR 50.000, verpflichtend)', null, 'unclear'],
+    ['zzgl. 2 Garagenplätze mit je EUR 35.000,-\nEs ist verpflichtend die 2 Garagenplätze dazu zu kaufen.', null, 'unclear'],
+    ['Kaufpreis Wohnung: €\u00a0299.000,– Garage:\u00a0€\u00a045.000,-- zusätzlich', null, 'unclear'],
   ];
   const rows = await mcp.db.aggregate([
     { $documents: cases.map(([description]) => ({ price_total: 299000, description })) },

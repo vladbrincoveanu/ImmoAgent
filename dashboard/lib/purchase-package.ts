@@ -4,7 +4,8 @@ import { financingParams, priceForCash } from './financing';
 // Match the local price clause, not other figures (monthly parking rent,
 // operating costs, VAT, etc.) further down the ad. Never guess a surcharge.
 const parking = String.raw`(?:tief)?garagen?(?:stellplatz|platz|box)?|(?:pkw[- ]?)?stellplatz|abstellplatz|parkplatz`;
-const packageSignal = new RegExp(parking + '|gesamtkaufpreis', 'i');
+const spaces = String.raw`(?:garagen?|stell|park)plätze`;
+const packageSignal = new RegExp(parking + '|' + spaces + '|gesamtkaufpreis', 'i');
 const amount = String.raw`(?:€|eur(?:o)?)?\s*(\d{1,3}(?:[. ]\d{3}){1,2}|\d{4,8})(?!\d|[.]\d|,\d*[1-9])`;
 const total = new RegExp(String.raw`\bgesamtkaufpreis\s*(?:beträgt|von|:|=)?\s*${amount}`, 'i');
 const plus = String.raw`(?:zzgl\.?|zuzüglich)`;
@@ -15,22 +16,31 @@ const space = new RegExp(String.raw`\b(?:${parking})${linked}[\s:(,–-]*(?:(?:u
 const belongs = new RegExp(String.raw`(?:${[
   String.raw`\bzur wohnung gehört (?:auch )?(?:ein|eine) (?:${parking}), (?:der|die|das) `,
   String.raw`\bwohnung wird mit (?:einem|einer) (?:${parking}) verkauft \((?:kaufpreis:? )?`,
-  String.raw`\bgemeinsam mit der wohnung (?:veräußert|verkauft)\. der (?:kauf)?preis für (?:den|die|das) (?:${parking}) beträgt `,
+  String.raw`(?:\bgemeinsam mit der wohnung (?:veräußert|verkauft|zu erwerben ist)|platz muss miterworben werden)\. der (?:kauf)?preis für (?:den|die|das) (?:${parking}) (?:beträgt|beläuft sich auf) `,
+  String.raw`\bzzgl\. (?=(?:€|eur) ?[\d.]{4,9}(?:,[-–\d]{1,3})? (?:${parking})\b)`,
   String.raw`\b(?:kauf)?preis für (?:den|die|das) (?:da)?zugehörigen? (?:[a-zäöü]+-)?(?:stapel|duplex)?(?:${parking}) beträgt `,
-  String.raw`\b(?:${parking})(?: \([^)€]{1,40}\))?: (?=(?:€|eur) ?[\d.]{4,9}(?:,[-–\d]{1,3})? zuzüglich zum kaufpreis\b)`,
+  String.raw`\b(?:${parking})(?: \([^)€]{1,40}\))?:? (?=(?:€|eur) ?[\d.]{4,9}(?:,[-–\d]{1,3})? (?:zuzüglich|zzgl\.) zum (?:kauf|angebots)preis\b)`,
 ].join('|')})${amount}`, 'i');
 // A trailing "zzgl. USt." describes tax on the space, not an obligation to buy it.
 const extra = String.raw`(?<!nicht\s|kein\s|keine\s)(?:verpflichtend\w*|obligatorisch\w*|mitzukaufen|mitzuerwerben|muss (?:für [^.!?;]{0,12}(?:\.\d{3})?[^.!?;]{0,8})?(?:mit|dazu ?)?(?:gekauft|erworben) werden|(?:gekauft|erworben) werden muss)`;
+// "Tiefgaragenstellplatz: EUR 29.000,00 (zzgl. 20% USt) für Anleger, EUR 31.000,00 für Eigennutzer"
+const ownerSpace = new RegExp(String.raw`\b(?:${parking}):? ?(?:€|eur) ?[\d.]{4,9}(?:,\d{2})? \(zzgl\. 20 ?% ust\.?\) für anleger, ${amount}(?:,\d{2})? für eigennutzer`, 'i');
+// In "Anlegerpreis zzgl. 20 % USt, Stellplatz: EUR 50.000" only the tax comes on top.
+const plusSpace = plus + String.raw`(?!\s*\(?\d+\s*%|\s*(?:gesetzl\S*\s*)?(?:ust|mwst|umsatzsteuer))`;
+// Two compulsory spaces "je EUR 50.000" have no single price that we could add.
+const tiedSpaces = String.raw`\b${spaces}\b(?:[^.!?;]|\.(?=\d)){0,40}\bverpflichtend|\bverpflichtend die \d+ ${spaces}\b`;
 const tied = String.raw`\b(?:nur|ausschließlich) (?:gemeinsam|zusammen) mit (?:dem|der|einem|einer) (?:${parking})\b`;
-const compulsory = new RegExp(String.raw`${tied}|\bzu jeder wohnung ein (?:${parking}) zu erwerben|(?:${plus}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})(?:es)?(?![a-zäöüß])(?:\s*\(nr\.?\s*\d+\))?(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
+const compulsory = new RegExp(String.raw`${tied}|\bzu jeder wohnung ein (?:${parking}) zu erwerben|${tiedSpaces}|(?:${plusSpace}|${extra})(?:[^.!?;]|\.(?=\d)){0,35}\b(?:${parking})(?:es)?\b|\b(?:${parking})\b[\s:(,–-]*${plus}\s*${amount}|\b(?:${parking})(?:es)?(?![a-zäöüß])(?:\s*\(nr\.?\s*\d+\))?(?:[^.!?;]|\.(?=\d)){0,60}?${extra}`, 'i');
 // A buyer may take the space: "kann um € 44.000 erworben werden", "besteht die Möglichkeit", "steht zur Verfügung", "je Stellplatz".
 const inSentence = String.raw`(?:[^.!?;]|\.(?=\d))`;
 const optional = new RegExp([
   String.raw`(?<!nicht\s)optional[^.!?;]{0,60}\b(?:${parking})\b|\b(?:${parking})\b${inSentence}{0,45}?(?<!nicht\s)optional`,
-  String.raw`(?:\bkann(?! (?:nur|ausschließlich)\b)${inSentence}{0,60}?\b(?:${parking})|\b(?:${parking})\s+kann)\b${inSentence}{0,90}?\b(?:gekauft|erworben) werden`,
+  String.raw`(?:\bkann(?! (?:nur|ausschließlich)\b)${inSentence}{0,60}?\b(?:${parking})|\b(?:${parking})\s+kann)\b${inSentence}{0,90}?\b(?:an)?(?:gekauft|erworben) werden`,
   String.raw`\bmöglichkeit\b${inSentence}{0,40}?\b(?:${parking})\b${inSentence}{0,40}?\b(?:erwerben|kaufen)`,
   String.raw`\bsteht ein(?:\s+\w+)?\s+(?:${parking})\b${inSentence}{0,60}?\bzur verfügung`,
+  String.raw`\b(?:${parking})\b${inSentence}{0,30}? steht (?:zusätzlich )?zum (?:erwerb|kauf) zur verfügung`,
   String.raw`\b(?:kauf)?preis (?:je|pro) (?:${parking})\b|\bauf wunsch (?:${parking})\b`,
+  String.raw`\b(?:${parking})\s+um\s+${amount}\s*(?:€|eur(?:o)?)?\s*erhältlich\b|\bum\s+${amount}\s*(?:€|eur(?:o)?)? (?:pro|je) (?:${parking})\b`,
 ].join('|'), 'i');
 const included = new RegExp(String.raw`(?:inklusive|inkl\.)\s+(?:einem?\s+)?(?:${parking})\b|\b(?:${parking})\b[^.!?;]{0,40}(?<!nicht\s)(?:inkludiert|im kaufpreis enthalten)`, 'i');
 
@@ -77,12 +87,13 @@ export function packageStages(): Document[] {
     { $and: ['$parking_eur', { $not: [{ $or: ['$_optional', '$_included', '$_required', agrees] }] }] },
   ] };
   return [
-    { $set: { _terms: { $concat: [
+    // MongoDB does not count a nonbreaking space as white space.
+    { $set: { _terms: { $replaceAll: { find: '\u00a0', replacement: ' ', input: { $concat: [
       { $convert: { input: '$title', to: 'string', onNull: '', onError: '' } }, '; ',
       { $convert: { input: { $ifNull: ['$purchase_description', '$description'] }, to: 'string', onNull: '', onError: '' } },
-    ] } } },
+    ] } } } } },
     { $set: { _terms: { $cond: [matches(packageSignal), '$_terms', ''] } } },
-    { $set: { _totals: prices(total), _spaces: { $concatArrays: [prices(space), prices(belongs)] },
+    { $set: { _totals: prices(total), _spaces: { $cond: [{ $and: [{ $gt: [{ $indexOfBytes: ['$_terms', ' für Anleger, '] }, -1] }, matches(ownerSpace)] }, prices(ownerSpace), { $concatArrays: [prices(space), prices(belongs)] }] },
       _required: { $or: [matches(compulsory), matches(belongs)] },
       _optional: matches(optional), _included: matches(included) } },
     { $set: { parking_eur: { $ifNull: [{ $first: '$_spaces' }, null] },
