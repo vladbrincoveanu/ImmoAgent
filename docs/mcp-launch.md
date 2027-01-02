@@ -223,6 +223,8 @@ An existing Google profile can use all of Pro without a Stripe subscription: eve
 
 Each profile gets its own seat, numbered 0, -1, -2 and so on, with separate alerts and keys. Repeating the grant preserves them. These seats are excluded from customer capacity and paid demand reports. Keep account IDs and emails out of the repository, which is public.
 
+Releases before PR 396 know seat 0 only. Before the first grant to a second profile, check that <https://immo-wien.xyz/revision.txt> shows that merge or a later commit. Before going back to an older release, run `suspend` for every profile on a seat below 0. Otherwise its key and alerts keep working, even after the person deletes the account.
+
 Sign in at `/account` to open alerts and Market or create a key at `/mcp/account`. Signing out ends web access for that session. Alerts and connected MCP clients keep running. Use `node dashboard/scripts/profile-pro.mjs suspend <account-id>` to pause the alerts and revoke the profile's key. Granting access again restores the rules and allows a new key. Deleting the profile removes its complimentary seat and rules. The separate operator key and admin password are unaffected.
 
 ### DER STANDARD access in MCP

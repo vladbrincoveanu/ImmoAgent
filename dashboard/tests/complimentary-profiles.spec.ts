@@ -72,7 +72,9 @@ test('a second free profile gets all of Pro on its own seat, beside the first on
     const everything = await (await two.get('/api/listings/top?sort=price_asc&limit=100')).json();
     expect(everything.listings).toHaveLength(total);
     expect(everything.locked).toBeFalsy();
-    expect((await (await two.get('/api/listings/map?sort=price_asc')).json()).locked).toBeFalsy();
+    const map = await (await two.get('/api/listings/map?sort=price_asc')).json();
+    expect(map.listings.length).toBeGreaterThan(freeListings);
+    expect(map.locked).toBeFalsy();
     for (const path of ['/api/saved-searches/alert', '/api/stats/taken']) {
       expect((await two.get(path)).status(), path).toBe(200);
     }
@@ -97,6 +99,8 @@ test('a second free profile gets all of Pro on its own seat, beside the first on
     // Another grant keeps the key and alerts, and neither profile sees or ends the other's.
     command('grant', second._id);
     expect(await seat(second)).toMatchObject({ _id: secondSeat!._id, reservation: secondSeat!.reservation });
+    expect(await Promise.all(keys.map(mcp))).toEqual([200, 200]);
+    expect((await (await two.get('/api/saved-searches/alert')).json()).items).toHaveLength(1);
     expect(await (await one.get('/api/saved-searches/alert')).json()).toMatchObject({ items: [] });
     command('suspend', id);
     expect(command('status', id)).toMatch(/Pro is suspended\. MCP key: no\.$/);
