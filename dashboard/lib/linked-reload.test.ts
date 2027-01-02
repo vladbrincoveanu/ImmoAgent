@@ -34,7 +34,7 @@ function open(): Db {
       const group = stages.at(-1)!.$group;
       reads.push({ bounded: narrow || !!group, comparison: !narrow && !!group });
       // Withdrawn ads only date a home. Only the ranking and the live market read them.
-      const past = stages[1]?.$match?.$and;
+      const past = stages.slice(1, 3).some(stage => stage.$match?.$and);
       const found = () => ads.filter(ad => !ad.withdrawn === !past && (!narrow || matches(ad, first)) &&
         (first._id || (first.$nor && !ad.bezirk) || stages.some(stage => stage.$match?.bezirk?.$in?.includes(Number(ad.bezirk))))).map(observe)
         .map(ad => past ? { ...ad, description: [], purchase_description: [ad.purchase_description ?? ''] } : ad);
