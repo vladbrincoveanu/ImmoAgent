@@ -5,17 +5,28 @@ const { ownerTerms, restrictedUse } = require('./owner-terms');
 // Exclude explicit disclosures only. Keep the negations fixed-width for
 // MongoDB's regex engine, and scope them to the term they precede.
 function disclosure(phrases) {
-  const affirmative = String.raw`\b(?<!kein\s|keine\s|keine[mnrs]\s|ohne\s|nicht\s|nicht auf\s|nicht im\s|nicht mehr\s|weder\s|pacht- oder\s|kein baurecht oder\s|no\s|not\s)`;
+  const affirmative = String.raw`\b(?<!kein\s|keine\s|keine[mnrs]\s|ohne\s|nicht\s|nicht auf\s|nicht im\s|nicht mehr\s|weder\s|pacht- oder\s|kein baurecht oder\s|keine pacht oder\s|no\s|not\s)`;
   return new RegExp(affirmative + '(?:' + phrases.join('|') + String.raw`)\b(?!\s*:\s*(?:nein|no)\b|\s+(?:ist\s+)?möglich\b)`, 'i');
 }
 
 const lease = String.raw`(?:(?:haupt)?mietvertr(?:ag(?:e?s)?|ägen?)|(?:haupt)?mietverh(?:ä|ae)ltnis(?:se[ns]?)?|bestandsverh(?:ä|ae)ltnis(?:se[ns]?)?)`;
 const verb = String.raw`(?:(?:ist|sind|wurden?|läuft|laufen|besteht)\s+)?`;
 
+// Ads for one home also describe the building: "freie Wohnungen sowie ausgewählte vermietete Bestandsobjekte",
+// "davon 13 unbefristet vermietete Altbauwohnungen", "27 Wohnungen bezugsfrei, während eine Einheit unbefristet vermietet ist".
+// A package ("Paket aus 6 vermieteten Wohnungen") and a plain "vermietete Wohnungen" still count.
+const homes = String.raw`[a-zäöü]*(?:wohnungen|einheiten|objekten?)\b`;
+const neighbours = ['', 'unbefristet ', 'befristet '].flatMap(term => ['sowie \\d ', 'sowie \\d\\d ', 'davon \\d ', 'davon \\d\\d ',
+  'freie und ', 'freie wohnungen sowie ', 'wohnungen sowie ausgewählte ', 'ürftige wohnungen sowie ', 'während eine einheit '].map(words => words + term)).join('|');
+// The first letter saves looking back at every other word.
+const ofNeighbours = '(?=[uvb])(?<!' + neighbours + ')';
+// "Die vermieteten Bestandsobjekte" and "die übrigen, aktuell vermieteten Wohnungen" are the other homes.
+const letHomes = String.raw`(?<=\b(?:die|der|den) vermieteten|, aktuell vermieteten)\s+${homes}`;
+
 // "Vermietet" alone can mean a fixed-term let. "Vermietbar" is an option.
 const indefinitelyRented = disclosure([
   // "vermiete" is a common typo. The gap may hold the rent category: "zum Kat.A Mietzins".
-  String.raw`unbefristet[\s-]+(?:(?:an|zum)\s+(?:[^.!?;]|(?<=kat)\.){1,60}\s+|und\s+gut\s+|bestandsfest\s+)?vermiet(?:et(?:e[mnrs]?)?|e)(?!\s+werden)`,
+  ofNeighbours + String.raw`unbefristet[\s-]+(?:(?:an|zum)\s+(?:[^.!?;]|(?<=kat)\.){1,60}\s+|und\s+gut\s+|bestandsfest\s+)?vermiet(?:et(?:e[mnrs]?)?|e)(?!\s+werden)`,
   String.raw`unbefristete[mnrs]?\s+(?:${lease}|mietern?|miete|vermietung)`,
   // A sale ad calling the home itself open-ended means its tenancy: "unbefristete 2 Zimmer Wohnung".
   String.raw`unbefristete[mnrs]?\s+(?:\d[\d,.]*[\s-]*zimmer[\s-]*)?(?:altbau)?(?:wohnung(?:en)?|altbau)`,
@@ -42,19 +53,19 @@ const rentWord = String.raw`(?:(?:haupt|netto|brutto|kalt|gesamt)*miet(?:zins|ei
 const sum = String.raw`(?:\s*(?:€|eur)\s*\d[\d.,]*|:\s*\d[\d.,]*|\s\d[\d.,–-]*(?=\s*(?:€|eur)))`;
 
 const existingTenant = disclosure([
-  String.raw`(?<!nicht unbefristet\s|nicht befristet\s)vermietet(?:e[mnrs]?)?(?!\s+(?:werden|wird|werden kann|oder verkauft))|sitzende[mnrs]?\s+mietern?`,
-  String.raw`(?:aufrechte|bestehende|laufende|aktuelle)[mnrs]?\s+${lease}|${lease}\s+(?:wird|ist|sind|werden)\s+(?:zu\s+)?übern(?:ommen|ehmen)`,
+  ofNeighbours + String.raw`(?<!nicht unbefristet\s|nicht befristet\s)vermietet(?:e[mnrs]?)?(?!${letHomes}|\s+bestandsobjekte\b|\s+(?:werden|wird|werden kann|oder verkauft))|sitzende[mnrs]?\s+mietern?`,
+  String.raw`(?<!ihren )(?:aufrechte|bestehende|laufende|aktuelle)[mnrs]?\s+${lease}|${lease}\s+(?:wird|ist|sind|werden)\s+(?:zu\s+)?übern(?:ommen|ehmen)`,
   String.raw`mieter\s+(?:ist\s+)?vorhanden|(?:derzeitige|aktuelle|jetzige)[nr]?\s+mieter(?:in)?|bewohnt\s+von\s+(?:einem\s+|einer\s+)?mieter(?:in|n)?`,
   String.raw`${lease}\s+(?:endet|läuft)|nach\s+(?:ablauf|ende)\s+des\s+(?:befristeten\s+)?${lease}`,
   String.raw`(?<!${guessed})(?:${rentWord}|miete(?:\s*:|\s+(?:beträgt|von|derzeit|aktuell|monatlich|netto|ca\.)){0,4})${sum}`,
   String.raw`currently (?:rented|let)|tenanted|sitting tenants?|sold with (?:a )?tenants?|(?:rented|let) until`,
 ]);
 const fixedTerm = disclosure([
-  String.raw`befristet\s+(?:auf\s+[\wäöü]{1,10}\s+jahre\s+)?vermietet(?:e[mnrs]?)?(?!\s+werden)|befristete[mnrs]?\s+${lease}`,
+  ofNeighbours + String.raw`befristet\s+(?:auf\s+[\wäöü]{1,10}\s+jahre\s+)?vermietet(?:e[mnrs]?)?(?!\s+werden)|befristete[mnrs]?\s+${lease}`,
   String.raw`(?:vermietet|${lease})[\s:(,–-]+${verb}befristet|fixed[- ]term (?:tenancy|lease)|^befristet$`,
 ]);
 const vacant = disclosure([
-  String.raw`(?:bestands?freie?[mnrs]?|bezugsfrei|mieterfrei)(?!\s+nach\b)|leer\s?stehend(?:e[mnrs]?)?(?!\s+(?:roh)?(?:dach|geschäft|lokal|büro|keller))|steht\s+(?:derzeit\s+)?leer|geräumte?\s+(?:übergabe|übergeben)`,
+  String.raw`(?:bestands?freie?[mnrs]?|bezugsfrei|mieterfrei)(?!\s+nach\b)|leer\s?stehend(?:e[mnrs]?)?(?!\s+(?:roh)?(?:dach|geschäft|lokal|büro|keller)|,?(?:\s+[a-zäöü]+)?\s+${homes})|steht\s+(?:derzeit\s+)?leer|geräumte?\s+(?:übergabe|übergeben)`,
   String.raw`frei von (?:mietern|bestandsrechten)|vacant possession|(?:currently|is) vacant`,
 ]);
 const immediate = disclosure([
@@ -132,8 +143,13 @@ const elsewhere = [
   // The parking space or the neighbours can be let while this home is vacant.
   new RegExp(String.raw`(?:^\s*(?:(?:der|die|das|ein|eine)\s+)?|,\s*(?:der|die|das)\s+)${parking}\b(?:(?!wohnung)[^,])*`, 'gi'),
   /(?:übrigen|anderen|restlichen)\s+(?:wohnungen|einheiten)[^,]*/gi,
+  new RegExp(String.raw`\b(?:die|der|den) vermieteten ${homes}[^;]*`, 'gi'),
+  /\b\d{1,3} (?:wohnungen|einheiten) (?:[a-zäöü]+ ){0,3}(?:bezugs|bestands)frei/gi,
   /\b(?:war|waren|zuletzt|bisher|früher|ehemals|vormals|previously|formerly)\b(?:(?!\b(?:ist|sind|derzeit|aktuell|noch|seit)\b)[^,])*?\bvermietet\b/gi,
 ];
+// "Die Einheit ist leerstehend" settles it for this home. "Unbefristet vermietete Wohnungen" are then the neighbours.
+const thisVacant = /\b(?:diese|die) (?:einheit|wohnung) ist (?:derzeit |aktuell )?(?:leer\s?stehend|bestandsfrei|bezugsfrei)|\bleer\s?stehende wohnung\b/i;
+const letNearby = new RegExp(String.raw`\b(?:un)?befristet vermietete ${homes}`, 'gi');
 const estimate = /möglich|erzielbar|poten[zt]i|prognos|kalkul|erwart|realistisch|(?:markt|orts)üblich|geschätzt|angenommen|durchschnitt|könn|kann|würde|bei (?:einer )?vermietung/i;
 const amount = /miet(?:zins|einnahme|erlös|ertrag|e\b)/i;
 const parkingRent = new RegExp(parking, 'i');
@@ -152,7 +168,8 @@ function tenureFacts(ad, now = Date.now()) {
     .flatMap(text => text.replace(/[^\S\n]+/g, ' ')
       // Portals can put a rent on the line below its label.
       .replace(/\s*\n\s*(?=(?:€|eur)\s*\d)/gi, ' ').split(sentence)).map(text => ({ key, text })));
-  const current = clauses.map(({ key, text }) => ({ key, text: elsewhere.reduce((rest, p) => rest.replace(p, ' '), text) }));
+  const others = clauses.some(({ text }) => thisVacant.test(text)) ? [...elsewhere, letNearby] : elsewhere;
+  const current = clauses.map(({ key, text }) => ({ key, text: others.reduce((rest, p) => rest.replace(p, ' '), text) }));
   const find = (pattern, rows = current) => rows.find(({ text }) => pattern.test(text))?.key;
   const status = ad.availability_status;
   const open = status === 'rented_unbefristet' ? 'availability_status' : find(indefinitelyRented);

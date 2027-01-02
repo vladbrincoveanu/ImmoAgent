@@ -187,6 +187,15 @@ it.each([
   expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ price_total: flat.price_total, investor_only: false });
 });
 
+it('does not take let flats elsewhere in the building for an offer to investors', () => {
+  for (const purchase_description of [
+    'Das Angebot umfasst leerstehende, sanierungsbedürftige Wohnungen sowie unbefristet vermietete Anlagewohnungen. Die Einheit ist leerstehend.',
+    'Darüber hinaus werden 10 unsanierte Einheiten sowie 5 unbefristet vermietete Objekte angeboten, die sich besonders für Anleger eignen.',
+    'Für Familien entstehen ganz persönliche Räume. Für Anleger wiederum eröffnet die Vielzahl an Wohnungstypen ein breites Portfolio.',
+  ]) expect(buyerAd({ ...flat, purchase_description })).toMatchObject({ investor_only: false, price_total: flat.price_total });
+  expect(buyerAd({ ...flat, purchase_description: 'Unbefristet vermietete Anlagewohnung' }).investor_only).toBe(true);
+});
+
 it.each(['Diese 2-Zimmer-Vorsorgewohnung bietet Platz für Paare', 'Nicht zum Selbstbezug, sondern für Anleger mit Weitblick', 'Ausschließlich für Anleger, auch ohne Erfahrung', 'Das Projekt ist wie gemacht für Anleger',
   'Ihr neues Investment für Anleger (Eigennutzung ist derzeit nicht möglich)', 'Auch für Familien. Der Anlegerpreis beträgt € 254.200', 'Auch für Familien. Anlegerpreis netto',
   '* Platz für Familien * Nur für Anleger geeignet', '* Platz für Familien * Diese Vorsorgewohnung wird zur Vermietung erworben'])('still hides an offer for investors: %s', purchase_description => {
