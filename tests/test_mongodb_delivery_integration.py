@@ -284,3 +284,30 @@ def test_migration_checks_ledger_contents_and_indexes_even_with_equal_counts():
         finally:
             client.drop_database(source.name)
             client.drop_database(target.name)
+
+
+@pytest.mark.integration
+def test_coop_pages_read_only_coop_homes():
+    uri = os.environ.get("MONGODB_URI")
+    if not uri or not uri.startswith(("mongodb://localhost:", "mongodb://127.0.0.1:")):
+        pytest.skip("A local MONGODB_URI is required for the MongoDB integration test")
+
+    handler = MongoDBHandler(uri=uri, db_name=f"immo_ci_coop_{uuid4().hex}")
+    try:
+        homes = [{"url": f"https://example.test/{i}", "bezirk": "1100", "listing_status": "active"} for i in range(300)]
+        for home in homes[:4]:
+            home.update(is_genossenschaft=True, buyable=False)
+        for home in homes[4:7]:
+            home.update(is_genossenschaft=None, coop_kind="private_transfer")
+        handler.collection.insert_many(homes)
+        active = {"listing_status": {"$ne": "taken"}, "bezirk": {"$regex": r"^1\d{3}$"}}
+        for query, count in (
+            ({"is_genossenschaft": True, "coop_kind": {"$ne": "private_transfer"}, "buyable": False, **active}, 4),
+            ({"coop_kind": "private_transfer", **active}, 3),
+        ):
+            stats = handler.collection.find(query).explain()["executionStats"]
+            assert stats["nReturned"] == stats["totalDocsExamined"] == count
+    finally:
+        if handler.client is not None:
+            handler.client.drop_database(handler.db.name)
+            handler.client.close()
