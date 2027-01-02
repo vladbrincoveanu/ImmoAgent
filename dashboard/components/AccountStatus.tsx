@@ -2,13 +2,23 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { markOwnDevice } from '@/lib/own-device';
+import type { FavouriteState } from '@/lib/favourites';
 import { freeWatches, historyLimit, proWatches } from '@/lib/site';
 
-type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; watching: string[]; available: boolean; profilePro: boolean; pro: boolean; admin: boolean };
+type Status = { marker: string; initial: string | null; history: boolean; marks: boolean; watching: string[]; favourites: FavouriteState; available: boolean; profilePro: boolean; pro: boolean; admin: boolean };
 type Mark = 'viewed' | 'shared';
 const Context = createContext<Status | null>(null);
 const Marks = createContext<{ marks: Record<string, Mark>; add: (id: string, mark: Mark) => void }>({ marks: {}, add: () => {} });
 const Watching = createContext<{ watching: string[]; setWatching: (update: (ids: string[]) => string[]) => void }>({ watching: [], setWatching: () => {} });
+const Favourites = createContext<{ state: FavouriteState | null; setState: (state: FavouriteState) => void }>({ state: null, setState: () => {} });
+
+/** The favourites of a signed-in account. Without one, `marker` is missing and the device keeps its own list. */
+export function useAccountFavourites() {
+  const status = useContext(Context);
+  const { state, setState } = useContext(Favourites);
+  const marker = status?.initial ? status.marker : undefined;
+  return { marker, state: marker ? state : null, setState, canSignIn: !marker && status?.available === true };
+}
 
 export function useProfileMarker() {
   return useContext(Context)?.marker;
@@ -31,6 +41,8 @@ export function AccountStatus({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [watching, setWatching] = useState<string[]>([]);
+  const [favourites, setFavourites] = useState<FavouriteState | null>(null);
+  const edits = useRef(0);
   const added = useRef(0);
   const add = useCallback((id: string, mark: Mark) => {
     added.current++;
@@ -42,6 +54,7 @@ export function AccountStatus({ children }: { children: ReactNode }) {
     async function refresh() {
       pending?.abort();
       const controller = pending = new AbortController();
+      const before = edits.current;
       try {
         const res = await fetch('/api/account', { cache: 'no-store', signal: controller.signal });
         if (!res.ok) throw new Error();
@@ -52,6 +65,8 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         marker = next.marker;
         setStatus(next);
         setWatching(next.watching);
+        // An answer from before the latest heart would undo it on screen.
+        if (edits.current === before) setFavourites(next.favourites);
         // Keep the owner's browser out of the visit totals, including after signing out.
         if (next.admin) markOwnDevice();
         if (next.marks) void loadMarks(next.marker, controller.signal);
@@ -84,7 +99,10 @@ export function AccountStatus({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo(() => ({ marks, add }), [marks, add]);
   const watch = useMemo(() => ({ watching, setWatching }), [watching]);
-  return <Context.Provider value={status}><Marks.Provider value={value}><Watching.Provider value={watch}>{children}</Watching.Provider></Marks.Provider></Context.Provider>;
+  const saved = useMemo(() => ({ state: favourites, setState: (next: FavouriteState) => { edits.current++; setFavourites(next); } }), [favourites]);
+  return <Context.Provider value={status}><Marks.Provider value={value}><Watching.Provider value={watch}><Favourites.Provider value={saved}>
+    {children}
+  </Favourites.Provider></Watching.Provider></Marks.Provider></Context.Provider>;
 }
 
 const postVisit = (marker: string, id: string, shared = false) => fetch('/api/account/history', {
@@ -130,6 +148,10 @@ export function MarkOffer() {
     <button type="button" disabled={state === 'saving'} onClick={enable}>Turn on marks</button>
     {state === 'failed' && <span role="alert">Couldn’t turn on marks. Try again.</span>}
   </p>;
+}
+
+export function useWatching(id: string) {
+  return useContext(Watching).watching.includes(id);
 }
 
 export function WatchListing({ id, rental }: { id: string; rental: boolean }) {

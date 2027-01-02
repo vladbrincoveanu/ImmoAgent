@@ -1,7 +1,7 @@
 'use client';
 import { freeListings } from '@/lib/site';
 
-import { ShortlistLink, useShortlist } from '@/components/Shortlist';
+import { FavouritesLink, useFavourites } from '@/components/Favourites';
 
 import { useListingPhotos, usePhotographedListings } from '@/components/ListingPhoto';
 
@@ -242,7 +242,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
     return { ...l, customLtv: ltvShare != null, financing: buyerFinancing(price, { ltv: ltvShare, cash, fees: feeShare, rate: yearlyRate }, l.estimated_down_pct, l) };
   }), [listings, ltvShare, cash, feeShare, yearlyRate]);
 
-  const { hidden } = useShortlist();
+  const { hidden } = useFavourites();
   const { matches: filteredListings, closest } = purchaseMatches(enrichedListings.filter(row => !hidden.includes(row._id)), filters, walk);
   // Open a suggestion with the search that found it. Keep the original
   // dashboard filters untouched so Back returns to the buyer's search.
@@ -319,7 +319,7 @@ export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloade
           </div>
         </header>
         <FilterBar open={() => setFilterDrawerOpen(true)} />
-        <ShortlistLink />
+        <FavouritesLink />
         {!onlyHouses && <>
         <MarkOffer />
         {profile === DEFAULT_PROFILE && <>

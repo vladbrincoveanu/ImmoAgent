@@ -1,6 +1,6 @@
 'use client';
 
-import { ChoiceButtons } from './Shortlist';
+import { FavouriteButtons } from './Favourites';
 import { ListingMark } from './AccountStatus';
 import { moveInStatus } from '@/lib/purchase-tenure';
 import { PriceComparison, purchaseWarning } from './BuyerSummary';
@@ -170,7 +170,7 @@ export function ListingCard({ listing, reason, onPhotoError, onClick, profile, d
               : <span className="text-xs text-neutral-600">Walk time unknown · No verified entrance</span>
           )}
         </div>
-        <ChoiceButtons id={listing._id} />
+        <FavouriteButtons id={listing._id} />
       </div>
     </article>
   );

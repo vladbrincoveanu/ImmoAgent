@@ -16,6 +16,7 @@ const pages = [
   { href: '/dashboard/location', label: 'Location', german: 'Lage', icon: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z' },
   { href: priceCuts.en, label: 'Price cuts', german: 'Preissenkungen', icon: 'M3 5l7 7 4-4 7 9m-7 0h7v-7' },
   { href: '/dashboard/taken', label: 'Market', german: 'Markt', icon: 'M3 19h18M5 15v-4m7 4V5m7 10V8' },
+  { href: '/dashboard/favourites', label: 'Favourites', german: 'Favoriten', icon: 'M12 20.5C5.5 16 3 12.6 3 8.9A4.9 4.9 0 0 1 12 6.2a4.9 4.9 0 0 1 9 2.7c0 3.7-2.5 7.1-9 11.6Z' },
   { href: '/coop', label: 'Co-op', german: 'Mieten', icon: 'M3 21V5l10-2v18M13 9l8 2v10M2 21h20M7 8h2M7 12h2M7 16h2M17 14h1M17 17h1' },
 ].filter(({ href }) => showLocation || href !== '/dashboard/location');
 

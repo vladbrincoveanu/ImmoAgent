@@ -1,4 +1,4 @@
-"""Deliver waitlist mail, paid MCP credentials, alert confirmations and tests, and news about watched homes."""
+"""Deliver waitlist mail, paid MCP credentials, alert confirmations and tests, and news about watched homes and favourites."""
 import base64
 import hashlib
 import json
@@ -24,7 +24,7 @@ from pymongo.uri_parser import parse_uri
 
 from Application.helpers.listing_validator import validate_url
 from Domain.brand import BRAND, SITE
-from Integration.mongodb_handler import KeyMailQueue, WatchQueue, observation_seconds
+from Integration.mongodb_handler import FavouriteQueue, KeyMailQueue, WatchQueue, observation_seconds
 from Integration.mongo_tls import mongo_tls
 
 CONTACT = json.loads(
@@ -320,27 +320,30 @@ def drain(requests, alerts=None):
             return
 
 
-def watch_message(account, watch, row, event):
+def watch_message(account, watch, row, event, favourite=False):
     # A publisher's headline can contain line breaks, which a mail subject must not.
     title = " ".join(str(row.get("title") or f"Apartment in {row.get('bezirk') or 'Vienna'}").split())[:100]
-    if event == "drop":
+    if event in ("drop", "rise"):
         # Our page hides reserved ads and those no scan has found for a week. The daily price check still follows both.
-        fresh = (not row.get("purchase_reserved")
+        # Houses and homes outside Vienna have no page here.
+        fresh = (not watch["id"].startswith("https://") and not row.get("purchase_reserved")
                  and (observation_seconds(row.get("processed_at")) or 0) > time.time() - 6 * 86400)
         links = ([f"Price history and costs: {SITE}/dashboard/listings/{watch['id']}"] if fresh else [])
         if validate_url(row["url"]):
             links.append(f"Original ad: {row['url']}")
         if not links:
             raise ValueError("No working link")
-        subject = f"Price drop: {title}"
-        text = (f"The asking price of a home you're watching went from €{watch['price']:,.0f} to €{row['price_total']:,.0f}.\n\n"
-                f"{title}\n" + "\n".join(links) + f"\n\nWe'll keep watching it. To stop, go to {SITE}/account#watching\n")
+        subject = f"Price {'drop' if event == 'drop' else 'increase'}: {title}"
+        home, stop = (("one of your favourites", f"To stop these emails, or only those for this home, go to {SITE}/dashboard/favourites") if favourite
+                      else ("a home you're watching", f"We'll keep watching it. To stop, go to {SITE}/account#watching"))
+        text = (f"The asking price of {home} went from €{watch['price']:,.0f} to €{row['price_total']:,.0f}.\n\n"
+                f"{title}\n" + "\n".join(links) + f"\n\n{stop}\n")
     else:
         subject = f"No longer advertised: {title}"
         text = ("The ad for a home you're watching " + ("is marked as sold." if row.get("offline_reason") == "sold" else
                 "was taken down. The home may be sold or reserved, or it may be advertised again.")
                 + f"\n\n{title}\n\nWe've stopped watching it, so you can pick another home.\n{SITE}/dashboard\n")
-    key = f"{account['_id']}/{watch['id']}/{watch['since']}/{event}/{len(row.get('price_history') or [])}"
+    key = f"{account['_id']}/{watch['id']}/{watch['since']}/{event}/{len(row.get('price_history') or [])}" + "/favourite" * favourite
     return {"_id": hashlib.sha256(key.encode()).hexdigest()[:24], "to": account["email"], "subject": subject, "text": text}
 
 
@@ -355,7 +358,7 @@ def deliver_watches(queue):
                 continue
             attempt = watch.get("attempts", 0) + 1
             try:
-                send(watch_message(account, watch, row, event), "watch")
+                send(watch_message(account, watch, row, event, isinstance(queue, FavouriteQueue)), "watch")
             except (OSError, smtplib.SMTPException, MessageError, ValueError, KeyError) as exc:
                 logger.warning("Mail watch failed (%s), attempt %d", type(exc).__name__, attempt)
                 if attempt <= len(RETRY_MINUTES):
@@ -383,4 +386,8 @@ if __name__ == "__main__":
     with mail_client(os.environ["MONGODB_URI"]) as client:
         drain_buyer_mail(client["immo"])
         drain(client["immo"]["upgrade_requests"], client["immo"]["alert_subscriptions"])
+        # This job already runs on a schedule, so favourites need their own switch. The website reads the same one.
+        # They go first: a home that is also watched leaves its price drop to the watch below.
+        if os.getenv("FAVOURITE_MAIL") == "1":
+            deliver_watches(FavouriteQueue(client["immo"]))
         deliver_watches(WatchQueue(client["immo"]))

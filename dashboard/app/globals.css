@@ -331,6 +331,14 @@ a, button { touch-action: manipulation; }
 .watch-listing button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 16px; border: 1px solid var(--rule); border-radius: 8px; color: var(--p-ink); font-weight: 500; }
 .watch-listing p { flex: 1 1 220px; }
 .watch-listing a { color: var(--p-ink); text-decoration: underline; text-underline-offset: 4px; }
+.favourite-buttons { position: relative; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 12px; font-size: 14px; }
+.favourite-buttons button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 14px; border: 1px solid var(--rule); border-radius: 8px; color: var(--p-ink); font-weight: 500; }
+.favourite-buttons button:hover { background: var(--p-surface); }
+.favourite-buttons button:disabled { opacity: .55; }
+.favourite-buttons button[aria-pressed=true] svg { color: var(--p-action); }
+.favourite-buttons .quiet { padding-inline: 4px; border: 0; background: none; text-decoration: underline; text-underline-offset: 4px; }
+.favourite-buttons .danger { color: var(--p-action); }
+.favourite-buttons p { flex: 1 1 200px; }
 .match-reason {
   position: absolute; inset: auto 0 0;
   padding: 48px 18px 14px;

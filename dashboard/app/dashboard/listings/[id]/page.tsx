@@ -1,5 +1,5 @@
 import { AskMuse } from '@/components/AskMuse'
-import { ChoiceButtons } from '@/components/Shortlist'
+import { FavouriteButtons } from '@/components/Favourites'
 import { cookies } from 'next/headers'
 import { currentAccount } from '@/lib/user'
 import { buyerFacts } from '@/lib/top-listings'
@@ -333,7 +333,7 @@ export default async function ListingDetailPage({ params, searchParams }: Props)
 
       <div className={styles.more}>
         <div className={styles.about}>
-          {!coop && <ChoiceButtons id={String(listing._id)} hide={false} />}
+          {!coop && <FavouriteButtons id={String(listing._id)} hide={false} />}
           {!coop && <BuyerSummary facts={facts} id={String(listing._id)} price={price} plan={estimate} />}
           {cut && <section>
             <h2>Asking price down {money(cut.before - cut.price)} ({cut.pct.toFixed(1)}%)</h2>

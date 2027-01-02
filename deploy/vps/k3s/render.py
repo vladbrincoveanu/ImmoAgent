@@ -75,6 +75,10 @@ def pod_template(task, version, uid):
             container['env'].append({'name': 'IMMO_REPORT_TRIGGER', 'value': '1'})
         if coop:
             container['env'].append({'name': 'SMTP_PORT', 'value': '587'})
+        if task == 'mail':
+            # Price emails for favourites stay off until an administrator creates this ConfigMap.
+            container['env'].append({'name': 'FAVOURITE_MAIL', 'valueFrom': {
+                'configMapKeyRef': {'name': 'settings', 'key': 'FAVOURITE_MAIL', 'optional': True}}})
         if task in FEEDS:
             container['env'].append({'name': 'COOP_HEALTH_DIR', 'value': '/tmp'})
             # Only complete polls count as ready. Allow the full 15-minute backoff

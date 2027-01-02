@@ -98,18 +98,19 @@ test('a budget search finds homes for owners that also mention investors, VAT on
 
 test('guest hearts, notes, hiding, and a shared list without private notes', async ({ page, browser, baseURL }) => {
   await page.goto('/dashboard?type=apartment&district=1100');
-  await page.getByRole('button', { name: 'Shortlist', exact: true }).click();
-  await page.getByRole('link', { name: 'Shortlist (1)' }).click();
+  await page.getByRole('button', { name: 'Add to favourites' }).click();
+  await page.getByRole('link', { name: 'Favourites (1)' }).click();
   await page.getByLabel('Private note').fill('Private visit');
-  const id = (await page.getByRole('article').getByRole('link').getAttribute('href'))!.split('/').pop();
+  const id = (await page.getByRole('article').getByRole('heading').getByRole('link').getAttribute('href'))!.split('/').pop();
   const second = await browser.newPage({ baseURL });
   await second.goto('/dashboard/shortlist#' + id);
-  await expect(second.getByRole('heading', { name: 'Shared shortlist' })).toBeVisible();
-  await expect(second.getByRole('article').getByRole('link')).toBeVisible();
+  await expect(second.getByRole('heading', { name: 'Shared favourites' })).toBeVisible();
+  await expect(second.getByRole('article').getByRole('heading').getByRole('link')).toBeVisible();
   await expect(second.getByLabel('Private note')).toHaveCount(0);
   await second.close();
   await page.goBack();
   await page.getByRole('button', { name: 'Not for me' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click(); // The note would go too.
   await page.reload();
   await expect(page.getByText('Show 1 hidden again')).toBeVisible();
   await expect(page.locator('.listing-card')).toHaveCount(0);

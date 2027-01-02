@@ -8,7 +8,7 @@ import { importSearches, savedSearches } from '@/lib/saved-searches';
 import { enabled as shortlists } from '@/lib/shortlist/config';
 import { orders, previews, quotes, saved } from '@/lib/shortlist/orders';
 import {
-  accountOrigin, accountRequest, accounts, accountTransaction, cookieOptions, currentAccount,
+  accountOrigin, accountRequest, accounts, accountTransaction, cookieOptions, currentAccount, favouriteState,
   guestCookie, guestId, profileMarker, sessionCookie, sessionFilter,
 } from '@/lib/user';
 
@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
     history: Boolean(account?.history_since),
     marks: Boolean(account?.history_limit),
     watching: account?.watching?.map(home => home.id) ?? [],
+    favourites: favouriteState(account || null),
     profilePro: Boolean(member?.accountId),
     pro: Boolean(member),
     admin: account?.admin === true,
@@ -53,6 +54,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ name, email, created_at, last_sign_in, history_since, recent: recent ?? [],
         weekly_email_since: weekly?.start,
         ranking: account.ranking, watching: watching?.map(({ id, price, since }) => ({ id, price, since })) ?? [],
+        favourites: account.favourites?.map(({ id, since, muted }) => ({ id, since, price_emails: !muted })) ?? [],
+        favourite_emails_since: account.favourite_emails, favourite_records: account.tracking ?? [],
         searches: await savedSearches(db, _id),
         ...(shortlists() && {
           shortlistSearches: await saved(db).find({owner:_id},{projection:{query:1,_id:0}}).toArray(),
