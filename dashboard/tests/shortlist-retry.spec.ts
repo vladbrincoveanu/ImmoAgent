@@ -8,6 +8,15 @@ const home = (id: string) => ({ json: { _id: id, title: 'Home ' + id[0], price_t
 /** Counts the lookups of each home. `answer` decides the reply to the n-th one. */
 async function lookups(page: Page, answer: (id: string, n: number) => object | 'offline' | Promise<object>) {
   const count: Record<string, number> = { [first]: 0, [second]: 0 };
+  // The page asks for all homes at once. A home that fails is missing from the reply.
+  await page.route('**/api/listings/saved?*', async route => {
+    const homes: Record<string, unknown> = {};
+    for (const id of new URL(route.request().url()).searchParams.get('ids')!.split(',')) {
+      const reply = await answer(id, ++count[id]) as { status?: number; json: unknown } | 'offline';
+      if (reply !== 'offline' && (!reply.status || reply.status === 404)) homes[id] = reply.status ? null : reply.json;
+    }
+    await route.fulfill({ json: { homes } }).catch(() => {});
+  });
   await page.route(/\/api\/listings\/[ab]{24}$/, async route => {
     const id = route.request().url().slice(-24);
     const reply = await answer(id, ++count[id]);

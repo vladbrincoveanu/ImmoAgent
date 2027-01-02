@@ -14,7 +14,7 @@ it('reads a district once for its zone figures', async () => {
     _id: new ObjectId(), bezirk: '1020', price_total: 400000, area_m2: 80,
     ubahn_walk_source: 'listing', ubahn_walk_minutes,
   }));
-  mockAggregate.mockReturnValueOnce({ next: async () => rows[0] })
+  mockAggregate.mockReturnValueOnce({ toArray: async () => [rows[0]] })
     .mockReturnValue({ toArray: async () => rows });
   const response = await GET({} as NextRequest, { params: Promise.resolve({ id: String(new ObjectId()) }) });
   expect(await response.json()).toMatchObject({ total_in_district: 2, avg_ubahn_minutes: 6.5 });

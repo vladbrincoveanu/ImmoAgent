@@ -28,3 +28,6 @@ export const publicPaths = ['/', '/de', ...Object.values(directory), ...Object.v
   ...Object.values(priceCuts), '/dashboard', '/dashboard/map', ...(showLocation ? ['/dashboard/location'] : []), '/vienna-houses', '/around-vienna', '/coop', '/coop/private', '/alerts', '/mcp', '/buyer-check'];
 
 export const historyLimit = 200;
+
+/** Homes the shortlist asks for in one request. */
+export const savedBatch = 25;
