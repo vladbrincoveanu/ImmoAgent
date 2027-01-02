@@ -3,7 +3,7 @@ import { DEFAULT_MAP_QUERY } from '@/lib/dashboard-snapshot';
 import { mapListings } from '@/lib/map-listings';
 import { freeSearch } from '@/lib/free-listings';
 import { getDb } from '@/lib/mongodb';
-import { MapContent } from './MapContent';
+import { MapContent, MapFirstPaint } from './MapContent';
 import './map.css';
 
 export const revalidate = 60;
@@ -25,7 +25,7 @@ async function mapSnapshot() {
 export default async function MapPage() {
   const snapshot = await mapSnapshot();
   return (
-    <Suspense fallback={<div className="h-screen flex items-center justify-center bg-gray-100"><p className="text-gray-500">Loading map...</p></div>}>
+    <Suspense fallback={<MapFirstPaint snapshot={snapshot} />}>
       <MapContent snapshot={snapshot} />
     </Suspense>
   );

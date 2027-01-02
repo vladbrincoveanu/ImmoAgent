@@ -3,11 +3,12 @@
 import { ListingMark } from './AccountStatus';
 import { purchaseWarning } from './BuyerSummary';
 import { TransitDistances } from './TransitDistances';
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { eur } from '@/lib/financing';
 import { moveInStatus } from '@/lib/purchase-tenure';
 import { locationLabel } from '@/lib/location-label';
 import { MapListing } from '@/lib/types';
+import { FirstPaint } from '@/lib/useFilters';
 import { formatPrice, SOURCE_LABELS } from '@/lib/utils';
 import { ListingPhoto, type PhotoErrorHandler } from './ListingPhoto';
 
@@ -20,6 +21,8 @@ interface SlimListingCardProps {
 
 export function SlimListingCard({ listing, selected, onClick, onPhotoError }: SlimListingCardProps) {
   const button = useRef<HTMLButtonElement>(null);
+  // On a slow phone, photos in the first paint would hold back the scripts that make the page work.
+  const preview = useContext(FirstPaint);
 
   useEffect(() => {
     if (selected) button.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -41,7 +44,7 @@ export function SlimListingCard({ listing, selected, onClick, onPhotoError }: Sl
       data-id={listing._id} onClick={onClick} className="map-result">
       {listing.image_url && (
         <span className="map-thumb">
-          <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError} />
+          {!preview && <ListingPhoto src={listing.image_url} onPhotoError={onPhotoError} />}
           <ListingMark id={listing._id} />
         </span>
       )}

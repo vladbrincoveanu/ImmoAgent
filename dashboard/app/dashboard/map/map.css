@@ -198,6 +198,8 @@
   .map-toolbar > button { font-size: 14px; padding-inline: 10px; gap: 5px; }
   .map-toolbar > button svg { width: 16px; height: 16px; }
   .map-toolbar [data-testid=layers-popover] { right: 12px; }
+  /* The first paint holds both lists. */
+  .map-rail { display: none; }
   .map-strip { border-top: 1px solid var(--rule); }
   .map-strip > .map-line { padding: 12px 16px 8px; }
   .map-strip > .map-line span { color: var(--p-muted); font-size: 14px; }

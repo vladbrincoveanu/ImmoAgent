@@ -2,9 +2,8 @@
 
 import { useListingPhotos } from '@/components/ListingPhoto';
 
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
-import { useSearchParams } from 'next/navigation';
 import { type ViewportBounds, type LayerState, type StationFeature, type SchoolFeature } from '@/components/MapView';
 import { MapTopBar } from '@/components/MapTopBar';
 import { MapLayersPopover } from '@/components/MapLayersPopover';
@@ -14,7 +13,7 @@ import { useRankingSettings } from '@/components/RankingSettings';
 import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
-import { useShortlist } from '@/components/Shortlist';
+import { SHORTLIST_KEY, useShortlist } from '@/components/Shortlist';
 import { usePro } from '@/components/AccountStatus';
 import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
@@ -25,24 +24,46 @@ import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/fi
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters, useHomeRequirements, useOpenListing } from '@/lib/useFilters';
-import { DEFAULT_MAP_QUERY, MAX_PURCHASE_AGE_MS, initialPurchasePage, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
+import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
+import { DEFAULT_MAP_QUERY, INVALIDATED_KEY, MAX_PURCHASE_AGE_MS, initialPurchasePage, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 
 const MapViewDynamic = dynamic(
   () => import('@/components/MapView').then((m) => m.MapView),
   { ssr: false, loading: () => <MapLoadingState /> }
 );
 
+const NARROW = '(max-width: 767px)';
+
 function MapLoadingState() {
   return (
-    <div className="h-full w-full flex items-center justify-center bg-gray-100">
+    <div data-testid="map-loading" className="h-full w-full flex items-center justify-center bg-gray-100">
       <p className="text-gray-500">Loading map...</p>
     </div>
   );
 }
 
-export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listings: MapListing[]; locked: boolean }> | null }) {
-  const searchParams = useSearchParams();
+type Preloaded = { snapshot: DashboardSnapshot<{ listings: MapListing[]; locked: boolean }> | null };
+
+/** The shared page's homes as plain HTML, visible before any script runs. The interactive page replaces it. */
+export function MapFirstPaint({ snapshot }: Preloaded) {
+  // The HTML is the same for everyone. Each screen keeps its own list. A filtered link, or a browser
+  // that knows of a withdrawal or hid one of these homes, only keeps the loading note.
+  return <FirstPaint.Provider value={true}>
+    <fieldset disabled className="contents"><MapContent snapshot={snapshot} /></fieldset>
+    <script dangerouslySetInnerHTML={{ __html: `{
+      const page = document.currentScript.previousElementSibling.firstElementChild;
+      const own = key => { try { return JSON.parse(localStorage.getItem(key)); } catch {} };
+      page.querySelector(matchMedia('${NARROW}').matches ? '[data-testid=listing-rail]' : '[data-testid=mobile-map-fallback]')?.remove();
+      if (location.search || own('${INVALIDATED_KEY}') >= ${snapshot?.loadedAt ?? 0}
+        || own('${SHORTLIST_KEY}')?.hidden?.some?.(id => page.querySelector('[data-id="' + CSS.escape(id) + '"]')))
+        page.replaceChildren(page.querySelector('[data-testid=map-loading]'));
+    }` }} />
+  </FirstPaint.Provider>;
+}
+
+export function MapContent({ snapshot }: Preloaded) {
+  const preview = useContext(FirstPaint);
+  const searchParams = useSearch();
   const focus = validateObjectId(searchParams.get('focus'))?.toLowerCase() ?? null;
   const filters = useFilters();
   const requirements = useHomeRequirements(filters);
@@ -58,12 +79,14 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const preferences = !genossenschaft && profile === DEFAULT_PROFILE ? settings.preferences : undefined;
 
   const [{ rows, query, locked }, setResults] = useState(() => {
-    const initial = searchParams.size ? null : initialPurchasePage(snapshot);
+    // Show a stale shared page at once, like the list does. The first search replaces it.
+    const initial = searchParams.size ? null : initialPurchasePage(snapshot, Infinity);
     return { rows: initial?.listings ?? [], query: initial ? DEFAULT_MAP_QUERY : '', locked: !!initial?.locked };
   });
-  const initialExpiry = useRef(query && snapshot ? snapshot.loadedAt + MAX_PURCHASE_AGE_MS : 0);
+  const [fresh] = useState(() => !!query && !!initialPurchasePage(snapshot));
+  const initialExpiry = useRef(fresh && snapshot ? snapshot.loadedAt + MAX_PURCHASE_AGE_MS : 0);
   const { listings, onPhotoError } = useListingPhotos(rows);
-  const [loading, setLoading] = useState(!query);
+  const [loading, setLoading] = useState(!fresh);
   const [failed, setFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState(focus);
   // A linked home opens among all results. Once the buyer uses the map, load the area they look at.
@@ -77,7 +100,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const [bounds, setBounds] = useState<ViewportBounds | null>(null);
   const { id: detailId, open: openListing, close: closeListing } = useOpenListing();
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const [mobile, setMobile] = useState(false);
+  // The server only draws the first paint, which holds the lists of both screens.
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW).matches);
 
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -107,7 +131,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   }, []);
 
   useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 767px)');
+    const narrow = window.matchMedia(NARROW);
     const onChange = () => {
       setMobile(narrow.matches);
       setFilterDrawerOpen(false);
@@ -339,7 +363,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       {locked && !pro && <ProResults className="border-b border-[var(--rule)] px-[var(--gut)] py-2 text-sm" />}
       {walk && <WalkLimitNotice minutes={walk.minutes} includeUnknown={walk.includeUnknown} verifiedOnly={verifiedOnly} />}
 
-      <div className={`flex flex-1 min-h-0 ${mobile ? 'flex-col' : 'map-desktop'}`}>
+      <div className={`flex flex-1 min-h-0 ${preview ? 'max-md:flex-col' : mobile ? 'flex-col' : 'map-desktop'}`}>
         {!mobile && (
           <ListingRail
             listings={viewportListings}
@@ -356,7 +380,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         <div className="flex-1 min-h-0 relative" onPointerDownCapture={() => setExplored(true)}
           onWheelCapture={() => setExplored(true)} onKeyDownCapture={() => setExplored(true)}>
           {/* Open the map on the full list, not on the free homes it replaces. */}
-          {loading && !viewport && (listings.length === 0 || (pro && locked)) ? <MapLoadingState /> : failed && !viewport ? (
+          {preview || (loading && !viewport && (listings.length === 0 || (pro && locked))) ? <MapLoadingState /> : failed && !viewport ? (
             <div className="grid h-full place-content-center gap-3 text-center" role="alert">
               <p>Couldn’t load listings.</p>
               <button onClick={() => setRetry(n => n + 1)} className="underline">Try again</button>
@@ -391,8 +415,8 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           )}
         </div>
 
-        {mobile && filteredListings.length > 0 && (
-          <div data-testid="mobile-map-fallback" className="shrink-0 min-h-0">
+        {(mobile || preview) && filteredListings.length > 0 && (
+          <div data-testid="mobile-map-fallback" className={`shrink-0 min-h-0${preview ? ' md:hidden' : ''}`}>
             <CompactListingStrip
               listings={filteredListings}
               onPhotoError={onPhotoError}
