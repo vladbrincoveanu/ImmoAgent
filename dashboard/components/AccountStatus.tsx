@@ -38,6 +38,7 @@ export function AccountStatus({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     let marker: string | undefined;
+    let guest = false;
     let pending: AbortController | undefined;
     async function refresh() {
       pending?.abort();
@@ -50,6 +51,7 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         // Discard the whole previous page, including any server-rendered account data.
         if (marker && marker !== next.marker) return location.reload();
         marker = next.marker;
+        guest = marker === 'guest' && !next.pro;
         setStatus(next);
         setWatching(next.watching);
         // Keep the owner's browser out of the visit totals, including after signing out.
@@ -72,7 +74,13 @@ export function AccountStatus({ children }: { children: ReactNode }) {
       } catch { /* Marks are optional. Keep the ones already shown. */ }
     }
     const visible = () => { if (!document.hidden) void refresh(); };
-    const restored = (event: PageTransitionEvent) => { if (event.persisted) location.reload(); };
+    // Back shows the page as it was left. Keep it unless it can hold account data or a button is still
+    // busy, such as after leaving for the checkout. The refresh reloads it if someone signed in since.
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (guest && !document.querySelector('button:disabled')) void refresh();
+      else location.reload();
+    };
     void refresh();
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('pageshow', restored);
