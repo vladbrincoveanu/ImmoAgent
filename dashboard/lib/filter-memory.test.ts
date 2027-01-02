@@ -37,7 +37,10 @@ test('the script for the first paint works on its own', () => {
   expect(replace.mock.calls).toEqual([['/coop?bezirk=1100']]);
 });
 
-test('reset and blocked storage leave the address alone', () => {
+test('reset, a lone campaign tag and blocked storage leave the address alone', () => {
+  open('/coop?utm_source=newsletter');
+  rememberFilters('coop', new URLSearchParams('utm_source=newsletter'));
+  expect(rememberedUrl()).toBeNull();
   open('/dashboard');
   rememberFilters('homes', new URLSearchParams('lift=true'));
   rememberFilters('homes', new URLSearchParams());

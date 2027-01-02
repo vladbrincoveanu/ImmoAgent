@@ -21,7 +21,7 @@ import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { buyerFinancing, defaultLtv, financingParams } from '@/lib/financing';
-import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
+import { setFinancingParams, setHomeRequirements, setWalkParams, type FilterState } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
@@ -47,6 +47,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   const searchParams = useSearchParams();
   const focus = validateObjectId(searchParams.get('focus'))?.toLowerCase() ?? null;
   const filters = useFilters();
+  const purchase = useRef<FilterState | null>(null);
   const requirements = useHomeRequirements(filters);
   const {
     minScore, district, sortBy, maxPrice, showUnfinanceable,
@@ -319,7 +320,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         onGenossenschaftClick={() => {
           handleCloseDetail();
           setLayersOpen(false);
-          update({ ...(genossenschaft && rememberedHomes()), genossenschaft: !genossenschaft });
+          // Co-ops have a rent and fewer filters. Return to the purchase search from before.
+          if (!genossenschaft) purchase.current = filters;
+          update({ ...(genossenschaft && (purchase.current ?? rememberedHomes())), genossenschaft: !genossenschaft });
         }}
         profileSlot={null}
         layersPopover={

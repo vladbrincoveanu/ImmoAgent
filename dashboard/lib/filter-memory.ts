@@ -27,7 +27,8 @@ if(url)location.pathname.startsWith('/coop')?location.replace(url):history.repla
 
 export function rememberFilters(search: keyof typeof key, params: URLSearchParams) {
   const chosen = new URLSearchParams();
-  params.forEach((value, param) => { if (value) chosen.append(param, value); });
+  // A campaign tag is no filter. Kept alone, it would send the co-op pages round in circles.
+  params.forEach((value, param) => { if (value && !param.startsWith('utm_')) chosen.append(param, value); });
   try { localStorage.setItem(key[search], chosen.toString()); }
   catch { /* Without storage the filters stay in the address only. */ }
 }

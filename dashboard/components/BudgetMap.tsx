@@ -3,6 +3,7 @@
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import { type BudgetCounts, budgetStep, homesWithin, maxBudget, minBudget, priceSteps, startBudget } from '@/lib/budget-steps';
 import { districts } from '@/lib/district-names';
+import { rememberFilters } from '@/lib/filter-memory';
 import { freeListings } from '@/lib/site';
 import { DistrictSelect } from './DistrictSelect';
 import { districtLabel, districtName, useDistrictPaths } from './useDistrictPaths';
@@ -14,11 +15,11 @@ const center = districtLabel('1010');
 const shade = (share: number) => `rgb(${[234, 100, 88].map(c => Math.round(c + (255 - c) * share))})`;
 const across = (euros: number) => (euros - minBudget) / (maxBudget - minBudget);
 
-function searchLink(district: string, budget: number) {
+function searchFor(district: string, budget: number) {
   const search = new URLSearchParams();
   if (district) search.set('district', district);
   search.set('max_price', String(budget));
-  return '/dashboard?' + search;
+  return search;
 }
 
 export function BudgetMap({ counts, german: de = false, children }: {
@@ -52,7 +53,12 @@ export function BudgetMap({ counts, german: de = false, children }: {
         </div>
 
         <form role="search" aria-label={de ? 'Wohnungen kaufen' : 'Homes for sale'} action="/dashboard"
-          onSubmit={event => { event.preventDefault(); location.assign(searchLink(district, budget)); }}>
+          onSubmit={event => {
+            event.preventDefault();
+            const search = searchFor(district, budget);
+            rememberFilters('homes', search);
+            location.assign('/dashboard?' + search);
+          }}>
           <div className="budget-ruler" style={{ '--at': across(budget) } as CSSProperties}>
             <label htmlFor="budget">{de ? 'Dein Budget' : 'Your budget'}{steps && <span aria-hidden="true">{de ? 'Balken: Angebote je Preis' : 'Bars show homes at each price'}</span>}</label>
             <div className="budget-steps" aria-hidden="true">
@@ -90,7 +96,8 @@ export function BudgetMap({ counts, german: de = false, children }: {
               {paths.map(({ id, d }) => {
                 const { number: label, x, y } = districtLabel(id);
                 const fit = counts ? homesWithin(counts, budget, id) : 0;
-                return <a key={id} href={searchLink(id, budget)} tabIndex={-1}
+                return <a key={id} href={'/dashboard?' + searchFor(id, budget)} tabIndex={-1}
+                  onClick={() => rememberFilters('homes', searchFor(id, budget))}
                   onPointerEnter={() => setPointed(id)}
                   style={{ '--far': Math.hypot(x - center.x, y - center.y) } as CSSProperties}>
                   {/* A square root keeps the small inner districts readable beside Favoriten and Donaustadt. */}

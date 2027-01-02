@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { CoopSort } from '@/lib/coop-sort';
-import { RememberCoop, ResetCoop } from './CoopMemory';
+import { CoopForm, ResetCoop } from './CoopMemory';
 import { DistrictSelect } from './DistrictSelect';
 import { enabled } from '@/lib/shortlist/config';
 
@@ -45,8 +45,7 @@ export function CoopSearch({ transfers = false, q, bezirk, sort, maxLength, buil
           <a data-testid="coop-tab-private" href="/coop/private" aria-current={transfers ? 'page' : undefined}>Private transfers</a>
         </nav>
       </header>
-      <form method="get" action={transfers ? '/coop/private' : '/coop'} className="coop-search" data-testid={transfers ? 'private-filters' : 'coop-filters'}>
-        <RememberCoop feed={feed} />
+      <CoopForm key={JSON.stringify([q, bezirk, sort, filters])} feed={feed} method="get" action={transfers ? '/coop/private' : '/coop'} className="coop-search" data-testid={transfers ? 'private-filters' : 'coop-filters'}>
         {sort !== 'newest' && <input type="hidden" name="sort" value={sort} />}
         <label className="coop-query">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -73,7 +72,7 @@ export function CoopSearch({ transfers = false, q, bezirk, sort, maxLength, buil
           <button type="submit" data-testid={prefix + 'filter-apply'}>Search</button>
           <ResetCoop feed={feed} data-testid={prefix + 'filter-reset'}>Reset</ResetCoop>
         </div>
-      </form>
+      </CoopForm>
     </>
   );
 }

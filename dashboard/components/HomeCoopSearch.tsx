@@ -1,6 +1,7 @@
 'use client';
 
 import { RENT_BUCKETS } from '@/lib/coop-rent';
+import { rememberFilters } from '@/lib/filter-memory';
 import { DistrictSelect } from './DistrictSelect';
 
 export function HomeCoopSearch({ german: de = false }: { german?: boolean }) {
@@ -11,6 +12,7 @@ export function HomeCoopSearch({ german: de = false }: { german?: boolean }) {
         event.preventDefault();
         const chosen = new URLSearchParams();
         for (const [name, value] of new FormData(event.currentTarget)) if (value) chosen.set(name, String(value));
+        rememberFilters('coop', chosen);
         location.assign('/coop' + (chosen.size ? '?' + chosen : ''));
       }}>
       <label>

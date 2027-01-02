@@ -68,6 +68,23 @@ test('reset filters stay reset', async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
+test('applying the filters of a link unchanged keeps the remembered ones, a search on the front page replaces them', async ({ page }) => {
+  await choose(page);
+  await page.goto('/dashboard?district=1010');
+  await page.getByRole('button', { name: 'Open filters' }).click();
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.goto('/dashboard');
+  await expect(price(page)).toHaveValue('900000');
+  await page.goto('/');
+  const search = page.getByRole('search', { name: 'Homes for sale' });
+  await search.getByLabel('District').selectOption('1020');
+  await search.getByRole('button').click();
+  await expect(page).toHaveURL(/\/dashboard\?district=1020&max_price=\d+$/);
+  const chosen = page.url();
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(chosen);
+});
+
 test('a look at the co-op map keeps the purchase filters', async ({ page }) => {
   await page.goto('/dashboard?lift=true');
   await price(page).fill('900000');
@@ -78,6 +95,10 @@ test('a look at the co-op map keeps the purchase filters', async ({ page }) => {
   await expect(page).toHaveURL(/genossenschaft=true/);
   await coops.click();
   await expect(page).toHaveURL(/\/dashboard\/map\?max_price=900000&lift=true$/);
+  // A linked rent limit is no purchase budget.
+  await page.goto('/dashboard/map?genossenschaft=true&max_price=900');
+  await coops.click();
+  await expect(page).toHaveURL(/\/dashboard\/map\?max_price=900000&lift=true$/);
 });
 
 test('the co-op search comes back until it is reset', async ({ page }) => {
@@ -85,7 +106,7 @@ test('the co-op search comes back until it is reset', async ({ page }) => {
   await page.getByTestId('filter-bezirk').selectOption('1100');
   await page.getByTestId('filter-apply').click();
   await expect(page).toHaveURL(/bezirk=1100/);
-  await page.goto('/coop?bezirk=1220');
+  await page.goto('/coop?q=nothing-like-this&bezirk=1220');
   await expect(page.getByTestId('filter-bezirk')).toHaveValue('1220');
   await page.goto('/coop');
   await expect(page).toHaveURL(/\/coop\?bezirk=1100$/);
@@ -96,17 +117,16 @@ test('the co-op search comes back until it is reset', async ({ page }) => {
   // Private transfers are a search of their own.
   await page.getByTestId('coop-tab-private').click();
   await expect(page).toHaveURL(/\/coop\/private$/);
-  await page.goto('/coop');
-  await page.getByTestId('filter-reset').click();
-  await expect(page).toHaveURL(/\/coop$/);
-  await page.reload();
-  await expect(page.getByTestId('filter-bezirk')).toHaveValue('');
-});
-
-test('filters work in a browser that blocks storage', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
-  await choose(page);
-  await page.goto('/dashboard');
-  await expect(price(page)).toBeEnabled();
-  await expect(price(page)).toHaveValue('');
+  for (const reset of ['Reset', 'clear your filters']) {
+    await page.goto('/coop?bezirk=1100', { waitUntil: 'networkidle' });
+    await page.getByTestId('filter-q').fill('nothing-like-this');
+    await page.getByTestId('filter-apply').click();
+    await expect(page).toHaveURL(/nothing-like-this/);
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('link', { name: reset, exact: true }).click();
+    await expect(page).toHaveURL(/\/coop$/);
+    await page.reload();
+    await expect(page.getByTestId('filter-bezirk')).toHaveValue('');
+    await expect(page.getByTestId('filter-q')).toHaveValue('');
+  }
 });

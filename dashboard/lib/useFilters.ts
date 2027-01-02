@@ -27,8 +27,10 @@ export function useFilters() {
     const params = new URLSearchParams(search);
     const current = filtersFromParams(params, pathname);
     const query = paramsFromFilters({ ...current, ...patch });
-    // The co-op map's rent limit is no purchase price, so it leaves the remembered search alone.
-    if (!query.has('genossenschaft')) rememberFilters('homes', query);
+    // The co-op map has a rent limit and fewer filters, so switching to or from it is no new purchase search.
+    // Neither is applying a link's filters unchanged. Applying none at all is a reset.
+    const changed = query.toString() !== paramsFromFilters(current).toString();
+    if (!current.genossenschaft && !query.has('genossenschaft') && (changed || !query.size)) rememberFilters('homes', query);
     const focus = validateObjectId(params.get('focus'));
     if (pathname === '/dashboard/map' && focus && query.get('genossenschaft') === params.get('genossenschaft')) {
       query.set('focus', focus);
