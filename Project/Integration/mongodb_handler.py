@@ -1007,6 +1007,7 @@ class MongoDBHandler:
         return list(self.collection.find(query, {
             "url": 1, "builder_url": 1, "source_enum": 1, "processed_at": 1,
             "availability_checked_at": 1, "price_checked_at": 1, "is_genossenschaft": 1, "url_is_valid": 1,
+            "purchase_reserved": 1, "page_checked_at": 1, "page_tried_at": 1,
             # Only co-op checks compare the rent. Keep it out of the much larger purchase rows.
             "price_total": {"$cond": [{"$eq": ["$is_genossenschaft", True]}, "$price_total", "$$REMOVE"]},
         }, batch_size=_SNAPSHOT_BATCH_SIZE))
@@ -1155,11 +1156,18 @@ class MongoDBHandler:
                 ).modified_count
         return changed
 
-    def record_availability(self, batch) -> int:
-        """Store only results for the exact snapshot read by the worker. Never advance processed_at."""
+    def record_availability(self, batch, *, listed=False) -> int:
+        """Store only results for the exact snapshot read by the worker. Never advance processed_at.
+
+        Listed means that a results page showed the ad, so nobody read its own page.
+        """
         operations = []
         for row, state, checked in batch:
             fields = availability_fields(state, checked)
+            if not listed:
+                fields['page_tried_at'] = checked
+                if state in ('active', 'reserved', 'sold', 'removed'):  # A timeout or a block says nothing about the ad.
+                    fields['page_checked_at'] = checked
             query = {key: row.get(key) for key in ('_id', 'url', 'processed_at', 'builder_url', 'url_is_valid',
                                                   'availability_checked_at', 'price_checked_at')}
             query.update(listing_status={'$ne': 'taken'}, coop_kind={'$ne': 'private_transfer'})

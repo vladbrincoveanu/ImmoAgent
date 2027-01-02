@@ -1765,6 +1765,161 @@ def test_scheduled_sweep_checkpoints_progress_without_renewing_prices():
             rows.drop()
 
 
+def results_page(total, *ads):
+    """A Willhaben results page with (ad ID, status) pairs."""
+    return {'rowsFound': total, 'rowsRequested': 2, 'advertSummaryList': {'advertSummary': [
+        {'id': str(number), **({'advertStatus': {'id': status}} if status else {})} for number, status in ads]}}
+
+
+def sweep_willhaben(rows, pages, probe=None):
+    """Run the scheduled sweep on these ads and return its counts, the saved states and the ads read one by one."""
+    from Application.cleanup import scheduled_revalidation
+
+    saved, read = {}, []
+    handler = MagicMock()
+    handler.active_listing_snapshots.return_value = rows
+
+    def record(batch, listed=False):
+        saved.update({row['url'].rstrip('/').rsplit('-', 1)[1]: state for row, state, _ in batch})
+        return len(batch)
+
+    def detail(row, *args, **kwargs):
+        read.append(row['url'].rstrip('/').rsplit('-', 1)[1])
+        return (probe or {}).get(read[-1], 'active')
+
+    handler.record_availability.side_effect = record
+    with patch('repair_willhaben_prices.catalogue_page', side_effect=pages) as load, \
+            patch('Application.cleanup.probe_listing', side_effect=detail):
+        stats = scheduled_revalidation(handler, delay=0)
+    return stats, saved, read, load.call_count
+
+
+def willhaben_ads(*numbers, **fields):
+    return [dict(url=f'https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/wien-1100/flat-{number}/',
+                 source_enum='willhaben', processed_at=time.time(), **fields) for number in numbers]
+
+
+def test_results_pages_confirm_active_ads_and_leave_the_rest_to_detail_checks():
+    rows = willhaben_ads(1, 2, 3, 4, 5, 6) + willhaben_ads(7, purchase_reserved=True)
+    rows.append(dict(willhaben_ads(8)[0], url='https://www.willhaben.at/iad/immobilien/d/haus-kaufen/wien/house-8/'))
+    pages = [results_page(8, (1, 'active'), (2, 'active')), results_page(8, (3, 'reserved'), (4, 'active')),
+             results_page(8, (5, None), (7, 'active')), results_page(8, (8, 'active'), (99, 'active'))]
+    stats, saved, read, loaded = sweep_willhaben(rows, pages, {'3': 'reserved', '6': 'removed', '7': 'reserved'})
+    assert loaded == 4
+    assert sorted(read) == ['3', '5', '6', '7', '8']
+    assert saved == {'1': 'active', '2': 'active', '3': 'reserved', '4': 'active', '5': 'active',
+                     '6': 'removed', '7': 'reserved', '8': 'active'}
+    assert stats['due'] == stats['checked'] == stats['saved'] == 8 and stats['listed'] == 3
+
+
+@pytest.mark.parametrize('second', [RuntimeError('down'), KeyError('props'), results_page(6, (3, None), (4, None)),
+                                    dict(results_page(6, (3, 'active')), rowsRequested=0)])
+def test_unreadable_results_pages_fall_back_to_detail_checks(second):
+    stats, saved, read, loaded = sweep_willhaben(
+        willhaben_ads(1, 2, 3, 4, 5), [results_page(6, (1, 'active'), (2, 'active')), second])
+    assert loaded == 2 and sorted(read) == ['3', '4', '5']
+    assert len(saved) == stats['checked'] == 5
+
+
+def test_a_pause_on_the_results_pages_stops_willhaben_and_keeps_what_was_confirmed():
+    from Application.scraping.willhaben_rate import WillhabenPaused
+
+    rows = willhaben_ads(1, 2, 3, 4) + [dict(url='https://example.org/9-9', source_enum='wohnnet', processed_at=time.time())]
+    stats, saved, read, _ = sweep_willhaben(rows, [results_page(4, (1, 'active'), (2, 'active')), WillhabenPaused('429')])
+    assert saved == {'1': 'active', '2': 'active', '9': 'active'} and read == ['9']
+    assert stats['due'] == 5 and stats['checked'] == 3
+
+
+def test_an_ad_confirmed_by_the_results_still_gets_its_own_page_read_every_two_days():
+    now, day = time.time(), 86400
+    rows = (willhaben_ads(1) + willhaben_ads(2, page_checked_at=datetime.fromtimestamp(now - 3 * day, timezone.utc))
+            + willhaben_ads(3, 4, 5, 6))
+    for row, days in zip(rows, (1, 5, 4, 2.5, 8, 1)):
+        row['processed_at'] = now - days * day
+    page = results_page(6, *((number, 'active') for number in range(1, 6)))
+    stats, saved, read, _ = sweep_willhaben(rows, [page, page, page], {'3': 'reserved'})
+    # The ad that isn't listed comes first, then the overdue ones, oldest first. Ad 5 left the site after seven days.
+    assert read == ['6', '3', '2', '4']
+    assert saved['3'] == 'reserved' and saved['5'] == 'active'
+    assert stats['own_page_due'] == 3 and stats['listed'] == 5 and stats['due'] == stats['checked'] == stats['saved'] == 9
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize('failed', ['unknown', 'blocked'])
+def test_a_failed_page_check_is_repeated_in_the_next_run_after_the_other_ads(failed):
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from Application.cleanup import scheduled_revalidation
+
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['own_page_' + uuid4().hex]
+        rows.insert_many([dict(ad, processed_at=time.time() - days * 86400)
+                          for ad, days in zip(willhaben_ads(1, 2, 3), (6, 5, 4))])
+        page = results_page(3, (1, 'active'), (2, 'active'), (3, 'active'))
+
+        def sweep(states):
+            # Four hours pass between two runs.
+            rows.update_many({}, {'$unset': {'availability_checked_at': ''}})
+            with patch('repair_willhaben_prices.catalogue_page', return_value=page), \
+                    patch('Application.scraping.willhaben_scraper.WillhabenScraper'), \
+                    patch('Application.cleanup.paced_session'), \
+                    patch('Application.cleanup.probe_listing', side_effect=states) as probe:
+                scheduled_revalidation(handler, delay=0)
+            return [call.args[0]['url'].rstrip('/')[-1] for call in probe.call_args_list]
+
+        try:
+            if failed == 'blocked':  # A block ends the run for this site.
+                assert sweep(['blocked']) == ['1']
+                assert sweep(['active', 'active', 'reserved']) == ['2', '3', '1']
+            else:
+                assert sweep(['unknown', 'active', 'active']) == ['1', '2', '3']
+                assert sweep(['reserved']) == ['1']
+            assert sweep(['reserved']) == ['1']  # The others were read. A reserved ad is checked in every run.
+            assert rows.count_documents({'purchase_reserved': True}) == 1
+        finally:
+            rows.drop()
+
+
+@pytest.mark.integration
+def test_both_checks_of_one_run_are_saved_and_only_an_own_page_counts_as_read():
+    from pymongo import MongoClient
+    from uuid import uuid4
+
+    uri = os.getenv('MONGODB_URI', '')
+    if not uri.startswith(('mongodb://localhost:', 'mongodb://127.0.0.1:')):
+        pytest.skip('Requires local MongoDB')
+    from Application.cleanup import scheduled_revalidation
+
+    with MongoClient(uri) as client:
+        handler = object.__new__(MongoDBHandler)
+        rows = handler.collection = client.immo_ci['own_page_' + uuid4().hex]
+        rows.insert_many(willhaben_ads(1, 2))
+        rows.update_one({'url': {'$regex': '-2/$'}}, {'$set': {'processed_at': time.time() - 3 * 86400}})
+        page = results_page(2, (1, 'active'), (2, 'active'))
+        try:
+            with patch('repair_willhaben_prices.catalogue_page', return_value=page), \
+                    patch('Application.scraping.willhaben_scraper.WillhabenScraper'), \
+                    patch('Application.cleanup.paced_session'), \
+                    patch('Application.cleanup.probe_listing', return_value='reserved') as probe:
+                stats = scheduled_revalidation(handler, delay=0)
+            fresh, overdue = rows.find(sort=[('url', 1)])
+            assert probe.call_count == 1 and stats['saved'] == 3
+            assert fresh['availability_result'] == 'active' and 'page_checked_at' not in fresh
+            assert overdue['purchase_reserved'] and overdue['page_checked_at'] == overdue['availability_checked_at']
+        finally:
+            rows.drop()
+
+
+def test_a_few_due_ads_do_not_load_every_results_page():
+    _, saved, read, loaded = sweep_willhaben(willhaben_ads(1, 2), [results_page(400, (8, 'active'), (9, 'active'))])
+    assert loaded == 1 and sorted(read) == ['1', '2'] and len(saved) == 2
+
+
 @pytest.mark.integration
 def test_same_portal_ads_keep_independent_removal_dates_and_sellers():
     from pymongo import MongoClient
