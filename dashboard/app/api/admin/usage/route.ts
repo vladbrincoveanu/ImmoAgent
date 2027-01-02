@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
       count('upgrade_requests'),
       count('mcp_feedback'),
       count('mcp_seats'),
-      // Paid as in /api/admin/demand: the free profile seat is not a customer.
+      // Paid as in /api/admin/demand: free profile seats are not customers.
       count('mcp_seats', { ...customerSeats, ...activeSeat() }),
       count('mcp_seats', { last_used: since(7) }),
       count('shortlist_previews', { expires: live }),
