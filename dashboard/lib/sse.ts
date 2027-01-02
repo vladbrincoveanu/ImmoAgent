@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** Give up after this many failed connects. A permanently broken stream must
- * not reconnect for the whole time the tab is open. */
+/** After this many failed connects, try only every five minutes. A permanently
+ * broken stream must not turn an open tab into a stream of requests. */
 const MAX_ATTEMPTS = 5;
+const IDLE_DELAY_MS = 5 * 60_000;
 const BASE_DELAY_MS = 5000;
 const MAX_DELAY_MS = 60000;
 
@@ -28,7 +29,6 @@ export function useListingsSSE() {
       eventSource.onopen = () => {
         // A listing may have arrived while the stream was reconnecting.
         if (attempts > 0) updatesPending.current = true;
-        attempts = 0;
       };
 
       eventSource.onmessage = (event) => {
@@ -48,6 +48,9 @@ export function useListingsSSE() {
             return;
           }
 
+          // A listing or a heartbeat. Opening proves nothing: a broken stream
+          // also opens, reports its error and closes.
+          attempts = 0;
           if (parsed.type === 'new_listing' && parsed.data) {
             setError(null);
             updatesPending.current = true;
@@ -63,25 +66,31 @@ export function useListingsSSE() {
         if (giveUp) return;
 
         attempts += 1;
-        if (attempts > MAX_ATTEMPTS) {
-          setError('Live updates unavailable');
-          return;
-        }
-
-        setError('SSE connection lost');
+        const failing = attempts > MAX_ATTEMPTS;
+        setError(failing ? 'Live updates unavailable' : 'SSE connection lost');
         // Exponential backoff: a server that is down stays down for a while,
         // and a fixed 5s retry turns one broken tab into a request flood.
-        const delay = Math.min(BASE_DELAY_MS * 2 ** (attempts - 1), MAX_DELAY_MS);
+        const delay = failing ? IDLE_DELAY_MS : Math.min(BASE_DELAY_MS * 2 ** (attempts - 1), MAX_DELAY_MS);
         retryTimer = setTimeout(() => {
           if (mounted) connect();
         }, delay);
       };
     };
 
+    // Someone is looking again: retry a lost stream now.
+    const onVisible = () => {
+      if (document.hidden || giveUp || eventSourceRef.current?.readyState !== EventSource.CLOSED) return;
+      if (retryTimer) clearTimeout(retryTimer);
+      attempts = 1;
+      connect();
+    };
+
     connect();
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       mounted = false;
+      document.removeEventListener('visibilitychange', onVisible);
       if (retryTimer) clearTimeout(retryTimer);
       eventSourceRef.current?.close();
     };

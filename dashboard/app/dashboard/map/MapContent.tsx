@@ -186,14 +186,17 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
       } finally {
         fetching = false;
         if (!controller.signal.aborted) setLoading(false);
+        // The next search may be a shared copy, so it still has to catch up.
+        else if (background) updatesPending.current = true;
       }
     }
 
     // Only the first search can use the embedded result, including an empty one.
     initialExpiry.current = 0;
     if (!expiresAt) void fetchListings();
-    const timer = setInterval(() => {
-      if (fetching) return;
+    // A hidden tab keeps its updates pending and catches up when it is shown.
+    const refresh = () => {
+      if (fetching || document.hidden) return;
       // A stream may miss changes between the snapshot and connection.
       // Refresh once on expiry unless an earlier live update already replaced it.
       const expired = expiresAt > 0 && Date.now() >= expiresAt;
@@ -203,9 +206,12 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         attemptsLeft--;
         void fetchListings(true);
       }
-    }, 15_000);
+    };
+    const timer = setInterval(refresh, 15_000);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
       controller.abort();
     };
   }, [viewport, focus, minScore, district, sortBy, profile, maxPrice, requirements, maxEquity, ltv, fees, showUnfinanceable,
