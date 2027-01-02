@@ -3,14 +3,14 @@
 import { useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { eur } from '@/lib/financing';
-import { firstStep, phases, stepKinds, steps, timeline, today, type Step, type StepKind, type Track } from '@/lib/favourites';
+import { firstStep, phases, stepKinds, steps, timeline, today, type Edit, type Step, type StepKind, type Track } from '@/lib/favourites';
 import styles from './favourites.module.css';
 
 const long = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const shortDay = (day: string) => long.format(new Date(day));
 
 /** The steps towards a deal. The buyer records each one. Nothing here contacts an agent, a seller or a bank. */
-export function Journey({ name, ad, gone, track, save }: { name: string; ad?: string; gone: boolean; track: Track; save: (track: Track) => void }) {
+export function Journey({ name, ad, gone, track, save }: { name: string; ad?: string; gone: boolean; track: Track; save: (edit: Edit) => void }) {
   const done = timeline(track);
   const now = done.at(-1);
   const info = now && steps[now.kind];
@@ -21,7 +21,7 @@ export function Journey({ name, ad, gone, track, save }: { name: string; ad?: st
   const [on, setOn] = useState('');
   const [amount, setAmount] = useState('');
   const field = useId();
-  const record = (step: Omit<Step, 'at'>) => save({ ...track, steps: [...track.steps, { ...step, at: today() }] });
+  const record = (step: Omit<Step, 'at' | 'key'>) => save({ step: { ...step, at: today(), key: Math.random().toString(36).slice(2, 12) } });
   const { amount: priced, future } = steps[kind];
 
   function choose(step: StepKind) {
@@ -49,11 +49,11 @@ export function Journey({ name, ad, gone, track, save }: { name: string; ad?: st
     </div>}
     <details ref={more} className={styles.more}>
       <summary>{done.length ? `All steps (${done.length})` : 'Record another step'}</summary>
-      {done.length > 0 && <ol className={styles.timeline}>{done.map((step, i) => <li key={i}>
+      {done.length > 0 && <ol className={styles.timeline}>{done.map(step => <li key={step.key}>
         <span>{shortDay(step.on)}</span>
         <strong>{steps[step.kind].label}{step.amount ? ' · ' + eur(step.amount) : ''}</strong>
         <button type="button" aria-label={`Delete ${steps[step.kind].label}, ${shortDay(step.on)}`}
-          onClick={() => save({ ...track, steps: track.steps.filter(other => other !== step) })}>Delete</button>
+          onClick={() => save({ undo: step.key })}>Delete</button>
       </li>)}</ol>}
       <form className={styles.form} onSubmit={event => {
         event.preventDefault();

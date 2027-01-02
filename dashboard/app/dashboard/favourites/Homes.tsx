@@ -8,7 +8,7 @@ import { isPhotoUrl } from '@/lib/listing-photo';
 import type { ListingDetail } from '@/lib/types';
 import { moveInStatus } from '@/lib/purchase-tenure';
 import { buyerFinancing, eur, financingParams } from '@/lib/financing';
-import { isAdUrl, noTrack, phases, priceSince, steps, timeline, type Track } from '@/lib/favourites';
+import { applyEdit, isAdUrl, noTrack, phases, priceSince, steps, timeline, type Edit, type Track } from '@/lib/favourites';
 import { site } from '@/lib/site';
 import { SOURCE_LABELS } from '@/lib/utils';
 import { Journey } from './Journey';
@@ -22,7 +22,7 @@ type Loaded = ListingDetail | AdHome | 'removed' | 'failed';
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Vienna' });
 
 function Home({ home, shared, hidden, track, onTrack, onLoad }: {
-  home: Favourite; shared: boolean; hidden: boolean; track?: Track; onTrack: (track: Track) => void; onLoad: (row: Loaded) => void;
+  home: Favourite; shared: boolean; hidden: boolean; track?: Track; onTrack: (edit: Edit) => void; onLoad: (row: Loaded) => void;
 }) {
   const { id, since } = home;
   const list = useFavourites();
@@ -128,17 +128,19 @@ function Costs({ row, id }: { row: ListingDetail; id: string }) {
 function Settings() {
   const list = useFavourites();
   const [state, setState] = useState<'saving' | 'full' | 'failed'>();
-  const here = list.homes.filter(home => home.device).length;
+  const here = list.onlyHere;
   const run = async (work: () => Promise<string>) => {
     setState('saving');
     const result = await work();
     setState(result === 'ok' ? undefined : result === 'full' ? 'full' : 'failed');
   };
+  if (!list.ready) return null;
+  if (list.failed) return <p className={styles.settings} role="alert">We couldn’t check your account. This shows only what is saved on this device.</p>;
   if (!list.signedIn) return list.canSignIn ? <p className={styles.settings}>
     Saved on this device. <a href="/account">Sign in</a> to keep your favourites on every device{list.mail && ' and get an email when a price changes'}.
   </p> : <p className={styles.settings}>Saved on this device.</p>;
   return <div className={styles.settings}>
-    {here > 0 && <p>{here === 1 ? 'One favourite is' : here + ' favourites are'} only on this device.{' '}
+    {here > 0 && <p>Not in your account yet: {here} {here === 1 ? 'favourite' : 'favourites'} on this device.{' '}
       <button type="button" className={styles.button} disabled={state === 'saving'} onClick={() => run(list.move)}>Move to my account</button></p>}
     {(list.mail || list.emails) && <label className={styles.check}>
       <input type="checkbox" role="switch" checked={list.emails} disabled={state === 'saving'}
@@ -158,7 +160,7 @@ const groupOf = (track?: Track) => {
 
 export default function Favourites() {
   const list = useFavourites();
-  const { homes, marker, tracks, post } = list;
+  const { homes, marker, tracks, post, onlyHere } = list;
   const [shared, show] = useState<string[]>();
   const [link, setLink] = useState('');
   const [rows, setRows] = useState<Record<string, Loaded>>({});
@@ -167,6 +169,7 @@ export default function Favourites() {
   const [account, setAccount] = useState<Record<string, Track> | null>();
   const [attempt, setAttempt] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
+  const edits = useRef(0);
   const moved = homes.filter(home => !home.device).length;
   useEffect(() => {
     function open() {
@@ -180,22 +183,32 @@ export default function Favourites() {
   }, []);
   useEffect(() => {
     if (!marker) return;
-    const controller = new AbortController();
+    const controller = new AbortController(), before = edits.current;
     fetch('/api/account/favourites', { cache: 'no-store', headers: { 'X-Immo-Profile': marker }, signal: controller.signal })
       .then(res => res.ok ? res.json() : null).catch(() => null)
-      .then(found => { if (!controller.signal.aborted) setAccount(found); });
+      // An answer from before the latest step would hide it. Keep what is on screen when a later check fails.
+      .then(found => { if (!controller.signal.aborted && edits.current === before) setAccount(old => found ?? old ?? null); });
     return () => controller.abort();
-  }, [marker, moved, attempt]);
+  }, [marker, moved, onlyHere, attempt]);
+  useEffect(() => {
+    // Another device may have recorded something since.
+    const visible = () => { if (!document.hidden) setAttempt(n => n + 1); };
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, []);
 
   const trackOf = (home: Favourite) => home.device ? tracks[home.id] ?? noTrack : account ? account[home.id] ?? noTrack : undefined;
-  async function record(home: Favourite, track: Track) {
+  async function record(home: Favourite, edit: Edit) {
     setUnsaved(false);
-    if (home.device) return list.trackHere(home.id, track);
+    if (home.device) return list.editHere(home.id, edit);
+    edits.current++;
     const before = account?.[home.id] ?? noTrack;
-    setAccount(all => ({ ...all, [home.id]: track }));
-    if (await post({ id: home.id, track }) === 'ok') return;
-    setAccount(all => ({ ...all, [home.id]: before }));
-    setUnsaved(true);
+    setAccount(all => ({ ...all, [home.id]: applyEdit(all?.[home.id] ?? noTrack, edit) }));
+    if (await post({ id: home.id, ...edit }) !== 'ok') {
+      setAccount(all => ({ ...all, [home.id]: before }));
+      setUnsaved(true);
+    }
+    setAttempt(n => n + 1); // A check that began before this was saved shows the old list.
   }
 
   const shownHomes: Favourite[] = shared?.map(id => ({ id })) ?? homes;
@@ -230,9 +243,10 @@ export default function Favourites() {
     <div className={styles.list}>
       {shownHomes.map(home => <Home key={home.id} home={home} shared={!!shared} track={trackOf(home)}
         hidden={!shared && active !== 'All' && !tags.get(home.id)!.includes(active)}
-        onTrack={track => void record(home, track)} onLoad={row => setRows(all => ({ ...all, [home.id]: row }))} />)}
+        onTrack={edit => void record(home, edit)} onLoad={row => setRows(all => ({ ...all, [home.id]: row }))} />)}
     </div>
-    {!shownHomes.length && <div className={styles.empty}>
+    {!shownHomes.length && !list.ready && <p role="status" className={styles.promise}>Loading your favourites…</p>}
+    {!shownHomes.length && list.ready && <div className={styles.empty}>
       <h2>Save your first home</h2>
       <p>Select “Add to favourites” on an apartment or house. You can then follow its price here and record each step, from the first email to the contract.</p>
       <a className={styles.button} href="/dashboard">Browse apartments and houses</a>

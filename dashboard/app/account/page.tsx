@@ -212,7 +212,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             <details>
               <summary>Delete account</summary>
               {account.admin === true && <p>Deleting this profile also removes its admin access.</p>}
-              <p>This permanently removes your search profile, saved searches, favourites, watched homes and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Paid subscriptions and their alerts continue separately.</p>
+              <p>This permanently removes your search profile, saved searches, favourites, watched homes and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Private notes and photos of favourites stay in each browser until you remove them there. Paid subscriptions and their alerts continue separately.</p>
               <Action name="delete">
                 <label>Type DELETE to confirm<input name="confirm" pattern="DELETE" required autoComplete="off" /></label>
                 <button className={styles.danger}>Delete account</button>

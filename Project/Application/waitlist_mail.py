@@ -331,13 +331,13 @@ def watch_message(account, watch, row, event, favourite=False):
         links = ([f"Price history and costs: {SITE}/dashboard/listings/{watch['id']}"] if fresh else [])
         if validate_url(row["url"]):
             links.append(f"Original ad: {row['url']}")
-        if not links:
+        if not links and not favourite:  # That mail always links to the favourites page.
             raise ValueError("No working link")
         subject = f"Price {'drop' if event == 'drop' else 'increase'}: {title}"
         home, stop = (("one of your favourites", f"To stop these emails, or only those for this home, go to {SITE}/dashboard/favourites") if favourite
                       else ("a home you're watching", f"We'll keep watching it. To stop, go to {SITE}/account#watching"))
         text = (f"The asking price of {home} went from €{watch['price']:,.0f} to €{row['price_total']:,.0f}.\n\n"
-                f"{title}\n" + "\n".join(links) + f"\n\n{stop}\n")
+                + "\n".join([title, *links]) + f"\n\n{stop}\n")
     else:
         subject = f"No longer advertised: {title}"
         text = ("The ad for a home you're watching " + ("is marked as sold." if row.get("offline_reason") == "sold" else
@@ -347,8 +347,8 @@ def watch_message(account, watch, row, event, favourite=False):
     return {"_id": hashlib.sha256(key.encode()).hexdigest()[:24], "to": account["email"], "subject": subject, "text": text}
 
 
-def deliver_watches(queue):
-    end = time.monotonic() + 30
+def deliver_watches(queue, seconds=30):
+    end = time.monotonic() + seconds
     for account, watch, row, event in queue.changes():
         if time.monotonic() >= end:
             return
@@ -366,6 +366,7 @@ def deliver_watches(queue):
                     continue
             else:
                 logger.info("Mail watch accepted by mail server")
+                queue.sent(account, watch, row, event)
         queue.settle(account, watch, row, event)
 
 
@@ -386,8 +387,8 @@ if __name__ == "__main__":
     with mail_client(os.environ["MONGODB_URI"]) as client:
         drain_buyer_mail(client["immo"])
         drain(client["immo"]["upgrade_requests"], client["immo"]["alert_subscriptions"])
-        # This job already runs on a schedule, so favourites need their own switch. The website reads the same one.
-        # They go first: a home that is also watched leaves its price drop to the watch below.
-        if os.getenv("FAVOURITE_MAIL") == "1":
-            deliver_watches(FavouriteQueue(client["immo"]))
         deliver_watches(WatchQueue(client["immo"]))
+        # This job already runs on a schedule, so favourites need their own switch. The website reads the same one.
+        # The scheduler stops the job after two minutes, and the steps above can take 105 seconds.
+        if os.getenv("FAVOURITE_MAIL") == "1":
+            deliver_watches(FavouriteQueue(client["immo"]), seconds=10)

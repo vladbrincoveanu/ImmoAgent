@@ -156,12 +156,12 @@ test('an account keeps favourites, records and email choices, and shows a price 
     // Saved before signing in, with a step. Nothing moves until the buyer says so.
     await page.addInitScript(([id, url]) => { if (!localStorage.getItem('immo-buyer-list')) localStorage.setItem('immo-buyer-list', JSON.stringify({
       saved: [id, url], hidden: [], notes: { [id]: 'Stays here' }, since: { [id]: Date.now() - 3 * 86400000 },
-      tracks: { [id]: { steps: [{ kind: 'emailed', on: '2027-01-01', at: '2027-01-01' }], details: {} } } })); }, [ids[0], house.url]);
+      tracks: { [id]: { steps: [{ key: 'first', kind: 'emailed', on: '2027-01-01', at: '2027-01-01' }], details: {} } } })); }, [ids[0], house.url]);
     await page.goto('/dashboard/favourites');
-    await expect(page.getByText('2 favourites are only on this device.')).toBeVisible();
+    await expect(page.getByText('Not in your account yet: 2 favourites on this device.')).toBeVisible();
     expect((await user.stored())!.favourites).toBeUndefined();
     await page.getByRole('button', { name: 'Move to my account' }).click();
-    await expect(page.getByText('only on this device')).toHaveCount(0);
+    await expect(page.getByText('Not in your account yet')).toHaveCount(0);
     const flat = card(page, flats[0].title);
     await expect(flat.getByRole('status').first()).toContainText('Email sent to agent');
     await expect(flat.getByLabel('Private note')).toHaveValue('Stays here');
@@ -198,9 +198,28 @@ test('an account keeps favourites, records and email choices, and shows a price 
     await page.reload();
     await expect(flat.getByLabel('Email me price changes')).not.toBeChecked();
 
+    // This page does not know yet what the buyer recorded on a phone. Recording here must keep it.
+    const phone = (data: object) => page.request.post('/api/account/favourites', { headers: user.headers, data });
+    expect((await phone({ id: house.url, step: { key: 'phone', kind: 'emailed', on: '2027-01-01', at: '2027-01-01' } })).status()).toBe(200);
+    expect((await phone({ id: house.url, fact: 'area', detail: { value: 151, source: 'expose', ref: 'p. 2', on: '2027-01-01' } })).status()).toBe(200);
     await step(page, house.title, 'Agent called');
     await expect.poll(async () => (await user.stored())!.tracking.map((home: Document) => [home.id, home.steps.at(-1).kind]))
       .toEqual([[ids[0], 'emailed'], [house.url, 'called']]);
+    const villa = (await user.stored())!.tracking[1];
+    expect([villa.steps.length, villa.details.area.value]).toEqual([2, 151]);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(card(page, house.title).getByText('All steps (2)')).toBeVisible();
+    await expect(card(page, house.title).getByText('Exposé details (1)')).toBeVisible();
+    // A copy of the same home that stayed on this device brings its own steps along and replaces nothing.
+    await page.evaluate(url => localStorage.setItem('immo-buyer-list', JSON.stringify({ saved: [url], hidden: [], notes: {}, tracks: { [url]: {
+      steps: [{ key: 'phone', kind: 'emailed', on: '2027-01-01', at: '2027-01-01' }, { key: 'device', kind: 'expose_needed', on: '2027-01-01', at: '2027-01-01' }],
+      details: { area: { value: 1, source: 'own', on: '2027-01-01' } } } } })), house.url);
+    await page.reload();
+    await page.getByRole('button', { name: 'Move to my account' }).click();
+    await expect(card(page, house.title).getByText('All steps (3)')).toBeVisible();
+    const joined = (await user.stored())!;
+    expect([joined.favourites.length, joined.tracking[1].steps.map((one: Document) => one.key).filter((key: string) => /phone|device/.test(key)),
+      joined.tracking[1].details.area.value]).toEqual([3, ['phone', 'device'], 151]);
     await page.route('**/api/account/favourites', route => route.request().method() === 'POST' ? route.abort() : route.continue());
     await step(page, house.title, 'Exposé requested');
     await expect(page.getByText('Couldn’t save your last change. Try again.')).toBeVisible();
@@ -220,7 +239,7 @@ test('an account keeps favourites, records and email choices, and shows a price 
     await page.getByRole('link', { name: 'Open favourites' }).click();
     await expect(page).toHaveURL(/\/dashboard\/favourites$/);
   } finally {
-    await db().collection('listings').updateOne({ _id: new ObjectId(ids[0]) }, { $set: { price_total: flats[0].price_total, price_history: flats[0].price_history ?? [] } });
+    await db().collection('listings').updateOne({ _id: new ObjectId(ids[0]) }, { $set: { price_total: flats[0].price_total, price_history: (flats[0] as Document).price_history ?? [] } });
     await accounts().deleteOne({ _id: user._id });
   }
 });
@@ -233,16 +252,24 @@ test('the favourites endpoint guards the account, its limit and its input', asyn
     expect((await post({ add: [{ id: ids[0] }] }, { origin: 'https://example.org' })).status()).toBe(400);
     expect((await post({ add: [{ id: ids[0] }] }, { 'X-Immo-Profile': 'someone-else' })).status()).toBe(409);
     expect((await page.request.get('/api/account/favourites', { headers: { 'X-Immo-Profile': 'someone-else' } })).status()).toBe(409);
-    for (const bad of [{}, { add: [{ id: 'javascript:alert(1)' }] }, { id: ids[0], track: { steps: [{ kind: 'bought', on: '2027-01-01', at: '2027-01-01' }], details: {} } },
-      { id: ids[0], track: { steps: [], details: { price: { value: 'cheap', source: 'expose', on: '2027-01-01' } } } },
-      { id: ids[0], track: { steps: [], details: { address: { value: 'A 1', source: 'mailbox', on: '2027-01-01' } } } }]) expect((await post(bad)).status()).toBe(400);
+    for (const bad of [{}, { add: [{ id: 'javascript:alert(1)' }] }, { id: ids[0], step: { key: 'a', kind: 'bought', on: '2027-01-01', at: '2027-01-01' } },
+      { id: ids[0], fact: 'price', detail: { value: 'cheap', source: 'expose', on: '2027-01-01' } },
+      { id: ids[0], fact: 'address', detail: { value: 'A 1', source: 'mailbox', on: '2027-01-01' } },
+      { id: ids[0], fact: 'sessions', detail: null }]) expect((await post(bad)).status()).toBe(400);
     expect((await post({ add: [{ id: randomBytes(12).toString('hex') }] })).status()).toBe(404);
     // Two tabs adding at once cannot pass the limit.
     const both = await Promise.all([post({ add: [{ id: ids[0] }] }), post({ add: [{ id: ids[1] }] })]);
     expect(both.map(res => res.status()).sort()).toEqual([200, 403]);
     expect((await user.stored())!.favourites).toHaveLength(favouriteLimit);
     // Records need a favourite to belong to.
-    await post({ id: house.url, track: { steps: [{ kind: 'called', on: '2027-01-01', at: '2027-01-01' }], details: {} } });
+    expect((await post({ id: house.url, step: { key: 'a', kind: 'called', on: '2027-01-01', at: '2027-01-01' } })).status()).toBe(404);
+    // Two changes at the same moment are both kept, and deleting the last one leaves nothing behind.
+    const own = (await user.stored())!.favourites.at(-1).id, filled = filler[0].id;
+    const change = (id: string, key: string) => post({ id, step: { key, kind: 'called', on: '2027-01-01', at: '2027-01-01' } });
+    await Promise.all([change(own, 'a'), change(filled, 'b'), change(own, 'c'), post({ id: filled, fact: 'price', detail: { value: 1, source: 'own', on: '2027-01-01' } })]);
+    const tracking = (await user.stored())!.tracking as Document[];
+    expect(tracking.map(home => home.steps.length).sort()).toEqual([1, 2]);
+    await Promise.all([post({ id: own, undo: 'a' }), post({ id: own, undo: 'c' }), post({ id: filled, undo: 'b' }), post({ id: filled, fact: 'price', detail: null })]);
     expect((await user.stored())!.tracking ?? []).toEqual([]);
     expect((await page.request.get('/api/homes?url=' + encodeURIComponent('https://fixture.invalid/unknown'))).status()).toBe(404);
     expect((await page.request.get('/api/homes?url=file:///etc/passwd')).status()).toBe(400);

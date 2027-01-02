@@ -493,6 +493,12 @@ class WatchQueue:
             "$set": {f"{self.field}.$.price": row["price_total"]},
             "$unset": {f"{self.field}.$.due": "", f"{self.field}.$.attempts": ""}})
 
+    def sent(self, account, watch, row, event):
+        if event == "drop" and self.field == "watching":
+            # The same home can be a favourite. Its owner knows this price now, so don't send it twice.
+            self.accounts.update_one({"_id": account["_id"], "favourites.id": watch["id"]}, {
+                "$set": {"favourites.$.price": row["price_total"]}, "$unset": {"favourites.$.due": "", "favourites.$.attempts": ""}})
+
 
 class FavouriteQueue(WatchQueue):
     """Price changes of favourites, for people who turned these emails on. A favourite is never removed here."""
@@ -514,7 +520,7 @@ class FavouriteQueue(WatchQueue):
             event = row and self._event(home.get("price"), row, rises=True)
             if event == "drop" and any(watch["id"] == home["id"] and self._event(watch.get("price"), row) == "drop"
                                        for watch in account.get("watching") or []):
-                event = "rebase"  # The watch sends this drop, so don't send it twice.
+                continue  # The watch still has to send this drop, and then moves this price on as well.
             if event and event != "gone":
                 yield account, home, row, event
 

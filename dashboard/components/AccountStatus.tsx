@@ -10,15 +10,12 @@ type Mark = 'viewed' | 'shared';
 const Context = createContext<Status | null>(null);
 const Marks = createContext<{ marks: Record<string, Mark>; add: (id: string, mark: Mark) => void }>({ marks: {}, add: () => {} });
 const Watching = createContext<{ watching: string[]; setWatching: (update: (ids: string[]) => string[]) => void }>({ watching: [], setWatching: () => {} });
-const Favourites = createContext<{ state: FavouriteState | null; setState: (state: FavouriteState) => void }>({ state: null, setState: () => {} });
+type Saved = { ready: boolean; failed?: boolean; marker?: string; canSignIn?: boolean; state: FavouriteState | null };
+const Favourites = createContext<Saved & { setState: (state: FavouriteState) => void }>({ ready: false, state: null, setState: () => {} });
 
-/** The favourites of a signed-in account. Without one, `marker` is missing and the device keeps its own list. */
-export function useAccountFavourites() {
-  const status = useContext(Context);
-  const { state, setState } = useContext(Favourites);
-  const marker = status?.initial ? status.marker : undefined;
-  return { marker, state: marker ? state : null, setState, canSignIn: !marker && status?.available === true };
-}
+/** The favourites of a signed-in account. Without one, `marker` is missing and the device keeps its own list.
+ * Until `ready`, nobody knows which of the two applies. */
+export const useAccountFavourites = () => useContext(Favourites);
 
 export function useProfileMarker() {
   return useContext(Context)?.marker;
@@ -41,7 +38,7 @@ export function AccountStatus({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [watching, setWatching] = useState<string[]>([]);
-  const [favourites, setFavourites] = useState<FavouriteState | null>(null);
+  const [favourites, setFavourites] = useState<Saved>({ ready: false, state: null });
   const edits = useRef(0);
   const added = useRef(0);
   const add = useCallback((id: string, mark: Mark) => {
@@ -66,13 +63,17 @@ export function AccountStatus({ children }: { children: ReactNode }) {
         setStatus(next);
         setWatching(next.watching);
         // An answer from before the latest heart would undo it on screen.
-        if (edits.current === before) setFavourites(next.favourites);
+        setFavourites(old => ({ ready: true, marker: next.initial ? next.marker : undefined, canSignIn: !next.initial && next.available,
+          state: !next.initial ? null : edits.current === before ? next.favourites : old.state }));
         // Keep the owner's browser out of the visit totals, including after signing out.
         if (next.admin) markOwnDevice();
         if (next.marks) void loadMarks(next.marker, controller.signal);
         else setMarks({});
       } catch {
-        if (!controller.signal.aborted) setStatus(null);
+        if (controller.signal.aborted) return;
+        setStatus(null);
+        // A phone that wakes up offline keeps the list it had.
+        setFavourites(old => old.ready ? old : { ...old, ready: true, failed: true });
       }
     }
     async function loadMarks(marker: string, signal: AbortSignal) {
@@ -99,7 +100,10 @@ export function AccountStatus({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo(() => ({ marks, add }), [marks, add]);
   const watch = useMemo(() => ({ watching, setWatching }), [watching]);
-  const saved = useMemo(() => ({ state: favourites, setState: (next: FavouriteState) => { edits.current++; setFavourites(next); } }), [favourites]);
+  const saved = useMemo(() => ({ ...favourites, setState: (state: FavouriteState) => {
+    edits.current++;
+    setFavourites(old => ({ ...old, state }));
+  } }), [favourites]);
   return <Context.Provider value={status}><Marks.Provider value={value}><Watching.Provider value={watch}><Favourites.Provider value={saved}>
     {children}
   </Favourites.Provider></Watching.Provider></Marks.Provider></Context.Provider>;

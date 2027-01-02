@@ -134,11 +134,25 @@ def test_a_watched_favourite_sends_one_email_per_drop_and_the_watch_still_works(
     other = flat(db, 380000, 400000)
     # The watch of the second home began at the new price, so only the favourite has news.
     owner(db, home(_id, 400000), home(other, 400000), watching=[home(_id, 400000), home(other, 380000)])
-    deliver(db)
+    with patch.object(mail, 'send', side_effect=smtplib.SMTPServerDisconnected()):
+        mail.deliver_watches(WatchQueue(db))
+    deliver(db)  # The watch waits for its retry, so the favourite leaves that drop to it.
+    assert [re.search('[0-9a-f]{24}', m['text'])[0] for m in outbox] == [other]
+    db.web_accounts.update_one({}, {'$unset': {'watching.0.due': ''}})
     mail.deliver_watches(WatchQueue(db))
+    deliver(db)
     assert [("watching" in m['text'], re.search('[0-9a-f]{24}', m['text'])[0]) for m in outbox] == [(False, other), (True, _id)]
     account = db.web_accounts.find_one()
     assert [saved['price'] for saved in account['favourites'] + account['watching']] == [380000] * 4
+
+    # When the watch gives up after its last retry, the favourite still sends the news.
+    db.listings.update_one({'_id': ObjectId(_id)}, {'$set': {'price_total': 370000}, '$push': {'price_history': {'price_total': 380000}}})
+    db.web_accounts.update_one({}, {'$set': {'watching.0.attempts': len(mail.RETRY_MINUTES)}})
+    with patch.object(mail, 'send', side_effect=smtplib.SMTPServerDisconnected()):
+        mail.deliver_watches(WatchQueue(db))
+    assert [saved['price'] for saved in db.web_accounts.find_one()['watching']] == [370000, 380000]
+    deliver(db)
+    assert len(outbox) == 3 and 'one of your favourites went from €380,000 to €370,000' in outbox[2]['text']
 
     db.listings.update_many({}, {'$set': {'listing_status': 'taken'}})
     mail.deliver_watches(WatchQueue(db))
@@ -163,5 +177,7 @@ def test_a_house_records_its_price_changes_and_sends_them_with_a_link_to_the_ad(
     message, = outbox
     assert 'Original ad: ' + HOUSE in message['text'] and '/dashboard/listings/' not in message['text']
     assert [old['price_total'] for old in scan(395000, now)['price_history']] == [400000, 390000]
-    deliver(db)
+    with patch.object(mail, 'validate_url', return_value=False):
+        deliver(db)
     assert outbox[1]['subject'] == 'Price increase: $Haus'
+    assert HOUSE not in outbox[1]['text'] and '/dashboard/favourites' in outbox[1]['text']  # No link we could not check.

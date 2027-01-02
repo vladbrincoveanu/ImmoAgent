@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import { favouriteLimit, isEmpty, type FavouriteState, type SavedHome, type Track } from '@/lib/favourites';
+import { applyEdit, favouriteLimit, isEmpty, noTrack, type Edit, type FavouriteState, type SavedHome, type Track } from '@/lib/favourites';
 import { removePhotos } from '@/lib/home-photos';
 import { useAccountFavourites } from './AccountStatus';
 
@@ -46,17 +46,20 @@ function forget(ids: string[], moved = false) {
   const { saved, since, tracks, notes, photos } = read();
   save({ saved: saved.filter(id => !ids.includes(id)), since: without(since, ids), tracks: without(tracks, ids),
     ...(!moved && { notes: without(notes, ids), photos: without(photos, ids) }) });
-  if (!moved) for (const id of ids) if (photos[id]) void removePhotos(id).catch(() => {});
+  // The count can lag behind a picture that is still being added, so always look.
+  if (!moved) for (const id of ids) void removePhotos(id).catch(() => {});
 }
 
 export type Favourite = SavedHome & { device?: boolean };
 type Result = 'ok' | 'full' | 'gone' | 'failed';
 type Change = { add: { id: string; since?: number; track?: Track }[] } | { remove: string } | { id: string; muted: boolean }
-  | { id: string; track: Track } | { emails: boolean };
+  | ({ id: string } & Edit) | { emails: boolean };
+// Every card has its own hook, so line up the changes of the whole page. Each answer then contains the change before it.
+let line: Promise<unknown> = Promise.resolve();
 
 export function useFavourites() {
   const device = useSyncExternalStore(subscribe, read, () => blank);
-  const { marker, state, setState, canSignIn } = useAccountFavourites();
+  const { ready, failed, marker, state, setState, canSignIn } = useAccountFavourites();
   // Newest first. Homes from before we kept the date stay in the order they were saved.
   const homes = useMemo<Favourite[]>(() => [
     ...state?.homes ?? [],
@@ -64,26 +67,32 @@ export function useFavourites() {
       id, since: device.since[id], device: true, tracked: !isEmpty(device.tracks[id]) })),
   ].sort((a, b) => (b.since ?? 0) - (a.since ?? 0)), [state, device]);
 
-  const send = useCallback(async (change: Change) => {
-    const res = await fetch('/api/account/favourites', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Immo-Profile': marker! }, body: JSON.stringify(change),
-    }).catch(() => null);
-    if (res?.status === 409) location.reload();
-    const next: FavouriteState | null = res?.ok ? await res.json().catch(() => null) : null;
-    if (next) setState(next);
-    const result: Result = next ? 'ok' : res?.status === 403 ? 'full' : res?.status === 404 ? 'gone' : 'failed';
-    return { result, next };
+  const send = useCallback((change: Change) => {
+    const turn = line.then(async () => {
+      const res = await fetch('/api/account/favourites', {
+        method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json', 'X-Immo-Profile': marker! }, body: JSON.stringify(change),
+      }).catch(() => null);
+      if (res?.status === 409) location.reload();
+      const next: FavouriteState | null = res?.ok ? await res.json().catch(() => null) : null;
+      if (next) setState(next);
+      const result: Result = next ? 'ok' : res?.status === 403 ? 'full' : res?.status === 404 ? 'gone' : 'failed';
+      return { result, next };
+    });
+    line = turn.catch(() => {});
+    return turn;
   }, [marker, setState]);
   const post = useCallback(async (change: Change) => (await send(change)).result, [send]);
 
   return {
-    ...device, homes, post, canSignIn, signedIn: !!marker, marker,
+    ...device, homes, post, ready, failed, canSignIn, signedIn: !!marker, marker,
+    /** Homes that the account does not hold, or not with everything recorded here. */
+    onlyHere: device.saved.filter(id => !isEmpty(device.tracks[id]) || !state?.homes.some(home => home.id === id)).length,
     emails: state?.emails ?? false, mail: state?.mail ?? false,
     async add(id: string): Promise<Result> {
       const result = marker ? await post({ add: [{ id }] }) : 'ok';
       if (result !== 'ok') return result;
       const { saved, hidden, since } = read();
-      save({ hidden: hidden.filter(other => other !== id), ...(!marker && { saved: [...saved, id], since: { ...since, [id]: Date.now() } }) });
+      save({ hidden: hidden.filter(other => other !== id), ...(!marker && { saved: [...saved.filter(other => other !== id), id], since: { ...since, [id]: Date.now() } }) });
       return 'ok';
     },
     async remove(id: string): Promise<Result> {
@@ -101,7 +110,10 @@ export function useFavourites() {
     hide(id: string) { save({ hidden: [...read().hidden.filter(other => other !== id), id] }); },
     showHidden() { save({ hidden: [] }); },
     note(id: string, text: string) { save({ notes: { ...read().notes, [id]: text } }); },
-    trackHere(id: string, track: Track) { save({ tracks: isEmpty(track) ? without(read().tracks, [id]) : { ...read().tracks, [id]: track } }); },
+    editHere(id: string, edit: Edit) {
+      const { tracks } = read(), track = applyEdit(tracks[id] ?? noTrack, edit);
+      save({ tracks: isEmpty(track) ? without(tracks, [id]) : { ...tracks, [id]: track } });
+    },
     countPhotos(id: string, count: number) { if ((read().photos[id] ?? 0) !== count) save({ photos: count ? { ...read().photos, [id]: count } : without(read().photos, [id]) }); },
   };
 }
@@ -140,11 +152,11 @@ export function FavouriteButtons({ id, hide = true }: { id: string; hide?: boole
     </div>;
   }
   return <div className="favourite-buttons">
-    <button type="button" aria-pressed={!!home} disabled={state === 'saving'}
+    <button type="button" aria-pressed={!!home} disabled={!list.ready || state === 'saving'} data-busy={state === 'saving' || undefined}
       onClick={() => home && records ? setState('remove') : run(home ? 'remove' : 'add')}>
       <Heart full={!!home} /> {home ? 'Favourite' : 'Add to favourites'}
     </button>
-    {hide && <button type="button" className="quiet" disabled={state === 'saving'}
+    {hide && <button type="button" className="quiet" disabled={!list.ready || state === 'saving'}
       onClick={() => records ? setState('hide') : run('hide')}>Not for me</button>}
     {state && state !== 'saving' && <p role="alert">{problems[state]}</p>}
   </div>;

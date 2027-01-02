@@ -37,7 +37,7 @@ export const stepKinds = Object.keys(steps) as [StepKind, ...StepKind[]];
 export const firstStep = { next: 'Contact the agent through the original ad.', then: ['emailed', 'called'] as StepKind[] };
 
 /** Days are YYYY-MM-DD in Vienna. `on` is when it happens and `at` is when the buyer recorded it. */
-export type Step = { kind: StepKind; on: string; at: string; amount?: number };
+export type Step = { key: string; kind: StepKind; on: string; at: string; amount?: number };
 
 export const sources = { expose: 'Exposé', agent: 'Agent', viewing: 'Viewing', own: 'My own check' } as const;
 export type DetailSource = keyof typeof sources;
@@ -53,6 +53,15 @@ export type Detail = { value: string | number; source: DetailSource; ref?: strin
 
 export type Track = { steps: Step[]; details: Partial<Record<DetailKey, Detail>> };
 export const noTrack: Track = { steps: [], details: {} };
+/** One change at a time, so a page left open elsewhere cannot overwrite what was recorded since. */
+export type Edit = { step: Step } | { undo: string } | { fact: DetailKey; detail: Detail | null };
+export function applyEdit({ steps, details }: Track, edit: Edit): Track {
+  if ('step' in edit) return { steps: [...steps, edit.step], details };
+  if ('undo' in edit) return { steps: steps.filter(step => step.key !== edit.undo), details };
+  const { [edit.fact]: _, ...rest } = details;
+  return { steps, details: edit.detail ? { ...rest, [edit.fact]: edit.detail } : rest };
+}
+export const stepLimit = 50;
 export const isEmpty = (track?: Track) => !track?.steps.length && !Object.keys(track?.details ?? {}).length;
 
 export type SavedHome = { id: string; since?: number; muted?: boolean; tracked?: boolean };
