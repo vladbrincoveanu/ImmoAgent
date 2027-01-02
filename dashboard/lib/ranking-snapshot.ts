@@ -43,6 +43,54 @@ type Bundle = { generation: string; data: Map<string, Market> };
 const hot = new WeakMap<Db, Bundle>();
 const pending = new WeakMap<Db, Promise<Bundle>>();
 
+async function readDistrict(db: Db, generation: string, name: string): Promise<Market> {
+  const part = await snapshots(db).findOne({ _id: generation + '/' + name }, { timeoutMS: 15000 });
+  if (!part?.payload) throw new Error('Missing district ' + name);
+  return JSON.parse(gunzipSync(Buffer.from(part.payload, 'base64')).toString());
+}
+
+// The newest ranking as far as this server has read it. One home or one district needs only a small part.
+type Parts = { generation: string; data: Map<string, Promise<Market>>; ready: Map<string, Market> };
+const parts = new WeakMap<Db, Parts>();
+function heldPart({ generation, data, ready }: Parts, db: Db, name: string) {
+  let part = data.get(name);
+  if (!part) {
+    part = readDistrict(db, generation, name);
+    data.set(name, part);
+    part.then(market => ready.set(name, market), () => data.delete(name));
+  }
+  return part;
+}
+
+// Every district comes from the same ranking. Undefined means that the complete read below must answer.
+async function readParts(db: Db, names: string[]) {
+  const last = hot.get(db);
+  let latest;
+  try {
+    latest = await snapshots(db).findOne({ _id: version }, { timeoutMS: 3000 });
+  } catch (error) {
+    // Do not ask a failing database for more. Prefer the newest ranking that has all the names.
+    const ready = parts.get(db)?.ready;
+    const data = ready && names.every(name => ready.has(name)) ? ready : last?.data;
+    if (!data) throw error;
+    console.error('Using last purchase ranking', error);
+    return names.map(name => data.get(name)!);
+  }
+  if (!latest?.generation) return;
+  const { generation } = latest;
+  if (last?.generation === generation) return names.map(name => last.data.get(name)!);
+  let held = parts.get(db);
+  if (held?.generation !== generation) parts.set(db, held = { generation, data: new Map(), ready: new Map() });
+  // Once every district is here, the complete read keeps them and releases the older ranking.
+  if (held.ready.size === districts.length) return;
+  const wanted = held;
+  try {
+    return await Promise.all(names.map(name => heldPart(wanted, db, name)));
+  } catch (error) {
+    console.error('Could not load part of the ranking', generation, error);
+  }
+}
+
 async function readBundle(db: Db, load: Load) {
   const collection = snapshots(db);
   const latest = await collection.findOne({ _id: version }, { timeoutMS: 3000 });
@@ -53,9 +101,8 @@ async function readBundle(db: Db, load: Load) {
     try {
       const data = new Map<string, Market>();
       await Promise.all(districts.map(async name => {
-        const part = await collection.findOne({ _id: generation + '/' + name }, { timeoutMS: 15000 });
-        if (!part?.payload) throw new Error('Missing district ' + name);
-        data.set(name, JSON.parse(gunzipSync(Buffer.from(part.payload, 'base64')).toString()));
+        const held = parts.get(db);
+        data.set(name, await (held?.generation === generation ? heldPart(held, db, name) : readDistrict(db, generation, name)));
       }));
       return { generation, data };
     } catch (error) {
@@ -76,10 +123,15 @@ export async function preparedMarkets(db: Db, names: string[], load: Load) {
     const signal = AbortSignal.timeout(30_000);
     return Promise.all(names.map(name => load(db, name, signal)));
   }
+  if (names.length <= 3) {
+    const found = await readParts(db, names);
+    if (found) return found;
+  }
   let read = pending.get(db);
   if (!read) {
     read = readBundle(db, load).then(bundle => {
       hot.set(db, bundle);
+      if (parts.get(db)?.generation === bundle.generation) parts.delete(db);
       return bundle;
     }).catch(error => {
       const last = hot.get(db);
