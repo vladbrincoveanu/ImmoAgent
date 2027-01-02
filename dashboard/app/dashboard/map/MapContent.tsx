@@ -25,7 +25,8 @@ import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/fi
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters, useHomeRequirements, useOpenListing } from '@/lib/useFilters';
+import { rememberedHomes } from '@/lib/filter-memory';
+import { useFilters, useHomeRequirements, useOpenListing, useRememberedFilters } from '@/lib/useFilters';
 import { DEFAULT_MAP_QUERY, MAX_PURCHASE_AGE_MS, initialPurchasePage, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 
 const MapViewDynamic = dynamic(
@@ -42,6 +43,7 @@ function MapLoadingState() {
 }
 
 export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listings: MapListing[]; locked: boolean }> | null }) {
+  useRememberedFilters();
   const searchParams = useSearchParams();
   const focus = validateObjectId(searchParams.get('focus'))?.toLowerCase() ?? null;
   const filters = useFilters();
@@ -317,7 +319,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         onGenossenschaftClick={() => {
           handleCloseDetail();
           setLayersOpen(false);
-              update({ genossenschaft: !genossenschaft });
+          update({ ...(genossenschaft && rememberedHomes()), genossenschaft: !genossenschaft });
         }}
         profileSlot={null}
         layersPopover={

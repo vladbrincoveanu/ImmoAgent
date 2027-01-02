@@ -5,9 +5,11 @@ import { FEATURE_OPTIONS } from '@/lib/coop-rent';
 import { ListingMark, MarkOffer, useRecordListing } from './AccountStatus';
 import { AerialView } from './AerialView';
 import { CoopDistricts } from './CoopDistricts';
+import { ResetCoop } from './CoopMemory';
 import { districtName } from './useDistrictPaths';
 import { TransitCredit, TransitDistances } from './TransitDistances';
 import { CoopNeighbourhood, PlaceCredit } from './Neighbourhood';
+import { rememberFilters } from '@/lib/filter-memory';
 import { locationLabel } from '@/lib/location-label';
 import type { CoordinateSource, Coordinates, Places, Transit } from '@/lib/types';
 import type { CoopSort } from '@/lib/coop-sort';
@@ -51,6 +53,7 @@ function changeSearch(key: 'sort' | 'bezirk', value: string) {
   const url = new URL(window.location.href);
   if (value) url.searchParams.set(key, value);
   else url.searchParams.delete(key);
+  rememberFilters(url.pathname === '/coop' ? 'coop' : 'transfers', url.searchParams);
   window.location.assign(url);
 }
 
@@ -151,7 +154,6 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
   const [mapOpen, setMapOpen] = useState(false);
   const prefix = transfers ? 'private' : 'coop';
   const count = Object.values(districtCounts).reduce((sum, n) => sum + n, 0);
-  const reset = transfers ? '/coop/private' : '/coop';
 
   if (!dbUp) return <p role="alert" className="coop-empty" data-testid={prefix + '-db-error'}>
     We couldn’t load co-op flats. <a href="">Try again</a>
@@ -190,7 +192,7 @@ export function CoopResults({ rows, districtCounts, transfers = false, dbUp, sor
         {!listings.length && (
           <div className="coop-empty" data-testid={prefix + '-empty'}>
             <h2>{transfers ? 'No private transfers found' : 'No matching co-op flats'}</h2>
-            <p>Try a different district or <a href={reset}>clear your filters</a>.</p>
+            <p>Try a different district or <ResetCoop feed={transfers ? 'transfers' : 'coop'}>clear your filters</ResetCoop>.</p>
           </div>
         )}
         <ul className="coop-list" data-testid={prefix + '-list'}>
