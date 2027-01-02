@@ -75,12 +75,13 @@ export type SaleExample = NonNullable<ReturnType<typeof example>>['home']['sale'
 export async function landingSale(listings: Collection, signal: AbortSignal, failed: (error: unknown) => Document[]) {
   // Look for history on every eligible publisher's ad.
   // Limit by recency before parsing terms. Keep the recent fallback independent of slow scans.
+  // Name the index. To choose one, Mongo would first run the text checks once for each candidate, which takes seconds.
   const sample = (match: Document, limit: number) => listings.aggregate([
     { $match: { ...saleQuery(), ...match } },
     { $sort: { _id: -1 } }, { $limit: limit },
     // Hash the stored fields before the next stages correct them.
     { $set: { terms: shownTerms } }, ...livingAreaStages, ...packageStages(), fields,
-  ], { signal }).toArray().catch(failed);
+  ], { hint: { _id: 1 }, signal }).toArray().catch(failed);
   const [changed, recent] = await Promise.all([
     sample({ 'price_history.0': { $exists: true } }, 64),
     sample({}, 40),
