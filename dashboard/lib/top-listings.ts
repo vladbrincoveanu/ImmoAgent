@@ -51,8 +51,11 @@ export async function topListings(db: Db, params: URLSearchParams, preferences?:
     }
     const box = params.get('bounds')?.split(',').map(Number);
     const bounds = box?.length === 4 && box.every(Number.isFinite) && box[0] < box[2] && box[1] < box[3] ? box : undefined;
-    const { rows, revision, page } = await rankedPurchases(db, params, preferences,
+    const result = await rankedPurchases(db, params, preferences,
       { bounds, focus: params.get('focus') ?? '', page: { offset, limit } });
+    const { revision, page } = result;
+    // Reading rows copies every match in full.
+    const rows = page ? [] : result.rows;
     const listings = (page?.rows ?? rows.slice(offset, offset + limit)).map(publicListing);
     return { revision, listings, total: listings.length, inventoryTotal: page?.total ?? rows.length,
       nextOffset: page ? page.next : offset + limit < rows.length ? offset + limit : null };

@@ -350,6 +350,19 @@ describe('location-led purchase search', () => {
       expect(late.queries).toBeLessThan(50);
     });
 
+    it('gives a page the same facts as the full list', async () => {
+      await publish(market);
+      const db = database(market, []);
+      const full = await rankedPurchases(db, params());
+      const { page: shown, revision } = await rankedPurchases(db, params(), {}, { page: { offset: 2, limit: 5 } });
+      expect(revision).toBe(full.revision);
+      expect(shown).toEqual({ rows: full.rows.slice(2, 7), total: 1020, next: 7 });
+      expect(shown!.rows[0]).toMatchObject({ title: expect.any(String), address: 'Testgasse 3, 1020 Wien', price_total: 301000,
+        unit_count: 1, price_sample: { n: 1020 }, image_url: expect.any(String) });
+      expect(shown!.rows[0]).not.toHaveProperty('ad');
+      expect(full.homes[2]).not.toHaveProperty('ad');
+    });
+
     it('checks every flat and linked ad behind a card', async () => {
       const [cheap, dear] = [flat(1, 'Hausgasse 1', 290000, '1'), flat(2, 'Hausgasse 1', 291000, '2')];
       const [linked, copy] = [flat(3, 'Hausgasse 2', 292000, '1'), flat(4, 'Hausgasse 2', 292000, '1')];
