@@ -4,6 +4,27 @@ import { randomBytes } from 'node:crypto';
 
 const unique = () => randomBytes(10).toString('hex');
 
+test('plain visits share one home page, and signed-in visits and campaigns get their own', async ({ request }) => {
+  const get = async (path: string, cookie = 'immo_user=u_0123456789abcdef01234567') => {
+    const response = await request.get(path, { headers: { cookie } });
+    expect(response.ok()).toBe(true);
+    // Next names its page cache only for shared pages, and sends no cache-control while it renews one.
+    return { shared: 'x-nextjs-cache' in response.headers(), cache: response.headers()['cache-control'], html: await response.text() };
+  };
+  for (const path of ['/', '/de']) {
+    expect((await get(path)).shared).toBe(true);
+    for (const cookie of ['immo_session=x', '__Host-immo_session=x', 'immo_alerts=x']) {
+      expect((await get(path, cookie)).cache).toContain('no-store');
+    }
+    const campaign = await get(path + '?utm_source=reddit');
+    expect(campaign.cache).toContain('no-store');
+    expect(campaign.html).toContain('/mcp?utm_source=reddit');
+    expect((await get(path)).html).not.toContain('utm_source=');
+  }
+  expect((await get('/?confirmed=ok')).html).toContain('Alert confirmed');
+  expect((await get('/')).html).not.toContain('Alert confirmed');
+});
+
 test('legacy public links move to the new host without redirecting API clients', async ({ request }) => {
   const options = { headers: { Host: 'immo-agent-vienna.vercel.app' }, maxRedirects: 0 };
   for (const path of [
@@ -125,7 +146,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     ].map((row, i) => ({ ...row, url: 'https://fixture.invalid/' + fixture + '/' + i })));
     // New rows would otherwise wait for the homepage's five-minute refresh.
     expect((await page.request.get('/api/listings/top?refresh=1')).ok()).toBe(true);
-    await page.goto('/');
+    await page.goto('/visit');
     const compare = page.locator('#compare');
     await expect(compare).toContainText('€66.03');
     await expect(compare).toContainText('€8,468.38');
@@ -138,7 +159,7 @@ test('the comparison links to priced co-ops, rotates pairs and excludes transfer
     await compare.getByRole('button', { name: 'Compare another pair' }).click();
     await expect(links.nth(1)).toHaveAttribute('href', '/dashboard/listings/' + insertedIds[2]);
     await expect(compare.locator('tbody tr').last().locator('td').last()).toHaveText('€0');
-    await page.goto('/de');
+    await page.goto('/de/visit');
     await expect(compare).toContainText('66,03');
     // The scrapers cannot clear the shared details, so the page must notice a new rent, even by cents.
     await listings.updateMany({ fixture, price_total: 878.03 }, { $set: { price_total: 878.90 } });

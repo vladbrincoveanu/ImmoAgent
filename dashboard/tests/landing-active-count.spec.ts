@@ -146,17 +146,17 @@ test('the source links say when listings were last scanned', async ({ page, requ
   ]);
   try {
     await showNewRows(request);
-    await page.goto('/');
+    await page.goto('/visit');
     const sources = page.getByRole('navigation', { name: 'Browse by source' });
     await expect(sources.locator('time')).toHaveText(/^Last scan for new listings [5-9] minutes ago$/);
     await expect(sources.locator('time')).toHaveAttribute('datetime', finished.toISOString());
-    await page.goto('/de');
+    await page.goto('/de/visit');
     await expect(page.getByRole('navigation', { name: 'Nach Quelle suchen' }).locator('time')).toHaveText(/^Letzte Suche nach neuen Angeboten vor [5-9] Minuten$/);
 
     // After a day without a successful scan the page makes no freshness claim.
     await runs.updateMany({ fixture: FIXTURE_ID, ok: true }, { $set: { finished_at: new Date(Date.now() - 25 * 3600000) } });
     await showNewRows(request);
-    await page.goto('/');
+    await page.goto('/visit');
     await expect(sources).toBeVisible();
     await expect(sources.locator('time')).toHaveCount(0);
   } finally {
@@ -185,7 +185,7 @@ test('a buyer can verify the asking price, change the deposit and take the same 
   const example = page.locator('#example');
   try {
     await showNewRows(request);
-    await page.goto('/');
+    await page.goto('/visit');
     await expect(example.getByRole('heading', { level: 2 })).toContainText('€20,000 price cut in Favoriten');
     await expect(example.getByRole('link', { name: /Willhaben/ })).toHaveAttribute('href', sale.url);
     await expect(example.locator('time').first()).toHaveText('26 Mar 2026');
@@ -205,13 +205,13 @@ test('a buyer can verify the asking price, change the deposit and take the same 
     await buyer.click();
     await expect(page.getByLabel('Financed (%)')).toHaveValue('85');
     await expect(page.getByText('€105,781', { exact: true })).toBeVisible();
-    await page.goto('/de');
+    await page.goto('/de/visit');
     await expect(example).toContainText('Preisverlauf');
     await expect(example).toContainText('Sanierungsbedürftig');
     await expect(example).toContainText(/20\.000\s?€/);
     await expect(example).toContainText(/86\.069\s?€/);
     await expect(example.getByRole('slider', { name: /Eigenmittel/ })).toBeVisible();
-    await page.goto('/');
+    await page.goto('/visit');
     await example.getByRole('button', { name: /Explore this listing/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Property details' });
     await expect(dialog.getByText('Price history')).toBeVisible();
@@ -231,11 +231,11 @@ test('a buyer can verify the asking price, change the deposit and take the same 
     await expect(example).toContainText('The total price is unclear');
     await expect(example.getByRole('slider')).toHaveCount(0);
 
-    // A scraper marks it as withdrawn. Neither language may show the shared copy.
-    await page.goto('/de');
+    // A scraper marks it as withdrawn. Neither language may show it, unless the whole page is shared.
+    await page.goto('/de/visit');
     await expect(example.getByRole('link', { name: /Willhaben/ })).toHaveAttribute('href', sale.url);
     await listings.updateOne({ _id: insertedIds[0] }, { $set: { listing_status: 'taken', url_is_valid: false } });
-    for (const path of ['/de', '/']) {
+    for (const path of ['/de/visit', '/visit']) {
       await page.goto(path);
       await expect(page.locator('#area')).toBeVisible();
       await expect(page.locator(`a[href="${sale.url}"]`)).toHaveCount(0);
@@ -249,7 +249,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
   test.skip(!client, 'needs MongoDB');
   const listings = client!.db('immo').collection('listings');
   const area = page.locator('#area');
-  await page.goto('/');
+  await page.goto('/visit');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where can you buy in Vienna for €400,000?');
   await expect(area.getByRole('heading', { level: 2 })).toHaveText('Check the area before you book a viewing');
   await expect(area).toContainText(/[\d,]{3,} supermarkets, \d+ pharmacies/);
@@ -266,10 +266,10 @@ test('the homepage shows the area data, with a listed home at a verified entranc
   });
   try {
     await showNewRows(request);
-    await page.goto('/de');
+    await page.goto('/de/visit');
     await expect(area.getByRole('heading', { level: 2 })).toHaveText('Prüf die Gegend, bevor du besichtigst');
     await expect(area.getByRole('figure')).toContainText(/3 Zimmer · 389\.000\s€/);
-    await page.goto('/');
+    await page.goto('/visit');
     await expect(page.locator('#example')).toContainText('No price changes recorded');
     const example = area.getByRole('figure');
     await expect(example).toContainText('3 rooms · €389,000');
@@ -288,7 +288,7 @@ test('the homepage shows the area data, with a listed home at a verified entranc
 
 test('the homepage skips repeated costs throughout the comparison rotation', async ({ page, request }) => {
   await showNewRows(request);
-  await page.goto('/#compare');
+  await page.goto('/visit#compare');
   await expect(page.getByRole('heading', { name: 'Compare two co-ops' })).toBeInViewport();
   const next = page.getByRole('button', { name: 'Compare another pair' });
   const first = page.getByText('The monthly rents differ by €34.84. The upfront contributions differ by €10,227.09.');

@@ -20,9 +20,17 @@ const nextConfig = {
   output: process.env.NEXT_PUBLIC_HOST === 'vps' ? 'standalone' : undefined,
   // Older posts may still request the original card URLs.
   async rewrites() {
-    return ['de', 'en'].map(lang => ({
-      source: `/coop-${lang}.png`, destination: `/immo-wien-${lang}.png`,
-    }));
+    // Everyone else gets the shared home page from the edge. Names from lib/user.ts and lib/mcp/alert-access.ts.
+    const personal = [...['__Host-immo_session', 'immo_session', 'immo_alerts'].map(key => ({ type: 'cookie', key })),
+      ...['confirmed', 'utm_source'].map(key => ({ type: 'query', key }))];
+    return {
+      beforeFiles: ['/', '/de'].flatMap(source => personal.map(value => ({
+        source, has: [value], destination: source.replace(/\/$/, '') + '/visit',
+      }))),
+      afterFiles: ['de', 'en'].map(lang => ({
+        source: `/coop-${lang}.png`, destination: `/immo-wien-${lang}.png`,
+      })),
+    };
   },
   async redirects() {
     // Keep existing webhook, MCP and account URLs working on the old host.

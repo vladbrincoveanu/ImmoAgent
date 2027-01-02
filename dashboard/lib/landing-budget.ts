@@ -21,6 +21,20 @@ export async function countHomes(db: Db): Promise<BudgetCounts> {
   return counts;
 }
 
+// A page shared by all visitors waits for the count. Without one, the last page stays, if there is one.
+export async function sharedCounts(db: Db, hasLastPage: boolean) {
+  try {
+    const { page } = await budgetMap.read('counts', () => countHomes(db),
+      { revalidate: refreshSeconds, maxAgeMs: maxAgeSeconds * 1000 });
+    return Object.keys(page).length ? page : null;
+  } catch (error) {
+    // Next.js keeps the last page when a renewal throws. Returning here would replace it with one without counts.
+    if (hasLastPage) throw error;
+    console.error('[/] Could not count homes by budget', error);
+    return null;
+  }
+}
+
 // The page never waits long for a citywide count. A slow first read finishes after
 // the response and fills the cache for the next visitor.
 export async function budgetCounts(db: Db) {

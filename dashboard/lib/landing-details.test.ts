@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { type Db, type Document, ObjectId } from 'mongodb';
-import { landingPage } from './default-tab-cache';
+import { revalidateTag } from 'next/cache';
+import { hasLastPage, landingPage, landingTag } from './default-tab-cache';
 import { invalidatePurchasePages } from './first-purchase-page';
-import { landingDetails } from './landing-details';
+import { landingDetails, sharedDetails } from './landing-details';
 
 const mockCache = new Map<string, { json: string; at: number; tags: string[] }>();
 // Like Next: results are stored as JSON, errors are not stored, and an old result is served while it is read again.
@@ -10,7 +11,7 @@ jest.mock('next/cache', () => ({
   revalidateTag: (tag: string) => {
     for (const [key, entry] of mockCache) if (entry.tags.includes(tag)) mockCache.delete(key);
   },
-  unstable_cache: (load: () => Promise<unknown>, key: string[], { revalidate, tags }: { revalidate: number; tags: string[] }) => async () => {
+  unstable_cache: (load: () => Promise<unknown>, key: string[], { revalidate, tags }: { revalidate: number | false; tags: string[] }) => async () => {
     const fill = async () => {
       const value = await load();
       mockCache.set(key.join(), { json: JSON.stringify(value), at: Date.now(), tags });
@@ -18,7 +19,7 @@ jest.mock('next/cache', () => ({
     };
     const entry = mockCache.get(key.join());
     if (!entry) return fill();
-    if (Date.now() - entry.at > revalidate * 1000) void fill().catch(() => {});
+    if (revalidate !== false && Date.now() - entry.at > revalidate * 1000) void fill().catch(() => {});
     return JSON.parse(entry.json);
   },
 }));
@@ -145,4 +146,27 @@ it('is cleared with the purchase pages', async () => {
   invalidatePurchasePages();
   await visit();
   expect(reads).toEqual(full);
+});
+
+it('keeps the last shared home page if a query fails, but shows a first page without it', async () => {
+  expect((await sharedDetails(db, true)).home?.sale.id).toBe(String(homeId));
+  expect(mockCache.size).toBe(0);
+  broken = ['co-ops'];
+  await expect(sharedDetails(db, true)).rejects.toThrow();
+  expect(await sharedDetails(db, false)).toMatchObject({ flats: [], home: { sale: { id: String(homeId) } } });
+});
+
+it('knows that there is no earlier home page after a start, a withdrawal or in a build', async () => {
+  expect(await hasLastPage(false)).toBe(false);
+  expect(await hasLastPage(false)).toBe(true);
+  expect(await hasLastPage(true)).toBe(false);
+  revalidateTag(landingTag);
+  expect(await hasLastPage(false)).toBe(false);
+  expect(await hasLastPage(false)).toBe(true);
+  process.env.NEXT_PHASE = 'phase-production-build';
+  try {
+    expect(await hasLastPage(false)).toBe(false);
+  } finally {
+    delete process.env.NEXT_PHASE;
+  }
 });

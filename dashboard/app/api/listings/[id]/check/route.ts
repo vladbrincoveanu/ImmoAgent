@@ -1,10 +1,12 @@
-import { developerOffers, landingPage, privateTransfers } from '@/lib/default-tab-cache';
+import { developerOffers, landingPage, landingTag, privateTransfers } from '@/lib/default-tab-cache';
+import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { invalidatePurchasePages } from '@/lib/first-purchase-page';
 import { currentListing, ordinarySale, sourceAvailable } from '@/lib/purchase-quality';
 import { getDb, ObjectId } from '@/lib/mongodb';
 
 function invalidateListing(listing: Record<string, unknown>) {
+  revalidateTag(landingTag);
   if (listing.coop_kind === 'private_transfer') privateTransfers.invalidate();
   else if (listing.is_genossenschaft) {
     developerOffers.invalidate();

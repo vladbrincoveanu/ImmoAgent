@@ -9,12 +9,16 @@ import { ScrollToHash } from '@/components/ScrollToHash';
 import { BetaOffer } from '@/components/BetaOffer';
 import { BudgetMap } from '@/components/BudgetMap';
 import { ConfirmBanner } from '@/components/ConfirmBanner';
+import { FreshPage } from '@/components/FreshPage';
 import { HomeCoopSearch } from '@/components/HomeCoopSearch';
+import { LastScan } from '@/components/LastScan';
 import { CostComparison, ProPreview } from '@/components/ProPreview';
+import type { BudgetCounts } from '@/lib/budget-steps';
 import { campaignLink } from '@/lib/campaign';
 import { directory, withoutFunds } from '@/lib/coop-directory';
-import { budgetCounts } from '@/lib/landing-budget';
-import { landingDetails } from '@/lib/landing-details';
+import { hasLastPage } from '@/lib/default-tab-cache';
+import { budgetCounts, sharedCounts } from '@/lib/landing-budget';
+import { landingDetails, sharedDetails } from '@/lib/landing-details';
 import { membership } from '@/lib/mcp/alert-access';
 import { offer } from '@/lib/mcp/billing';
 import { getDb } from '@/lib/mongodb';
@@ -46,11 +50,26 @@ export type LandingProps = {
   searchParams: Promise<{ confirmed?: string; utm_source?: string | string[] }>;
 };
 
+// Most visitors get one page from the edge. next.config.js sends signed-in visitors, campaign links and alert
+// confirmations to a page that is built for them. A failed read keeps the last good page.
+export async function SharedLanding({ german = false }: { german?: boolean }) {
+  const db = getDb();
+  const keep = await hasLastPage(german);
+  const counts = db && await sharedCounts(db, keep);
+  return <LandingPage counts={counts} german={german} shared={{ keep }} />;
+}
+
 export async function Landing({ searchParams, german: de = false }: LandingProps & { german?: boolean }) {
   const db = getDb();
   // Read these first. They keep a build from prerendering the page and counting the whole market.
   const { confirmed, utm_source } = await searchParams;
   const counts = db && await budgetCounts(db);
+  return <LandingPage counts={counts} german={de} confirmed={confirmed} utm_source={utm_source} />;
+}
+
+function LandingPage({ counts, german: de = false, shared, confirmed, utm_source }: {
+  counts: BudgetCounts | null; german?: boolean; shared?: { keep: boolean }; confirmed?: string; utm_source?: string | string[];
+}) {
   preload('/vienna-districts.geojson', { as: 'fetch', crossOrigin: 'anonymous' });
   const lang = de ? 'de-AT' : 'en';
   const mcpLink = campaignLink('/mcp', utm_source);
@@ -70,7 +89,7 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
         </BudgetMap>
         {/* Search must not wait for these sections. */}
         <Suspense fallback={<div style={{ minHeight: '100vh' }} />}>
-          <LandingDetails de={de} lang={lang} mcpLink={mcpLink} contact={contact} />
+          <LandingDetails de={de} lang={lang} mcpLink={mcpLink} contact={contact} shared={shared} />
         </Suspense>
       </main>
       <footer className="home-footer" lang={lang}>
@@ -85,19 +104,14 @@ export async function Landing({ searchParams, german: de = false }: LandingProps
   );
 }
 
-async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lang: string; mcpLink: string; contact: string }) {
+async function LandingDetails({ de, lang, mcpLink, contact, shared }: { de: boolean; lang: string; mcpLink: string; contact: string; shared?: { keep: boolean } }) {
   const db = getDb();
   const [{ flats, updated, home }, member, availability] = await Promise.all([
-    db ? landingDetails(db) : { flats: [], updated: undefined, home: undefined },
-    db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
+    db ? (shared ? sharedDetails(db, shared.keep) : landingDetails(db)) : { flats: [], updated: undefined, home: undefined },
+    !shared && db && cookies().then(jar => membership(db, jar)).catch(() => null), offer(db),
   ]);
   const sourceLabel = de ? 'Nach Quelle suchen' : 'Browse by source';
   // A scan looks for new listings; it does not refresh every one, so the label names the scan.
-  // A scan older than a day is no proof of freshness, so the page says nothing.
-  const minutes = updated ? (Date.now() - updated) / 60000 : Infinity;
-  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'always' });
-  const ago = minutes < 59.5 ? relative.format(-Math.max(1, Math.round(minutes)), 'minute')
-    : minutes < 1440 && relative.format(-Math.round(minutes / 60), 'hour');
   const plans: { href: string; name: string; free?: true | string }[] = de ? [
     { href: '/dashboard', name: 'Suche, Karte und gespeicherte Suchen', free: true },
     { href: '/dashboard', name: 'Alle Kaufangebote einer Suche', free: `Top ${freeListings}` },
@@ -127,7 +141,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
         ],
       }) }} />
         <nav className="wrap listing-sources" aria-label={sourceLabel}>
-          {ago && <time dateTime={new Date(updated!).toISOString()}>{de ? 'Letzte Suche nach neuen Angeboten ' : 'Last scan for new listings '}{ago}</time>}
+          {updated && <LastScan at={new Date(updated).toISOString()} german={de} />}
           <span>{sourceLabel}</span>
           {['willhaben', 'immo_kurier', 'wohnnet', 'findmyhome'].map(source =>
             <a key={source} href={'/dashboard?sources=' + source}>{SOURCE_LABELS[source]} <Arrow /></a>)}
@@ -267,6 +281,7 @@ async function LandingDetails({ de, lang, mcpLink, contact }: { de: boolean; lan
           </div>
         </section>
         <ScrollToHash />
+        {shared && <FreshPage at={Date.now()} />}
     </>
   );
 }
