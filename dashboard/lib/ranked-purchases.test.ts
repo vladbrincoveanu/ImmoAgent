@@ -5,7 +5,7 @@ import type { RankingPreferences } from './purchase-ranking';
 import { topListings } from './top-listings';
 import { mapListings } from './map-listings';
 import { listingLocation } from './listing-location';
-import { publishRankings, districtMedians, districtTrend, listingAssessment, rankedPurchases } from './ranked-purchases';
+import { publishRankings, districtMedians, districtTrend, listingAssessment, rankedPurchases, warmRankings } from './ranked-purchases';
 
 const mockPlaces = new Map<string, Document>();
 jest.mock('./purchase-walks', () => ({ atEntrance: (id: string) => mockPlaces.get(id) ?? {} }));
@@ -369,6 +369,44 @@ describe('location-led purchase search', () => {
       expect(ids((await page(repriced)).listings)).toEqual(ids(market.slice(1, 4)));
       await publish(repriced);
       expect((await page(repriced)).listings[0]).toMatchObject({ _id: market[0]._id, price_total: 295000 });
+    });
+
+    it('leaves no city check to the first visitor after the scheduled job', async () => {
+      await publish(market);
+      await warmRankings(database(market, []));
+      const first = await page(market.slice(1));
+      expect(first.checked).toBeLessThan(30);
+      expect(ids(first.listings)).toEqual(ids(market.slice(1, 4)));
+    });
+
+    it('finishes the scheduled job when the city check fails or hangs', async () => {
+      await publish(market);
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const broken = (toArray: () => Promise<Document[]>) => {
+        const db = database(market, []);
+        jest.spyOn(db.collection('listings'), 'aggregate').mockReturnValue({ toArray } as never);
+        return db;
+      };
+      try {
+        await warmRankings(broken(async () => { throw new Error('Database gone'); }));
+        expect(error).toHaveBeenCalledTimes(1);
+        // A failed check is not stored. The next search runs it.
+        expect((await page(market)).checked).toBeGreaterThanOrEqual(1020);
+
+        mockCache.clear();
+        jest.useFakeTimers();
+        // MongoDB gives up after 15 seconds. The job doesn't wait for that.
+        const job = warmRankings(broken(() => new Promise((_, reject) => { setTimeout(() => reject(new Error('Timed out')), 15_000); })));
+        await jest.advanceTimersByTimeAsync(10_000);
+        await job;
+        await jest.advanceTimersByTimeAsync(5_000);
+        expect(error).toHaveBeenCalledTimes(2);
+      } finally { jest.useRealTimers(); error.mockRestore(); }
+    });
+
+    it('still fails the scheduled job when the ranking cannot be read', async () => {
+      const db = { collection: () => ({ findOne: async () => { throw new Error('Database gone'); } }) } as unknown as Db;
+      await expect(warmRankings(db)).rejects.toThrow('Database gone');
     });
   });
 
