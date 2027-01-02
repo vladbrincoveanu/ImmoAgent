@@ -23,7 +23,7 @@ function matches(ad: Document, only: Document): boolean {
 }
 const bounded = (only: Document): boolean => only._id || only.property_id || only.$or?.every(bounded);
 
-function open(): Db {
+function open(onLinkedRead?: () => void): Db {
   const answer = (rows: () => Document[]) => ({ toArray: async () => {
     if (failReads) throw new Error('Database unavailable');
     return rows();
@@ -31,7 +31,9 @@ function open(): Db {
   const listings = {
     aggregate(stages: Document[]) {
       const [first] = stages.map(stage => stage.$match);
-      const narrow = !!bounded(first) || !!first.$or?.some?.((part: Document) => part._id);
+      const linked = first.$or?.some?.((part: Document) => part._id);
+      if (linked) onLinkedRead?.();
+      const narrow = !!bounded(first) || !!linked;
       const group = stages.at(-1)!.$group;
       reads.push({ bounded: narrow || !!group, comparison: !narrow && !!group?.projects });
       // Withdrawn ads only date a home. Only the ranking and the live market read them.
@@ -128,6 +130,7 @@ describe('a lift claim that changes after the ranking', () => {
     ['Wohnung mit Balkon', 'Wohnung ohne Aufzug, mit Balkon'],
     ['Wohnung mit Balkon', 'Wohnung, ohne Aufzug, mit Balkon'],
     ['Wohnung, mit Balkon', 'Wohnung ohne Aufzug, mit Balkon'],
+    ['Wohnung mit Balkon', 'Wohnung mit Balkon. Lift ist geplant'],
   ])('keeps a ranked flat after a lift edit from %s to %s', async (before, after) => {
     for (const first of [true, false]) {
       const shown = ad(claims({}));
@@ -141,6 +144,17 @@ describe('a lift claim that changes after the ranking', () => {
       rescrape(copy, { description: 'Helle ' + after + ' und unbefristet vermietet.' });
       expect(await search('sources=willhaben')).toEqual([]);
     }
+  });
+
+  it.each(['prepared', 'live'])('keeps a conflicting lift claim that arrives during the %s detail reload', async mode => {
+    const [shown, copy] = pair();
+    shown.lift_present = true;
+    // Opening the older ad reloads the copies even without a prepared ranking.
+    const older = ad({ property_id: 'p', processed_at: now - 9400, lift_present: true });
+    await publish(shown, copy, older);
+    if (mode === 'live') delete process.env.VERCEL;
+    const db = open(() => rescrape(copy, { description: 'Kein Aufzug.' }));
+    expect((await view(older, db)).row).toMatchObject({ _id: String(older._id), lift_present: null });
   });
 
   it('uses the disputed lift for comparables and the score cutoff before filtering the prepared results', async () => {
@@ -180,6 +194,25 @@ describe('a lift claim that changes after the ranking', () => {
     copy.withdrawn = true;
     expect(await results()).toEqual([]);
     expect((await view(shown, db)).ranking.value.count).toBe(14);
+  });
+
+  it('recounts comparables when a withdrawal links two ads that agree about the lift', async () => {
+    const shown = ad(claims({ title: 'Wohnung Top 30', address: 'Praterstraße 1', price_total: 300000 }));
+    const offer = { ...flat, image_url: undefined, lift_present: true };
+    const other = ad({ ...offer, address: 'Taborstraße 99', source_enum: 'findmyhome' });
+    // The street-only ad could be either number 9 or 99 until one is withdrawn.
+    await publish(shown, ad(offer), ad({ ...offer, address: 'Taborstraße', source_enum: 'immo_kurier' }), other,
+      ...others().slice(0, 12).map(row => ({ ...row, parent_project_id: 1, lift_present: true })));
+    const db = open();
+    const results = async (minimum = 0) => (await rankedPurchases(db,
+      new URLSearchParams('district=1020&min_score=' + minimum))).homes;
+    for (const [withdrawn, count] of [[false, 15], [true, 13], [false, 15]] as const) {
+      other.withdrawn = withdrawn;
+      const detail = await view(shown, db);
+      expect(detail.ranking.value.count).toBe(count);
+      expect(await results()).toMatchObject([{ _id: String(shown._id), score: detail.ranking.score, ranking: { value: { count } } }]);
+      expect(await results(50)).toHaveLength(withdrawn ? 0 : 1);
+    }
   });
 
   it.each([

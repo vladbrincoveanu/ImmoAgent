@@ -262,19 +262,15 @@ async function reloadLinked(db: Db, district: string, market: Market, opened: Do
 async function liveCopies(db: Db, district: string, { ads = [] }: Market, reread?: string[]) {
   const signal = AbortSignal.timeout(15_000);
   const ids = new Set<string>();
-  let current = ads;
-  // Without a stored ranking the ads are already live.
-  if (process.env.VERCEL || process.env.PREPARED_PURCHASES) {
-    const [live] = await db.collection('listings').aggregate([...districtMatch(district), { $limit: 1e6 },
-      { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
-      { $group: { _id: null, ids: { $push: '$_id' }, copies: { $push: copyRevision.$toString } } }], { signal }).toArray();
-    const revisions = new Map<string, string>((live?.ids ?? []).map((id: ObjectId, i: number) => [String(id), String(live.copies[i])]));
-    const known = new Map(ads.map(ad => [ad._id, ad.revision]));
-    reread?.forEach(id => ids.add(id));
-    for (const [id, revision] of revisions) if (known.get(id) !== revision) ids.add(id);
-    current = ads.filter(ad => revisions.has(ad._id));
-    if (!reread && !ids.size && current.length === ads.length) return;
-  }
+  const [live] = await db.collection('listings').aggregate([...districtMatch(district), { $limit: 1e6 },
+    { $match: { ...currentPurchase(), area_m2: { $gt: 0 } } },
+    { $group: { _id: null, ids: { $push: '$_id' }, copies: { $push: copyRevision.$toString } } }], { signal }).toArray();
+  const revisions = new Map<string, string>((live?.ids ?? []).map((id: ObjectId, i: number) => [String(id), String(live.copies[i])]));
+  const known = new Map(ads.map(ad => [ad._id, ad.revision]));
+  reread?.forEach(id => ids.add(id));
+  for (const [id, revision] of revisions) if (known.get(id) !== revision) ids.add(id);
+  const current = ads.filter(ad => revisions.has(ad._id));
+  if (!reread && !ids.size && current.length === ads.length) return;
   const fresh = ids.size ? await currentAds(db, district, signal, { _id: { $in: [...ids].map(id => new ObjectId(id)) } }) : [];
   return [...current.filter(ad => !ids.has(ad._id)), ...fresh];
 }
@@ -334,24 +330,29 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
   const current = buyerAd(ad);
   const district = current.bezirk ?? UNKNOWN_DISTRICT;
   const [ranked] = await preparedMarkets(db, [district], loadMarket);
-  let market = ranked;
   const id = String(ad._id);
   const byId = (row: Document) => row._id === id;
-  let prepared = market.rows.find(byId);
-  const linked = prepared ?? market.rows.find(row => row.linked_terms?.some(byId));
-  const known = linked ?? market.rows.find(row => row.home === current.home);
-  const rebuild = linked?.linked_terms && (!prepared || prepared.processed_at !== current.processed_at ||
+  const original = ranked.rows.find(byId);
+  const linked = original ?? ranked.rows.find(row => row.linked_terms?.some(byId));
+  const known = linked ?? ranked.rows.find(row => row.home === current.home);
+  const rebuild = linked?.linked_terms && (!original || original.processed_at !== current.processed_at ||
     !unchanged(linked, await currentIds(db, [linked])));
+  // Searches leave out some copies, such as investor offers. Those have no row but still count here.
+  const reread = [id, ...linked ? copies(linked).map(copy => copy._id) : []];
+  // A live market already has the initial copies. A later reload must check again in either mode.
+  const ads = process.env.VERCEL || process.env.PREPARED_PURCHASES
+    ? await liveCopies(db, district, ranked, rebuild ? undefined : reread) : ranked.ads;
+  let lifts = reconciledLifts(ads ?? []);
+  let market = ads ? await currentMarket(db, ranked, ads, lifts) : ranked;
   if (rebuild) {
     // Reassess the requested ID even if a newer duplicate now represents the unit.
     const signal = AbortSignal.timeout(30_000);
     market = await reloadLinked(db, district, market, ad, linked!, signal) ?? await loadMarket(db, district, signal, id);
+    // A publisher may have changed a claim during the reload. Never reapply the earlier lift.
+    lifts = reconciledLifts(await liveCopies(db, district, ranked, reread) ?? []);
+    market = withCurrentLifts(market, lifts);
   }
-  // Searches leave out some copies, such as investor offers. Those have no row but still count here.
-  const ads = await liveCopies(db, district, ranked, [id, ...linked ? copies(linked).map(copy => copy._id) : []]);
-  const lifts = reconciledLifts(ads ?? []);
-  market = withCurrentLifts(market, lifts);
-  prepared = market.rows.find(byId);
+  const prepared = market.rows.find(byId);
   // The live reload can observe a rescrape after the initial detail read.
   const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
     : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
@@ -434,49 +435,52 @@ function possibleCopies(ads: Document[]) {
 
 async function currentMarkets(db: Db, names: string[], markets: Market[]) {
   if (!process.env.VERCEL && !process.env.PREPARED_PURCHASES) return markets;
-  const groups = markets.map(m => possibleCopies(m.ads ?? []));
-  const ids = [...new Set(groups.flat(2))];
+  return Promise.all(markets.map(async (market, i) => {
+    if (!market.rows.length && !market.ads?.length) return market;
+    const ads = await liveCopies(db, names[i], market);
+    return ads ? currentMarket(db, market, ads) : market;
+  }));
+}
+
+// Search and detail need the same comparable homes even when all surviving lift claims agree.
+async function currentMarket(db: Db, market: Market, liveAds: Document[], lifts = reconciledLifts(liveAds)) {
+  if (!market.ads || market.ads.every(ad => lifts.has(ad._id))) return withCurrentLifts(market, lifts);
+  const groups = possibleCopies(market.ads);
+  const ids = [...new Set(groups.flat().filter(id => !lifts.has(id)))];
   // A reserved or stale ad still vetoes the old offer. Only a removal releases its siblings.
   const [active] = ids.length ? await db.collection('listings').aggregate([
     { $match: { _id: { $in: ids.map(id => new ObjectId(id)) }, ...ACTIVE_LISTING_QUERY } },
     { $group: { _id: null, ids: { $push: '$_id' } } },
   ], { timeoutMS: 15000 }).toArray() : [];
   const live = new Set<string>((active?.ids ?? []).map(String));
-  return Promise.all(markets.map(async (market, i) => {
-    const withdrawn = new Set(groups[i].flat().filter(id => !live.has(id)));
-    if (!withdrawn.size && !market.rows.length) return market;
-    // Include intervening edits and new publishers. A door can lead to another headline or property ID.
-    const liveAds = await liveCopies(db, names[i], market);
-    if (!liveAds) return market;
-    const lifts = reconciledLifts(liveAds);
-    if (!withdrawn.size || !market.ads) return withCurrentLifts(market, lifts);
-    const candidates = groups[i].concat(possibleCopies(liveAds));
-    const affected = new Set(withdrawn);
-    for (let size = 0; size !== affected.size;) {
-      size = affected.size;
-      for (const group of candidates) if (group.some(id => affected.has(id))) group.forEach(id => affected.add(id));
+  const withdrawn = new Set(ids.filter(id => !live.has(id)));
+  if (!withdrawn.size) return withCurrentLifts(market, lifts);
+  const candidates = groups.concat(possibleCopies(liveAds));
+  const affected = new Set(withdrawn);
+  for (let size = 0; size !== affected.size;) {
+    size = affected.size;
+    for (const group of candidates) if (group.some(id => affected.has(id))) group.forEach(id => affected.add(id));
+  }
+  const expected = new Map(market.ads.map(ad => [ad._id, ad.terms_revision]));
+  const remaining = new Map([...affected].filter(id => !withdrawn.has(id)).map(id => [id, expected.get(id)]));
+  const { ads, verified } = await recheckCopies(db, [market], remaining);
+  const blocked = new Set([...remaining.keys()].filter(id => expected.has(id) && !verified.has(id)));
+  const byId = new Map(ads.map(ad => [ad._id, ad]));
+  for (const row of market.rows) {
+    if (!affected.has(row._id)) continue;
+    const invalidate = copies(row).some(copy => blocked.has(copy._id));
+    for (const copy of copies(row)) {
+      if (invalidate) blocked.add(copy._id);
+      const ad = byId.get(copy._id);
+      if (ad) ad.first_scraped_at = earliest(ad.first_scraped_at, row.first_scraped_at);
     }
-    const expected = new Map(market.ads.map(ad => [ad._id, ad.terms_revision]));
-    const remaining = new Map([...affected].filter(id => !withdrawn.has(id)).map(id => [id, expected.get(id)]));
-    const { ads, verified } = await recheckCopies(db, [market], remaining);
-    const blocked = new Set([...remaining.keys()].filter(id => expected.has(id) && !verified.has(id)));
-    const byId = new Map(ads.map(ad => [ad._id, ad]));
-    for (const row of market.rows) {
-      if (!affected.has(row._id)) continue;
-      const invalidate = copies(row).some(copy => blocked.has(copy._id));
-      for (const copy of copies(row)) {
-        if (invalidate) blocked.add(copy._id);
-        const ad = byId.get(copy._id);
-        if (ad) ad.first_scraped_at = earliest(ad.first_scraped_at, row.first_scraped_at);
-      }
-    }
-    // A changed offer vetoes both its former and its newly identified copies.
-    const rebuilt = mergeCopies(ads, undefined, { eligible: id => expected.has(id) }).filter(row => searchable(row) &&
-      copies(row).every(copy => !blocked.has(copy._id)));
-    const removed = market.rows.filter(row => affected.has(row._id));
-    const rows = [...market.rows.filter(row => !affected.has(row._id)), ...rebuilt];
-    return withCurrentLifts({ ...market, rows }, lifts, removed.concat(rebuilt));
-  }));
+  }
+  // A changed offer vetoes both its former and its newly identified copies.
+  const rebuilt = mergeCopies(ads, undefined, { eligible: id => expected.has(id) }).filter(row => searchable(row) &&
+    copies(row).every(copy => !blocked.has(copy._id)));
+  const removed = market.rows.filter(row => affected.has(row._id));
+  const rows = [...market.rows.filter(row => !affected.has(row._id)), ...rebuilt];
+  return withCurrentLifts({ ...market, rows }, lifts, removed.concat(rebuilt));
 }
 
 async function changedIds(db: Db, rows: Document[], markets: Market[]) {

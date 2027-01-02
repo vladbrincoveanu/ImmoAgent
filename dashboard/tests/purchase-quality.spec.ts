@@ -37,6 +37,7 @@ test('a lift edit keeps the ranked home visible unless the buyer terms also chan
       }
     };
     await checkLift('Aufzug vorhanden: nein', null);
+    await checkLift('Lift ist geplant.', null);
     await checkLift('Das Haus verfügt über keinen Aufzug.', null);
     await homes.updateOne(copy, { $set: { purchase_description: 'Lift vorhanden.' } });
     expect(await search('lift=true&sources=willhaben')).toHaveLength(1);
