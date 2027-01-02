@@ -39,3 +39,31 @@ export function initialPurchasePage<T>(snapshot: DashboardSnapshot<T> | null, ma
   if (!snapshot || Date.now() - snapshot.loadedAt > maxAge) return null;
   return snapshot.loadedAt > latestInvalidation() ? snapshot.page : null;
 }
+
+// Answers this tab got in the last minute, for going back to a search or between the list and the map.
+const KEEP_MS = 60_000;
+const answers = new Map<string, { data: unknown; saved: number; served: number }>();
+
+export function rememberAnswer(url: string, data: unknown, response: Response) {
+  answers.delete(url);
+  // Invalidation times come from the server, so compare them with its clock.
+  answers.set(url, { data, saved: performance.now(), served: Date.parse(response.headers.get('Date') ?? '') || 0 });
+  if (answers.size > 20) answers.delete(answers.keys().next().value!);
+}
+
+export function recallAnswer<T>(url: string): T | undefined {
+  const answer = answers.get(url);
+  if (answer && performance.now() - answer.saved < KEEP_MS && answer.served > latestInvalidation()) return answer.data as T;
+  answers.delete(url);
+}
+
+/** Wait for more digits after typing, but not after picking a district or an order. */
+export function searchDelay(previous: string | null | undefined, next: string) {
+  const typed = (search: string) => {
+    const params = new URLSearchParams(search);
+    for (const key of ['district', 'sort', 'unfinanceable']) params.delete(key);
+    params.sort();
+    return params.toString();
+  };
+  return previous != null && typed(previous) === typed(next) ? 0 : 300;
+}
