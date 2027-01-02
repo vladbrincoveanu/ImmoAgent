@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { filtersFromParams, type FilterState } from '@/lib/filters';
+import { filtersFromParams, paramsFromFilters, type FilterState } from '@/lib/filters';
 import { rememberFilters } from '@/lib/filter-memory';
 import { useFilters } from '@/lib/useFilters';
 import { CashField, PriceField, SortField } from './FilterBar';
@@ -36,8 +36,8 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
       className="search-sheet">
       <form onSubmit={event => {
         event.preventDefault();
-        // A reset also forgets the remembered search when this page shows none of its filters.
-        if (reset.current && purchase) rememberFilters('homes', new URLSearchParams());
+        // After a reset the draft replaces the remembered search, even if this page already shows the same.
+        if (reset.current && purchase) rememberFilters('homes', paramsFromFilters(draft));
         update(draft);
         onClose();
       }}>

@@ -41,6 +41,10 @@ test('reset, a lone campaign tag and blocked storage leave the address alone', (
   open('/coop?utm_source=newsletter');
   rememberFilters('coop', new URLSearchParams('utm_source=newsletter'));
   expect(rememberedUrl()).toBeNull();
+  stored.set('immo-filters-/coop', 'utm_source=junk');
+  expect(rememberedUrl()).toBeNull();
+  rememberFilters('coop', new URLSearchParams('bezirk=1100&rooms_min=2&ref=partner'));
+  expect(rememberedUrl()).toBe('/coop?utm_source=newsletter&bezirk=1100&rooms_min=2');
   open('/dashboard');
   rememberFilters('homes', new URLSearchParams('lift=true'));
   rememberFilters('homes', new URLSearchParams());

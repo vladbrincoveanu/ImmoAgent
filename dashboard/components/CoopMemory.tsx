@@ -15,9 +15,15 @@ export function CoopForm({ feed, ...form }: Feed & FormHTMLAttributes<HTMLFormEl
     if (url) router.replace(url);
   }, [router]);
   return <form {...form} onSubmit={event => {
-    const chosen = new URLSearchParams();
-    new FormData(event.currentTarget).forEach((value, name) => chosen.append(name, String(value)));
-    rememberFilters(feed, chosen);
+    const chosen = new URLSearchParams(), shown = new URLSearchParams();
+    // An unticked box is missing from the data but still a field of the form.
+    const { elements } = event.currentTarget;
+    new FormData(event.currentTarget).forEach((value, name) => { if (value) chosen.append(name, String(value)); });
+    new URLSearchParams(window.location.search).forEach((value, name) => { if (value && elements.namedItem(name)) shown.append(name, value); });
+    chosen.sort();
+    shown.sort();
+    // Sending a link's filters unchanged is no choice of the visitor's own.
+    if (chosen.toString() !== shown.toString()) rememberFilters(feed, chosen);
   }} />;
 }
 

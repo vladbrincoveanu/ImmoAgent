@@ -2,6 +2,7 @@ import { filtersFromParams, type FilterState } from './filters';
 
 // The filters last chosen in this browser, one set per search. Nothing is sent to the server.
 // A link never overwrites them: links from a listing leave out the buyer's cash and destination.
+const coopFilters = /^(q|sort|bezirk|bautraeger|feature|rent|capital|(rooms|area)(_min|_max)?|(rent|capital)_max)$/;
 const key = { homes: 'immo-filters-homes', coop: 'immo-filters-/coop', transfers: 'immo-filters-/coop/private' };
 
 /** This page's address with the remembered filters, or null if there are none or the link brings its own.
@@ -13,7 +14,8 @@ export function rememberedUrl(): string | null {
     const params = new URLSearchParams(search);
     if (Array.from(params.keys()).some(param => !param.startsWith('utm_'))) return null;
     const saved = new URLSearchParams(localStorage.getItem('immo-filters-' + name) ?? '');
-    if (!saved.toString()) return null;
+    // Without a filter of its own the co-op page would reload forever.
+    if (!Array.from(saved.keys()).some(param => !param.startsWith('utm_'))) return null;
     saved.forEach((value, param) => params.append(param, value));
     return pathname + '?' + params + hash;
   } catch {
@@ -27,8 +29,8 @@ if(url)location.pathname.startsWith('/coop')?location.replace(url):history.repla
 
 export function rememberFilters(search: keyof typeof key, params: URLSearchParams) {
   const chosen = new URLSearchParams();
-  // A campaign tag is no filter. Kept alone, it would send the co-op pages round in circles.
-  params.forEach((value, param) => { if (value && !param.startsWith('utm_')) chosen.append(param, value); });
+  // A co-op address can also carry a campaign or partner tag. Those are no filters.
+  params.forEach((value, param) => { if (value && (search === 'homes' || coopFilters.test(param))) chosen.append(param, value); });
   try { localStorage.setItem(key[search], chosen.toString()); }
   catch { /* Without storage the filters stay in the address only. */ }
 }

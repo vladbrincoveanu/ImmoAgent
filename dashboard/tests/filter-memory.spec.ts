@@ -8,6 +8,9 @@ const district = (page: Page) => quick(page).getByLabel('District');
 const price = (page: Page) => quick(page).getByLabel('Max price (€)');
 const header = (page: Page, name: string) => page.locator('#site-links').getByRole('link', { name, exact: true });
 
+// A form sent before the page is interactive works, but the browser cannot remember it yet.
+const interactive = (page: Page) => page.waitForFunction(() => Object.keys(document.querySelector('.coop-actions a') ?? {}).some(key => key.startsWith('__reactProps')));
+
 async function choose(page: Page) {
   await page.goto('/dashboard');
   await district(page).selectOption('1010');
@@ -89,6 +92,8 @@ test('a look at the co-op map keeps the purchase filters', async ({ page }) => {
   const coops = page.getByRole('button', { name: /co-op/i }).first();
   // A linked rent limit is no purchase budget, with or without a remembered search.
   await page.goto('/dashboard/map?genossenschaft=true&max_price=900');
+  await expect(coops).toBeVisible();
+  await expect(header(page, 'Listings')).toHaveAttribute('href', '/dashboard');
   await coops.click();
   await expect(page).toHaveURL(/\/dashboard\/map$/);
   await page.goto('/dashboard?lift=true');
@@ -106,11 +111,17 @@ test('a look at the co-op map keeps the purchase filters', async ({ page }) => {
 
 test('the co-op search comes back until it is reset', async ({ page }) => {
   await page.goto('/coop');
+  await interactive(page);
   await page.getByTestId('filter-bezirk').selectOption('1100');
   await page.getByTestId('filter-apply').click();
   await expect(page).toHaveURL(/bezirk=1100/);
   await page.goto('/coop?q=nothing-like-this&bezirk=1220');
   await expect(page.getByTestId('filter-bezirk')).toHaveValue('1220');
+  // Sending the link's search unchanged keeps the visitor's own.
+  await interactive(page);
+  const link = page.url();
+  await page.getByTestId('filter-apply').click();
+  await expect(page).not.toHaveURL(link);
   await page.goto('/coop');
   await expect(page).toHaveURL(/\/coop\?bezirk=1100$/);
   await expect(page.getByTestId('filter-bezirk')).toHaveValue('1100');
@@ -121,11 +132,12 @@ test('the co-op search comes back until it is reset', async ({ page }) => {
   await page.getByTestId('coop-tab-private').click();
   await expect(page).toHaveURL(/\/coop\/private$/);
   for (const reset of ['Reset', 'clear your filters']) {
-    await page.goto('/coop?bezirk=1100', { waitUntil: 'networkidle' });
+    await page.goto('/coop?bezirk=1100');
+    await interactive(page);
     await page.getByTestId('filter-q').fill('nothing-like-this');
     await page.getByTestId('filter-apply').click();
     await expect(page).toHaveURL(/nothing-like-this/);
-    await page.waitForLoadState('networkidle');
+    await interactive(page);
     await page.getByRole('link', { name: reset, exact: true }).click();
     await expect(page).toHaveURL(/\/coop$/);
     await page.reload();
