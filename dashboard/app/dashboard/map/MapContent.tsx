@@ -322,7 +322,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
           setLayersOpen(false);
           // Co-ops have a rent and fewer filters. Return to the purchase search from before.
           if (!genossenschaft) purchase.current = filters;
-          update({ ...(genossenschaft && (purchase.current ?? rememberedHomes())), genossenschaft: !genossenschaft });
+          update({ ...(genossenschaft && (purchase.current ?? rememberedHomes() ?? { maxPrice: '' })), genossenschaft: !genossenschaft });
         }}
         profileSlot={null}
         layersPopover={

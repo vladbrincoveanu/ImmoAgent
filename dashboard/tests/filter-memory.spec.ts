@@ -86,16 +86,19 @@ test('applying the filters of a link unchanged keeps the remembered ones, a sear
 });
 
 test('a look at the co-op map keeps the purchase filters', async ({ page }) => {
+  const coops = page.getByRole('button', { name: /co-op/i }).first();
+  // A linked rent limit is no purchase budget, with or without a remembered search.
+  await page.goto('/dashboard/map?genossenschaft=true&max_price=900');
+  await coops.click();
+  await expect(page).toHaveURL(/\/dashboard\/map$/);
   await page.goto('/dashboard?lift=true');
   await price(page).fill('900000');
   await expect(page).toHaveURL(/max_price=900000&lift=true$/);
   await page.goto('/dashboard/map');
-  const coops = page.getByRole('button', { name: /co-op/i }).first();
   await coops.click();
   await expect(page).toHaveURL(/genossenschaft=true/);
   await coops.click();
   await expect(page).toHaveURL(/\/dashboard\/map\?max_price=900000&lift=true$/);
-  // A linked rent limit is no purchase budget.
   await page.goto('/dashboard/map?genossenschaft=true&max_price=900');
   await coops.click();
   await expect(page).toHaveURL(/\/dashboard\/map\?max_price=900000&lift=true$/);

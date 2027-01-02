@@ -28,9 +28,9 @@ export function useFilters() {
     const current = filtersFromParams(params, pathname);
     const query = paramsFromFilters({ ...current, ...patch });
     // The co-op map has a rent limit and fewer filters, so switching to or from it is no new purchase search.
-    // Neither is applying a link's filters unchanged. Applying none at all is a reset.
+    // Neither is applying a link's filters unchanged.
     const changed = query.toString() !== paramsFromFilters(current).toString();
-    if (!current.genossenschaft && !query.has('genossenschaft') && (changed || !query.size)) rememberFilters('homes', query);
+    if (!current.genossenschaft && !query.has('genossenschaft') && changed) rememberFilters('homes', query);
     const focus = validateObjectId(params.get('focus'));
     if (pathname === '/dashboard/map' && focus && query.get('genossenschaft') === params.get('genossenschaft')) {
       query.set('focus', focus);

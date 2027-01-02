@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { filtersFromParams, type FilterState } from '@/lib/filters';
+import { rememberFilters } from '@/lib/filter-memory';
 import { useFilters } from '@/lib/useFilters';
 import { CashField, PriceField, SortField } from './FilterBar';
 import { DistrictPicker, DistrictSelect } from './DistrictSelect';
@@ -14,6 +15,7 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
   const { update, ...filters } = useFilters();
   const [draft, setDraft] = useState(filters);
   const dialog = useRef<HTMLDialogElement>(null);
+  const reset = useRef(false);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -34,6 +36,8 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
       className="search-sheet">
       <form onSubmit={event => {
         event.preventDefault();
+        // A reset also forgets the remembered search when this page shows none of its filters.
+        if (reset.current && purchase) rememberFilters('homes', new URLSearchParams());
         update(draft);
         onClose();
       }}>
@@ -113,8 +117,10 @@ export function FilterDrawer({ onClose, homeTypes }: { onClose: () => void; home
           </fieldset>
         </div>
         <div className="sheet-footer">
-          <button type="button" onClick={() => setDraft({ ...filtersFromParams(new URLSearchParams()),
-            genossenschaft: draft.genossenschaft })}>Reset</button>
+          <button type="button" onClick={() => {
+            reset.current = true;
+            setDraft({ ...filtersFromParams(new URLSearchParams()), genossenschaft: draft.genossenschaft });
+          }}>Reset</button>
           <button type="submit">Apply filters</button>
         </div>
       </form>
