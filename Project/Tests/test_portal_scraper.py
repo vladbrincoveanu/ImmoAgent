@@ -188,6 +188,19 @@ def test_wohnnet_and_ohne_makler_use_labelled_living_area():
     assert number('€ 345.000 bis € 380.000') is None
 
 
+@pytest.mark.parametrize('costs,vat,expected', [
+    ('125,13 €', '12,51 €', 137.64), ('255,27 €', '25,53 €', 280.8),
+    ('130,84 €', '19,29 €', 143.92),  # This VAT includes 20 percent on the heating costs.
+    ('153,93 €', None, 153.93), ('153,93 €', '0,00 €', 153.93), (None, '12,51 €', None),
+])
+def test_wohnnet_running_costs_include_the_vat_listed_beside_them(costs, vat, expected):
+    rows = [('Wohnen', '46,87 m²'), ('Kaufpreis', '€ 310.000'), ('Betriebskosten', costs), ('MWSt.', vat)]
+    html = '<h1>Altbau</h1><ol class="breadcrumb"><li>1190 Wien</li><li>Ad</li></ol><section id="attributes-1"><div class="row">'
+    html += ''.join(f'<div class="text-nowrap">{label}</div><div><b>{value}</b></div>' for label, value in rows if value) + '</div></section>'
+    home = parse_ad('wohnnet', detail_link('wohnnet', '/immobilien/wohnung-kauf-wien-123'), BeautifulSoup(html, 'html.parser'))
+    assert home.betriebskosten == expected
+
+
 @pytest.mark.parametrize('before,after', [
     ('1210', '2110'), ('Kaufpreis', 'Miete'), ('Wohnung, Terrasse', 'Haus'),
     ('2 Zimmer', 'Versteigerung'), ('2 Zimmer', 'Anzeige wurde entfernt'),
