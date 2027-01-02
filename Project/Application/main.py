@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from dataclasses import asdict
 
+from Application.scraping.willhaben_rate import WillhabenPaused
 from Application.scraping.willhaben_scraper import WillhabenScraper
 from Application.scraping.immo_kurier_scraper import ImmoKurierScraper
 from Application.scraping.derstandard_scraper import DerStandardScraper
@@ -213,6 +214,65 @@ def cleanup_url_verification_enabled(cleanup_config: Dict, explicitly_requested:
     return bool(explicitly_requested or cleanup_config.get('verify_urls', False))
 
 
+def read_again(scraper, source: str, url: str) -> Optional[Listing]:
+    """Read a saved ad's own page. Return it only if it is still this exact, complete sale."""
+    try:
+        ad = scraper.scrape_single_listing(url)
+    except requests.RequestException as exc:
+        logging.warning("Detail request failed for %s (%s), queued for retry", source, type(exc).__name__)
+        return None
+    # Use a single checked detail page for both fields. Never splice in a stale price.
+    if not ad or ad.url != url or ad.validated_url != url or ad.is_genossenschaft or auction_ad(url, ad.title):
+        return None
+    if is_valid_listing_data(vars(ad), require_purchase_fields=True)[0] and scraper.meets_criteria(ad):
+        return ad
+    return None
+
+
+def refresh_stale_willhaben(mongo, deadline: float, *, limit: int, batch_size: int = 25) -> Counter:
+    """Read ads again before (or after) they pass the seven-day cutoff, until the monotonic deadline.
+
+    Purchase scans only have time for about 100 of these. A claimed ad isn't tried again for a day,
+    so this can overlap with a scan. Uses the slow pace of a full scan: one request every 10 seconds.
+    """
+    load_address_index()
+    scraper = WillhabenScraper(config={'criteria': {}, 'rotate_pages': True}, mongo=mongo)
+    scraper.source_available = True
+    stats = Counter()
+    batch = []
+
+    def save():
+        if batch:
+            score_listings(batch)
+            save_listings_to_mongodb(batch, raise_on_error=True)
+            stats['refreshed'] += scan_run['updated']
+            batch.clear()
+
+    urls = mongo.stale_purchase_urls('willhaben', set(), limit=limit)
+    try:
+        while time.monotonic() < deadline and scraper.source_available and (url := next(urls, None)):
+            stats['reread'] += 1
+            if (target := retry_detail_url('willhaben', url)) and (ad := read_again(scraper, 'willhaben', target)):
+                batch.append(ad)
+            if len(batch) >= batch_size:
+                save()
+    except WillhabenPaused as exc:
+        logging.warning("%s. Leaving the remaining stale ads for the next run.", exc)
+    finally:
+        save()  # Keep what was read before a pause or an error.
+    return stats
+
+
+def score_listings(listings: List[Listing], telegram_bot=None) -> None:
+    from Application.rating_calculator import calculate_all_ratings
+
+    for listing in listings:
+        ratings = calculate_all_ratings(vars(listing))
+        for field in ('potential_growth_rating', 'renovation_needed_rating', 'balcony_terrace', 'floor_level'):
+            setattr(listing, field, ratings[field])
+        listing.score = calculate_listing_score(listing, telegram_bot)
+
+
 def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> None:
     """Revisit saved detail URLs even if they have left the source's search results."""
     try:
@@ -231,15 +291,7 @@ def retry_partial_purchases(scraper, source: str, listings: List[Listing]) -> No
                 continue
             attempted.add(url)
             smart_sleep(1)
-            try:
-                ad = scraper.scrape_single_listing(url)
-            except requests.RequestException as exc:
-                logging.warning("Detail request failed for %s (%s), queued for retry", source, type(exc).__name__)
-                continue
-            # Use a single checked detail page for both fields. Never splice in a stale price.
-            if not ad or ad.url != url or ad.validated_url != url or ad.is_genossenschaft or auction_ad(url, ad.title):
-                continue
-            if is_valid_listing_data(vars(ad), require_purchase_fields=True)[0] and scraper.meets_criteria(ad):
+            if ad := read_again(scraper, source, url):
                 listings.append(ad)
     except Exception as exc:
         # An optional retry must not lose the results of a successful search.

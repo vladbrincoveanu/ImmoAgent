@@ -3,6 +3,8 @@ Cleanup module for Immo-Wien.
 Contains all database cleanup and maintenance functions.
 """
 
+import math
+import os
 import time
 import logging
 import requests
@@ -17,6 +19,7 @@ from urllib.parse import urlsplit, parse_qs
 from typing import Dict
 from Domain.brand import BROWSER_AGENT
 from Integration.mongodb_handler import MongoDBHandler, is_valid_listing_data
+from Application.scraping.purchase_identity import advert_id
 from Application.scraping.purchase_quality import removed_redirect, timestamp_seconds, willhaben_advert_details
 from Application.scraping.energy_certificate import PURCHASE_DETAIL
 from Application.scraping.upfront_costs import upfront_costs
@@ -301,6 +304,55 @@ def due_checks(rows, now):
         yield host, ordered
 
 
+# The results pages might still say "active" for a reserved ad. With a run every 4 hours, each ad's own page
+# is then read at least every two days.
+OWN_PAGE_SECONDS = 44 * 3600
+
+
+def own_page_read(row, *tried):
+    """When a full scan or a detail check last read the ad's own page."""
+    return max(timestamp_seconds(row.get(key)) or 0 for key in ('processed_at', 'page_checked_at', *tried))
+
+
+def listed_as_active(scraper, due, deadline):
+    """Yield the due Willhaben ads that each results page shows as active, with the time of that page.
+
+    One page covers up to 200 ads, a detail check only one. A page can only confirm an ad.
+    Ads that are missing, reserved or without a status keep their own detail check.
+    """
+    from repair_willhaben_prices import catalogue_page  # That module imports the scrapers.
+
+    ads = defaultdict(list)
+    for row in due:
+        # Only the ad's own page can end a reservation.
+        if not row.get('purchase_reserved') and (key := advert_id('willhaben', row['url'])):
+            ads[key].append(row)
+    page = last = 1
+    # Stop once the pages left would cost more requests than the ads left.
+    while page <= last and last - page < len(ads) and time.monotonic() < deadline:
+        data = catalogue_page(scraper, page)
+        checked = datetime.now(timezone.utc)
+        last = math.ceil(data['rowsFound'] / data['rowsRequested'])
+        results = data['advertSummaryList']['advertSummary']
+        active = {f"willhaben:{ad['id']}" for ad in results
+                  if (ad.get('advertStatus') or {}).get('id') == 'active' and not ad.get('disposed')}
+        if not active:
+            logger.warning('Willhaben results page %d shows no active ads. Using detail checks.', page)
+            return
+        yield [row for key in active & ads.keys() for row in ads.pop(key)], checked
+        page += 1
+
+
+def stale_reread_limit() -> int:
+    """Older Willhaben ads to read again per sweep. Off by default, because each one can put a home back on the site."""
+    value = os.getenv('STALE_REREADS_PER_RUN') or '0'
+    try:
+        return max(0, min(1200, int(value)))
+    except ValueError:
+        logger.warning('Invalid STALE_REREADS_PER_RUN, not reading older ads again')
+        return 0
+
+
 def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5):
     """Bound wall time, reuse connections and checkpoint per host even on partial runs."""
     deadline = time.monotonic() + budget_seconds
@@ -308,7 +360,38 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
     totals = {}
     for host, queue in due_checks(mongo_handler.active_listing_snapshots(), time.time()):
         totals[host] = Counter(due=len(queue))
-        pending.put((host, iter(queue), 0))
+        pending.put((host, queue, 0))
+
+    def without_listed(queue, counts):
+        """Save what the results pages confirm and return the ads that still need a detail check.
+
+        Visible ads whose own page wasn't read for two days come last, oldest first. A failed try stays overdue,
+        but goes behind the ads that nobody tried since, so a few broken pages can't hold up the others.
+        """
+        from Application.scraping.willhaben_scraper import WillhabenScraper
+
+        confirmed = set()
+        try:
+            scraper = WillhabenScraper(config={'criteria': {}}, mongo=mongo_handler)  # Shares the request slots.
+            for rows, checked in listed_as_active(scraper, [row for row, _ in queue], deadline):
+                if rows:
+                    counts['saved'] += mongo_handler.record_availability(
+                        [(row, 'active', checked) for row in rows], listed=True)
+                    for row in rows:
+                        confirmed.add(row['url'])
+                        row['availability_checked_at'] = checked  # A detail check in this run must match the saved row.
+                    for name in ('checked', 'active', 'listed'):
+                        counts[name] += len(rows)
+        except WillhabenPaused:
+            raise
+        except (requests.RequestException, RuntimeError, ArithmeticError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            logger.warning('Willhaben results pages stopped early (%s). Using detail checks.', type(exc).__name__)
+        overdue = sorted((item for item in queue if item[1] and item[0]['url'] in confirmed
+                          and time.time() - own_page_read(item[0]) >= OWN_PAGE_SECONDS),
+                         key=lambda x: own_page_read(x[0], 'page_tried_at'))
+        counts['due'] += len(overdue)  # These get two checks in this run.
+        counts['own_page_due'] = len(overdue)
+        return [item for item in queue if item[0]['url'] not in confirmed] + overdue
 
     def sweep():
         with paced_session(mongo_handler) as session:
@@ -318,6 +401,14 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                 except Empty:
                     return
                 counts = totals[host]
+                if isinstance(rows, list):  # The first turn of this host.
+                    if host == 'willhaben.at':
+                        try:
+                            rows = without_listed(rows, counts)
+                        except WillhabenPaused as exc:
+                            logger.warning("%s. Deferring %s and continuing with other hosts.", exc, host)
+                            continue
+                    rows = iter(rows)
                 batch = []
                 host_stopped = False
                 # A host owns one slot for at most a checkpoint, then goes to the
@@ -348,6 +439,13 @@ def scheduled_revalidation(mongo_handler, *, budget_seconds=195 * 60, delay=0.5)
                     counts['saved'] += mongo_handler.record_availability(batch)
                 if not host_stopped and counts['checked'] < counts['due']:
                     pending.put((host, rows, failures))
+                elif not host_stopped and host == 'willhaben.at' and (limit := stale_reread_limit()):
+                    # Use the time that's left to keep these homes visible.
+                    from Application.main import refresh_stale_willhaben  # That module imports this one.
+                    try:
+                        counts.update(refresh_stale_willhaben(mongo_handler, deadline, limit=limit))
+                    except Exception as exc:  # Optional work must not fail the availability run.
+                        logger.warning('Reading stale Willhaben ads again failed (%s)', type(exc).__name__)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         workers = [pool.submit(sweep) for _ in range(min(4, len(totals)))]
