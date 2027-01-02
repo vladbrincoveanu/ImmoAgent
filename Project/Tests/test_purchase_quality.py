@@ -509,6 +509,39 @@ def test_save_that_fails_after_a_write_still_records_that_write(monkeypatch):
     assert record['publishers']['immo_kurier'] == {'returned': 3, 'saved': 1, 'healthy': True}
 
 
+@pytest.mark.parametrize('fails', [False, True])
+def test_finished_publisher_is_saved_before_the_slowest_one_ends(monkeypatch, fails):
+    from threading import Event
+    fast = Listing('https://www.dibeo.at/expose/1', Source.IMMO_KURIER, price_total=230000, area_m2=59)
+    slow = Listing('https://www.willhaben.at/iad/immobilien/d/eigentumswohnung/wien/flat-1', Source.WILLHABEN,
+                   price_total=300000, area_m2=60)
+    tried, batches = Event(), []
+
+    def save(listings, **_):
+        batches.append([(ad.url, ad.score is not None) for ad in listings])
+        if not tried.is_set():
+            tried.set()
+            if fails:
+                raise RuntimeError('connection lost')
+        return len(listings)
+
+    def scrape_slow(*_, **__):
+        assert tried.wait(10)  # Times out if the save step still waits for every publisher.
+        return [slow], 'willhaben', True
+
+    monkeypatch.setattr(sys, 'argv', ['run.py', '--require-fresh-purchases', '--skip-images',
+                                      '--sources', 'willhaben,immo_kurier'])
+    monkeypatch.delenv('TELEGRAM_DEV_BOT_TOKEN', raising=False)
+    with patch.object(main, 'load_config', return_value={'mongodb_uri': 'mongodb://fake/', 'cleanup': {'enabled': False}}), \
+         patch.object(main, 'MongoDBHandler', return_value=MagicMock()), \
+         patch.object(main, 'save_listings_to_mongodb', side_effect=save), \
+         patch.object(main, 'scrape_willhaben', side_effect=scrape_slow), \
+         patch.object(main, 'scrape_immo_kurier', return_value=([fast], 'immo_kurier', True)):
+        main.main()
+    # A failed save is repeated once, after the scan.
+    assert batches == [[(fast.url, True)], [(slow.url, True)]] + [[(fast.url, True)]] * fails
+
+
 def test_scraper_that_reports_no_availability_is_recorded_as_unknown(monkeypatch):
     fake = MagicMock()
     with patch.object(main, 'scrape_all_genossenschaft', side_effect=RuntimeError('site down')), \
