@@ -42,7 +42,7 @@ export default defineConfig({
     command: 'npm run build && npm run start -- --keepAliveTimeout 60000',
     env: {
       PORT: String(port),
-      BUYER_MAIL_LOCAL: '1', SMTP_USER: '', SMTP_PASSWORD: '',
+      BUYER_MAIL_LOCAL: '1', SMTP_USER: '', SMTP_PASSWORD: '', FAVOURITE_MAIL: '1',
       MONGODB_URI: mongodbUri,
       ...testOperator,
     },

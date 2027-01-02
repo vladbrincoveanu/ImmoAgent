@@ -14,7 +14,7 @@ import { useRankingSettings } from '@/components/RankingSettings';
 import { SelectedCard } from '@/components/SelectedCard';
 import { FilterDrawer } from '@/components/FilterDrawer';
 import { CompactListingStrip } from '@/components/CompactListingStrip';
-import { useShortlist } from '@/components/Shortlist';
+import { useFavourites } from '@/components/Favourites';
 import { usePro } from '@/components/AccountStatus';
 import { ProResults } from '@/components/ProResults';
 import { MapListing } from '@/lib/types';
@@ -249,7 +249,7 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
   }, [listings, scenario, ltv, maxPrice, maxEquity, showUnfinanceable, belowAvgPct, walk]);
 
   const verified = useMemo(() => matches.filter(l => l.coordinate_source === 'exact'), [matches]);
-  const { hidden } = useShortlist();
+  const { hidden } = useFavourites();
   const filteredListings = useMemo(() => (verifiedOnly ? verified : matches).filter(row => !hidden.includes(row._id)),
     [hidden, verifiedOnly, verified, matches]);
 

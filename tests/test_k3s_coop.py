@@ -30,7 +30,8 @@ def test_coop_workloads_share_no_host_files_or_unrelated_credentials(monkeypatch
         pod = spec['template']['spec']
         c, = pod['containers']
         task, = c['args']
-        env = {setting['name']: setting['value'] for setting in c['env']}
+        env = {setting['name']: setting.get('value') for setting in c['env']}
+        assert ('FAVOURITE_MAIL' in env) == (task == 'mail') and env.get('FAVOURITE_MAIL') is None  # Off by default.
         assert env.get('WILLHABEN_PRIVATE_COOP_MAX_FEED_URLS') == ('15' if task == 'willhaben' else None)
         assert pod['hostNetwork'] and not pod['automountServiceAccountToken']
         assert not any('hostPath' in volume for volume in pod['volumes'])

@@ -72,10 +72,10 @@ export type Seat = {
 const seatCollection = 'mcp_seats';
 export const seats = (db: Db) => db.collection<Seat>(seatCollection);
 
-// Checkout allocates 1..capacity. Seat zero is provisioned offline for one
+// Checkout allocates 1..capacity. Seats 0, -1, -2 ... are provisioned offline, each for one
 // Google profile, independently of Stripe and the operator's MCP read key.
-export const profileSeat = (account_id: string) => ({ _id: 0, account_id });
-export const customerSeats = { _id: { $ne: 0 } };
+export const profileSeat = (account_id: string) => ({ _id: { $lte: 0 }, account_id });
+export const customerSeats = { _id: { $not: { $lte: 0 } } };
 
 export async function reserve(db: Db, source: string, claim: string) {
   // Mongo's unique _id constraint serializes competing checkouts for each spot.
@@ -126,7 +126,7 @@ export async function authorize(db: Db, { owner, key_hash }: { owner: boolean; k
     ...(via === 'mcp' && { last_used: '$$NOW', calls: { $add: [{ $ifNull: ['$calls', 0] }, 1] } }),
   } }], { ...options, projection: { _id: 1, account_id: 1, derstandard_account_id: 1 } });
   if (granted) {
-    const includeDerStandard = via === 'mcp' && !owner && granted._id === 0 &&
+    const includeDerStandard = via === 'mcp' && !owner && typeof granted._id === 'number' && granted._id <= 0 &&
       typeof granted.account_id === 'string' && /^acct_[a-f0-9]{64}$/.test(granted.account_id) &&
       granted.account_id === granted.derstandard_account_id;
     return { status: 200, includeDerStandard } as const;

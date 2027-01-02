@@ -24,6 +24,11 @@ export type Account = {
   recent?: { id: string; viewed_at: Date; shared_at?: Date }[];
   // The mail job in waitlist_mail.py compares each price with the ad and moves it on. It owns due and attempts.
   watching?: { id: string; price: number | null; since: Date; due?: Date; attempts?: number }[];
+  // Homes saved with the heart. The mail job owns price, due and attempts here too. It mails only while favourite_emails is set.
+  favourites?: { id: string; price: number | null; since: Date; muted?: boolean; due?: Date; attempts?: number }[];
+  favourite_emails?: Date;
+  // The steps and details a buyer recorded for a favourite.
+  tracking?: ({ id: string } & import('./favourites').Track)[];
   search_revision?: number;
   // Set when the user asked for the weekly email. start records that consent. lib/weekly-homes.ts owns the rest.
   weekly?: { start: Date; day?: string; sent?: string[]; stop?: string[]; mail?: object };
@@ -85,7 +90,18 @@ export function sessionFilter(cookies: Cookies) {
 export async function currentAccount(db: Db, cookies: Cookies, { history = false } = {}) {
   const active = sessionFilter(cookies);
   return active && accounts(db).findOne(active, { projection: { sessions: 0,
-    'weekly.mail': 0, 'weekly.sent': 0, 'weekly.stop': 0, ...(!history && { recent: 0 }) } });
+    'weekly.mail': 0, 'weekly.sent': 0, 'weekly.stop': 0,
+    ...(!history && { recent: 0, 'tracking.steps': 0, 'tracking.details': 0 }) } });
+}
+
+/** What the browser needs to draw the hearts. `mail` is the switch that the mail job reads as well. */
+export function favouriteState(account: Account | null): import('./favourites').FavouriteState {
+  const tracked = new Set(account?.tracking?.map(home => home.id));
+  return {
+    homes: account?.favourites?.map(({ id, since, muted }) => ({ id, since: since.getTime(),
+      ...(muted && { muted }), ...(tracked.has(id) && { tracked: true }) })) ?? [],
+    emails: Boolean(account?.favourite_emails), mail: process.env.FAVOURITE_MAIL === '1',
+  };
 }
 
 // The marker binds a tab to the session it rendered. It is never a credential.

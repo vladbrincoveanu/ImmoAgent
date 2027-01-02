@@ -53,7 +53,7 @@ const test = base.extend<{ profilePro: {
     } finally {
       await db.collection('listings').deleteMany({ url: { $in: [url, 'https://fixture.invalid/' + id] } });
       await accounts.deleteMany({ _id: { $in: [id, other] } });
-      const seat = await seats.findOneAndDelete({ _id: 0, account_id: id });
+      const seat = await seats.findOneAndDelete({ account_id: id });
       if (seat) await db.collection('alert_subscriptions').deleteMany({ pro_reservation: seat.reservation });
       await client.close();
     }
@@ -62,7 +62,6 @@ const test = base.extend<{ profilePro: {
 
 test('only the linked Google profile can use its Pro alerts and Market history', async ({ context, page, profilePro }) => {
   const { token, expired, unrelated, useSession, id } = profilePro;
-  expect(() => changeGrant('grant', profilePro.other)).toThrow();
   for (const value of [unrelated, expired]) {
     await useSession(value);
     expect((await page.request.get(alerts)).status()).toBe(402);

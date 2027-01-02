@@ -108,6 +108,18 @@ The share of a **Publisher**'s current **Listings** that we hold.
 
 A set of homes selected for one search. Each home appears once, even when more than one **Listing** advertises it.
 
+**Favourite**
+
+A **Home** a buyer saved with the heart. It carries the buyer’s own **Steps**, **Recorded details**, note and photos, and can send an email when its price changes. A watched home is separate: it also reports when the ad is taken down.
+
+**Step**
+
+Something the buyer says has happened with a **Favourite**, such as an exposé requested, an offer declined or financing approved. Only the buyer records it. Immo-Wien never acts on it.
+
+**Recorded detail**
+
+A fact the buyer copied from an exposé, an agent or a viewing, kept with its source and date. It stands next to the **Listing** and never changes it.
+
 **Shortlist preview**
 
 A free summary of how many distinct homes match a search and which costs could put them over budget.

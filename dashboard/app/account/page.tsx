@@ -164,6 +164,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </ul> : <p>Choose your filters in <a href="/dashboard">Listings</a> and select <strong>Save search</strong>. Your searches will appear here.</p>)}
         </section>
         {account && <>
+          <section id="favourites">
+            <h2>Favourites</h2>
+            <p>{account.favourites?.length ? `You have ${account.favourites.length} ${account.favourites.length === 1 ? 'favourite' : 'favourites'}. ` : 'Save homes with the heart. '}
+              {account.favourite_emails && <>Price emails are <strong>on</strong>. </>}Follow their prices, your progress and your emails in one place.</p>
+            <div className={styles.links}><a href="/dashboard/favourites">Open favourites</a></div>
+          </section>
           <section id="watching">
             <h2>Watched homes</h2>
             {data.watching.length ? <ul>{data.watching.map(home => <li key={home.id}>
@@ -202,11 +208,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </section>
           <section>
             <h2>Your data</h2>
-            <Action name="export"><button>Download profile, searches, watched homes and history</button></Action>
+            <Action name="export"><button>Download profile, searches, favourites, watched homes and history</button></Action>
             <details>
               <summary>Delete account</summary>
               {account.admin === true && <p>Deleting this profile also removes its admin access.</p>}
-              <p>This permanently removes your search profile, saved searches, watched homes and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Paid subscriptions and their alerts continue separately.</p>
+              <p>This permanently removes your search profile, saved searches, favourites, watched homes and history from all devices. It also removes any complimentary Pro access, alerts and MCP key linked to this profile. Private notes and photos of favourites stay in each browser until you remove them there. Paid subscriptions and their alerts continue separately.</p>
               <Action name="delete">
                 <label>Type DELETE to confirm<input name="confirm" pattern="DELETE" required autoComplete="off" /></label>
                 <button className={styles.danger}>Delete account</button>

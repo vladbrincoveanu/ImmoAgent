@@ -34,11 +34,11 @@ test('only an admin gets the header link and the usage counts', async ({ context
     alert_subscriptions: { day: 'alerts', totals: { alerts: 1 }, rows: [{ created_at: now }] },
     upgrade_requests: { day: 'upgrades', totals: { upgrades: 1 }, rows: [{ _id: fixture, created_at: now }] },
     mcp_feedback: { day: 'feedback', totals: { feedback: 2 }, rows: [{ _id: fixture, created_at: now }, { _id: fixture + '2', created_at: now }] },
-    // A suspended seat keeps its paid period but is not paid access. Checkout only uses positive seat numbers.
+    // A suspended seat keeps its paid period but is not paid access. Checkout only uses 1 to 50, and free profiles 0 and below.
     mcp_seats: { day: 'seats', totals: { seats: 3, seatsPaid: 1, seatsUsed7d: 1, calls: 12 }, rows: [
-      { _id: -1 - randomBytes(4).readUInt32BE(), created_at: now, state: 'active', paid_until: soon, last_used: now, calls: 7 },
-      { _id: -1 - randomBytes(4).readUInt32BE(), created_at: now, state: 'suspended', paid_until: soon, calls: 5 },
-      { _id: -1 - randomBytes(4).readUInt32BE(), created_at: now, state: 'reserved', last_used: new Date(now.getTime() - 8 * DAY) },
+      { _id: 1000 + randomBytes(4).readUInt32BE(), created_at: now, state: 'active', paid_until: soon, last_used: now, calls: 7 },
+      { _id: 1000 + randomBytes(4).readUInt32BE(), created_at: now, state: 'suspended', paid_until: soon, calls: 5 },
+      { _id: 1000 + randomBytes(4).readUInt32BE(), created_at: now, state: 'reserved', last_used: new Date(now.getTime() - 8 * DAY) },
     ] },
     shortlist_previews: { totals: { previews: 1 }, rows: [{ _id: fixture, expires: soon }, { _id: fixture + 'old', expires: past }] },
     shortlist_quotes: { totals: { quotes: 1 }, rows: [{ _id: fixture, expires: soon }, { _id: fixture + 'old', expires: past }] },

@@ -60,7 +60,7 @@ test('only the exact granted profile can use DER STANDARD through its MCP key', 
     const db = { collection: () => ({ findOneAndUpdate: async () => record }) } as unknown as Db;
     return authorize(db, { owner, key_hash: 'test' }, via);
   };
-  expect(await check(linked)).toEqual({ status: 200, includeDerStandard: true });
+  for (const _id of [0, -1]) expect(await check({ ...linked, _id })).toEqual({ status: 200, includeDerStandard: true });
   for (const record of [{ _id: 0 }, { _id: 0, account_id }, { ...linked, _id: 1 },
     { ...linked, account_id: 'acct_' + 'b'.repeat(64) }, { _id: 0, account_id: '', derstandard_account_id: '' }]) {
     expect(await check(record)).toEqual({ status: 200, includeDerStandard: false });

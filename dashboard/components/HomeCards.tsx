@@ -6,6 +6,7 @@ import type { UmlandHome } from '@/lib/umland';
 import type { House } from '@/lib/vienna-houses';
 import { SOURCE_LABELS, formatPrice } from '@/lib/utils';
 import { Arrow } from './Arrow';
+import { FavouriteButtons } from './Favourites';
 import { TimeOnMarketBadge } from './MarketBadges';
 import { ListingPhoto, useListingPhotos, type PhotoErrorHandler } from './ListingPhoto';
 
@@ -23,8 +24,8 @@ function HomeCard({ home, photo, onPhotoError, heading: Heading, source, place, 
   home: House | UmlandHome; photo: string | null; onPhotoError: PhotoErrorHandler; heading: 'h2' | 'h3';
   source: string; place: string; kind: string; children?: ReactNode;
 }) {
-  return <a href={home.url} target="_blank" rel="noopener noreferrer" data-provider
-    className="group block h-full bg-white rounded-xl border border-[var(--rule)] overflow-hidden hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
+  return <div className="flex h-full flex-col bg-white rounded-xl border border-[var(--rule)] overflow-hidden hover:border-neutral-400 motion-safe:hover:-translate-y-0.5 transition duration-200">
+  <a href={home.url} target="_blank" rel="noopener noreferrer" data-provider className="group block grow">
     <div className="aspect-[16/10] overflow-hidden bg-neutral-100">
       {photo ? <ListingPhoto src={photo} onPhotoError={onPhotoError}
         className="w-full h-full object-cover motion-safe:transition-transform duration-500 motion-safe:group-hover:scale-[1.03]" />
@@ -44,7 +45,9 @@ function HomeCard({ home, photo, onPhotoError, heading: Heading, source, place, 
       </div>
       {children && <div className="mt-3 pt-3 border-t border-neutral-200">{children}</div>}
     </div>
-  </a>;
+  </a>
+  <div className="px-5 pb-5"><FavouriteButtons id={home.url} hide={false} /></div>
+  </div>;
 }
 
 export function HouseCard({ house, onPhotoError }: { house: House; onPhotoError: PhotoErrorHandler }) {
