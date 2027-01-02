@@ -27,7 +27,7 @@ async function main() {
       for (const { _id, last_sign_in } of profiles) {
         const seat = await seats.findOne({ ...target, account_id: _id }, { projection: { state: 1, paid_until: 1, key_hash: 1 } });
         const active = seat?.state === 'active' && seat.paid_until > new Date();
-        console.log(`${_id} last signed in ${last_sign_in.toISOString().slice(0, 10)}. Pro is ${active ? 'active' : seat ? 'suspended' : 'not granted'}. MCP key: ${seat?.key_hash ? 'yes' : 'no'}.`);
+        console.log(`${_id} last signed in ${last_sign_in.toISOString()}. Pro is ${active ? 'active' : seat ? 'suspended' : 'not granted'}. MCP key: ${seat?.key_hash ? 'yes' : 'no'}.`);
       }
       return;
     }
