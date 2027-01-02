@@ -1,9 +1,10 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { validateObjectId } from './validators';
 import { filtersFromParams, paramsFromFilters, type FilterState, type Requirements } from './filters';
+import { rememberFilters, rememberedUrl } from './filter-memory';
 
 // Next leaves everything that reads the URL out of a shared page's HTML. The first paint
 // shows the unfiltered page, so it reads this empty search instead.
@@ -26,6 +27,10 @@ export function useFilters() {
     const params = new URLSearchParams(search);
     const current = filtersFromParams(params, pathname);
     const query = paramsFromFilters({ ...current, ...patch });
+    // The co-op map has a rent limit and fewer filters, so switching to or from it is no new purchase search.
+    // Neither is applying a link's filters unchanged.
+    const changed = query.toString() !== paramsFromFilters(current).toString();
+    if (!current.genossenschaft && !query.has('genossenschaft') && changed) rememberFilters('homes', query);
     const focus = validateObjectId(params.get('focus'));
     if (pathname === '/dashboard/map' && focus && query.get('genossenschaft') === params.get('genossenschaft')) {
       query.set('focus', focus);
@@ -35,6 +40,14 @@ export function useFilters() {
   }, []);
 
   return { ...state, update };
+}
+
+/** Brings the remembered search back after a move within the site. A full page load already has it from restoreScript. */
+export function useRememberedFilters() {
+  useEffect(() => {
+    const url = rememberedUrl();
+    if (url) window.history.replaceState(null, '', url);
+  }, []);
 }
 
 function listingUrl(id?: string) {

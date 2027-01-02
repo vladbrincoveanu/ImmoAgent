@@ -28,7 +28,7 @@ import { mixHomes } from '@/lib/mix-homes';
 import { alternativeSearch, purchaseMatches } from '@/lib/purchase-matches';
 import { validateDistrict } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
-import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useSearch } from '@/lib/useFilters';
+import { FirstPaint, useFilters, useHomeRequirements, useOpenListing, useRememberedFilters, useSearch } from '@/lib/useFilters';
 import { useHouses, type FoundHouses } from '@/lib/useHouses';
 import { useRankingSettings } from '@/components/RankingSettings';
 import type { RankingPreferences } from '@/lib/purchase-ranking';
@@ -73,6 +73,7 @@ export function DashboardFirstPaint(preloaded: Preloaded) {
 }
 
 export function DashboardContent({ snapshot, houses: preloadedHouses }: Preloaded) {
+  useRememberedFilters();
   const searchParams = useSearch();
   const filters = useFilters();
   const requirements = useHomeRequirements(filters);

@@ -21,11 +21,12 @@ import { MapListing } from '@/lib/types';
 import { useListingsSSE } from '@/lib/sse';
 import { DEFAULT_PROFILE } from '@/lib/profile';
 import { buyerFinancing, defaultLtv, financingParams } from '@/lib/financing';
-import { setFinancingParams, setHomeRequirements, setWalkParams } from '@/lib/filters';
+import { setFinancingParams, setHomeRequirements, setWalkParams, type FilterState } from '@/lib/filters';
 import { WalkLimitNotice } from '@/components/CommuteFilter';
 import { validateObjectId } from '@/lib/validators';
 import { walkLimit } from '@/lib/walk-limit';
-import { useFilters, useHomeRequirements, useOpenListing } from '@/lib/useFilters';
+import { rememberedHomes } from '@/lib/filter-memory';
+import { useFilters, useHomeRequirements, useOpenListing, useRememberedFilters } from '@/lib/useFilters';
 import { DEFAULT_MAP_QUERY, MAX_PURCHASE_AGE_MS, initialPurchasePage, type DashboardSnapshot } from '@/lib/dashboard-snapshot';
 
 const MapViewDynamic = dynamic(
@@ -42,9 +43,11 @@ function MapLoadingState() {
 }
 
 export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listings: MapListing[]; locked: boolean }> | null }) {
+  useRememberedFilters();
   const searchParams = useSearchParams();
   const focus = validateObjectId(searchParams.get('focus'))?.toLowerCase() ?? null;
   const filters = useFilters();
+  const purchase = useRef<FilterState | null>(null);
   const requirements = useHomeRequirements(filters);
   const {
     minScore, district, sortBy, maxPrice, showUnfinanceable,
@@ -317,7 +320,9 @@ export function MapContent({ snapshot }: { snapshot: DashboardSnapshot<{ listing
         onGenossenschaftClick={() => {
           handleCloseDetail();
           setLayersOpen(false);
-              update({ genossenschaft: !genossenschaft });
+          // Co-ops have a rent and fewer filters. Return to the purchase search from before.
+          if (!genossenschaft) purchase.current = filters;
+          update({ ...(genossenschaft && (purchase.current ?? rememberedHomes() ?? { maxPrice: '' })), genossenschaft: !genossenschaft });
         }}
         profileSlot={null}
         layersPopover={

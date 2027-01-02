@@ -8,6 +8,7 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 import { SiteHeader } from '@/components/SiteHeader';
 import { WebAnalytics } from '@/components/WebAnalytics';
 import { posthogEnabled } from '@/lib/posthog';
+import { restoreScript } from '@/lib/filter-memory';
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html suppressHydrationWarning lang="en" data-type="software" data-radius="soft">
       <body>
+        <script dangerouslySetInnerHTML={{ __html: restoreScript }} />
         <ThemeProvider>
           <AccountStatus>
             <SiteHeader />

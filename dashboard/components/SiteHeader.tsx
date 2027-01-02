@@ -27,7 +27,8 @@ function PageLinks({ pathname, close, query = '' }: { pathname: string; close: (
     if (href === priceCuts.en) return (de ? priceCuts.de : priceCuts.en) + (district ? '?district=' + encodeURIComponent(district) : '');
     if (de && href === '/coop') return directory.de;
     if (district && href === '/dashboard/taken') return href + '?district=' + encodeURIComponent(district);
-    if (query && href === '/dashboard') return href + '?' + query;
+    // The co-op map's price is a rent. Listings brings back the remembered purchase search instead.
+    if (query && href === '/dashboard' && !query.includes('genossenschaft=true')) return href + '?' + query;
     return href;
   }
   return pages.map(({ href, label, german, icon }) => (
