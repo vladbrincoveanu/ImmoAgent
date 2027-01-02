@@ -154,13 +154,21 @@ function buildingLoan(text: string, bill?: number | null) {
 
 // Keep the surrounding words when a publisher adds “mit Lift” or “ohne Aufzug”
 // inside an existing sentence. Use the same evidence as advertisedFacts.
-export function withoutLiftClaim(sentence: string) {
+export function withoutLiftClaim(sentence: string, keepComma = false) {
   const claim = sentence.match(noLift) ?? sentence.match(lift);
   if (!claim) return sentence;
   // Remove a separator next to the claim, not colons or dashes in the remaining terms.
-  const before = sentence.slice(0, claim.index).replace(/(?:\b(?:verfügt über|hat|besitzt) |[:–—-]\s*)$/i, '').trimEnd();
-  const after = sentence.slice(claim.index! + claim[0].length).replace(/^(?: vorhanden\b)?\s*[:–—-]?/i, '').trimStart();
-  return (before + ' ' + after).replace(/\( \)/g, '').trim().replace(/,? +(?=[.!?;|,])/g, '').replace(/,$/, '');
+  const left = sentence.slice(0, claim.index).replace(/(?:\b(?:verfügt über|hat|besitzt) |[:–—-]\s*)$/i, '').trimEnd();
+  const right = sentence.slice(claim.index! + claim[0].length).replace(/^(?: vorhanden\b)?\s*[:–—-]?/i, '').trimStart();
+  const before = left.replace(/,$/, '').trimEnd();
+  const after = right.replace(/^,\s*/, '');
+  // A comma beside the claim may already have separated two features.
+  const join = keepComma && (left.endsWith(',') || right.startsWith(',')) ? ', ' : ' ';
+  // “ohne Aufzug und mit Balkon” and “mit Balkon und ohne Aufzug” both leave “mit Balkon”.
+  // Remove only one conjunction so a list of other features stays intact.
+  const rest = /^und /i.test(after) ? before + join + after.slice(4) : before.replace(/ und$/i, '') + join + after;
+  const words = rest.replace(/\( \)/g, '').trim().replace(/,? +(?=[.!?;|,])/g, '').replace(/,$/, '');
+  return /^[.!?;|]+$/.test(words) ? '' : words;
 }
 
 export function advertisedFacts(ad: Document, unfinished = false) {

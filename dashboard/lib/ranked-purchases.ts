@@ -88,19 +88,24 @@ const copyFields = ('_id terms_revision lift_present property_id home building e
 // Compare the buyer facts parsed from the original ad, before linking. Even moving a lift
 // sentence can change the interpretation of a nearby price, parking clause or tenancy.
 function saleRevisions(row: Document) {
-  const { title, description, purchase_description, lift_present, terms_revision, copy_revision,
+  const { title, description, purchase_description, home, lift_present, terms_revision, copy_revision,
     processed_at, first_scraped_at, first_seen_at, ...facts } = row;
   // A publisher can insert a whole sentence or just a phrase. Compare both readings
   // without discarding amounts or persisting either description in the snapshot.
   const descriptions = [title ?? '', description ?? '', purchase_description ?? ''];
   if (descriptions.some(value => typeof value !== 'string')) return [];
+  // A headline may gain a full stop or exclamation mark with the new phrase.
+  descriptions[0] = descriptions[0].trimEnd().replace(/[.!?]+$/, '');
   const prose = descriptions.map((value: string) => value.split(/(?<=[.!?;|\n])/)
     .map(s => s.trim().replace(/[ \t\u00a0\u202f]+/g, ' ')).filter(Boolean)
     .map(text => ({ text, rest: withoutLiftClaim(text) })));
-  const inline = prose.map(lines => lines.map(({ rest }) => rest).filter(Boolean));
+  const inline = (keepComma: boolean) => prose.map(lines => lines.map(({ text, rest }) =>
+    keepComma && text !== rest && text.includes(',') ? withoutLiftClaim(text, true) : rest).filter(Boolean));
   const standalone = prose.map(lines => lines.filter(({ text, rest }) => text === rest || /\d/.test(text)).map(({ text }) => text));
-  const terms = createHash('sha256').update(JSON.stringify(Object.entries(facts).sort(([a], [b]) => a.localeCompare(b))));
-  return [...new Set([JSON.stringify(standalone), JSON.stringify(inline)])]
+  // An unnumbered ad's home key embeds the raw title. Compare its inputs instead,
+  // using the same headline as the portal match and keeping all other buyer facts.
+  const terms = createHash('sha256').update(JSON.stringify([headline(title), Object.entries(facts).sort(([a], [b]) => a.localeCompare(b))]));
+  return [...new Set([JSON.stringify(standalone), JSON.stringify(inline(false)), JSON.stringify(inline(true))])]
     .map(text => terms.copy().update(text).digest('base64url'));
 }
 
@@ -139,7 +144,7 @@ async function linkAds(db: Db, district: string, ads: Document[], signal: AbortS
       if (date) first.set(peer.property_id, Math.min(date, first.get(peer.property_id) ?? Infinity));
     }
   }
-  return mergeCopies(ads, first, detailId).filter(searchable);
+  return mergeCopies(ads, first, { detailId }).filter(searchable);
 }
 
 const searchable = (row: Document) => !row.is_auction && !row.investor_only &&
@@ -274,10 +279,18 @@ async function liveCopies(db: Db, district: string, { ads = [] }: Market, reread
   return [...current.filter(ad => !ids.has(ad._id)), ...fresh];
 }
 
-async function liveLifts(db: Db, district: string, market: Market & { liveAds?: Document[] }, reread?: string[]) {
-  // Use the same district comparison that rebuilt this search after a withdrawal.
-  const ads = market.liveAds ?? await liveCopies(db, district, market, reread);
-  return ads ? reconciledLifts(ads) : new Map<string, boolean | null>();
+// A change also affects the homes that compare against this one. The scorer
+// groups homes by district and room count. Never write into the shared ranking.
+function withCurrentLifts(market: Market, lifts: Map<string, boolean | null>, changed: Document[] = []) {
+  const rooms = new Set(changed.map(row => row.rooms));
+  for (const row of market.rows) {
+    if (lifts.has(row._id) && lifts.get(row._id) !== row.lift_present) rooms.add(row.rooms);
+  }
+  if (!rooms.size) return market;
+  // A withdrawn ad must not represent its still-active sibling in distinctHomes.
+  const rows = market.rows.filter(row => lifts.has(row._id)).map(row => rooms.has(row.rooms)
+    ? { ...row, lift_present: lifts.get(row._id) } : row);
+  return { ...market, rows, prices: assess(rows, rows.filter(row => rooms.has(row.rooms))) };
 }
 
 export const publishRankings = (db: Db) => publishMarkets(db, loadMarket);
@@ -333,14 +346,16 @@ export async function listingAssessment(db: Db, ad: Document, preferences: Ranki
     // Reassess the requested ID even if a newer duplicate now represents the unit.
     const signal = AbortSignal.timeout(30_000);
     market = await reloadLinked(db, district, market, ad, linked!, signal) ?? await loadMarket(db, district, signal, id);
-    prepared = market.rows.find(byId);
   }
+  // Searches leave out some copies, such as investor offers. Those have no row but still count here.
+  const ads = await liveCopies(db, district, ranked, [id, ...linked ? copies(linked).map(copy => copy._id) : []]);
+  const lifts = reconciledLifts(ads ?? []);
+  market = withCurrentLifts(market, lifts);
+  prepared = market.rows.find(byId);
   // The live reload can observe a rescrape after the initial detail read.
   const usePrepared = prepared && (rebuild ? prepared.processed_at >= current.processed_at
     : prepared.processed_at === current.processed_at && prepared.terms_revision === current.terms_revision);
   const row = usePrepared ? { ...current, ...prepared } : current;
-  // Searches leave out some copies, such as investor offers. Those have no row but still count here.
-  const lifts = await liveLifts(db, district, ranked, [id, ...linked ? copies(linked).map(copy => copy._id) : []]);
   if (lifts.has(id) && lifts.get(id) !== row.lift_present) {
     row.lift_present = lifts.get(id);
     // The comparison depends on the lift, so score the home again.
@@ -417,24 +432,25 @@ function possibleCopies(ads: Document[]) {
   return [...groups.values()].filter(group => group.length > 1);
 }
 
-async function afterWithdrawals(db: Db, names: string[], markets: Market[]) {
+async function currentMarkets(db: Db, names: string[], markets: Market[]) {
   if (!process.env.VERCEL && !process.env.PREPARED_PURCHASES) return markets;
   const groups = markets.map(m => possibleCopies(m.ads ?? []));
   const ids = [...new Set(groups.flat(2))];
-  if (!ids.length) return markets;
   // A reserved or stale ad still vetoes the old offer. Only a removal releases its siblings.
-  const [active] = await db.collection('listings').aggregate([
+  const [active] = ids.length ? await db.collection('listings').aggregate([
     { $match: { _id: { $in: ids.map(id => new ObjectId(id)) }, ...ACTIVE_LISTING_QUERY } },
     { $group: { _id: null, ids: { $push: '$_id' } } },
-  ], { timeoutMS: 15000 }).toArray();
+  ], { timeoutMS: 15000 }).toArray() : [];
   const live = new Set<string>((active?.ids ?? []).map(String));
-  if (live.size === ids.length) return markets;
   return Promise.all(markets.map(async (market, i) => {
     const withdrawn = new Set(groups[i].flat().filter(id => !live.has(id)));
-    if (!withdrawn.size || !market.ads) return market;
+    if (!withdrawn.size && !market.rows.length) return market;
     // Include intervening edits and new publishers. A door can lead to another headline or property ID.
     const liveAds = await liveCopies(db, names[i], market);
-    const candidates = groups[i].concat(possibleCopies(liveAds ?? []));
+    if (!liveAds) return market;
+    const lifts = reconciledLifts(liveAds);
+    if (!withdrawn.size || !market.ads) return withCurrentLifts(market, lifts);
+    const candidates = groups[i].concat(possibleCopies(liveAds));
     const affected = new Set(withdrawn);
     for (let size = 0; size !== affected.size;) {
       size = affected.size;
@@ -455,10 +471,11 @@ async function afterWithdrawals(db: Db, names: string[], markets: Market[]) {
       }
     }
     // A changed offer vetoes both its former and its newly identified copies.
-    const rebuilt = mergeCopies(ads).filter(row => expected.has(row._id) && searchable(row) &&
+    const rebuilt = mergeCopies(ads, undefined, { eligible: id => expected.has(id) }).filter(row => searchable(row) &&
       copies(row).every(copy => !blocked.has(copy._id)));
+    const removed = market.rows.filter(row => affected.has(row._id));
     const rows = [...market.rows.filter(row => !affected.has(row._id)), ...rebuilt];
-    return { ...market, rows, prices: assess(rows, rebuilt), liveAds };
+    return withCurrentLifts({ ...market, rows }, lifts, removed.concat(rebuilt));
   }));
 }
 
@@ -517,7 +534,7 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const f = filtersFromParams(params);
   const selected = [...new Set(f.district.split(',').map(validateDistrict).filter((d): d is string => !!d))];
   const names = selected.length ? selected : districts;
-  const markets = await afterWithdrawals(db, names, await preparedMarkets(db, names, loadMarket));
+  const markets = await currentMarkets(db, names, await preparedMarkets(db, names, loadMarket));
   const sources = selectedSources(f.sources);
   const minimum = validateMinScore(f.minScore);
   const grade = energyGradeParam(f.minEnergyClass);
@@ -528,10 +545,11 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
   const linked = bounds && focus ? markets.flatMap(market => market.rows).find(row => row._id === focus) : undefined;
   const pinned = linked && (linked.building ?? linked.home);
   const elsewhere = new Set<string>();
-  let matches: Document[] = [];
+  const matches: Document[] = [];
   for (const market of markets) {
     const check = priceCheck(market.prices);
     for (const ad of market.rows) {
+      if (f.lift && ad.lift_present !== true) continue;
       if (sources.length && !sources.includes(ad.source_enum ?? ad.source)) continue;
       if (ad.restricted_use || (!f.includeLeasehold && ad.leasehold_disclosed) ||
           (!f.includeIndefinitelyRented && ad.possession.endsWith('tenancy'))) continue;
@@ -574,13 +592,6 @@ export async function rankedPurchases(db: Db, params: URLSearchParams, preferenc
       }
       matches.push({ ...ad, ...price, ranking, score, ubahn_walk_minutes: metro });
     }
-  }
-  if (f.lift) {
-    const found = new Set(matches.map(row => row.bezirk ?? UNKNOWN_DISTRICT));
-    const lifts = await Promise.all(names.flatMap((name, i) => found.has(name) ? [liveLifts(db, name, markets[i])] : []));
-    const live = new Map(lifts.flatMap(found => [...found]));
-    matches = matches.filter(row => (live.has(row._id) ? live.get(row._id) : row.lift_present) === true)
-      .map(row => ({ ...row, lift_present: true }));
   }
   // Facts can come from a linked copy. Withhold the unit until the next complete
   // ranking if any current copy's terms changed, even on a source-filtered search.

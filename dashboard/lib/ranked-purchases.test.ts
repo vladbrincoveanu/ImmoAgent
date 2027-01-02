@@ -305,21 +305,25 @@ describe('location-led purchase search', () => {
       await publishRankings(database([], ads));
       info.mockRestore();
     };
-    // Counts the ads that a search reads again, and its queries.
+    // Track per-ad checks separately from the compact district comparison for new lift claims.
     const page = async (homes: Document[], offset = 0, limit = 3) => {
       const db = database(homes, homes);
       const listings = db.collection('listings');
       const aggregate = listings.aggregate as (stages?: Document[]) => ReturnType<typeof listings.aggregate>;
-      const checked: number[] = [];
+      let idChecks = 0, comparisons = 0, queries = 0;
       jest.spyOn(listings, 'aggregate').mockImplementation(((stages: Document[]) => {
+        queries++;
         const ids = stages[0].$match._id?.$in;
-        // A withdrawal can require a district comparison, but only IDs and revisions may come back.
-        if (!ids) expect(stages.at(-1)!.$group).toMatchObject({ ids: expect.anything(), copies: expect.anything() });
-        checked.push(ids ? ids.length : homes.length);
+        if (ids) idChecks += ids.length;
+        else {
+          expect(stages.at(-1)!.$group).toEqual({ _id: null, ids: { $push: '$_id' },
+            copies: { $push: { $toHashedIndexKey: expect.anything() } } });
+          comparisons++;
+        }
         return aggregate(stages);
       }) as never);
       const result = await topListings(db, params(offset, limit));
-      return { ...result.page, checked: checked.reduce((a, b) => a + b, 0), queries: checked.length };
+      return { ...result.page, idChecks, comparisons, queries };
     };
     beforeEach(() => {
       process.env.VERCEL = '1';
@@ -334,14 +338,16 @@ describe('location-led purchase search', () => {
     it('shares one check between searches, but checks every home on the page', async () => {
       await publish(market);
       const first = await page(market);
-      expect(first.checked).toBeGreaterThanOrEqual(1020);
+      expect(first.comparisons).toBe(1);
+      expect(first.idChecks).toBeGreaterThanOrEqual(1020);
       const all = ids((await page(market, 0, 100)).listings);
       expect(ids(first.listings)).toEqual(all.slice(0, 3));
 
       // Two homes on the second page were sold since the shared check. The page fills up from the next ones.
       const left = market.filter(ad => ![all[3], all[5]].includes(ad._id));
       const second = await page(left, 3);
-      expect(second.checked).toBeLessThan(30);
+      expect(second.comparisons).toBe(1);
+      expect(second.idChecks).toBeLessThan(30);
       expect(ids(second.listings)).toEqual([all[4], all[6], all[7]]);
       expect(second).toMatchObject({ inventoryTotal: first.inventoryTotal! - 2, nextOffset: 8, revision: first.revision });
       expect(ids((await page(left, second.nextOffset!)).listings)).toEqual(all.slice(8, 11));
