@@ -385,6 +385,19 @@ def test_findmyhome_keeps_numeric_energy_and_late_disclosures():
     assert ad.description.endswith('Unbefristet vermietet.')
 
 
+@pytest.mark.parametrize('block', [
+    # The portal's own markup on 2 January 2027, including its spelling of "Heizwärmebedarf".
+    'Energieausweis-Art: BEDARF<br />Heizw&auml;rmebedarf in kWh/m2/Jahr: 134.6<br />Klasse f&uuml;r Heizw&auml;rmebdarf: D<br />'
+    'Gesamtenergieeffizienz-Faktor: 2.32<br />Klasse f&uuml;r Gesamtenergieeffizienz-Faktor: D<br />',
+    'Energieausweis-G&uuml;ltigkeit: 2029-11-28<br />Heizw&auml;rmebedarf in kWh/m2/Jahr: 134.6<br />Klasse f&uuml;r Heizw&auml;rmebedarf: D<br />',
+    'Heizw&auml;rmebedarf in kWh/m2/Jahr: 134.6<br />Klasse f&uuml;r Gesamtenergieeffizienz-Faktor: D<br />',
+])
+def test_findmyhome_reads_the_heating_demand_before_its_class(block):
+    html = FMH + f'<div id="energieausweis2"><span>{block}</span></div>'
+    ad = parse_ad('findmyhome', detail_link('findmyhome', '/1234567'), BeautifulSoup(html, 'html.parser'))
+    assert ad.hwb_value == 134.6
+
+
 def _ad_with_description(source, description, structured=None, grade='C'):
     """Both publishers' own markup, with an optional structured HWB reading."""
     if source == 'findmyhome':

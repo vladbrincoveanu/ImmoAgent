@@ -109,8 +109,9 @@ def verified_certificate(grades, hwb_values, fgee_values) -> Certificate:
     return Certificate(grade, hwb, fgee)
 
 
+# FindMyHome writes "Klasse für Heizwärmebdarf" behind the figure.
 _ENERGY_FIGURE = re.compile(
-    r'\b(Klasse\s+(?:Heizwärmebedarf|HWB|fGEE)|Energie(?:effizienz)?klasse|HWB|\w*(?:bedarf|verbrauch)'
+    r'\b(Klasse\s+(?:für\s+)?(?:Heizwärmebe?darf|HWB|fGEE|Gesamtenergieeffizienz[\w-]*)|Energie(?:effizienz)?klasse|HWB|\w*(?:bedarf|verbrauch)'
     r'|Warmwasser\w*|Gesamtenergieeffizienz[\w-]*'
     r'|(?:fGEE|EEB|HEB|KEB|PEB|WWWB|HHSB)(?![a-zäöüß]))',
     re.I)
