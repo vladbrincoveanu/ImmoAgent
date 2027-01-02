@@ -37,7 +37,7 @@ from Application.coop_format import format_coop_message
 from Application.helpers.listing_validator import (
     compute_unit_key, validate_url)
 from Application.helpers.url_hash import url_hash
-from Integration.mongodb_handler import MongoDBHandler
+from Integration.mongodb_handler import COOP_GROUP_SIZE, MongoDBHandler
 from Integration.telegram_bot import TelegramBot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -535,6 +535,22 @@ def process_offers(handler, seen, new_from_willhaben, *, no_send=False):
     # terminal. Downstream both are falsy — `builder_url || url` and CoopThumb's
     # `!src` placeholder already treat "" exactly like None.
     processed = set()
+    units: List[dict] = []
+    failed = 0
+
+    def save(group):
+        """Refresh known units together. New ones, and any the group could not save, go one by one."""
+        nonlocal failed
+        known = [unit for unit in group if unit["url"] in (source_existing or {})]
+        if known:
+            processed.update(handler.refresh_coop_listings(known, source_existing))
+        for unit in group:
+            if unit["url"] not in processed:
+                result = handler.upsert_coop_listing(unit)
+                failed += result == "error"
+                if result in ("inserted", "updated", "duplicate"):
+                    processed.add(unit["url"])
+
     detail_fetches = 0
     # Use the same representative as the alerts. In particular, never persist
     # a second URL while the preferred URL is waiting for a validation retry.
@@ -589,9 +605,12 @@ def process_offers(handler, seen, new_from_willhaben, *, no_send=False):
                 )
                 listing.image_url = probed["image_url"] or None
                 listing.image_probe_v = probed["image_probe_v"]
-        result = handler.upsert_coop_listing(_to_doc(listing))
-        if result in ("inserted", "updated", "duplicate"):
-            processed.add(listing_url)
+        units.append(_to_doc(listing))
+        if len(units) % COOP_GROUP_SIZE == 0:
+            save(units[-COOP_GROUP_SIZE:])
+    save(units[len(units) // COOP_GROUP_SIZE * COOP_GROUP_SIZE:])
+    if failed:
+        logger.error(f"❌ {failed} of {len(units)} co-op units could not be saved")
 
     # What the channel carries is whatever a live alert asks for. Zero alerts is
     # therefore zero messages, where the old static filter meant "send

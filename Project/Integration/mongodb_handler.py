@@ -6,13 +6,16 @@ import math
 import os
 import re
 import time
+from collections import defaultdict
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import chain
 from types import SimpleNamespace
 from typing import Dict, Any, Iterator, Optional, List, Tuple
 from urllib.parse import urlsplit
 
+import bson
 import pymongo
 from bson import Decimal128, ObjectId
 from bson.errors import BSONError
@@ -51,6 +54,7 @@ from Application.purchase_ranking import (
 logger = logging.getLogger(__name__)
 
 MAX_DETAIL_REFRESH = 60
+COOP_GROUP_SIZE = 50
 
 # Per-profile precalculation support
 PROFILE_NAMES: list[str] = list(BUYER_PROFILES.keys())
@@ -306,6 +310,12 @@ def observation_filter(row: Dict) -> Dict:
     return {key: row.get(key) for key in ('_id', 'processed_at', 'image_url', 'url_is_valid', 'listing_status', 'taken_at',
                                           'transfer_checked_at', 'availability_checked_at', 'first_scraped_at',
                                           'property_id', 'price_checked_at')}
+
+
+def unchanged_filter(row: Dict) -> Dict:
+    """Match only the exact document that was read. A replacement drops whatever it does not
+    carry over, so a send, a withdrawal or any later field written meanwhile must stop it."""
+    return {'_id': row['_id'], '$expr': {'$eq': ['$$ROOT', {'$literal': row}]}}
 
 
 def availability_fields(state: str, checked_at: datetime) -> Dict:
@@ -692,8 +702,9 @@ class MongoDBHandler:
             print(f"MongoDB insert error: {e}")
             return False
 
-    def _replace_preserving_state(self, existing: Dict, listing: Dict, *, alias=None) -> bool:
-        """Replace an existing co-op doc with fresh data, carrying over the state
+    @staticmethod
+    def _coop_replacement(existing: Dict, listing: Dict, *, alias=None) -> Dict:
+        """Build the replacement for an existing co-op doc with fresh data, carrying over the state
         the scrape can't know: delivery state and the detail-page-resolved
         builder/image fields. Fresh resolved values win, while an existing empty
         string remains the terminal sentinel for a resolved-but-empty result."""
@@ -712,11 +723,76 @@ class MongoDBHandler:
             for field in ('address', 'coordinates', 'coordinate_source'):
                 if field in location:
                     replacement[field] = location[field]
-        replacement['_id'] = existing['_id']
-        matched = self.collection.replace_one(observation_filter(existing), replacement).matched_count
+        return {'_id': existing['_id'], **replacement}  # MongoDB stores the id first, unchanged_filter compares the order.
+
+    def _replace_preserving_state(self, existing: Dict, listing: Dict, *, alias=None) -> bool:
+        replacement = self._coop_replacement(existing, listing, alias=alias)
+        matched = self.collection.replace_one(unchanged_filter(existing), replacement).matched_count
         if not matched:
             logger.info("Skipped co-op replacement after a concurrent update")
         return bool(matched)
+
+    def refresh_coop_listings(self, listings: List[Dict], stored: Dict[str, Dict]) -> set[str]:
+        """Refresh a group of known units, given their whole stored documents by URL.
+
+        Return the URLs that are certainly saved. The caller saves the others with
+        upsert_coop_listing, which rereads each row, so repeating a unit is harmless."""
+        try:
+            return self._refresh_coop_group(listings, stored)
+        except Exception as e:
+            logger.warning("Saving %d co-op units one by one, the group write failed (%s)",
+                           len(listings), type(e).__name__)
+            return set()
+
+    def _refresh_coop_group(self, listings: List[Dict], stored: Dict[str, Dict]) -> set[str]:
+        rows, photos = {}, {}
+        for listing in listings:
+            row = dict(listing)
+            url = row['url']
+            row.pop('validated_url', None)
+            gallery = row.pop('image_urls', None)
+            try:
+                start_history(row)
+                if not is_valid_listing_data(row)[0]:
+                    continue
+                geocode_listing(row)
+                if row.get('is_genossenschaft') and (key := compute_xsrc_fingerprint(SimpleNamespace(**row))):
+                    row['content_fingerprint_xsrc'] = key
+                row['content_fingerprint'] = compute_content_fingerprint(row)
+                row = self._coop_replacement(stored[url], row)
+                bson.encode(row)
+            except Exception:
+                continue  # Only this unit goes one by one, where the error is logged.
+            rows[url], photos[url] = row, gallery
+
+        # A flat that is also listed under another URL, or that predates its provider
+        # key, needs the lookups of the one-by-one path.
+        members = defaultdict(list)
+        keys = [row['content_fingerprint_xsrc'] for row in rows.values() if row.get('content_fingerprint_xsrc')]
+        for row in chain(rows.values(), self.collection.find(
+                {'content_fingerprint_xsrc': {'$in': keys}},
+                {key: 1 for key in ('url', 'builder_url', 'coop_source', 'content_fingerprint_xsrc')})):
+            members[row.get('content_fingerprint_xsrc')].append(row)
+        for url, row in list(rows.items()):
+            key = row.get('content_fingerprint_xsrc')
+            if key and (any(other['url'] != url and same_unit(other, row) for other in members[key])
+                        or key.startswith('gesiba:') and stored[url].get('content_fingerprint_xsrc') != key):
+                del rows[url]
+        if not rows:
+            return set()
+        self.save_photos({url: photos[url] for url in rows})
+        try:
+            writes = [pymongo.ReplaceOne(unchanged_filter(stored[url]), row) for url, row in rows.items()]
+            if self.collection.bulk_write(writes, ordered=False).matched_count == len(writes):
+                return set(rows)
+        except pymongo.errors.BulkWriteError:
+            pass
+        # Some units were refused or changed since they were read. Only an exact copy proves a save.
+        saved = {row['url'] for row in self.collection.find(
+            {'$or': [unchanged_filter(row) for row in rows.values()]}, {'url': 1})}
+        logger.warning("Saving %d of %d co-op units one by one, refused or changed since they were read",
+                       len(rows) - len(saved), len(rows))
+        return saved
 
     def upsert_coop_listing(self, listing: Dict) -> str:
         """Upsert a co-op listing WITHOUT the price>0 gate (co-op units often

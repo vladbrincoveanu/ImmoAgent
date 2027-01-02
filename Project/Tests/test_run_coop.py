@@ -141,6 +141,7 @@ def _mongo_mock(get_listing_ret=None, alerts=None):
     h.collection = object()          # not None → run() proceeds
     h.get_listing.return_value = get_listing_ret
     h.get_listings_by_urls.return_value = {}
+    h.refresh_coop_listings.return_value = set()  # everything takes the one-by-one path
     # One owner-verified alert = "everything on this feed", which is what these
     # tests assumed before the channel filter existed. Zero alerts now means
     # silence.
@@ -387,6 +388,19 @@ def test_mygewo_lookup_failure_defers_mygewo_but_keeps_willhaben_processing():
     bot.send_message.assert_called_once()
     validate.assert_called_once_with(willhaben.url)
     handler.upsert_coop_listing.assert_called_once()
+
+
+def test_an_interrupted_poll_keeps_the_groups_already_saved():
+    handler = _mongo_mock()
+    units = [_l(url=f"https://mygewo.at/angebot/{number}") for number in range(5)]
+    for unit in units:
+        unit.coop_kind, unit.image_url = "mygewo", ""
+    details = [{"builder_url": "", "image_url": ""}] * 4 + [KeyboardInterrupt]
+    with patch.object(run_coop, "COOP_GROUP_SIZE", 2), \
+            patch.object(run_coop.coop, "resolve_offer_details", side_effect=details), \
+            unittest.TestCase().assertRaises(KeyboardInterrupt):
+        run_coop.process_offers(handler, units, [])
+    assert [call.args[0]["url"] for call in handler.upsert_coop_listing.call_args_list] == [unit.url for unit in units[:4]]
 
 
 def test_no_send_skips_candidate_lookup_and_user_delivery():

@@ -56,6 +56,7 @@ def test_aliases_stay_together_even_when_only_one_is_already_stored(monkeypatch)
     b.address = 'Beispielweg 5, 1100 Wien'
     db = Mock()
     db.get_listings_by_urls.return_value = {a.url: {}}
+    db.refresh_coop_listings.return_value = set()
     db.upsert_coop_listing.return_value = 'updated'
     db.get_alert_subscriptions.return_value = []
     monkeypatch.setattr(worker.poll.coop, 'crawl_mygewo', lambda states: ([a, b], True))
