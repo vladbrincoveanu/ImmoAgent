@@ -1,8 +1,10 @@
-import { expect, test } from '@jest/globals';
+import { expect, jest, test } from '@jest/globals';
 import type { Db, Document } from 'mongodb';
-import { loadMarketReport } from '../market-report';
+import { loadMarketReport, publishMarketReport } from '../market-report';
 import { marketInsights } from './market-insights';
 import { coopSearchFilters, mcpMarket, rentFilters, saleFilters, searchFilters } from './market';
+
+jest.mock('next/cache', () => ({ unstable_cache: (load: unknown) => load, revalidateTag: jest.fn() }));
 
 test('purchase searches keep their original first page unless the caller chooses an order or offset', () => {
   expect(searchFilters.parse({})).toMatchObject({ sort: 'precision', offset: 0, limit: 10 });
@@ -45,4 +47,19 @@ test('district insights read every district, like the dashboard, so catch-up day
   expect(queries[0].options).toMatchObject({ signal: expect.any(AbortSignal) });
   expect(queries[0].district.$in).toHaveLength(23);
   for (const query of queries) expect(query.district).toEqual(queries[0].district);
+});
+
+test('city insights reuse the published report instead of reading every ad again', async () => {
+  const ad = { bezirk: '1020', area_m2: 60, price_total: 300000, first_scraped_at: Date.now() - 86400000 };
+  const aggregate = jest.fn(() => [ad]);
+  let saved: unknown = null;
+  const db = { collection: () => ({
+    aggregate, find: () => ({ toArray: async () => [] }), findOne: async () => saved,
+    replaceOne: async (_query: unknown, value: unknown) => { saved = value; },
+  }) } as unknown as Db;
+  await publishMarketReport(db);
+  aggregate.mockClear();
+  const insights = await marketInsights(mcpMarket(db, false), { size: 'all' });
+  expect(insights).toMatchObject({ tracked: 1, as_of: new Date((saved as { asOf: number }).asOf).toISOString() });
+  expect(aggregate).not.toHaveBeenCalled();
 });
